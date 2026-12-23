@@ -1,0 +1,32 @@
+# Godot
+.godot/
+*.tmp
+
+# Native extension build output
+.sconsign*.dblite
+*.o
+*.obj
+*.os
+compile_commands.json
+
+# Packaged games
+/build/
+/dist/
+
+# Blender backups
+*.blend1
+*.blend2
+
+# Python
+__pycache__/
+
+# Secrets and signing files
+.env
+export_credentials.cfg
+*.p12
+*.pfx
+*.p8
+
+# System
+.DS_Store
+Thumbs.db
