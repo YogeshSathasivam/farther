@@ -299,8 +299,7 @@ class Worn:
                         else:
                             self.delete[int(p[k])] = True
                             k += 1
-                elif p[0][0].isalpha():
-                    mode = ""
+                # Anything else in between (a material, a drawing order) does not end the list.
         self.obj = Obj(os.path.join(folder, obj))
         n = len(self.obj.verts)
         self.idx = np.array(idx[:n], np.int64)
