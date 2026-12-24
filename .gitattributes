@@ -1,0 +1,16 @@
+# Text is stored and checked out with LF everywhere, so scripts run on every system.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.glb binary
+*.ttf binary
+*.woff2 binary
+
+# Written by Godot: collapsed in reviews and left out of the language figures.
+*.import linguist-generated
+*.uid linguist-generated
+assets/** linguist-vendored
+*.gdshader linguist-language=GLSL
+*.gdshaderinc linguist-language=GLSL
