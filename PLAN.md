@@ -2,7 +2,8 @@
 
 Everything below ships together as version **2.0.0**, the release after 1.0.0. Nothing here has been built yet.
 
-Version 1.0.0 is being finished separately, in another chat. Nothing in this plan goes into it.
+Version 1.0.0 is out, and its fixes (1.0.1 and so on) are made separately, in another chat. Nothing in this plan goes into
+them.
 
 ## Contents
 
@@ -23,12 +24,14 @@ Version 1.0.0 is being finished separately, in another chat. Nothing in this pla
 
 - **One branch:** `release-2.0`. No other branches will be made for this work.
 - **Local commits only**, small and often. Nothing is pushed, tagged or released. You test it, then you push it.
+- **`main` publishes.** Anything that reaches `main` on GitHub is built, tested and published as a public release. So
+  nothing from this branch goes to `main` until you have tested it and decide to release.
 - **Its own folder:** `driving-game-2.0`, next to `driving-game`. The original folder stays on `main` for 1.0.0, so the two
   versions cannot mix. You test 2.0.0 from the new folder.
 - **1.0.0 is left alone.** I do not change `main`, the 1.0.0 fix branch, its tags or its release files.
 - **1.0.0 fixes are kept.** Whenever fixes reach `main`, I bring them into `release-2.0` and test again. I do this once more
-  before handover, so 2.0.0 has everything 1.0.0 has. The first four are in:
-  closing cleanly while the world loads, a rare loading crash, faster menu music, and the build workflow.
+  before handover, so 2.0.0 has everything 1.0.0 has. Everything on
+  `main` up to 3023128 is in, including closing cleanly, a rare loading crash, faster menu music and the release process.
 - **Taking turns on the computer.** Speed is only measured when the other chat is not running the game or a build, so
   neither gets false results.
 - **Several agents at once** for parts that do not depend on each other. Each works in its own copy, and I check and add
@@ -291,6 +294,11 @@ After every stage, and again on the finished game:
 - [ ] The documents are up to date and everything is committed on `release-2.0`, with nothing pushed.
 
 With it you get a short list of what to try first, the decisions I made, and anything that is not perfect.
+
+**When you are happy with it, releasing is your step:**
+1. Push `release-2.0`. This publishes nothing.
+2. Open a pull request into `main`. GitHub builds and tests it for Mac and Windows. This publishes nothing either.
+3. Merge it. This publishes 2.0.0 to everyone.
 
 ---
 
