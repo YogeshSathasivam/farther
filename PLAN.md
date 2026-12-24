@@ -6,7 +6,14 @@ Status: plan only. Nothing has been installed or built yet.
 
 **Version 2 changes:** Slow Roads is now the minimum quality bar. The game is for the public, with minimum requirements. All car models are made by us. There are three control levels. The full game is built in one continuous run.
 
-## 1. Quality bar: Slow Roads is the minimum
+**Version 3 changes:** very realistic graphics, as close to Forza as we can get, is now a milestone. Slow Roads stays as the minimum.
+
+## 1. Quality bar: Slow Roads is the minimum, Forza is the goal
+
+- **Minimum (must pass):** match or beat Slow Roads. The game is not finished below this.
+- **Milestone (aim for):** very realistic graphics, as close to Forza Horizon as we can get.
+
+### The minimum: Slow Roads
 
 I ran Slow Roads (web version 2.4.2) and read about its Steam version. We must match or beat it on every row.
 
@@ -25,6 +32,34 @@ I ran Slow Roads (web version 2.4.2) and read about its Steam version. We must m
 
 **How it is checked:** I take matching screenshots of both games (same kind of scene, time of day and camera) and compare them side by side. A scene that looks worse than Slow Roads is not finished.
 
+### The milestone: close to Forza
+
+Forza is made by large teams with scanned cars and an engine built for it, so an exact match is not realistic. What we can do is copy the things that make it look real, and measure how close we get.
+
+| Area | What we build |
+|---|---|
+| Car body | High-detail smooth bodies, about 150,000 triangles or more for the player's car, with real panel gaps, rubber seals, badges, grilles and bolts |
+| Car paint | Base colour, metallic flakes and clear coat, with slight "orange peel", dust, rain drops and dirt |
+| Glass and lights | Tinted glass with thickness, real reflector and lens shapes inside the lamps, glowing LED strips |
+| Interior | Stitched leather, fabric, plastics, screens and working dials that hold up in cockpit view |
+| Reflections | Live reflections of the surroundings on the player's car, plus screen-space reflections on wet roads |
+| Light | Physically correct sun and sky brightness, camera-like exposure, bounced light, contact shadows, soft area lights |
+| Road | Scanned asphalt up to 4K, cracks, patches, tar lines, worn paint, tyre marks and puddles that follow the surface |
+| Landscape | Scanned rocks and ground, dense layered plants, light passing through leaves, long views with haze |
+| Weather | Volumetric clouds and fog, rain on glass, spray lit by headlights, wet surfaces that dry over time |
+| Camera | Motion blur, depth of field, subtle lens effects, HDR screens. All can be switched off |
+
+**Known limit:** Godot 4.8's ray tracing is experimental and does not work on Mac. The look must therefore succeed without it. Ray-traced reflections on Windows are a possible later extra, not part of this build.
+
+**Graphics presets:** Low, Medium, High, Ultra and Cinematic. The Forza goal is judged on Ultra while driving, and on Cinematic for photo mode. Cinematic may run below 60 fps.
+
+**How it is judged:** ten fixed test scenes, including car close-up, cockpit, wet road at night, forest at sunrise, mountain and city. I compare each with public Forza Horizon images of similar scenes, for reference only and never as assets, and score five things from 1 to 5: car, light, road, landscape and weather.
+
+- **Reached:** an average of 4 or more, with nothing below 3
+- I improve the lowest score first, for at least three full rounds
+- You get the images and scores, including the weak ones. Your eye makes the final call
+- If it falls short, the game still ships as long as the Slow Roads minimum passes, and the report says what is missing
+
 ### Can we use Slow Roads' own assets?
 
 **No.** Its site states a [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) licence. "ND" means changed versions may not be shared, so tweaking its models and releasing them would break the licence. The name is also a registered trademark. "Slow Roads source" copies on GitHub don't change this.
@@ -41,11 +76,12 @@ We can take inspiration from its style and ideas, but every asset and line of co
 | Processor (PC) | 4 cores, such as Core i5-6600K or Ryzen 5 1600 | 6 cores, such as Core i5-12400 or Ryzen 5 5600 |
 | Graphics (PC) | GTX 1050 Ti or RX 570, 4 GB, Vulkan | RTX 3060 or RX 6600 |
 | Memory | 8 GB | 16 GB |
-| Disk | 3 GB | 3 GB, on an SSD |
+| Disk | 5 GB | 5 GB, on an SSD |
 | Controls | Keyboard | Steering wheel with force feedback |
 
 - **These are design targets.** I can only measure on this M3 Pro. The others stay marked "provisional" until players confirm them.
 - **Integrated PC graphics** may run on a Very Low preset, but are not promised.
+- **Ultra and Cinematic** need more than the recommended machine. Requirements will be set once measured.
 - **Intel Macs are not supported.** It keeps the Mac version focused on Metal and MetalFX.
 - On first launch the game runs a short test and picks a preset. Resolution then scales automatically to hold the frame rate.
 
@@ -118,7 +154,7 @@ Six original designs, with no real brands. All are available from the start.
 - **Customise**: paint, wheels, plate, tyres, ride height, engine and handling setup
 - **Physics**: tyre grip with load, temperature and wear; suspension; engine, clutch, gearbox and differentials; aerodynamics; ABS, traction and stability control
 
-**Limit to know about:** cars built by script can beat Slow Roads' simple bodies, but will not look like a scanned Forza car. Each car is a replaceable file, so contributors can improve them.
+**The hardest part of the Forza goal:** without scans or bought models, cars are where the gap will show most. The sports coupe is taken to full quality first, inside and out, and then sets the standard for the other five. Each car is a replaceable file, so contributors can improve them.
 
 ## 6. Endless world
 
@@ -197,20 +233,24 @@ Once you say go, I build everything in this plan without stopping for approval b
 5. Six vehicles with interiors
 6. Traffic and towns
 7. Adaptive settings, activities, sound, menus
-8. Performance presets and side-by-side comparison with Slow Roads
-9. Automated tests, long test drives, fixes
-10. Windows and Mac packages, README, release files
+8. Performance presets and side-by-side comparison with Slow Roads (the minimum)
+9. **Graphics milestone:** close to Forza, at least three rounds of scoring and improving
+10. Automated tests, long test drives, fixes
+11. Windows and Mac packages, README, release files
+
+Realistic materials, light and car detail are built in from steps 3 to 5, not added at the end. Step 9 is for pushing them further.
 
 If one part gets stuck, I continue with the rest and return to it. Nothing is dropped silently: the final report lists every feature here as **done**, **partly done** or **not working**.
 
 ### Git: small, frequent commits
 
 - Everything is tracked in a local git repository on the `main` branch, starting with this plan
-- I commit each time a piece works, such as "keyboard steering" or "rain on road", not once per numbered step. Each of the ten steps above will have several commits
+- I commit each time a piece works, such as "keyboard steering" or "rain on road", not once per numbered step. Each of the eleven steps above will have several commits
 - The project should open and run at every commit. Unfinished work is labelled `WIP` in the message
-- Each numbered step ends with a tag (`step-01` to `step-10`), so you can return to any point
+- Each numbered step ends with a tag (`step-01` to `step-11`), so you can return to any point
 - Messages say what changed in plain words, since the history will be public
 - Downloads, build output, caches and secrets are never committed. Each file stays under GitHub's 100 MB limit
+- Large Poly Haven originals are fetched by a script instead of being stored in git, which keeps the repository small
 - Commits stay on this Mac. Nothing is pushed to GitHub until you approve it
 
 ### Finished means
@@ -223,7 +263,12 @@ If one part gets stuck, I continue with the rest and return to it. Nothing is dr
 - [ ] Physics tests pass: acceleration, braking and cornering, in dry, wet and snow
 - [ ] Traffic runs for a simulated hour without gridlock on Realistic
 - [ ] The game is fully playable with only a keyboard
-- [ ] Windows and Mac packages are produced
+- [ ] Windows and Mac packages are produced, each under GitHub's 2 GB limit per download
+
+**Milestone, reported separately:**
+
+- [ ] Close to Forza: average score of 4 or more across the ten test scenes, with nothing below 3
+- [ ] Ultra runs at 30 fps or more on this Mac at 1080p
 
 ### What I can't finish alone
 
@@ -240,8 +285,9 @@ If one part gets stuck, I continue with the rest and return to it. Nothing is dr
 | One run means you see the result late | I send screenshots as major parts come together. You can interrupt at any time |
 | G29 force feedback on Mac is untested here | Plug it in before I start, so I can test it first. Direct USB commands are the Mac fallback |
 | Godot also opens the wheel, which may conflict | Our extension takes over all wheel input |
-| Script-built cars look too simple | Extra effort on bodies and paint, checked against Slow Roads |
-| Only 15 GB of disk is free | Art kept under 2 GB. Please free about 10 GB more if you can |
+| The Forza look is not fully reached | Slow Roads is the guaranteed minimum. Scores show what is missing, and car files can be upgraded later |
+| Realistic graphics slow the game down | Costly effects are limited to Ultra and Cinematic. High must hold 60 fps on this Mac |
+| Only about 14 GB of disk is free | Realistic art needs up to 4 GB, plus working space of similar size. Please free up 15 GB or more before the build |
 | Endless roads look repetitive | Automatic checks on slope and curves, plus varied landmarks |
 
 ## 13. What gets installed on this Mac
@@ -249,4 +295,4 @@ If one part gets stuck, I continue with the rest and return to it. Nothing is dr
 - Godot 4.8 (63 MB) and its export templates (1.3 GB), from the official GitHub release
 - Blender 5.3, SCons, MinGW-w64, makensis and create-dmg, through Homebrew
 - SDL 3.4 source and Godot's C++ bindings, from their official repositories
-- Poly Haven CC0 textures and models, up to 2 GB
+- Poly Haven CC0 textures, models and skies, up to 4 GB
