@@ -97,9 +97,51 @@ func tangent() -> Vector3:
 
 func grade() -> float:
 	var ys: PackedFloat32Array = data()["y"]
+	var cum := lengths()
 	var i := clampi(int(floor(idx)), 0, ys.size() - 2)
-	var g := (ys[i + 1] - ys[i]) / STEP
+	var g := (ys[i + 1] - ys[i]) / maxf(cum[i + 1] - cum[i], 0.5)
 	return g if forward else -g
+
+
+## Metres along the road to each of its points. Points are about STEP apart on the
+## open road but closer on tight bends, so real distances are measured, not counted.
+func lengths() -> PackedFloat32Array:
+	var r: Dictionary = roads.roads[key]
+	if r.has("cum"):
+		return r["cum"]
+	var pts: PackedFloat64Array = r["data"]["points"]
+	var n := pts.size() / 2
+	var cum := PackedFloat32Array()
+	cum.resize(n)
+	var total := 0.0
+	for i in range(1, n):
+		total += Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]).length()
+		cum[i] = total
+	r["cum"] = cum
+	return cum
+
+
+## Metres from the start of the road.
+func along() -> float:
+	var cum := lengths()
+	var i := clampi(int(floor(idx)), 0, cum.size() - 2)
+	return lerpf(cum[i], cum[i + 1], clampf(idx - i, 0.0, 1.0))
+
+
+func set_along(metres: float) -> void:
+	var cum := lengths()
+	var n := cum.size()
+	var i := clampi(int(floor(idx)), 0, n - 2)
+	while i < n - 2 and cum[i + 1] < metres:
+		i += 1
+	while i > 0 and cum[i] > metres:
+		i -= 1
+	idx = clampf(i + (metres - cum[i]) / maxf(cum[i + 1] - cum[i], 0.001), 0.0, float(n - 1))
+
+
+func length() -> float:
+	var cum := lengths()
+	return cum[cum.size() - 1]
 
 
 func bank() -> float:
@@ -125,7 +167,8 @@ func lane_point(offset: float) -> Vector3:
 
 ## Distance to the junction ahead, in metres.
 func to_junction() -> float:
-	return ((count() - 1 - idx) if forward else idx) * STEP
+	var s := along()
+	return (length() - s) if forward else s
 
 
 func junction_ahead() -> Vector2i:
@@ -139,10 +182,10 @@ func advance(metres: float) -> bool:
 		guard += 1
 		if not valid():
 			return false
-		var n := count()
-		var room := ((n - 1 - idx) if forward else idx) * STEP
+		var s := along()
+		var room := (length() - s) if forward else s
 		if metres <= room:
-			idx += (metres / STEP) * (1.0 if forward else -1.0)
+			set_along(s + metres if forward else s - metres)
 			return true
 		metres -= room
 		if not _take_junction():
@@ -178,7 +221,8 @@ func _take_junction() -> bool:
 				best_score = score
 				pick = [k, o[1]]
 		if pick.is_empty():
-			# Dead end: turn round.
+			# Dead end: go to the very end, then turn round.
+			idx = float(count() - 1) if forward else 0.0
 			forward = not forward
 			turned_back = true
 			return true

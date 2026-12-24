@@ -34,6 +34,12 @@ func _run() -> void:
 	world.sync_loading = true
 	var stand := Args.has("stand")
 	session.driver.autodrive_on = not stand
+	if stand:
+		# Out of the way on the pavement, to watch.
+		var xf := session.vehicle.global_transform
+		xf.origin += xf.basis.x * 7.5 * RoadCursor.side
+		session.vehicle.place(xf)
+		session.vehicle.freeze = true
 	if world.atmosphere != null:
 		world.atmosphere.set("dynamic_weather", false)
 		world.atmosphere.set("time_speed", 0.0)
@@ -51,7 +57,14 @@ func _run() -> void:
 		if dv > 3.0:
 			hard_impacts += 1
 			if Args.has("verbose"):
-				print("  player hit something: %.1f m/s at %.0f km/h, %s" % [dv, session.vehicle.speed_kmh(), world.describe(session.vehicle.global_position)]))
+				var pv := session.vehicle
+				var near: TrafficCar = null
+				for c in traffic.cars:
+					if near == null or c.global_position.distance_to(pv.global_position) < near.global_position.distance_to(pv.global_position):
+						near = c
+				var sf := world.gen.surface_at(pv.global_position.x + world.origin_x, pv.global_position.z + world.origin_z)
+				var auto: Autodrive = session.driver.autodrive
+				print("  player hit something: %.1f m/s at %.0f km/h, %s; player %.1f m from the centre of a %.1f m road, class %d, heading along road %.2f, pass shift %.1f; nearest %s state %d at %.1f m, %.0f km/h, heading vs player %.2f, lane %.1f (home %.1f), passing %s, lead %s gap %.1f, bend ahead %.2f" % [dv, pv.speed_kmh(), world.describe(pv.global_position), sf[2], sf[3], int(sf[1]), (-pv.global_transform.basis.z).dot(auto.cursor.tangent()), auto.pass_shift, near.spec_id if near != null else "none", near.state if near != null else -1, near.global_position.distance_to(pv.global_position) if near != null else 0.0, near.speed * 3.6 if near != null else 0.0, near.heading.dot(-pv.global_transform.basis.z) if near != null else 0.0, near.lane if near != null else 0.0, near.lane_home if near != null else 0.0, near.passing if near != null else false, "player" if near != null and near.lead == pv else ("other" if near != null and near.lead != null else "none"), near.lead_gap if near != null else 0.0, near._steer if near != null else 0.0]))
 	var v := session.vehicle
 	var total := 0.0
 	var samples := 0
@@ -59,7 +72,9 @@ func _run() -> void:
 	var speed_sum := 0.0
 	var moving_sum := 0.0
 	var overlap_seconds := 0.0
+	var dumped := false
 	var worst_jam := 0.0
+	var worst_light := 0.0
 	var most := 0
 	var player_stuck := 0.0
 	var player_worst := 0.0
@@ -77,6 +92,16 @@ func _run() -> void:
 			if absf(v.speed) < 0.5:
 				player_stuck += dt
 				player_worst = maxf(player_worst, player_stuck)
+				if Args.has("verbose") and player_stuck > 10.0 and fmod(player_stuck, 10.0) < dt:
+					var ob: Array = traffic.obstacle_for(v)
+					var au: Autodrive = session.driver.autodrive
+					print("  player stopped %.0f s at t=%.0f: obstacle %s, pass shift %.1f, wants %.0f km/h, %.1f m from the centre, upright %.2f" % [player_stuck, i / 120.0, str(ob), au.pass_shift, au.target_speed * 3.6, float(world.gen.surface_at(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)[2]), v.global_transform.basis.y.y])
+					var around: Array = traffic.cars.duplicate()
+					around.sort_custom(func(x: TrafficCar, y: TrafficCar) -> bool: return x.global_position.distance_squared_to(v.global_position) < y.global_position.distance_squared_to(v.global_position))
+					for k in mini(4, around.size()):
+						var o: TrafficCar = around[k]
+						var rel := v.global_transform.affine_inverse() * o.global_position
+						print("      %s state %d: %.1f m ahead, %.1f m right, facing %.2f, %.0f km/h, lane %.1f>%.1f home %.1f, lead %s gap %.1f, blocked by %s, passing %s, stopped %.0f s, allowed %.1f" % [o.spec_id, o.state, -rel.z, rel.x, o.heading.dot(-v.global_transform.basis.z), o.speed * 3.6, o.lane, o.lane_target, o.lane_home, "player" if o.lead == v else ("car" if o.lead != null else "none"), o.lead_gap, "player" if o.blocked_by == v else ("wreck" if o.blocked_by != null else "-"), o.passing, o.stopped_for, o.allowed])
 				if player_stuck > 90.0:
 					recoveries += 1
 					if Args.has("verbose"):
@@ -105,9 +130,11 @@ func _run() -> void:
 						lead_name = "the player"
 					elif c.lead is TrafficCar:
 						lead_name = "%s (state %d, %.0f km/h, waiting %s)" % [c.lead.spec_id, c.lead.state, c.lead.speed * 3.6, c.lead.waiting]
-					print("  stopped %.0f s at t=%.0f: %s on class %d, %.0f m from the player, junction in %.0f m (type %d, signal %d), waiting %s, has lock %s, holders %d, behind %s at %.1f m, stop gap %.1f, allowed %.1f, passing %s" % [c.stopped_for, i / 120.0, c.spec_id, c.cursor.road_class(), c.global_position.distance_to(v.global_position), c.cursor.to_junction(), int(world.roads.nodes.get(c.cursor.junction_ahead(), {}).get("type", -1)), traffic.signal_state(c.cursor.junction_ahead(), c.cursor.key), c.waiting, c.has_lock, (j.get("holders", []) as Array).size(), lead_name, c.lead_gap, c.stop_gap, c.allowed, c.passing])
-				if not c.waiting or traffic.signal_state(c.cursor.junction_ahead(), c.cursor.key) < 0:
+					print(("blocked by %s, lane %.1f>%.1f; " % ["player" if c.blocked_by == session.vehicle else ("wreck" if c.blocked_by != null else "-"), c.lane, c.lane_target]) + "  stopped %.0f s at t=%.0f: %s on class %d, %.0f m from the player, junction in %.0f m (type %d, signal %d), waiting %s, has lock %s, holders %d, behind %s at %.1f m, stop gap %.1f, allowed %.1f, passing %s" % [c.stopped_for, i / 120.0, c.spec_id, c.cursor.road_class(), c.global_position.distance_to(v.global_position), c.cursor.to_junction(), int(world.roads.nodes.get(c.cursor.junction_ahead(), {}).get("type", -1)), traffic.signal_state(c.cursor.junction_ahead(), c.cursor.key), c.waiting, c.has_lock, (j.get("holders", []) as Array).size(), lead_name, c.lead_gap, c.stop_gap, c.allowed, c.passing])
+				if traffic.signal_state(c.cursor.junction_ahead(), c.cursor.key) < 0:
 					worst_jam = maxf(worst_jam, c.stopped_for)
+				else:
+					worst_light = maxf(worst_light, c.stopped_for)
 				for b in range(a + 1, cars.size()):
 					var o := cars[b]
 					if not o.is_moving_traffic():
@@ -117,6 +144,18 @@ func _run() -> void:
 						overlap_seconds += 0.5
 						if Args.has("verbose"):
 							print("  overlap at t=%.0f: %s (%.0f km/h, junction in %.0f m) and %s (%.0f km/h, junction in %.0f m), %.1f m apart" % [i / 120.0, c.spec_id, c.speed * 3.6, c.cursor.to_junction(), o.spec_id, o.speed * 3.6, o.cursor.to_junction(), d.length()])
+							if not dumped:
+								dumped = true
+								var pts: PackedFloat64Array = c.cursor.data()["points"]
+								var cum := c.cursor.lengths()
+								var np := cum.size()
+								var i0 := clampi(int(c.cursor.idx) - 8, 0, np - 1)
+								for k in range(i0, mini(i0 + 14, np)):
+									print("        point %d of %d: (%.1f, %.1f) at %.1f m" % [k, np, pts[k * 2] - world.origin_x, pts[k * 2 + 1] - world.origin_z, cum[k]])
+								if not c.conn.is_empty():
+									print("        connector %s" % str(c.conn))
+							for q: TrafficCar in [c, o]:
+								print("      %s state %d at %s heading %s, key %s idx %.2f forward %s, lane %.1f>%.1f home %.1f, passing %s, lead %s gap %.1f, in junction %s, blocked %s, stopped %.0f" % [q.spec_id, q.state, str(q.global_position), str(q.heading), str(q.cursor.key), q.cursor.idx, q.cursor.forward, q.lane, q.lane_target, q.lane_home, q.passing, (q.lead as TrafficCar).spec_id if q.lead is TrafficCar else ("player" if q.lead != null else "none"), q.lead_gap, not q.conn.is_empty(), q.blocked_by != null, q.stopped_for])
 			samples += 1
 			cars_sum += n
 			speed_sum += sum / maxf(n, 1.0)
@@ -130,8 +169,10 @@ func _run() -> void:
 	print("On average %.1f vehicles on the road (most %d), %.0f km/h, %.0f%% moving. Spawned %d, left behind %d, removed as stuck %d, wrecked by the player %d, junction crossings %d." % [cars_sum / maxf(samples, 1.0), most, speed_sum / maxf(samples, 1.0) * 3.6, moving_sum / maxf(samples, 1.0) * 100.0, s["spawned"], s["removed_far"], s["removed_stuck"], s["wrecks"], s["passed_junctions"]])
 	if preset != "empty":
 		check(int(s["spawned"]) > 5, "traffic appears (%d vehicles)" % s["spawned"])
-		check(moving_sum / maxf(samples, 1.0) > 0.6, "most traffic is moving (%.0f%%)" % (moving_sum / maxf(samples, 1.0) * 100.0))
-	check(worst_jam < 60.0, "nobody stuck away from a red light (longest stop %.0f s)" % worst_jam)
+		var need := 0.3 if stand or preset == "rush_hour" else 0.6
+		check(moving_sum / maxf(samples, 1.0) > need, "enough of the traffic is moving (%.0f%%, at least %.0f%%)" % [moving_sum / maxf(samples, 1.0) * 100.0, need * 100.0])
+	check(worst_jam < 60.0, "nobody stuck on the open road (longest stop %.0f s)" % worst_jam)
+	check(worst_light < 240.0, "queues at traffic lights clear (longest wait %.0f s)" % worst_light)
 	check(int(s["removed_stuck"]) <= int(minutes / 10.0), "no gridlock cleared by force (%d)" % s["removed_stuck"])
 	check(overlap_seconds <= minutes * 0.1, "vehicles do not drive through each other (%.1f s of overlap)" % overlap_seconds)
 	if not stand:

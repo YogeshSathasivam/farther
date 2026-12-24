@@ -11,9 +11,10 @@ const PRESETS := {
 	"chaos": {"traffic/density": 0.8, "traffic/speed": 1.25, "traffic/aggression": 1.0, "traffic/law_abiding": 0.25, "traffic/trucks": 0.2, "traffic/parked": 0.6, "traffic/breakdowns": 0.4, "traffic/roadworks": 0.3},
 }
 const MAX_CARS := 40
-const GREEN := 9.5
+const MIN_GREEN := 5.0
+const MAX_GREEN := 18.0
 const AMBER := 2.5
-const PHASE := 14.0
+const ALL_RED := 1.5
 const SIG_GREEN := 0
 const SIG_AMBER := 1
 const SIG_RED := 2
@@ -34,19 +35,29 @@ var _signal_timer := 0.0
 var _scan_index := 0
 var _player_cursor := RoadCursor.new()
 var _player_length := 4.4
+var _player_half_w := 0.95
+var wrecks: Array[TrafficCar] = []
 var _last_flash := -10.0
 var _react_wait := 0.0
 var _dark := false
 var _lamp_materials := {}
 var _debug_near := false
+var chatty := false
+var _player_pass: Object
+var _player_wait := 0.0
+var _player_pass_time := 0.0
+var _works := {} # road key -> roadworks site, or null where a road has none
+var _cone_mesh: Mesh
+var _board_mesh: Mesh
 
 
 func _ready() -> void:
 	_rng.seed = 90210
 	_player_cursor.roads = world.roads
-	if Args.has("traffic"):
+	if Args.has("traffic") and PRESETS.has(Args.text("traffic", "")):
 		apply_preset(Args.text("traffic", "realistic"))
 	_debug_near = Args.has("traffic-near")
+	chatty = Args.has("verbose")
 	RoadCursor.side = -1.0 if String(Settings.v("traffic/side")) == "left" else 1.0
 	Settings.changed.connect(_on_setting)
 	Controls.action.connect(_on_action)
@@ -67,6 +78,7 @@ func set_player(v: Vehicle, d: PlayerDriver) -> void:
 	driver = d
 	if v != null:
 		_player_length = float(v.spec["length"])
+		_player_half_w = float(v.spec["width"]) * 0.5
 		if not v.body_entered.is_connected(_on_player_touch):
 			v.body_entered.connect(_on_player_touch)
 	if d != null and d.autodrive != null:
@@ -115,19 +127,48 @@ func _on_shift(delta: Vector3) -> void:
 	for cell: Vector2i in signals:
 		var node: Node3D = signals[cell]["node"]
 		node.position += delta
+	for key: Vector3i in _works:
+		if _works[key] != null and _works[key]["node"] != null:
+			(_works[key]["node"] as Node3D).position += delta
 
 
 func clear() -> void:
-	for c in cars:
-		c.queue_free()
-	cars.clear()
+	for key: Vector3i in _works.keys():
+		_drop_works(key)
+	_works.clear()
+	for c in cars.duplicate():
+		if c.temporary:
+			cars.erase(c)
+			wrecks.erase(c)
+			c.queue_free()
 	junctions.clear()
 
 
 func remove(car: TrafficCar) -> void:
 	release(car)
+	wrecks.erase(car)
 	cars.erase(car)
 	car.queue_free()
+
+
+## A car left standing at a place in the world, facing a given way.
+func add_parked(world_position: Vector3, facing: Vector3, pick: float) -> TrafficCar:
+	var id := "hatchback"
+	if pick > 0.95:
+		id = "supercar"
+	elif pick > 0.85:
+		id = "coupe"
+	elif pick > 0.62:
+		id = "pickup"
+	elif pick > 0.36:
+		id = "sedan_ev"
+	var car := TrafficCar.new()
+	car.setup(self, id, COLOURS[int(pick * 977.0) % COLOURS.size()], bool(Settings.v("traffic/collisions")))
+	car.temporary = false
+	add_child(car)
+	cars.append(car)
+	car.park(world_position, Basis.looking_at(facing, Vector3.UP), Vector3(world.origin_x, 0.0, world.origin_z))
+	return car
 
 
 func moving_count() -> int:
@@ -175,7 +216,7 @@ func _look_ahead(car: TrafficCar) -> void:
 		return
 	var snow := float(world.snow_cover)
 	var wet := float(world.wetness)
-	var weather := 1.0 - 0.12 * wet * (1.0 - snow) - 0.4 * snow
+	var weather := 1.0 - 0.12 * wet * (1.0 - snow) - 0.32 * snow
 	if world.atmosphere != null:
 		weather *= 1.0 - 0.25 * clampf(float(world.atmosphere.fog), 0.0, 1.0)
 	var over := 1.0 if car.lawful else 1.18
@@ -220,18 +261,22 @@ func _look_ahead(car: TrafficCar) -> void:
 			var seg2 := maxf(seg.length_squared(), 0.01)
 			var seg_len := sqrt(seg2)
 			for o: TrafficCar in near:
-				var g := _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, car.passing)
+				var g := _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, car.half_w + 0.25)
 				if g >= 0.0:
-					g = travelled + g * step - (o.length + car.length) * 0.5
+					g = travelled + g * seg_len - (o.length + car.length) * 0.5
+					if o.passing and o.heading.dot(t) < -0.4:
+						g -= 28.0 # leave it room to get back to its own side
 					if g < gap:
 						gap = g
 						gap_speed = maxf(0.0, o.heading.dot(t) * o.speed)
 						lead = o
 			if player_near:
 				var pf := -player.global_transform.basis.z
-				var g := _on_path(prev_p, seg, seg2, seg_len, t, player.global_position, pf, absf(player.speed), car.passing)
+				var g := _on_path(prev_p, seg, seg2, seg_len, t, player.global_position, pf, absf(player.speed), _player_half_w, _player_length * 0.5, car.half_w + 0.25)
 				if g >= 0.0:
-					g = travelled + g * step - (_player_length + car.length) * 0.5
+					g = travelled + g * seg_len - (_player_length + car.length) * 0.5
+					if _player_pass != null and pf.dot(t) < -0.4:
+						g -= 28.0
 					if g < gap:
 						gap = g
 						gap_speed = maxf(0.0, player.linear_velocity.dot(t))
@@ -272,7 +317,7 @@ func _look_ahead(car: TrafficCar) -> void:
 			car.pass_obj = null
 			car.lane_target = car.lane_home
 	elif lead != null and gap < 14.0 and car.stopped_for > 3.5 and not car.waiting and jd > 70.0 and bool(Settings.v("traffic/overtaking")) and _is_blocker(lead):
-		if _lane_clear(car, -car.lane_home, 120.0):
+		if _lane_clear(car, -car.lane_home, 210.0):
 			car.passing = true
 			car.pass_obj = lead
 			car.lane_target = -car.lane_home * 0.95
@@ -283,19 +328,62 @@ func _look_ahead(car: TrafficCar) -> void:
 	car.stop_gap = stop_gap
 
 
+## Whether nothing stands within reach of a spot on the road (other than the vehicle asking).
+func spot_free(who: TrafficCar, at: Vector3, reach: float) -> bool:
+	for o in cars:
+		if o != who and o.global_position.distance_to(at) < reach + o.length * 0.5:
+			return false
+	return player.global_position.distance_to(at) > reach + _player_length * 0.5
+
+
 ## How far along a stretch of path (0..1) something sits, or -1 if it is not in the way.
-func _on_path(from: Vector3, seg: Vector2, seg2: float, seg_len: float, dir: Vector3, pos: Vector3, heading: Vector3, speed: float, ignore_oncoming: bool) -> float:
+## half_w and half_l are the size of the thing; how it is turned decides how much of the lane it takes.
+func _on_path(from: Vector3, seg: Vector2, seg2: float, seg_len: float, dir: Vector3, pos: Vector3, heading: Vector3, speed: float, half_w: float = 0.95, half_l: float = 2.2, mine: float = 1.2) -> float:
 	var rel := Vector2(pos.x - from.x, pos.z - from.z)
 	var u := rel.dot(seg) / seg2
 	if u < 0.0 or u > 1.0:
 		return -1.0
-	var oncoming := heading.dot(dir) < -0.4
-	if oncoming and ignore_oncoming:
-		return -1.0
-	var room := 1.45 if oncoming and speed > 1.0 else 2.15
+	var along := absf(heading.x * dir.x + heading.z * dir.z)
+	var across := sqrt(maxf(1.0 - along * along, 0.0))
+	var room := mine + along * half_w + across * half_l
+	if speed > 1.0 and heading.dot(dir) < -0.4:
+		room = minf(room, 1.45) # something coming the other way in its own lane
 	if absf(rel.x * seg.y - rel.y * seg.x) / seg_len > room:
 		return -1.0
 	return u
+
+
+## True if a vehicle moving on by dist would run into the player or a wreck:
+## things the physics moves, which a vehicle on rails would otherwise bat away.
+func about_to_hit(car: TrafficCar, dist: float, margin: float) -> Object:
+	# Only the front half counts: something brushing the flank or the tail is no reason to stop.
+	var grow := margin + (0.2 if absf(car.lane - car.lane_target) > 0.05 else 0.0)
+	var c := car.global_position + car.heading * (car.length * 0.25 + dist * 0.5)
+	var f := Vector2(car.heading.x, car.heading.z).normalized()
+	var half := Vector2(car.half_w + grow, car.length * 0.25 + margin + dist * 0.5)
+	if player != null and absf(player.global_position.y - car.global_position.y) < 3.0 and player.global_position.distance_squared_to(car.global_position) < 144.0:
+		var pb := player.global_transform.basis
+		if _boxes_touch(Vector2(c.x, c.z), f, half, Vector2(player.global_position.x, player.global_position.z), Vector2(-pb.z.x, -pb.z.z).normalized(), Vector2(_player_half_w, _player_length * 0.5)):
+			return player
+	for w in wrecks:
+		if w != car and w.global_position.distance_squared_to(car.global_position) < 144.0 and absf(w.global_position.y - car.global_position.y) < 3.0:
+			var wb := w.global_transform.basis
+			if _boxes_touch(Vector2(c.x, c.z), f, half, Vector2(w.global_position.x, w.global_position.z), Vector2(-wb.z.x, -wb.z.z).normalized(), Vector2(w.half_w, w.length * 0.5)):
+				return w
+	return null
+
+
+## Whether two boxes on the ground overlap. Each is a centre, the way it faces, and half its width and length.
+func _boxes_touch(ca: Vector2, fa: Vector2, ha: Vector2, cb: Vector2, fb: Vector2, hb: Vector2) -> bool:
+	var ra := Vector2(-fa.y, fa.x)
+	var rb := Vector2(-fb.y, fb.x)
+	var d := cb - ca
+	for axis: Vector2 in [fa, ra, fb, rb]:
+		var reach_a := absf(axis.dot(ra)) * ha.x + absf(axis.dot(fa)) * ha.y
+		var reach_b := absf(axis.dot(rb)) * hb.x + absf(axis.dot(fb)) * hb.y
+		if absf(d.dot(axis)) > reach_a + reach_b:
+			return false
+	return true
 
 
 func _is_blocker(o: Object) -> bool:
@@ -303,6 +391,136 @@ func _is_blocker(o: Object) -> bool:
 		return absf(player.speed) < 1.0
 	var c := o as TrafficCar
 	return c != null and (c.state == TrafficCar.State.WRECKED or c.state == TrafficCar.State.PARKED)
+
+
+# --- Roadworks ---
+
+## Now and then a road has a works truck coned off in one lane, and traffic takes turns going round.
+func _update_roadworks(ppos: Vector3) -> void:
+	var share := float(Settings.v("traffic/roadworks"))
+	for key: Vector3i in world.roads.roads:
+		if _works.has(key):
+			continue
+		_works[key] = null
+		var d: Dictionary = world.roads.roads[key]["data"]
+		var n := int(world.roads.roads[key]["n"])
+		var h := absi(hash([key, world.gen.get_seed(), 77]))
+		if float(h % 1000) / 1000.0 >= share * 0.6 or n < 120 or int(d["cls"]) == 2:
+			continue
+		var idx := int(n * (0.3 + 0.4 * float((h / 1000) % 1000) / 1000.0))
+		var built: PackedByteArray = d["built"]
+		var bridge: PackedByteArray = d["bridge"]
+		var ok := true
+		for i in range(idx - 12, idx + 13):
+			if built[i] != 0 or bridge[i] != 0:
+				ok = false
+		if ok:
+			var pts: PackedFloat64Array = d["points"]
+			_works[key] = {"idx": idx, "forward": (h / 7) % 2 == 0, "x": pts[idx * 2], "z": pts[idx * 2 + 1], "node": null, "truck": null}
+	for key: Vector3i in _works.keys():
+		if not world.roads.roads.has(key):
+			_drop_works(key)
+			_works.erase(key)
+			continue
+		if _works[key] == null:
+			continue
+		var site: Dictionary = _works[key]
+		var dist := Vector2(float(site["x"]) - world.origin_x - ppos.x, float(site["z"]) - world.origin_z - ppos.z).length()
+		if site["node"] == null and dist < 620.0 and dist > 180.0:
+			_build_works(key, site)
+		elif site["node"] != null and dist > 800.0:
+			_drop_works(key)
+
+
+func _drop_works(key: Vector3i) -> void:
+	if _works.get(key) == null:
+		return
+	var site: Dictionary = _works[key]
+	if site["node"] != null:
+		(site["node"] as Node3D).queue_free()
+		site["node"] = null
+	if site["truck"] != null and is_instance_valid(site["truck"]):
+		remove(site["truck"])
+	site["truck"] = null
+
+
+func _build_works(key: Vector3i, site: Dictionary) -> void:
+	if _cone_mesh == null:
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.035
+		cone.bottom_radius = 0.15
+		cone.height = 0.55
+		cone.radial_segments = 10
+		cone.rings = 1
+		var orange := StandardMaterial3D.new()
+		orange.albedo_color = Color(0.95, 0.3, 0.04)
+		orange.roughness = 0.6
+		orange.emission_enabled = true
+		orange.emission = Color(0.95, 0.3, 0.04)
+		orange.emission_energy_multiplier = 0.12
+		cone.material = orange
+		_cone_mesh = cone
+		var board := BoxMesh.new()
+		board.size = Vector3(1.8, 0.3, 0.05)
+		var red := StandardMaterial3D.new()
+		red.albedo_color = Color(0.85, 0.08, 0.05)
+		red.roughness = 0.5
+		board.material = red
+		_board_mesh = board
+	var probe := RoadCursor.new()
+	probe.roads = world.roads
+	probe.key = key
+	probe.forward = site["forward"]
+	probe.idx = float(site["idx"])
+	var lane := probe.lane_offset()
+	var hw := probe.half_width()
+	var origin := probe.lane_point(0.0)
+	var node := Node3D.new()
+	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	node.position = origin
+	add_child(node)
+	# Cones: a taper in from the edge, a line along the middle of the road, a taper back out.
+	var places: Array[Vector3] = []
+	var walk := probe.copy()
+	walk.forward = not walk.forward
+	walk.advance(36.0)
+	walk.forward = not walk.forward
+	var board_at := walk.lane_point(lane)
+	var board_dir := walk.tangent()
+	for k in 26:
+		var along := k * 2.0
+		var off := RoadCursor.side * hw * 0.92
+		if along < 14.0:
+			off = lerpf(RoadCursor.side * hw * 0.92, RoadCursor.side * 0.25, along / 14.0)
+		elif along < 44.0:
+			off = RoadCursor.side * 0.25
+		else:
+			off = lerpf(RoadCursor.side * 0.25, RoadCursor.side * hw * 0.92, (along - 44.0) / 6.0)
+		places.append(walk.lane_point(off) + Vector3(0.0, 0.29, 0.0))
+		walk.advance(2.0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _cone_mesh
+	mm.instance_count = places.size()
+	for i in places.size():
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, places[i] - origin))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	node.add_child(mmi)
+	var board := MeshInstance3D.new()
+	board.mesh = _board_mesh
+	board.transform = Transform3D(Basis.looking_at(board_dir, Vector3.UP), board_at + Vector3(0.0, 0.85, 0.0) - origin)
+	node.add_child(board)
+	site["node"] = node
+	var truck_at := probe.lane_point(lane)
+	var truck := TrafficCar.new()
+	truck.setup(self, "truck" if absi(hash(key)) % 3 > 0 else "pickup", Color(0.9, 0.62, 0.06), bool(Settings.v("traffic/collisions")))
+	truck.temporary = false
+	truck.hazard = true
+	add_child(truck)
+	cars.append(truck)
+	truck.park(truck_at + Vector3(world.origin_x, 0.0, world.origin_z), Basis.looking_at(probe.tangent(), Vector3.UP), Vector3(world.origin_x, 0.0, world.origin_z))
+	site["truck"] = truck
 
 
 func _lane_clear(car: TrafficCar, offset: float, reach: float) -> bool:
@@ -314,17 +532,18 @@ func _lane_clear(car: TrafficCar, offset: float, reach: float) -> bool:
 		if not scan.advance(8.0):
 			return false
 		if scan.key != car.cursor.key:
-			return false # never across a junction
+			return travelled >= 70.0 # never across a junction; beyond one, nothing is coming yet
 		var p := scan.lane_point(offset)
 		var seg := Vector2(p.x - prev.x, p.z - prev.z)
 		var seg2 := maxf(seg.length_squared(), 0.01)
 		var seg_len := sqrt(seg2)
 		var t := scan.tangent()
 		for o in cars:
-			if o != car and o != car.lead and here.distance_squared_to(o.global_position) < 25600.0:
-				if _on_path(prev, seg, seg2, seg_len, t, o.global_position, t, 0.0, false) >= 0.0:
+			# The thing being passed counts too: if it sits across both lanes there is no way round.
+			if o != car and here.distance_squared_to(o.global_position) < 52900.0:
+				if _on_path(prev, seg, seg2, seg_len, t, o.global_position, o.heading, 0.0, o.half_w, o.length * 0.5, car.half_w + 0.2) >= 0.0:
 					return false
-		if _on_path(prev, seg, seg2, seg_len, t, player.global_position, t, 0.0, false) >= 0.0 and car.lead != player:
+		if _on_path(prev, seg, seg2, seg_len, t, player.global_position, -player.global_transform.basis.z, 0.0, _player_half_w, _player_length * 0.5, car.half_w + 0.2) >= 0.0:
 			return false
 		prev = p
 		travelled += 8.0
@@ -355,12 +574,15 @@ func _request(car: TrafficCar, cell: Vector2i, line: float) -> bool:
 			h.has_lock = false
 		holders.clear()
 	var sig := signal_state(cell, car.cursor.key)
-	if sig == SIG_RED and (car.lawful or _red_for(cell) > 1.2):
+	if sig == SIG_RED and (car.lawful or not _just_turned_red(cell, car.cursor.key)):
 		return false
 	if sig == SIG_AMBER and line > car.speed * car.speed / 6.0:
 		return false
 	if _player_claims(cell, car, line):
 		return false
+	if sig >= 0:
+		# On a green, everyone from this road goes, once the last road's stragglers are clear.
+		return holders.is_empty() or j["from"] == car.cursor.key
 	if not holders.is_empty():
 		# Others from the same road may follow the first across, but not for ever.
 		return j["from"] == car.cursor.key and clock - float(j["first"]) < 8.0
@@ -436,23 +658,67 @@ func signal_state(cell: Vector2i, approach: Vector3i) -> int:
 	var i := list.find(approach)
 	if i < 0:
 		return -1
-	var t := fposmod(clock + float(s["offset"]), list.size() * PHASE)
-	if int(t / PHASE) != i:
+	if i != int(s["phase"]) or int(s["stage"]) == 2:
 		return SIG_RED
-	var tp := t - int(t / PHASE) * PHASE
-	return SIG_GREEN if tp < GREEN else (SIG_AMBER if tp < GREEN + AMBER else SIG_RED)
+	return SIG_GREEN if int(s["stage"]) == 0 else SIG_AMBER
 
 
-## Seconds since the lights at a junction last changed to all red.
-func _red_for(cell: Vector2i) -> float:
+## True for the moment after an approach has lost its green, when the impatient still go.
+func _just_turned_red(cell: Vector2i, approach: Vector3i) -> bool:
 	var s: Dictionary = signals[cell]
-	var tp := fposmod(clock + float(s["offset"]), PHASE)
-	return tp - GREEN - AMBER if tp > GREEN + AMBER else tp + PHASE - GREEN - AMBER
+	return int(s["stage"]) == 2 and float(s["t"]) < 1.0 and (s["approaches"] as Array).find(approach) == int(s["phase"])
+
+
+## Each set of lights gives one road at a time a green, for as long as cars
+## keep coming (within limits), then moves on to the next road with anyone waiting.
+func _run_signals(dt: float) -> void:
+	var demand := {}
+	for c in cars:
+		if c.is_moving_traffic():
+			var cell := c.cursor.junction_ahead()
+			if signals.has(cell) and c.cursor.to_junction() < 80.0:
+				var k := [cell, c.cursor.key]
+				demand[k] = int(demand.get(k, 0)) + 1
+	if _player_cursor.valid() and signals.has(_player_cursor.junction_ahead()) and _player_cursor.to_junction() < 110.0:
+		var k := [_player_cursor.junction_ahead(), _player_cursor.key]
+		demand[k] = int(demand.get(k, 0)) + 1
+	for cell: Vector2i in signals:
+		var s: Dictionary = signals[cell]
+		var list: Array = s["approaches"]
+		var phase := int(s["phase"])
+		s["t"] = float(s["t"]) + dt
+		var t := float(s["t"])
+		match int(s["stage"]):
+			0:
+				var own := int(demand.get([cell, list[phase]], 0))
+				var others := false
+				for i in list.size():
+					if i != phase and demand.has([cell, list[i]]):
+						others = true
+				if others and (t >= MAX_GREEN or (t >= MIN_GREEN and own == 0)):
+					s["stage"] = 1
+					s["t"] = 0.0
+			1:
+				if t >= AMBER:
+					s["stage"] = 2
+					s["t"] = 0.0
+			_:
+				if t >= ALL_RED:
+					var next := (phase + 1) % list.size()
+					for step in list.size():
+						var i := (phase + 1 + step) % list.size()
+						if demand.has([cell, list[i]]):
+							next = i
+							break
+					s["phase"] = next
+					s["stage"] = 0
+					s["t"] = 0.0
 
 
 func _update_signals() -> void:
 	var px := player.global_position.x + world.origin_x
 	var pz := player.global_position.z + world.origin_z
+	_run_signals(0.2)
 	for cell: Vector2i in world.roads.nodes:
 		var info: Dictionary = world.roads.nodes[cell]
 		if not info.get("exists", false) or int(info["type"]) < 2 or int(info["type"]) > 3:
@@ -503,8 +769,8 @@ func _build_signals(cell: Vector2i, info: Dictionary, arms: Array) -> void:
 		probe.key = key
 		probe.forward = not bool(arm[1]) # travelling towards this junction
 		var n := int(world.roads.roads[key]["n"])
-		var back := (radius + 4.5) / RoadCursor.STEP
-		probe.idx = back if arm[1] else float(n - 1) - back
+		probe.idx = 0.0 if arm[1] else float(n - 1)
+		probe.set_along((radius + 4.5) if arm[1] else probe.length() - (radius + 4.5))
 		var hw := probe.half_width()
 		var base := probe.lane_point(RoadCursor.side * (hw + 1.4))
 		var facing := -probe.tangent() # towards the drivers coming in
@@ -559,45 +825,68 @@ func _build_signals(cell: Vector2i, info: Dictionary, arms: Array) -> void:
 		approaches.append(key)
 		lamps.append(set_of)
 		shown.append(-1)
-	signals[cell] = {"node": node, "approaches": approaches, "lamps": lamps, "shown": shown, "offset": float(absi(hash(cell)) % 1000) * 0.1, "x": float(info["x"]), "z": float(info["z"])}
+	signals[cell] = {"node": node, "approaches": approaches, "lamps": lamps, "shown": shown, "phase": absi(hash(cell)) % approaches.size(), "stage": 0, "t": 0.0, "x": float(info["x"]), "z": float(info["z"])}
 
 
 # --- The player ---
 
 ## For autodrive: [distance, speed] of whatever is in the player's way, or [].
+## Also steers autodrive round anything standing in its lane when the other lane is clear.
 func obstacle_for(v: Vehicle) -> Array:
 	if driver == null or driver.autodrive == null:
 		return []
-	var c: RoadCursor = driver.autodrive.cursor
+	var auto: Autodrive = driver.autodrive
+	var c: RoadCursor = auto.cursor
 	if not c.valid():
 		return []
-	var reach := clampf(absf(v.speed) * 3.5 + 20.0, 30.0, 150.0)
-	var here := v.global_position
-	var scan := c.copy()
-	var lane := c.lane_offset()
-	var prev := scan.lane_point(lane)
-	var travelled := 0.0
-	var best := INF
-	var best_speed := 0.0
-	while travelled < reach and is_inf(best):
-		if not scan.advance(6.0):
-			break
-		var p := scan.lane_point(scan.lane_offset())
-		var t := scan.tangent()
-		var seg := Vector2(p.x - prev.x, p.z - prev.z)
-		var seg2 := maxf(seg.length_squared(), 0.01)
-		var seg_len := sqrt(seg2)
+	var fwd := -v.global_transform.basis.z
+	if _player_pass != null:
+		var gone := not is_instance_valid(_player_pass)
+		if not gone:
+			var rel: Vector3 = (_player_pass as Node3D).global_position - v.global_position
+			gone = rel.dot(fwd) < -(_player_length * 0.5 + 8.0) or rel.length() > 70.0
+		_player_pass_time = _player_pass_time + 0.1 if absf(v.speed) < 0.5 else 0.0
+		if gone or _player_pass_time > 12.0:
+			_player_pass = null
+			_player_pass_time = 0.0
+			auto.pass_shift = 0.0
+	var shift := auto.pass_shift
+	var found := _scan_for_player(v, c, shift)
+	var best: float = found[0]
+	var best_speed: float = found[1]
+	var blocker: Object = found[2]
+	# Out of its lane with something alongside: keep out and let it by before moving back in.
+	var along_dir := c.tangent()
+	var right := Vector3(-along_dir.z, 0.0, along_dir.x)
+	var lateral := (v.global_position - c.point()).dot(right)
+	var move := c.lane_offset() + shift - lateral
+	auto.hold_lateral = false
+	if absf(move) > 1.0:
 		for o in cars:
-			if here.distance_squared_to(o.global_position) > (reach + 20.0) * (reach + 20.0):
+			var rel := o.global_position - v.global_position
+			if rel.length_squared() > 400.0:
 				continue
-			var g := _on_path(prev, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, false)
-			if g >= 0.0:
-				g = travelled + g * 6.0 - (o.length + _player_length) * 0.5
-				if g < best:
-					best = g
-					best_speed = maxf(0.0, o.heading.dot(t) * o.speed)
-		prev = p
-		travelled += 6.0
+			var beside := rel.dot(right)
+			if absf(rel.dot(along_dir)) < (o.length + _player_length) * 0.5 + 2.0 + maxf(o.speed * o.heading.dot(along_dir) - v.speed, 0.0) * 1.5 and beside * move > 0.0 and absf(beside) < absf(move) + o.half_w + 1.0:
+				auto.hold_lateral = true
+				if best > 3.0:
+					best = 3.0
+					best_speed = maxf(0.0, o.speed * o.heading.dot(along_dir))
+					blocker = null
+	if _player_pass == null and blocker != null and best < 20.0 and absf(v.speed) < 1.0 and _is_blocker(blocker) and c.to_junction() > 70.0:
+		_player_wait += 0.1
+		if _player_wait > 2.0:
+			var across := -2.0 * c.lane_offset() * 0.97
+			var other := _scan_for_player(v, c, across)
+			if is_inf(float(other[0])) or float(other[0]) > 190.0:
+				_player_pass = blocker
+				auto.pass_shift = across
+				_player_wait = 0.0
+				return []
+	else:
+		_player_wait = 0.0
+	if blocker != null and blocker != _player_pass and _is_blocker(blocker):
+		best -= 4.0 # hold well back from something standing in the road: room to see past it and pull out
 	# A red light counts as something standing at the stop line.
 	var cell := c.junction_ahead()
 	var sig := signal_state(cell, c.key)
@@ -612,12 +901,47 @@ func obstacle_for(v: Vehicle) -> Array:
 	return [best, best_speed]
 
 
+## The nearest vehicle on the player's path, with the path moved sideways by shift: [distance, speed, vehicle].
+func _scan_for_player(v: Vehicle, c: RoadCursor, shift: float) -> Array:
+	var reach := clampf(absf(v.speed) * 3.5 + 20.0, 30.0, 150.0) if shift == 0.0 or _player_pass != null else 200.0
+	var here := v.global_position
+	var scan := c.copy()
+	var prev := scan.lane_point(c.lane_offset() + shift)
+	var travelled := 0.0
+	var best := INF
+	var best_speed := 0.0
+	var blocker: Object = null
+	while travelled < reach and is_inf(best):
+		if not scan.advance(6.0):
+			break
+		var p := scan.lane_point(scan.lane_offset() + shift)
+		var t := scan.tangent()
+		var seg := Vector2(p.x - prev.x, p.z - prev.z)
+		var seg2 := maxf(seg.length_squared(), 0.01)
+		var seg_len := sqrt(seg2)
+		for o in cars:
+			if here.distance_squared_to(o.global_position) > (reach + 20.0) * (reach + 20.0):
+				continue
+			var g := _on_path(prev, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, _player_half_w + 0.3)
+			if g >= 0.0:
+				g = travelled + g * seg_len - (o.length + _player_length) * 0.5
+				if g < best:
+					best = g
+					best_speed = maxf(0.0, o.heading.dot(t) * o.speed)
+					blocker = o
+		prev = p
+		travelled += 6.0
+	return [best, best_speed, blocker]
+
+
 func _on_player_touch(body: Node) -> void:
 	var car := body as TrafficCar
 	if car == null or car.state == TrafficCar.State.WRECKED:
 		return
 	var rel := (player.linear_velocity - car.heading * car.speed).length()
 	if rel > 2.2:
+		if chatty:
+			print("  touched at t=%.0f: %s at %.0f km/h, player at %.0f km/h" % [clock, car.spec_id, car.speed * 3.6, player.speed * 3.6])
 		car.wreck()
 		stats["wrecks"] += 1
 
@@ -659,9 +983,10 @@ func _target_count() -> int:
 	n *= 1.0 - 0.4 * float(world.snow_cover)
 	if bool(Settings.v("traffic/adapt_to_place")) and _player_cursor.valid():
 		var cls := _player_cursor.road_class()
-		n *= 0.45 if cls == 2 else (1.15 if cls == 0 else 0.85)
 		if _player_cursor.built_up() > 0.0:
-			n *= 1.4
+			n *= 1.3
+		else:
+			n *= 0.45 if cls == 2 else (1.15 if cls == 0 else 0.85)
 	return mini(int(round(n)), MAX_CARS)
 
 
@@ -677,8 +1002,10 @@ func _manage() -> void:
 		if c.state == TrafficCar.State.WRECKED:
 			if d > 330.0 or (c.wreck_time > 150.0 and d > 140.0):
 				remove(c)
-			elif c.rest_time > 10.0 and d > 14.0 and c.try_recover():
+			elif c.rest_time > 10.0 and (d > 14.0 or (d > c.length * 0.56 + _player_length * 0.56 + 0.4 and absf(player.speed) < 2.0)) and c.try_recover():
 				pass
+			elif c.rest_time > 45.0 and c.wreck_time > 60.0 and (d > 60.0 or absf(player.speed) < 0.5):
+				remove(c) # on its roof or off in a field: cleared away
 		elif d > far or (c.cursor != null and not c.cursor.valid()):
 			remove(c)
 			stats["removed_far"] += 1
@@ -695,6 +1022,7 @@ func _manage() -> void:
 		if _spawn_one(ppos, heading):
 			have += 1
 	_update_lamps(ppos)
+	_update_roadworks(ppos)
 
 
 func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
@@ -734,7 +1062,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 		c.key = key
 		c.forward = _rng.randf() < 0.5
 		c.idx = _rng.randf_range(10.0, n - 11.0)
-	if not c.valid() or c.to_junction() < 50.0 or (c.count() - 1) * RoadCursor.STEP - c.to_junction() < 30.0:
+	if not c.valid() or c.to_junction() < 50.0 or c.length() - c.to_junction() < 30.0:
 		return false
 	var lane := c.lane_offset()
 	var p := c.lane_point(lane)
@@ -745,7 +1073,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	if not behind and d < near_limit * 1.3 and (p - ppos).normalized().dot(heading) < -0.2 and d < 200.0:
 		return false
 	for o in cars:
-		if o.global_position.distance_squared_to(p) < 900.0:
+		if o.global_position.distance_squared_to(p) < (900.0 if o.is_moving_traffic() else 36.0):
 			return false
 	var trucks := float(Settings.v("traffic/trucks"))
 	var variety := float(Settings.v("traffic/variety"))
@@ -774,6 +1102,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	car.headway = lerpf(1.7, 0.7, car.bold)
 	car.push = lerpf(1.3, 2.9, car.bold) * (0.55 if id == "truck" else 1.0)
 	car.ease = lerpf(2.2, 4.0, car.bold)
+	lane = car._lane()
 	car.lane = lane
 	car.lane_home = lane
 	car.lane_target = lane

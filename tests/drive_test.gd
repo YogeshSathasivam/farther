@@ -19,6 +19,8 @@ func check(ok: bool, what: String) -> void:
 func _run() -> void:
 	await get_tree().process_frame
 	var minutes := Args.number("minutes", 5.0)
+	# This test is about the car and the road; traffic has its own test.
+	Traffic.apply_preset(Args.text("traffic", "empty"))
 	var session := DriveSession.new()
 	get_tree().root.add_child(session)
 	session.start({"scene": "world", "vehicle": Args.text("vehicle", "coupe"), "seed": int(Args.number("seed", 20261224)), "start": int(Args.number("start", -1))})
@@ -83,7 +85,9 @@ func _run() -> void:
 			print("    %2d min: %.1f km, %.0f km/h, %s, origin shifts %d, cells %d" % [i / 7200, total / 1000.0, v.speed_kmh(), world.describe(v.global_position), world.shifts, world.gen.get_cached_cell_count()])
 	var real := (Time.get_ticks_msec() - t0) / 1000.0
 	print("Drove %.1f km in %.0f simulated minutes (%.0f s real). Average %.0f km/h, top %.0f km/h." % [total / 1000.0, minutes, real, total / 1000.0 / (minutes / 60.0), top])
-	check(total / 1000.0 > minutes * 0.6, "covers ground (more than %.1f km)" % (minutes * 0.6))
+	# Deep snow on a gravel track is 30 km/h country, and that is right.
+	var pace := 0.4 if Args.has("snow") else 0.6
+	check(total / 1000.0 > minutes * pace, "covers ground (more than %.1f km)" % (minutes * pace))
 	check(world.falls == 0, "never fell through the world (%d)" % world.falls)
 	check(flips == 0, "never rolled over (%d)" % flips)
 	print("Road state at the end: wetness %.2f, snow %.2f" % [world.wetness, world.snow_cover])

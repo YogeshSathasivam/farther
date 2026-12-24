@@ -8,6 +8,9 @@ var cursor := RoadCursor.new()
 var style := 0.85 # how much of the comfortable limit to use
 var obstacle_ahead: Callable # optional: (vehicle) -> [distance, speed] of what is in front
 var target_speed := 0.0
+var pass_shift := 0.0 # sideways move asked for by the traffic, to go round something standing in the lane
+var _shift := 0.0
+var hold_lateral := false # traffic alongside: stay where it is across the road for now
 var lost_time := 0.0
 var _reseat := 0.0
 var _blocked := 0.0
@@ -42,9 +45,10 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	var a_dec := 3.2 * grip
 
 	# Steering: aim for a point ahead in the right-hand lane.
-	var lane := cursor.half_width() * 0.5 * RoadCursor.side
-	if cursor.road_class() == 2:
-		lane = cursor.half_width() * 0.32 * RoadCursor.side
+	_shift = move_toward(_shift, pass_shift, dt * 1.6)
+	var lane := cursor.lane_offset() + _shift
+	if hold_lateral:
+		lane = clampf(lateral, -cursor.half_width() - 4.0, cursor.half_width() + 4.0)
 	var ahead := cursor.copy()
 	var reach := clampf(speed * 0.85, 7.0, 55.0)
 	ahead.advance(reach)
@@ -85,6 +89,8 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 			var gap: float = float(o[0]) - 6.0 - speed * 0.9
 			var their: float = o[1]
 			allowed = minf(allowed, maxf(0.0, their + gap * 0.5))
+	if pass_shift != 0.0 or absf(_shift) > 0.1:
+		allowed = minf(allowed, 4.0 if absf(_shift - pass_shift) > 0.8 else 9.0) # carefully round whatever it is
 	target_speed = allowed
 	var err := allowed - speed
 	var throttle := 0.0

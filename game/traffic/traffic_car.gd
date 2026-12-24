@@ -25,6 +25,7 @@ var ease := 2.6 # braking the driver finds comfortable
 var bold := 0.3
 var lawful := true
 var length := 4.4
+var half_w := 0.95
 var allowed := 10.0
 var lead: Object
 var lead_gap := INF
@@ -53,6 +54,7 @@ var _blend := 1.0
 var _from := Transform3D()
 var _key := Vector3i(1 << 30, 0, 0)
 var _steer := 0.0
+var blocked_by: Object # the player or a wreck it would otherwise drive into
 
 
 func setup(owner_traffic: Node, id: String, colour: Color, solid: bool) -> void:
@@ -60,6 +62,7 @@ func setup(owner_traffic: Node, id: String, colour: Color, solid: bool) -> void:
 	spec_id = id
 	spec = VehicleSpecs.SPECS[id]
 	length = spec["length"]
+	half_w = float(spec["width"]) * 0.5
 	visual = VehicleModel.light(id, colour)
 	add_child(visual["root"])
 	var col := CollisionShape3D.new()
@@ -107,7 +110,7 @@ func tick(dt: float, near: bool) -> void:
 func _drive(dt: float, near: bool) -> void:
 	if cursor.key != _key:
 		_key = cursor.key
-		lane_home = cursor.lane_offset()
+		lane_home = _lane()
 		if not passing:
 			lane_target = lane_home + (RoadCursor.side * 1.1 if aside > 0.0 else 0.0)
 	if not is_inf(lead_gap):
@@ -137,6 +140,28 @@ func _drive(dt: float, near: bool) -> void:
 		if aside <= 0.0 and not passing:
 			lane_target = lane_home
 	var dist := speed * dt
+	if near and collision_layer != 0 and (dist > 0.0 or lane != lane_target):
+		# Never drive on into something the physics moves: either it becomes a real crash, or we wait.
+		# At speed only a certain hit counts; at a crawl it keeps a hand's width away.
+		var fast := speed > 3.0
+		var hit: Object = traffic.about_to_hit(self, dist + (0.02 if fast else 0.2), -0.04 if fast else 0.12)
+		if hit != null:
+			if fast:
+				if traffic.chatty:
+					var hb: Node3D = hit
+					var rel := global_transform.affine_inverse() * hb.global_position
+					print("  crash at t=%.0f: %s at %.0f km/h, lane %.1f>%.1f, into %s %.1f m ahead and %.1f m to the right, turned %.2f, its speed %.0f km/h, lead %s gap %.1f, passing %s, in junction %s" % [traffic.clock, spec_id, speed * 3.6, lane, lane_target, "the player" if hit == traffic.player else "a wreck", -rel.z, rel.x, heading.dot(-hb.global_transform.basis.z), (hb as RigidBody3D).linear_velocity.length() * 3.6, "player" if lead == traffic.player else ("car" if lead != null else "none"), lead_gap, passing, not conn.is_empty()])
+				wreck()
+				traffic.stats["wrecks"] += 1
+			else:
+				speed = 0.0
+				accel = 0.0
+				stopped_for += dt
+				blocked_by = hit
+			return
+		blocked_by = null
+	else:
+		blocked_by = null
 	if dist > 0.0 and not cursor.advance(dist):
 		traffic.remove(self)
 		return
@@ -161,7 +186,7 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		fwd = (p1 - p0) * w + (p2 - p1) * u
 		if u >= 1.0:
 			conn = {}
-			lane_home = cursor.lane_offset()
+			lane_home = _lane()
 			lane = lane_home
 			lane_target = lane_home
 			passing = false
@@ -191,6 +216,14 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		for i in 4:
 			wheels[i].rotation = Vector3(-_spin, _steer if i < 2 else 0.0, 0.0)
 		_show_brake(accel < -0.9 or speed < 0.2)
+
+
+## Where this vehicle keeps to on its road. On a narrow track, wide vehicles run a wheel on the verge.
+func _lane() -> float:
+	var off := cursor.lane_offset()
+	if cursor.road_class() == 2:
+		off = RoadCursor.side * maxf(absf(off), float(spec["width"]) * 0.5 + 0.22)
+	return off
 
 
 func _begin_turn(jd: float) -> void:
@@ -250,6 +283,8 @@ func wreck() -> void:
 	var vel := heading * speed
 	traffic.release(self)
 	state = State.WRECKED
+	if not traffic.wrecks.has(self):
+		traffic.wrecks.append(self)
 	wreck_time = 0.0
 	rest_time = 0.0
 	hazard = true
@@ -267,9 +302,11 @@ func try_recover() -> bool:
 		return false
 	if not cursor.seat(global_position, -global_transform.basis.z, 9.0):
 		return false
+	if not traffic.spot_free(self, cursor.lane_point(_lane()), length * 0.5 + 2.0):
+		return false
 	cursor.choices = {}
 	_key = Vector3i(1 << 30, 0, 0)
-	lane_home = cursor.lane_offset()
+	lane_home = _lane()
 	lane = lane_home
 	lane_target = lane_home
 	conn = {}
@@ -277,6 +314,7 @@ func try_recover() -> bool:
 	_from = global_transform
 	_blend = 0.0
 	freeze = true
+	traffic.wrecks.erase(self)
 	state = State.RECOVERING
 	hazard = false
 	speed = 0.0
