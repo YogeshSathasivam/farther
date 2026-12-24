@@ -41,7 +41,7 @@ func begin(m: Node) -> void:
 		_probe = FrameProbe.new()
 		add_child(_probe)
 	if drive == "auto":
-		main.session.driver.autodrive_on = true
+		_drive_itself()
 		drive = ""
 		set_meta("auto", true)
 	if Args.has("goto") and main.session.world is World:
@@ -57,6 +57,14 @@ func begin(m: Node) -> void:
 	if shots.is_empty() and quit_at < 0.0 and drive == "" and not has_meta("auto"):
 		set_physics_process(false)
 		set_process(false)
+
+
+## Autodrive from the first moment, also when the drive is begun through the menus (--menu=begin).
+func _drive_itself() -> void:
+	while main.session == null or main.loading != null or main.session.vehicle == null:
+		await get_tree().process_frame
+	main.session.driver.autodrive_on = true
+	main.session.driver.apply_settings()
 
 
 func _physics_process(dt: float) -> void:
