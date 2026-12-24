@@ -4,6 +4,7 @@
 #include "ui/map_mesher.h"
 #include "vehicle/vehicle_sim.h"
 #include "wheel/wheel_device.h"
+#include "world/building_kit.h"
 #include "world/world_gen.h"
 
 #include <gdextension_interface.h>
@@ -17,6 +18,7 @@ static void initialize_farther(ModuleInitializationLevel p_level) {
 		return;
 	}
 	GDREGISTER_CLASS(WorldGen);
+	GDREGISTER_CLASS(BuildingKit);
 	GDREGISTER_CLASS(VehicleSim);
 	GDREGISTER_CLASS(WheelDevice);
 	GDREGISTER_CLASS(SynthPlayback);

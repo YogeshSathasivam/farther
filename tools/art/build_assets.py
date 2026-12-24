@@ -3,7 +3,7 @@
 the game loads, and writes Godot import settings beside them.
 
     python3 tools/art/fetch_assets.py
-    python3 tools/art/build_assets.py [terrain] [road] [foliage] [buildings]
+    python3 tools/art/build_assets.py [terrain] [road] [foliage] [buildings] [signs]
 """
 import os
 import sys
@@ -147,7 +147,7 @@ def build_road(size=2048):
 
 
 def main():
-    want = sys.argv[1:] or ["terrain", "road", "foliage", "buildings"]
+    want = sys.argv[1:] or ["terrain", "road", "foliage", "buildings", "signs"]
     if "terrain" in want:
         print("terrain")
         build_terrain()
@@ -162,6 +162,10 @@ def main():
         import build_buildings
         print("buildings")
         build_buildings.build(ROOT, SRC, save, write_import, IMPORT_2D)
+    if "signs" in want:
+        import build_signs
+        print("signs")
+        build_signs.build(ROOT, write_import, IMPORT_ARRAY, IMPORT_2D)
     return 0
 
 

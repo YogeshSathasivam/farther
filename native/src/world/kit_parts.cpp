@@ -1,0 +1,923 @@
+#include "kit_parts.h"
+
+#include <algorithm>
+
+namespace kit {
+
+//             name             w     h     sill  depth  cols rows bar    frame  room       lit   curt  blind  spand tint  kind  -
+const Window WINDOWS[W_COUNT] = {
+	{ "sash", 1.05f, 1.75f, 0.75f, 0.13f, 2, 4, 0.022f, 0.06f, ROOM_HOME, 0.62f, 0.5f, 0.25f, 0, 0.0f, 1, 0 },
+	{ "sash_small", 0.95f, 1.35f, 0.85f, 0.12f, 2, 2, 0.022f, 0.06f, ROOM_HOME, 0.6f, 0.55f, 0.2f, 0, 0.0f, 1, 0 },
+	{ "casement", 1.2f, 1.25f, 0.95f, 0.1f, 2, 1, 0.05f, 0.06f, ROOM_HOME, 0.6f, 0.5f, 0.25f, 0, 0.0f, 0, 0 },
+	{ "casement_wide", 1.85f, 1.3f, 0.9f, 0.1f, 3, 1, 0.05f, 0.06f, ROOM_HOME, 0.65f, 0.5f, 0.25f, 0, 0.0f, 0, 0 },
+	{ "french", 1.1f, 2.15f, 0.12f, 0.2f, 2, 3, 0.03f, 0.055f, ROOM_HOME, 0.6f, 0.6f, 0.1f, 0, 0.0f, 0, 0 },
+	{ "modern", 1.6f, 1.75f, 0.55f, 0.18f, 2, 1, 0.045f, 0.05f, ROOM_HOME, 0.62f, 0.35f, 0.35f, 0, 0.1f, 2, 0 },
+	{ "ribbon", 0.0f, 1.65f, 0.95f, 0.16f, 2, 1, 0.045f, 0.05f, ROOM_OFFICE, 0.6f, 0.0f, 0.4f, 0, 0.25f, 2, 0 },
+	{ "punched", 1.45f, 1.9f, 0.75f, 0.24f, 1, 1, 0.04f, 0.05f, ROOM_OFFICE, 0.6f, 0.0f, 0.4f, 0, 0.2f, 2, 0 },
+	{ "curtain", 0.0f, 0.0f, 0.0f, 0.06f, 1, 1, 0.04f, 0.025f, ROOM_OFFICE, 0.6f, 0.0f, 0.3f, 0.8f, 0.45f, 2, 0 },
+	{ "curtain_dark", 0.0f, 0.0f, 0.0f, 0.06f, 1, 1, 0.04f, 0.025f, ROOM_OFFICE, 0.55f, 0.0f, 0.3f, 0.55f, 0.75f, 2, 0 },
+	{ "small", 0.9f, 1.05f, 0.95f, 0.18f, 2, 2, 0.035f, 0.06f, ROOM_HOME, 0.6f, 0.5f, 0.1f, 0, 0.0f, 0, 0 },
+	{ "bath", 0.6f, 0.7f, 1.35f, 0.1f, 1, 1, 0.03f, 0.05f, ROOM_HOME, 0.3f, 0.0f, 0.7f, 0, 0.0f, 0, 0 },
+	{ "dormer", 0.0f, 0.0f, 0.0f, 0.08f, 2, 2, 0.035f, 0.06f, ROOM_HOME, 0.5f, 0.5f, 0.2f, 0, 0.0f, 0, 0 },
+	{ "factory", 0.0f, 0.0f, 0.0f, 0.12f, 5, 5, 0.03f, 0.05f, ROOM_WORKS, 0.7f, 0.0f, 0.0f, 0, 0.15f, 2, 0 },
+	{ "school", 2.1f, 1.7f, 0.85f, 0.14f, 3, 2, 0.05f, 0.06f, ROOM_SCHOOL, 0.25f, 0.0f, 0.3f, 0, 0.1f, 0, 0 },
+	{ "patio", 2.4f, 2.15f, 0.05f, 0.12f, 2, 1, 0.06f, 0.06f, ROOM_HOME, 0.7f, 0.4f, 0.2f, 0, 0.05f, 2, 0 },
+	{ "balcony", 1.7f, 2.15f, 0.08f, 0.16f, 2, 1, 0.06f, 0.06f, ROOM_HOME, 0.62f, 0.5f, 0.2f, 0, 0.05f, 2, 0 },
+	{ "hotel", 1.6f, 1.8f, 0.6f, 0.18f, 1, 1, 0.04f, 0.05f, ROOM_HOTEL, 0.5f, 0.7f, 0.1f, 0, 0.15f, 2, 0 },
+	{ "strip", 0.0f, 0.0f, 0.0f, 0.08f, 1, 1, 0.05f, 0.05f, ROOM_WORKS, 0.7f, 0.0f, 0.0f, 0, 0.2f, 2, 0 },
+	{ "ward", 1.9f, 1.6f, 0.85f, 0.14f, 2, 1, 0.045f, 0.05f, ROOM_WARD, 0.8f, 0.2f, 0.4f, 0, 0.15f, 2, 0 },
+	{ "bay", 0.0f, 0.0f, 0.0f, 0.06f, 2, 2, 0.03f, 0.06f, ROOM_HOME, 0.68f, 0.5f, 0.2f, 0, 0.0f, 1, 0 },
+	{ "tall", 0.0f, 0.0f, 0.0f, 0.1f, 2, 4, 0.04f, 0.05f, ROOM_STAIR, 0.9f, 0.0f, 0.0f, 0, 0.1f, 2, 0 },
+};
+
+float yaw_of(const Vector3 &n) {
+	return std::atan2(n.x, n.z);
+}
+
+void Site::solid_box(const Frame &w, float u0, float v0, float n0, float u1, float v1, float n1) {
+	Vector3 c = w.at((u0 + u1) * 0.5f, (v0 + v1) * 0.5f, (n0 + n1) * 0.5f);
+	out.boxes.insert(out.boxes.end(), { c.x, c.y, c.z, yaw_of(w.n), std::fabs(u1 - u0), std::fabs(v1 - v0), std::fabs(n1 - n0) });
+}
+
+void Site::prop(int kind, const Vector3 &at, float yaw) {
+	out.props.insert(out.props.end(), { (float)kind, at.x, at.y, at.z, yaw, rng.f() });
+}
+
+void Site::light(const Vector3 &at, Color c, float reach) {
+	out.lights.insert(out.lights.end(), { at.x, at.y, at.z, c.r, c.g, c.b, reach });
+}
+
+void Site::door(const Frame &w, float u) {
+	Vector3 p = w.at(u, 0.0f, 0.6f);
+	out.doors.insert(out.doors.end(), { p.x, p.y, p.z, yaw_of(w.n) });
+}
+
+void Site::tree(const Vector3 &at, float size, int kind) {
+	out.trees.insert(out.trees.end(), { at.x, at.y, at.z, size, (float)kind });
+}
+
+void Site::ground(const Frame &w, float u0, float n0, float u1, float n1, float v, const Paint &pt) {
+	m.deck(w, u0, n0, u1, n1, v, pt);
+	Vector3 a = w.at(u0, v, n1), b = w.at(u1, v, n1), c = w.at(u1, v, n0), e = w.at(u0, v, n0);
+	out.faces.insert(out.faces.end(), { a, c, b, a, e, c });
+}
+
+uint8_t window_code(const Facade &f) {
+	return (uint8_t)((f.win & 63) | (f.frame << 6));
+}
+
+Frame side_of(const Frame &w, float u0, float n0, float u1, float n1, int which) {
+	switch (which & 3) {
+		case 0: return { w.at(u0, 0, n1), w.r, w.up, w.n };
+		case 1: return { w.at(u1, 0, n1), -w.n, w.up, w.r };
+		case 2: return { w.at(u1, 0, n0), -w.r, w.up, -w.n };
+	}
+	return { w.at(u0, 0, n0), w.n, w.up, -w.r };
+}
+
+void band(Site &s, const Frame &w, float u0, float v0, float u1, float v1, const std::vector<Opening> &holes, const Paint &pt, float ao_low, float ao_high) {
+	const float lap = 0.002f; // neighbours overlap by a hair, so that no light shows between them
+	auto shade = [&](float v) { return ao_low + (ao_high - ao_low) * std::fmin(std::fmax((v - v0) / std::fmax(v1 - v0, 0.01f), 0.0f), 1.0f); };
+	float at = u0;
+	for (const Opening &o : holes) {
+		if (o.u0 > at) {
+			s.m.panel(w, at, v0, o.u0, v1, pt, 0.0f, ao_low, ao_high);
+		}
+		if (o.v0 > v0) {
+			s.m.panel(w, o.u0 - lap, v0, o.u1 + lap, o.v0, pt, 0.0f, ao_low, shade(o.v0));
+		}
+		if (o.v1 < v1) {
+			s.m.panel(w, o.u0 - lap, o.v1, o.u1 + lap, v1, pt, 0.0f, shade(o.v1), ao_high);
+		}
+		at = std::fmax(at, o.u1);
+	}
+	if (at < u1) {
+		s.m.panel(w, at, v0, u1, v1, pt, 0.0f, ao_low, ao_high);
+	}
+}
+
+void reveal(Site &s, const Frame &w, const Opening &o, float depth, const Paint &pt, bool floor) {
+	Mesher &m = s.m;
+	float h = o.v1 - o.v0, b = o.u1 - o.u0;
+	Vector2 z(0, 0);
+	auto q = [&](Vector3 a, Vector3 c, Vector3 d, Vector3 e, float x, float y, float ao) {
+		m.quad(a, c, d, e, Vector2(o.u0, o.v0), Vector2(o.u0 + x, o.v0), Vector2(o.u0 + x, o.v0 + y), Vector2(o.u0, o.v0 + y), pt, ao, ao);
+	};
+	q(w.at(o.u0, o.v0, 0), w.at(o.u0, o.v0, -depth), w.at(o.u0, o.v1, -depth), w.at(o.u0, o.v1, 0), depth, h, 0.8f);
+	q(w.at(o.u1, o.v0, -depth), w.at(o.u1, o.v0, 0), w.at(o.u1, o.v1, 0), w.at(o.u1, o.v1, -depth), depth, h, 0.8f);
+	q(w.at(o.u0, o.v1, -depth), w.at(o.u1, o.v1, -depth), w.at(o.u1, o.v1, 0), w.at(o.u0, o.v1, 0), b, depth, 0.6f);
+	if (floor) {
+		q(w.at(o.u0, o.v0, 0), w.at(o.u1, o.v0, 0), w.at(o.u1, o.v0, -depth), w.at(o.u0, o.v0, -depth), b, depth, 0.95f);
+	}
+	(void)z;
+}
+
+static Paint pane(uint8_t code) {
+	Paint p(PLAIN);
+	p.mode = PANE;
+	p.a = code;
+	return p;
+}
+
+void one_window(Site &s, const Frame &w, const Opening &o, float depth, uint8_t kind, uint8_t frame, uint8_t extra) {
+	float b = o.u1 - o.u0, h = o.v1 - o.v0;
+	Vector2 size(b, h);
+	Vector2 from(b * extra, h * (1 + s.rng.i(9)));
+	s.m.quad(w.at(o.u0, o.v0, -depth), w.at(o.u1, o.v0, -depth), w.at(o.u1, o.v1, -depth), w.at(o.u0, o.v1, -depth), from, from + Vector2(b, 0), from + size, from + Vector2(0, h), pane((uint8_t)(kind | (frame << 6))), 1.0f, 1.0f, size);
+}
+
+void dress_window(Site &s, const Frame &w, const Opening &o, const Facade &f) {
+	Mesher &m = s.m;
+	const Paint &t = f.trim;
+	if (f.sill) {
+		m.box(w, o.u0 - 0.07f, o.v0 - 0.08f, -0.02f, o.u1 + 0.07f, o.v0, 0.07f, t, FRONT | LEFT | RIGHT | TOP | BOTTOM);
+	}
+	if (f.surround == 1) {
+		float b = 0.13f, j = 0.035f;
+		m.box(w, o.u0 - b, o.v0, 0, o.u0, o.v1, j, t, FRONT | LEFT);
+		m.box(w, o.u1, o.v0, 0, o.u1 + b, o.v1, j, t, FRONT | RIGHT);
+		m.box(w, o.u0 - b, o.v1, 0, o.u1 + b, o.v1 + b, j, t, FRONT | LEFT | RIGHT | TOP);
+	} else if (f.surround == 2 || f.surround == 3) {
+		m.box(w, o.u0 - 0.14f, o.v1, 0, o.u1 + 0.14f, o.v1 + 0.2f, 0.02f, t, FRONT | LEFT | RIGHT | TOP);
+		if (f.surround == 3) {
+			m.box(w, o.u0 - 0.2f, o.v1 + 0.2f, 0, o.u1 + 0.2f, o.v1 + 0.3f, 0.14f, t, FRONT | LEFT | RIGHT | TOP | BOTTOM);
+			m.box(w, o.u0 - 0.13f, o.v0, 0, o.u0, o.v1, 0.03f, t, FRONT | LEFT);
+			m.box(w, o.u1, o.v0, 0, o.u1 + 0.13f, o.v1, 0.03f, t, FRONT | RIGHT);
+		}
+	} else if (f.surround == 4) {
+		// Bricks on end over the window: the same bricks, turned.
+		float a = o.u0 - 0.1f, b = o.u1 + 0.1f, c = o.v1, d = o.v1 + 0.22f;
+		Paint p = f.wall.shaded(0.86f);
+		m.quad(w.at(a, c, 0.006f), w.at(b, c, 0.006f), w.at(b, d, 0.006f), w.at(a, d, 0.006f), Vector2(c, a), Vector2(c, b), Vector2(d, b), Vector2(d, a), p);
+	}
+	if (f.shutters == 1) {
+		float b = (o.u1 - o.u0) * 0.5f;
+		Paint p(SHUTTER, f.shutter);
+		m.box(w, o.u0 - b - 0.03f, o.v0 + 0.02f, 0.01f, o.u0 - 0.03f, o.v1 - 0.02f, 0.05f, p, FRONT | LEFT | RIGHT);
+		m.box(w, o.u1 + 0.03f, o.v0 + 0.02f, 0.01f, o.u1 + b + 0.03f, o.v1 - 0.02f, 0.05f, p, FRONT | LEFT | RIGHT);
+	}
+	if (f.flowers > 0.0f && s.rng.chance(f.flowers)) {
+		float a = o.u0 + 0.05f, b = o.u1 - 0.05f;
+		m.box(w, a, o.v0, 0.02f, b, o.v0 + 0.17f, 0.2f, Paint(PLAIN, hex(0x5a3a28)), FRONT | LEFT | RIGHT);
+		Paint fl(FLOWERS);
+		fl.layer = 0;
+		fl.a = FLOWERS;
+		static const uint32_t petals[] = { 0xc8283a, 0xd84a7a, 0xe6d8e0, 0xd86a28, 0x8a4ab0 };
+		fl.tint = hex(s.rng.pick(petals));
+		float off = s.rng.f() * 4.0f;
+		for (int k = 0; k < 2; k++) {
+			float out = 0.08f + 0.09f * k;
+			s.cut.quad(w.at(a, o.v0 + 0.1f, out), w.at(b, o.v0 + 0.1f, out), w.at(b, o.v0 + 0.42f, out + 0.06f * k), w.at(a, o.v0 + 0.42f, out + 0.06f * k), Vector2(off, 0), Vector2(off + b - a, 0), Vector2(off + b - a, 0.32f), Vector2(off, 0.32f), fl, 0.8f, 1.0f);
+		}
+	}
+	if (f.units > 0.0f && s.rng.chance(f.units)) {
+		float a = o.u0 + 0.1f;
+		m.box(w, a, o.v0 - 0.72f, 0.05f, a + 0.78f, o.v0 - 0.18f, 0.34f, Paint(PLAIN, hex(0xd8d8d2)), ALL);
+		m.panel(w, a + 0.08f, o.v0 - 0.66f, a + 0.54f, o.v0 - 0.24f, Paint(SHUTTER, hex(0x606468)), 0.345f);
+	}
+}
+
+void windows(Site &s, const Frame &w, float u0, float v0, int nx, int ny, float bay, float storey, const Facade &f, float ao_low) {
+	if (nx < 1 || ny < 1) {
+		return;
+	}
+	const Window &k = WINDOWS[f.win];
+	float u1 = u0 + bay * nx, v1 = v0 + storey * ny;
+	Paint grid = f.wall;
+	grid.mode = GRID;
+	grid.a = window_code(f);
+	Vector2 cell(bay, storey);
+	if (s.lod > 0 || k.h <= 0.0f) {
+		// The shader draws the windows.
+		s.m.quad(w.at(u0, v0), w.at(u1, v0), w.at(u1, v1), w.at(u0, v1), Vector2(0, 0), Vector2(u1 - u0, 0), Vector2(u1 - u0, v1 - v0), Vector2(0, v1 - v0), grid, ao_low, 1.0f, cell);
+		if (s.lod == 0 && k.h <= 0.0f) {
+			// Glass wall: upright and level bars stand out from it.
+			Paint bar(PLAIN, f.frame == F_DARK ? hex(0x23272b) : hex(0xb8bcc0), METAL);
+			for (int i = 0; i <= nx; i++) {
+				float u = u0 + bay * i;
+				s.m.box(w, u - 0.03f, v0, 0, u + 0.03f, v1, f.win == W_CURTAIN_DARK ? 0.16f : 0.07f, bar, FRONT | LEFT | RIGHT);
+			}
+			for (int j = 0; j <= ny; j++) {
+				float v = v0 + storey * j;
+				s.m.box(w, u0, v - 0.03f, 0, u1, v + 0.03f, 0.05f, bar, FRONT | TOP | BOTTOM);
+			}
+		}
+		return;
+	}
+	bool ribbon = k.w <= 0.0f;
+	float half = ribbon ? bay * 0.5f : std::fmin(k.w, bay - 0.3f) * 0.5f;
+	Paint glass = pane(window_code(f));
+	Paint side = f.surround == 1 || f.surround == 3 ? f.trim : f.wall;
+	for (int j = 0; j < ny; j++) {
+		float y = v0 + storey * j;
+		float a = y + k.sill, b = std::fmin(y + k.sill + k.h, y + storey - 0.12f);
+		float shade = j == 0 ? ao_low : 1.0f;
+		s.m.panel(w, u0, y, u1, a + 0.002f, f.wall, 0.0f, shade, 1.0f);
+		s.m.panel(w, u0, b - 0.002f, u1, y + storey, f.wall);
+		if (ribbon) {
+			Opening o{ u0, a, u1, b };
+			reveal(s, w, o, k.depth, side);
+			s.m.quad(w.at(u0, a, -k.depth), w.at(u1, a, -k.depth), w.at(u1, b, -k.depth), w.at(u0, b, -k.depth), Vector2(0, a - v0), Vector2(u1 - u0, a - v0), Vector2(u1 - u0, b - v0), Vector2(0, b - v0), glass, 1.0f, 1.0f, cell);
+			if (f.sill) {
+				s.m.box(w, u0, a - 0.06f, 0, u1, a, 0.05f, f.trim, FRONT | TOP | BOTTOM);
+			}
+			continue;
+		}
+		float at = u0;
+		for (int i = 0; i < nx; i++) {
+			float c = u0 + bay * (i + 0.5f);
+			Opening o{ c - half, a, c + half, b };
+			s.m.panel(w, at, a, o.u0, b, f.wall);
+			at = o.u1;
+			reveal(s, w, o, k.depth, side, !f.sill);
+			s.m.quad(w.at(o.u0, a, -k.depth), w.at(o.u1, a, -k.depth), w.at(o.u1, b, -k.depth), w.at(o.u0, b, -k.depth), Vector2(o.u0 - u0, a - v0), Vector2(o.u1 - u0, a - v0), Vector2(o.u1 - u0, b - v0), Vector2(o.u0 - u0, b - v0), glass, 1.0f, 1.0f, cell);
+			if (f.sill) {
+				s.m.quad(w.at(o.u0, a, 0), w.at(o.u1, a, 0), w.at(o.u1, a, -k.depth), w.at(o.u0, a, -k.depth), f.trim, 0.9f, 0.9f);
+			}
+			dress_window(s, w, o, f);
+		}
+		s.m.panel(w, at, a, u1, b, f.wall);
+	}
+}
+
+void wall(Site &s, const Frame &w, float len, float v0, int floors, float storey, float want_bay, const Facade &f, float below, bool blank) {
+	float v1 = v0 + floors * storey;
+	if (below > 0.0f) {
+		s.m.panel(w, 0, v0 - below, len, v0, f.wall, 0.0f, 0.6f, 0.75f);
+	}
+	int n = blank ? 0 : (int)std::floor(len / want_bay);
+	if (n < 1) {
+		s.m.panel(w, 0, v0, len, v1, f.wall, 0.0f, 0.75f, 1.0f);
+		return;
+	}
+	float margin = WINDOWS[f.win].w <= 0.0f ? 0.0f : std::fmin((len - n * want_bay) * 0.5f, 0.6f);
+	float bay = (len - margin * 2.0f) / n;
+	s.m.panel(w, 0, v0, margin, v1, f.wall, 0.0f, 0.75f, 1.0f);
+	s.m.panel(w, len - margin, v0, len, v1, f.wall, 0.0f, 0.75f, 1.0f);
+	windows(s, w, margin, v0, n, floors, bay, storey, f, 0.75f);
+}
+
+std::vector<Vector2> plan_of(float u0, float n0, float u1, float n1) {
+	return { Vector2(u0, n1), Vector2(u1, n1), Vector2(u1, n0), Vector2(u0, n0) };
+}
+
+void storey(Site &s, const Frame &w, float u0, float u1, float v0, float height, const Facade &f, const std::vector<Item> &items, float ao_low) {
+	std::vector<Opening> holes;
+	std::vector<const Item *> list;
+	for (const Item &it : items) {
+		list.push_back(&it);
+	}
+	std::sort(list.begin(), list.end(), [](const Item *a, const Item *b) { return a->at < b->at; });
+	std::vector<const Item *> kept;
+	for (const Item *it : list) {
+		int kind = it->win < 0 ? f.win : it->win;
+		const Window &k = WINDOWS[kind];
+		Opening o;
+		if (it->door >= 0) {
+			o = { it->at - it->w * 0.5f, v0, it->at + it->w * 0.5f, v0 + std::fmin(it->h + it->fan, height - 0.1f) };
+		} else {
+			o = { it->at - k.w * 0.5f, v0 + k.sill, it->at + k.w * 0.5f, v0 + std::fmin(k.sill + k.h, height - 0.12f) };
+		}
+		if (o.u0 < u0 + 0.08f || o.u1 > u1 - 0.08f || (!holes.empty() && o.u0 < holes.back().u1 + 0.12f)) {
+			continue;
+		}
+		holes.push_back(o);
+		kept.push_back(it);
+	}
+	bool cut = s.near();
+	band(s, w, u0, v0, u1, v0 + height, cut ? holes : std::vector<Opening>(), f.wall, ao_low, 1.0f);
+	for (size_t i = 0; i < holes.size(); i++) {
+		const Opening &o = holes[i];
+		const Item &it = *kept[i];
+		if (it.door >= 0) {
+			door(s, w, o, it.door, it.c, 0.16f, it.fan);
+			if (cut) {
+				s.door(w, it.at);
+			}
+			continue;
+		}
+		int kind = it.win < 0 ? f.win : it.win;
+		const Window &k = WINDOWS[kind];
+		float bay = k.w + 0.5f, tall = std::fmax(k.sill + k.h + 0.2f, 2.6f);
+		Facade g = f;
+		g.win = (uint8_t)kind;
+		float in = cut ? k.depth : -0.012f;
+		if (cut) {
+			reveal(s, w, o, in, f.surround == 1 || f.surround == 3 ? f.trim : f.wall, !f.sill);
+			if (f.sill && k.sill > 0.3f) {
+				s.m.quad(w.at(o.u0, o.v0, 0), w.at(o.u1, o.v0, 0), w.at(o.u1, o.v0, -in), w.at(o.u0, o.v0, -in), f.trim, 0.9f, 0.9f);
+			}
+			if (k.sill < 0.3f) {
+				g.sill = false;
+			}
+			dress_window(s, w, o, g);
+		}
+		Vector2 at(bay * (10 + (int)i) + (bay - k.w) * 0.5f, tall * (1 + (int)(v0 / 2.5f)) + k.sill), b(o.u1 - o.u0, 0), h(0, o.v1 - o.v0);
+		s.m.quad(w.at(o.u0, o.v0, -in), w.at(o.u1, o.v0, -in), w.at(o.u1, o.v1, -in), w.at(o.u0, o.v1, -in), at, at + b, at + b + h, at + h, pane(window_code(g)), 1.0f, 1.0f, Vector2(bay, tall));
+	}
+}
+
+void steps(Site &s, const Frame &w, float at, float width, float v0, const Paint &pt) {
+	int n = std::max(1, (int)std::round(v0 / 0.17f));
+	for (int k = 0; k < n; k++) {
+		float top = v0 * (n - k) / n;
+		float out = 0.35f + 0.3f * k + (k == 0 ? 0.1f : 0.0f);
+		s.m.box(w, at - width * 0.5f, k + 1 < n ? v0 * (n - k - 1) / n : 0.0f, 0, at + width * 0.5f, top, out, pt, FRONT | LEFT | RIGHT | TOP, 0.8f, 1.0f);
+	}
+}
+
+void bay_window(Site &s, const Frame &w, float at, float v0, float width, float deep, int floors, float height, const Facade &f, const Paint &roof) {
+	float a = at - width * 0.5f, b = at + width * 0.5f, in = deep * 0.75f;
+	// Three faces: slanting, front, slanting.
+	Vector3 p[4] = { w.at(a, 0, 0), w.at(a + in, 0, deep), w.at(b - in, 0, deep), w.at(b, 0, 0) };
+	Mesher &m = s.m;
+	Paint white(PLAIN, f.frame == F_WOOD ? hex(0x5a3c28) : f.frame == F_DARK ? hex(0x2c3034) : hex(0xf0eee6), GLOSS);
+	float top = v0 + floors * height;
+	for (int k = 0; k < 3; k++) {
+		Vector3 r = p[k + 1] - p[k];
+		float len = r.length();
+		r = r / len;
+		Frame q{ p[k], r, w.up, r.cross(w.up) };
+		m.panel(q, 0, -0.1f, len, v0 + 0.7f, f.wall, 0, 0.7f, 1.0f);
+		for (int j = 0; j < floors; j++) {
+			float y = v0 + j * height;
+			Opening o{ 0.09f, y + 0.78f, len - 0.09f, y + 2.35f };
+			if (j) {
+				m.panel(q, 0, y - 0.45f, len, y + 0.7f, f.surround ? f.trim : f.wall);
+			}
+			if (s.near()) {
+				m.box(q, 0, o.v0 - 0.08f, 0, len, o.v0, 0.06f, f.trim, FRONT | TOP | BOTTOM);
+				m.panel(q, 0, o.v0, 0.09f, o.v1, white);
+				m.panel(q, len - 0.09f, o.v0, len, o.v1, white);
+				reveal(s, q, o, 0.06f, white);
+				one_window(s, q, o, 0.06f, W_BAY, f.frame, (uint8_t)(30 + k + 5 * j));
+				m.box(q, 0, o.v1, 0, len, y + height - 0.45f, 0.05f, white, FRONT | TOP | BOTTOM);
+			} else {
+				m.panel(q, 0, o.v0 - 0.08f, len, y + height - 0.45f, white);
+				one_window(s, q, o, -0.01f, W_BAY, f.frame, (uint8_t)(30 + k + 5 * j));
+			}
+		}
+		// Little roof leaning back to the wall.
+		Vector3 up = w.up * (top - 0.45f);
+		Vector3 lift = w.up * 0.55f;
+		Vector3 e0 = p[k] + q.n * (k == 1 ? 0.1f : 0.05f), e1 = p[k + 1] + q.n * (k == 1 ? 0.1f : 0.05f);
+		Vector3 t0 = w.at(a + in * 0.6f, 0, 0.01f), t1 = w.at(b - in * 0.6f, 0, 0.01f);
+		if (k == 0) {
+			m.tri(e0 + up, e1 + up, t0 + up + lift, Vector2(0, 0), Vector2(len, 0), Vector2(len * 0.5f, 0.8f), roof);
+		} else if (k == 2) {
+			m.tri(e0 + up, e1 + up, t1 + up + lift, Vector2(0, 0), Vector2(len, 0), Vector2(len * 0.5f, 0.8f), roof);
+		} else {
+			m.quad(e0 + up, e1 + up, t1 + up + lift, t0 + up + lift, roof);
+		}
+	}
+	s.solid_box(w, a + in * 0.5f, 0, 0, b - in * 0.5f, 2.5f, deep);
+}
+
+// --- Doors -------------------------------------------------------------------
+
+void door(Site &s, const Frame &w, const Opening &o, int kind, Color c, float depth, float fan) {
+	Mesher &m = s.m;
+	if (s.lod > 0) {
+		m.panel(w, o.u0, o.v0, o.u1, o.v1, kind == D_GLASS || kind == D_GRAND ? Paint(PLAIN, hex(0x10151a), DARK_GLASS) : Paint(PLAIN, c, GLOSS), -0.01f, 0.7f, 0.8f);
+		return;
+	}
+	float top = o.v1 - fan;
+	Paint leaf(PLAIN, c, GLOSS);
+	Paint frame(PLAIN, kind == D_GLASS ? hex(0x2a2e32) : kind == D_SERVICE ? c : hex(0xf2f0ea), GLOSS);
+	reveal(s, w, o, depth, Paint(PLAIN, hex(0xd8d4ca)));
+	float j = 0.06f;
+	m.box(w, o.u0, o.v0, -depth, o.u0 + j, o.v1, -depth + 0.04f, frame, FRONT | RIGHT);
+	m.box(w, o.u1 - j, o.v0, -depth, o.u1, o.v1, -depth + 0.04f, frame, FRONT | LEFT);
+	m.box(w, o.u0, o.v1 - j, -depth, o.u1, o.v1, -depth + 0.04f, frame, FRONT | BOTTOM);
+	if (fan > 0.0f) {
+		m.box(w, o.u0, top, -depth, o.u1, top + j, -depth + 0.045f, frame, FRONT | TOP | BOTTOM);
+		one_window(s, w, { o.u0 + j, top + j, o.u1 - j, o.v1 - j }, depth, W_STRIP, F_WHITE, 3);
+	}
+	float a = o.u0 + j, b = o.u1 - j, f = -depth + 0.02f;
+	bool pair = b - a > 1.35f;
+	for (int k = 0; k < (pair ? 2 : 1); k++) {
+		float x0 = pair ? a + (b - a) * 0.5f * k : a, x1 = pair ? x0 + (b - a) * 0.5f : b;
+		float lw = x1 - x0, h = top - o.v0;
+		if (kind == D_GLASS || kind == D_GRAND) {
+			one_window(s, w, { x0, o.v0, x1, top }, depth - 0.005f, W_TALL, kind == D_GLASS ? F_DARK : F_WOOD, (uint8_t)(5 + k));
+			m.box(w, x0, o.v0, f, x1, o.v0 + 0.2f, f + 0.02f, kind == D_GLASS ? frame : leaf, FRONT | TOP);
+			m.box(w, k ? x0 + 0.05f : x1 - 0.09f, o.v0 + 0.85f, f, k ? x0 + 0.09f : x1 - 0.05f, o.v0 + 1.35f, f + 0.06f, Paint(PLAIN, hex(0xc8ccd0), METAL), SIDES);
+			continue;
+		}
+		m.panel(w, x0, o.v0, x1, top, leaf, f, 0.75f, 0.9f);
+		if (kind == D_SERVICE) {
+			m.box(w, x1 - 0.18f, o.v0 + 0.95f, f, x1 - 0.06f, o.v0 + 1.05f, f + 0.05f, Paint(PLAIN, hex(0xb0b4b8), METAL), FRONT | TOP);
+			continue;
+		}
+		// Raised panels: two tall over two short, or glass at the top.
+		float g = 0.11f, mid = o.v0 + h * 0.44f;
+		Paint raised = leaf.shaded(1.12f);
+		for (int q = 0; q < 2; q++) {
+			float pu0 = x0 + g + (lw - g) * 0.5f * q, pu1 = pu0 + (lw - g * 3.0f) * 0.5f;
+			m.box(w, pu0, o.v0 + 0.16f, f, pu1, mid - 0.08f, f + 0.014f, raised, OPEN);
+			if (kind == D_GLAZED) {
+				one_window(s, w, { pu0, mid + 0.12f, pu1, top - 0.14f }, -f - 0.004f, W_STRIP, F_WHITE, (uint8_t)(7 + q));
+			} else {
+				m.box(w, pu0, mid + 0.12f, f, pu1, top - 0.14f, f + 0.014f, raised, OPEN);
+			}
+		}
+		Paint brass(PLAIN, hex(0xb89a50), METAL);
+		m.box(w, x0 + lw * 0.5f - 0.13f, mid, f, x0 + lw * 0.5f + 0.13f, mid + 0.05f, f + 0.02f, brass, FRONT | TOP);
+		m.box(w, x1 - 0.12f, o.v0 + 1.0f, f, x1 - 0.06f, o.v0 + 1.06f, f + 0.06f, brass, FRONT | TOP | LEFT);
+	}
+}
+
+void garage_door(Site &s, const Frame &w, const Opening &o, Color c, bool roller) {
+	float depth = s.near() ? 0.16f : 0.02f;
+	if (s.near()) {
+		reveal(s, w, o, depth, Paint(PLAIN, hex(0xc8c4ba)), false);
+	}
+	Paint p(roller ? SHUTTER : BOARDS, c, GLOSS);
+	s.m.panel(w, o.u0, o.v0, o.u1, o.v1, p, -depth, 0.7f, 0.85f);
+	if (s.near() && !roller) {
+		for (int k = 1; k < 4; k++) {
+			float v = o.v0 + (o.v1 - o.v0) * k / 4.0f;
+			s.m.panel(w, o.u0, v - 0.012f, o.u1, v + 0.012f, p.shaded(0.35f), -depth + 0.004f);
+		}
+	}
+}
+
+// --- Shops -------------------------------------------------------------------
+
+void sign(Site &s, const Frame &w, float u0, float v0, float u1, float v1, float out, int number) {
+	Paint p(PLAIN);
+	p.mode = SIGN;
+	p.a = (uint8_t)number;
+	s.m.quad(w.at(u0, v0, out), w.at(u1, v0, out), w.at(u1, v1, out), w.at(u0, v1, out), Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), p, 1.0f, 1.0f, Vector2(u1 - u0, v1 - v0));
+}
+
+void awning(Site &s, const Frame &w, float u0, float u1, float v, float reach, Color cloth, bool stripes) {
+	Paint a(PLAIN, cloth), b(PLAIN, stripes ? hex(0xf0ece0) : cloth);
+	float drop = reach * 0.42f;
+	int n = stripes && s.near() ? std::max(2, (int)((u1 - u0) / 0.32f)) : 1;
+	for (int k = 0; k < n; k++) {
+		float x0 = u0 + (u1 - u0) * k / n, x1 = u0 + (u1 - u0) * (k + 1) / n;
+		const Paint &p = k % 2 ? b : a;
+		s.m.both(w.at(x0, v - drop, reach), w.at(x1, v - drop, reach), w.at(x1, v, 0.02f), w.at(x0, v, 0.02f), p, 1.0f);
+		s.m.both(w.at(x0, v - drop - 0.22f, reach + 0.01f), w.at(x1, v - drop - 0.22f, reach + 0.01f), w.at(x1, v - drop, reach), w.at(x0, v - drop, reach), p, 0.95f);
+	}
+	if (s.near()) {
+		Paint rod(PLAIN, hex(0x909498), METAL);
+		s.m.rod(w.at(u0 + 0.05f, v - 0.9f, 0.02f), w.at(u0 + 0.05f, v - drop, reach - 0.02f), 0.015f, 0.015f, 4, rod);
+		s.m.rod(w.at(u1 - 0.05f, v - 0.9f, 0.02f), w.at(u1 - 0.05f, v - drop, reach - 0.02f), 0.015f, 0.015f, 4, rod);
+	}
+}
+
+void shopfront(Site &s, const Frame &w, float u0, float u1, const Shopfront &shop, const Paint &wall_paint) {
+	Mesher &m = s.m;
+	float h = shop.height, wide = u1 - u0;
+	Paint wood(PLAIN, shop.paint, GLOSS);
+	Paint metal(PLAIN, shop.look == 2 ? hex(0x2b2f33) : shop.paint, METAL);
+	const Paint &bars = shop.look == 0 ? wood : metal;
+	float fascia = shop.look == 2 ? 0.55f : 0.68f;
+	float top = h - fascia - 0.12f; // head of the glass
+	float foot = shop.look == 0 ? 0.55f : shop.look == 1 ? 0.3f : 0.08f;
+	float side = shop.look == 0 ? 0.32f : 0.2f;
+	float g0 = u0 + side, g1 = u1 - side;
+	float depth = shop.look == 0 ? 0.1f : 0.16f;
+	float dw = wide > 9.0f ? 1.9f : 1.0f;
+	float dc = shop.door_left ? g0 + dw * 0.5f + 0.1f : wide > 6.5f ? (g0 + g1) * 0.5f : g1 - dw * 0.5f - 0.1f;
+	float d0 = dc - dw * 0.5f, d1 = dc + dw * 0.5f;
+	Paint glass(PLAIN);
+	glass.mode = SHOP;
+	glass.a = (uint8_t)shop.inside;
+	Vector2 room(wide, h);
+	auto pane_at = [&](float a, float b, float c, float d, float back) {
+		m.quad(w.at(a, c, -back), w.at(b, c, -back), w.at(b, d, -back), w.at(a, d, -back), Vector2(a - u0, c), Vector2(b - u0, c), Vector2(b - u0, d), Vector2(a - u0, d), glass, 1.0f, 1.0f, room);
+	};
+	// Board over the window, with the name on it.
+	float f0 = h - fascia;
+	if (s.lod > 0) {
+		m.panel(w, u0, 0, g0, h, wood, 0.02f, 0.7f, 1.0f);
+		m.panel(w, g1, 0, u1, h, wood, 0.02f, 0.7f, 1.0f);
+		m.panel(w, g0, 0, g1, foot, wood, 0.02f, 0.7f, 0.8f);
+		pane_at(g0, g1, foot, top, 0.0f);
+		m.panel(w, g0, top, g1, h, wood, 0.02f);
+		if (s.lod == 1) {
+			float len = std::fmin(wide - 0.5f, fascia * 8.0f);
+			sign(s, w, (u0 + u1 - len) * 0.5f, f0 + 0.03f, (u0 + u1 + len) * 0.5f, h - 0.06f, 0.06f, shop.sign);
+			if (shop.awning) {
+				awning(s, w, u0 + 0.2f, u1 - 0.2f, f0 - 0.02f, 1.25f, shop.cloth, true);
+			}
+		}
+		return;
+	}
+	// Uprights at each side.
+	m.box(w, u0, 0, -depth, g0, f0, 0.09f, wood, FRONT | LEFT | RIGHT, 0.75f, 1.0f);
+	m.box(w, g1, 0, -depth, u1, f0, 0.09f, wood, FRONT | LEFT | RIGHT, 0.75f, 1.0f);
+	if (shop.look == 0) {
+		for (float u : { u0, g1 }) {
+			m.box(w, u - 0.03f, 0, 0.09f, u + side + 0.03f, 0.32f, 0.13f, wood, FRONT | LEFT | RIGHT | TOP, 0.75f, 0.9f);
+			m.box(w, u + 0.07f, 0.5f, 0.09f, u + side - 0.07f, f0 - 0.35f, 0.105f, wood.shaded(1.15f), OPEN);
+			m.box(w, u - 0.03f, f0 - 0.2f, 0.0f, u + side + 0.03f, h + 0.06f, 0.24f, wood, ALL); // bracket
+		}
+	}
+	// Under the glass.
+	for (int k = 0; k < 2; k++) {
+		float a = k ? d1 : g0, b = k ? g1 : d0;
+		if (b - a < 0.15f) {
+			continue;
+		}
+		m.box(w, a, 0, -depth, b, foot, 0.03f, wood, FRONT | TOP, 0.65f, 0.95f);
+		if (shop.look == 0) {
+			int n = std::max(1, (int)std::round((b - a) / 1.1f));
+			for (int i = 0; i < n; i++) {
+				float x0 = a + (b - a) * i / n + 0.09f, x1 = a + (b - a) * (i + 1) / n - 0.09f;
+				m.box(w, x0, 0.14f, 0.03f, x1, foot - 0.1f, 0.045f, wood.shaded(1.15f), OPEN);
+			}
+		}
+		pane_at(a, b, foot, top, depth);
+		float gap = shop.look == 2 ? 2.4f : shop.look == 1 ? 1.7f : 1.05f;
+		int n = std::max(1, (int)std::round((b - a) / gap));
+		for (int i = 0; i <= n; i++) {
+			float x = a + (b - a) * i / n;
+			m.box(w, x - 0.03f, foot, -depth, x + 0.03f, top, -depth + 0.07f, bars, FRONT | LEFT | RIGHT);
+		}
+		if (shop.look == 0) {
+			m.box(w, a, top - 0.5f, -depth, b, top - 0.45f, -depth + 0.06f, bars, FRONT | TOP | BOTTOM);
+		}
+	}
+	// The way in, set back.
+	float back = shop.look == 2 ? depth : 0.75f;
+	Opening way{ d0, 0, d1, top };
+	reveal(s, w, way, back, wood);
+	pane_at(d0, d1, 0.02f, top, back);
+	for (float x : { d0 + 0.035f, d1 - 0.035f }) {
+		m.box(w, x - 0.035f, 0, -back, x + 0.035f, top, -back + 0.05f, bars, FRONT | LEFT | RIGHT);
+	}
+	if (dw > 1.5f) {
+		m.box(w, dc - 0.05f, 0, -back, dc + 0.05f, 2.15f, -back + 0.05f, bars, FRONT | LEFT | RIGHT);
+	}
+	m.box(w, d0, 0, -back, d1, 0.18f, -back + 0.045f, bars, FRONT | TOP);
+	m.box(w, d0, 2.15f, -back, d1, 2.22f, -back + 0.05f, bars, FRONT | TOP | BOTTOM);
+	m.box(w, d1 - 0.2f, 0.85f, -back, d1 - 0.16f, 1.3f, -back + 0.1f, Paint(PLAIN, hex(0xc8ccd0), METAL), SIDES);
+	m.box(w, g0, top, -depth, g1, f0, 0.05f, wood, FRONT | BOTTOM);
+	// Sign board, with a lip above it and lamps over the older ones.
+	m.box(w, u0, f0, 0, u1, h - 0.02f, 0.1f, wood, FRONT | LEFT | RIGHT | BOTTOM);
+	float len = std::fmin(wide - side * 2.0f - 0.1f, (fascia - 0.1f) * 8.0f);
+	sign(s, w, (u0 + u1 - len) * 0.5f, f0 + 0.04f, (u0 + u1 + len) * 0.5f, h - 0.06f, 0.115f, shop.sign);
+	m.moulding(w, { Vector2(u0, 0), Vector2(u1, 0) }, false, h - 0.02f, { Vector2(0.0f, 0.0f), Vector2(0.14f, 0.02f), Vector2(0.22f, 0.09f), Vector2(0.22f, 0.13f), Vector2(0.0f, 0.17f) }, wood);
+	if (shop.look == 0 && !shop.awning) {
+		int n = std::max(2, (int)(len / 1.8f));
+		Paint arm(PLAIN, hex(0x1c1c1c), METAL);
+		Paint bulb(PLAIN, hex(0xffd9a0));
+		bulb.mode = GLOW;
+		bulb.a = 120;
+		for (int i = 0; i < n; i++) {
+			float x = (u0 + u1 - len) * 0.5f + len * (i + 0.5f) / n;
+			m.rod(w.at(x, h + 0.16f, 0.12f), w.at(x, h + 0.3f, 0.5f), 0.012f, 0.012f, 4, arm);
+			m.rod(w.at(x, h + 0.31f, 0.48f), w.at(x, h + 0.18f, 0.58f), 0.03f, 0.08f, 6, arm);
+			m.quad(w.at(x - 0.05f, h + 0.18f, 0.53f), w.at(x + 0.05f, h + 0.18f, 0.53f), w.at(x + 0.05f, h + 0.18f, 0.62f), w.at(x - 0.05f, h + 0.18f, 0.62f), bulb);
+		}
+	}
+	if (shop.awning) {
+		awning(s, w, u0 + 0.2f, u1 - 0.2f, f0 - 0.02f, 1.35f, shop.cloth, s.rng.chance(0.6f));
+	}
+	s.door(w, dc);
+	(void)wall_paint;
+}
+
+// --- Rails and balconies -----------------------------------------------------
+
+void railing(Site &s, const Frame &w, float u0, float u1, float v, float out, float h, int kind, Color c) {
+	Paint metal(PLAIN, c, kind == R_TIMBER ? MATT : METAL);
+	if (kind == R_SOLID) {
+		s.m.box(w, u0, v, out - 0.08f, u1, v + h, out, Paint(RENDER, c), FRONT | BACK | TOP | LEFT | RIGHT);
+		return;
+	}
+	if (kind == R_GLASS) {
+		Paint g(PLAIN, hex(0xa8c4c0));
+		s.out.glass.quad(w.at(u0, v + 0.05f, out), w.at(u1, v + 0.05f, out), w.at(u1, v + h, out), w.at(u0, v + h, out), g);
+	} else {
+		Paint p(PLAIN, c);
+		p.a = kind == R_WROUGHT ? WROUGHT : kind == R_TIMBER ? PICKET : BARS;
+		s.cut.quad(w.at(u0, v, out), w.at(u1, v, out), w.at(u1, v + h, out), w.at(u0, v + h, out), Vector2(0, 0), Vector2(u1 - u0, 0), Vector2(u1 - u0, h), Vector2(0, h), p);
+	}
+	if (s.near()) {
+		float t = kind == R_TIMBER ? 0.05f : 0.022f;
+		s.m.box(w, u0, v + h - 0.04f, out - t, u1, v + h, out + t, metal, ALL);
+		for (float u : { u0, u1 }) {
+			s.m.box(w, u - 0.02f, v, out - 0.02f, u + 0.02f, v + h, out + 0.02f, metal, SIDES);
+		}
+	}
+}
+
+void balcony(Site &s, const Frame &w, float u0, float u1, float v, float depth, int kind, const Paint &slab, Color c) {
+	s.m.box(w, u0, v - 0.16f, 0, u1, v, depth, slab, FRONT | LEFT | RIGHT | TOP | BOTTOM, 0.9f, 1.0f);
+	if (s.lod > 1) {
+		return;
+	}
+	float h = 1.05f;
+	railing(s, w, u0 + 0.03f, u1 - 0.03f, v, depth - 0.05f, h, kind, c);
+	if (s.near()) {
+		// The two short sides, seen as walls of their own.
+		Frame r{ w.at(u1 - 0.03f, 0, depth - 0.05f), -w.n, w.up, w.r };
+		Frame l{ w.at(u0 + 0.03f, 0, 0), w.n, w.up, -w.r };
+		railing(s, r, 0, depth - 0.05f, v, 0, h, kind, c);
+		railing(s, l, 0, depth - 0.05f, v, 0, h, kind, c);
+		if (s.rng.chance(0.3f)) {
+			// Somebody's plants.
+			Vector3 p = w.at(s.rng.f(u0 + 0.35f, u1 - 0.35f), v, depth * 0.55f);
+			s.m.rod(p, p + Vector3(0, 0.3f, 0), 0.12f, 0.16f, 7, Paint(PLAIN, hex(0xa8603c)));
+			bush(s, p + Vector3(0, 0.25f, 0), 0.26f, s.rng.chance(0.5f));
+		}
+	}
+}
+
+// --- Roofs -------------------------------------------------------------------
+
+static void pipe_down(Site &s, const Frame &w, float u, float n, float v, float foot, Color c) {
+	Paint p(PLAIN, c, GLOSS);
+	s.m.rod(w.at(u, foot, n), w.at(u, v, n), 0.04f, 0.04f, 6, p);
+}
+
+float gable_roof(Site &s, const Frame &w0, float u0, float n0, float u1, float n1, float v, bool along, const Roof &r, const Paint &wall_paint) {
+	if (!along) {
+		return gable_roof(s, w0.turned(1), -n1, u0, -n0, u1, v, true, r, wall_paint);
+	}
+	const Frame &w = w0;
+	Mesher &m = s.m;
+	float hs = (n1 - n0) * 0.5f, nm = (n0 + n1) * 0.5f;
+	float ye = v - r.eave * r.pitch, yr = v + hs * r.pitch;
+	float a = u0 - r.verge, b = u1 + r.verge, e1 = n1 + r.eave, e0 = n0 - r.eave;
+	float lift = r.thick;
+	float run = (hs + r.eave) * std::sqrt(1.0f + r.pitch * r.pitch);
+	auto slope = [&](float x0, float x1, float n) {
+		m.quad(w.at(x0, ye + lift, n), w.at(x1, ye + lift, n), w.at(x1, yr + lift, nm), w.at(x0, yr + lift, nm), Vector2(0, 0), Vector2(b - a, 0), Vector2(b - a, run), Vector2(0, run), r.top);
+	};
+	slope(a, b, e1);
+	slope(b, a, e0);
+	m.tri(w.at(u1, v, n1), w.at(u1, v, n0), w.at(u1, yr, nm), Vector2(0, v), Vector2(hs * 2, v), Vector2(hs, yr), wall_paint);
+	m.tri(w.at(u0, v, n0), w.at(u0, v, n1), w.at(u0, yr, nm), Vector2(0, v), Vector2(hs * 2, v), Vector2(hs, yr), wall_paint);
+	if (s.lod == 2) {
+		return yr + lift;
+	}
+	// Edges: boards along the eaves and up the gables, and the underside.
+	m.quad(w.at(a, ye, e1), w.at(b, ye, e1), w.at(b, ye + lift, e1), w.at(a, ye + lift, e1), r.edge);
+	m.quad(w.at(b, ye, e0), w.at(a, ye, e0), w.at(a, ye + lift, e0), w.at(b, ye + lift, e0), r.edge);
+	m.quad(w.at(b, ye, e1), w.at(b, yr, nm), w.at(b, yr + lift, nm), w.at(b, ye + lift, e1), r.edge);
+	m.quad(w.at(b, yr, nm), w.at(b, ye, e0), w.at(b, ye + lift, e0), w.at(b, yr + lift, nm), r.edge);
+	m.quad(w.at(a, ye, e0), w.at(a, yr, nm), w.at(a, yr + lift, nm), w.at(a, ye + lift, e0), r.edge);
+	m.quad(w.at(a, yr, nm), w.at(a, ye, e1), w.at(a, ye + lift, e1), w.at(a, yr + lift, nm), r.edge);
+	if (s.lod == 1) {
+		return yr + lift;
+	}
+	Paint under = r.edge.shaded(0.8f);
+	m.quad(w.at(b, ye, e1), w.at(a, ye, e1), w.at(a, yr, nm), w.at(b, yr, nm), under, 0.7f, 0.5f);
+	m.quad(w.at(a, ye, e0), w.at(b, ye, e0), w.at(b, yr, nm), w.at(a, yr, nm), under, 0.7f, 0.5f);
+	Paint ridge = r.top.shaded(0.85f);
+	m.rod(w.at(a, yr + lift - 0.03f, nm), w.at(b, yr + lift - 0.03f, nm), 0.1f, 0.1f, 7, ridge);
+	if (r.gutters) {
+		Paint g(PLAIN, r.gutter, GLOSS);
+		m.box(w, a, ye + lift - 0.12f, e1, b, ye + lift - 0.02f, e1 + 0.11f, g, FRONT | LEFT | RIGHT | BOTTOM);
+		m.box(w, a, ye + lift - 0.12f, e0 - 0.11f, b, ye + lift - 0.02f, e0, g, BACK | LEFT | RIGHT | BOTTOM);
+	}
+	return yr + lift;
+}
+
+float hip_roof(Site &s, const Frame &w0, float u0, float n0, float u1, float n1, float v, const Roof &r) {
+	if (u1 - u0 < n1 - n0) {
+		return hip_roof(s, w0.turned(1), -n1, u0, -n0, u1, v, r);
+	}
+	const Frame &w = w0;
+	Mesher &m = s.m;
+	float a = u0 - r.eave, b = u1 + r.eave, c = n0 - r.eave, d = n1 + r.eave;
+	float hs = (d - c) * 0.5f, nm = (c + d) * 0.5f;
+	float ye = v - r.eave * 0.15f + r.thick, yr = ye + hs * r.pitch;
+	float ra = a + hs, rb = b - hs;
+	float k = std::sqrt(1.0f + r.pitch * r.pitch);
+	float run = hs * k, len = b - a;
+	auto face = [&](Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float l) {
+		m.quad(p0, p1, p2, p3, Vector2(0, 0), Vector2(l, 0), Vector2(l - hs, run), Vector2(hs, run), r.top);
+	};
+	Vector3 A = w.at(a, ye, d), B = w.at(b, ye, d), C = w.at(b, ye, c), D = w.at(a, ye, c), R0 = w.at(ra, yr, nm), R1 = w.at(rb, yr, nm);
+	face(A, B, R1, R0, len);
+	face(C, D, R0, R1, len);
+	m.tri(B, C, R1, Vector2(0, 0), Vector2(hs * 2, 0), Vector2(hs, run), r.top);
+	m.tri(D, A, R0, Vector2(0, 0), Vector2(hs * 2, 0), Vector2(hs, run), r.top);
+	if (s.lod < 2) {
+		std::vector<Vector2> plan = { Vector2(u0, n1), Vector2(u1, n1), Vector2(u1, n0), Vector2(u0, n0) };
+		m.moulding(w, plan, true, v - r.eave * 0.15f, { Vector2(0.0f, 0.0f), Vector2(r.eave, 0.0f), Vector2(r.eave, r.thick) }, r.edge, 0.8f);
+		if (s.near()) {
+			Paint ridge = r.top.shaded(0.85f);
+			m.rod(R0, R1, 0.1f, 0.1f, 7, ridge);
+			for (int i = 0; i < 4; i++) {
+				const Vector3 *from[] = { &A, &B, &C, &D };
+				const Vector3 *to[] = { &R0, &R1, &R1, &R0 };
+				m.rod(*from[i], *to[i], 0.08f, 0.08f, 5, ridge);
+			}
+			if (r.gutters) {
+				m.moulding(w, plan, true, v - r.eave * 0.15f + r.thick - 0.12f, { Vector2(r.eave, 0.0f), Vector2(r.eave + 0.11f, 0.0f), Vector2(r.eave + 0.11f, 0.1f) }, Paint(PLAIN, r.gutter, GLOSS));
+			}
+		}
+	}
+	return yr;
+}
+
+float mansard_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, const Roof &r, float h, const Facade &f, bool sides) {
+	Mesher &m = s.m;
+	float in = h * 0.32f;
+	std::vector<Vector2> plan = { Vector2(u0, n1), Vector2(u1, n1), Vector2(u1, n0), Vector2(u0, n0) };
+	if (sides) {
+		m.moulding(w, plan, true, v, { Vector2(0.02f, 0.0f), Vector2(-in, h) }, r.top);
+		m.deck(w, u0 + in, n0 + in, u1 - in, n1 - in, v + h, Paint(SEAM, hex(0x6a7074)));
+	} else {
+		// Between neighbours: party walls at the sides.
+		m.quad(w.at(u0, v, n1 + 0.02f), w.at(u1, v, n1 + 0.02f), w.at(u1, v + h, n1 - in), w.at(u0, v + h, n1 - in), r.top);
+		m.quad(w.at(u1, v, n0 - 0.02f), w.at(u0, v, n0 - 0.02f), w.at(u0, v + h, n0 + in), w.at(u1, v + h, n0 + in), r.top);
+		m.deck(w, u0, n0 + in, u1, n1 - in, v + h, Paint(SEAM, hex(0x6a7074)));
+		for (int k = 0; k < 2; k++) {
+			Frame e = side_of(w, u0, n0, u1, n1, k ? 3 : 1);
+			m.panel(e, 0, v, n1 - n0, v + h + 0.35f, f.wall);
+			Frame q = e.turned(2);
+			q.o = e.at(n1 - n0, 0, -0.3f);
+			m.panel(q, 0, v, n1 - n0, v + h + 0.35f, f.wall);
+			m.quad(e.at(0, v + h + 0.35f, 0), e.at(n1 - n0, v + h + 0.35f, 0), e.at(n1 - n0, v + h + 0.35f, -0.3f), e.at(0, v + h + 0.35f, -0.3f), f.trim);
+			m.quad(e.at(0, v, 0), e.at(0, v + h + 0.35f, 0), e.at(0, v + h + 0.35f, -0.3f), e.at(0, v, -0.3f), f.wall);
+		}
+	}
+	// A window in the roof over each bay.
+	int n = std::max(1, (int)((u1 - u0 - 0.8f) / 2.9f));
+	Roof small = r;
+	small.gutters = false;
+	small.eave = 0.12f;
+	small.verge = 0.1f;
+	small.thick = 0.07f;
+	for (int k = 0; k < n; k++) {
+		float u = u0 + (u1 - u0) * (k + 0.5f) / n;
+		dormer(s, w, u, v + 0.25f, n1 - 0.08f, n1 - in - 0.2f, small, f, 0.5f);
+		if (s.lod < 1) {
+			dormer(s, w.turned(2), -u, v + 0.25f, -n0 - 0.08f, -n0 - in - 0.2f, small, f, 0.5f);
+		}
+	}
+	return v + h;
+}
+
+void dormer(Site &s, const Frame &w, float u, float v, float out, float back, const Roof &r, const Facade &f, float pitch) {
+	float half = 0.72f, h = 1.55f;
+	Opening o{ u - half + 0.18f, v + 0.25f, u + half - 0.18f, v + h - 0.08f };
+	Paint cheek(r.top.layer == SLATE || r.top.layer == SEAM ? (uint8_t)SEAM : (uint8_t)RENDER, r.top.layer == SLATE || r.top.layer == SEAM ? hex(0x767c82) : hex(0xe8e2d4));
+	Frame q = w.moved(0, 0, out);
+	if (s.near()) {
+		band(s, q, u - half, v - 0.3f, u + half, v + h, { o }, Paint(PLAIN, hex(0xece8de)));
+		reveal(s, q, o, 0.08f, Paint(PLAIN, hex(0xece8de)));
+		one_window(s, q, o, 0.08f, W_DORMER, f.frame, (uint8_t)(20 + s.rng.i(90)));
+	} else {
+		s.m.panel(q, u - half, v - 0.3f, u + half, v + h, Paint(PLAIN, hex(0xece8de)));
+		one_window(s, q, o, -0.01f, W_DORMER, f.frame, (uint8_t)(20 + s.rng.i(90)));
+	}
+	s.m.box(w, u - half, v - 0.3f, back, u + half, v + h, out, cheek, LEFT | RIGHT);
+	Roof small = r;
+	small.pitch = pitch;
+	small.gutters = false;
+	small.eave = 0.12f;
+	small.verge = 0.12f;
+	small.thick = 0.08f;
+	int lod = s.lod;
+	s.lod = std::max(lod, 1);
+	gable_roof(s, w, u - half, back, u + half, out, v + h, false, small, Paint(PLAIN, hex(0xece8de)));
+	s.lod = lod;
+}
+
+void flat_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, float parapet, const Paint &wall_paint, const Paint &cope, const Paint &top) {
+	Mesher &m = s.m;
+	std::vector<Vector2> plan = { Vector2(u0, n1), Vector2(u1, n1), Vector2(u1, n0), Vector2(u0, n0) };
+	if (s.lod == 2 || parapet < 0.05f) {
+		if (parapet > 0.05f) {
+			for (int k = 0; k < 4; k++) {
+				m.panel(side_of(w, u0, n0, u1, n1, k), 0, v, k % 2 ? n1 - n0 : u1 - u0, v + parapet, wall_paint);
+			}
+		}
+		m.deck(w, u0, n0, u1, n1, v + parapet, top);
+		return;
+	}
+	const float t = 0.28f;
+	m.moulding(w, plan, true, v, { Vector2(0, 0), Vector2(0, parapet) }, wall_paint);
+	m.moulding(w, plan, true, v, { Vector2(-t, parapet), Vector2(-t, 0.0f) }, wall_paint.shaded(0.9f), 0.8f);
+	m.moulding(w, plan, true, v + parapet, { Vector2(0.05f, -0.03f), Vector2(0.05f, 0.05f), Vector2(-t - 0.05f, 0.05f), Vector2(-t - 0.05f, -0.03f) }, cope);
+	m.deck(w, u0 + t, n0 + t, u1 - t, n1 - t, v + 0.02f, top, 0.9f);
+}
+
+void shed_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, float rise, const Roof &r, const Paint &wall_paint) {
+	Mesher &m = s.m;
+	float a = u0 - r.verge, b = u1 + r.verge, e1 = n1 + r.eave, e0 = n0 - r.eave;
+	float g = rise / (n1 - n0), y1 = v - r.eave * g, y0 = v + rise + r.eave * g, t = r.thick;
+	float run = Vector2(e1 - e0, y0 - y1).length();
+	m.quad(w.at(a, y1 + t, e1), w.at(b, y1 + t, e1), w.at(b, y0 + t, e0), w.at(a, y0 + t, e0), Vector2(0, 0), Vector2(b - a, 0), Vector2(b - a, run), Vector2(0, run), r.top);
+	m.tri(w.at(u1, v, n1), w.at(u1, v, n0), w.at(u1, v + rise, n0), Vector2(0, v), Vector2(n1 - n0, v), Vector2(n1 - n0, v + rise), wall_paint);
+	m.tri(w.at(u0, v, n0), w.at(u0, v, n1), w.at(u0, v + rise, n0), Vector2(0, v), Vector2(n1 - n0, v), Vector2(0, v + rise), wall_paint);
+	m.panel(side_of(w, u0, n0, u1, n1, 2), 0, v, u1 - u0, v + rise, wall_paint);
+	if (s.lod == 2) {
+		return;
+	}
+	m.quad(w.at(a, y1, e1), w.at(b, y1, e1), w.at(b, y1 + t, e1), w.at(a, y1 + t, e1), r.edge);
+	m.quad(w.at(b, y0, e0), w.at(a, y0, e0), w.at(a, y0 + t, e0), w.at(b, y0 + t, e0), r.edge);
+	m.quad(w.at(b, y1, e1), w.at(b, y0, e0), w.at(b, y0 + t, e0), w.at(b, y1 + t, e1), r.edge);
+	m.quad(w.at(a, y0, e0), w.at(a, y1, e1), w.at(a, y1 + t, e1), w.at(a, y0 + t, e0), r.edge);
+	m.quad(w.at(b, y1, e1), w.at(a, y1, e1), w.at(a, y0, e0), w.at(b, y0, e0), r.edge.shaded(0.7f), 0.7f, 0.7f);
+}
+
+void chimney(Site &s, const Frame &w, float u, float n, float v0, float v1, const Paint &pt, int pots, bool across) {
+	float a = 0.28f, b = 0.22f + 0.17f * pots;
+	float hu = across ? b : a, hn = across ? a : b;
+	s.m.box(w, u - hu, v0, n - hn, u + hu, v1, n + hn, pt, SIDES | TOP);
+	if (s.lod > 0) {
+		return;
+	}
+	s.m.box(w, u - hu - 0.05f, v1 - 0.22f, n - hn - 0.05f, u + hu + 0.05f, v1 - 0.12f, n + hn + 0.05f, pt.shaded(0.9f), ALL);
+	s.m.box(w, u - hu - 0.04f, v1, n - hn - 0.04f, u + hu + 0.04f, v1 + 0.06f, n + hn + 0.04f, Paint(CONCRETE, hex(0xa8a49a)), ALL);
+	for (int k = 0; k < pots; k++) {
+		float t = (k + 0.5f) / pots * 2.0f - 1.0f;
+		Vector3 p = w.at(u + (across ? t * (hu - 0.06f) : 0.0f), v1 + 0.06f, n + (across ? 0.0f : t * (hn - 0.06f)));
+		s.m.rod(p, p + Vector3(0, 0.42f, 0), 0.12f, 0.095f, 8, Paint(PLAIN, hex(0xb5714a)), true);
+	}
+}
+
+void aerial(Site &s, const Vector3 &at, float h, int kind) {
+	if (s.lod > 0) {
+		return;
+	}
+	Paint p(PLAIN, hex(0x9a9ea2), METAL);
+	if (kind == 0) {
+		// A television aerial: a mast and a row of short rods.
+		s.m.rod(at, at + Vector3(0, h, 0), 0.018f, 0.014f, 5, p);
+		float g = s.rng.f() * 6.28f;
+		Vector3 d(std::cos(g), 0, std::sin(g)), e(-d.z, 0, d.x);
+		Vector3 c = at + Vector3(0, h - 0.1f, 0);
+		s.m.rod(c - d * 0.5f, c + d * 0.6f, 0.01f, 0.01f, 4, p);
+		for (int k = 0; k < 7; k++) {
+			Vector3 q = c + d * (-0.45f + 0.16f * k);
+			float l = 0.24f - 0.018f * k;
+			s.m.rod(q - e * l, q + e * l, 0.006f, 0.006f, 3, p);
+		}
+	} else {
+		// A dish.
+		float g = 2.4f;
+		Vector3 d(std::sin(g), 0.5f, std::cos(g));
+		d = d.normalized();
+		s.m.rod(at, at + Vector3(0, h * 0.4f, 0), 0.02f, 0.02f, 5, p);
+		Vector3 c = at + Vector3(0, h * 0.4f + 0.1f, 0);
+		s.m.rod(c, c + d * 0.1f, 0.05f, 0.34f, 12, Paint(PLAIN, hex(0xc8c8c4)));
+		s.m.rod(c + d * 0.1f, c, 0.34f, 0.05f, 12, Paint(PLAIN, hex(0xd8d8d4)));
+		s.m.rod(c, c + d * 0.38f, 0.012f, 0.02f, 4, p);
+	}
+}
+
+void roof_plant(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, int kind) {
+	if (s.lod > 1 || u1 - u0 < 3.0f || n1 - n0 < 3.0f) {
+		return;
+	}
+	Mesher &m = s.m;
+	Rng &rng = s.rng;
+	Paint grey(CLADDING, hex(0xa8adb0)), pale(PLAIN, hex(0xc4c8c8)), dark(SHUTTER, hex(0x585e62));
+	float um = (u0 + u1) * 0.5f;
+	// Stair head or lift room.
+	float a = rng.f(3.0f, 4.5f), b = rng.f(3.0f, 4.0f), h = rng.f(2.4f, 3.0f);
+	float x = u0 + (u1 - u0 - a) * rng.f(0.2f, 0.8f), z = n0 + (n1 - n0 - b) * rng.f(0.1f, 0.4f);
+	m.box(w, x, v, z, x + a, v + h, z + b, kind == 1 ? Paint(BRICK_BROWN) : kind == 2 ? Paint(RENDER_ROUGH, hex(0xd8cdb8)) : grey, SIDES | TOP, 0.8f, 1.0f);
+	if (s.lod == 1) {
+		return;
+	}
+	m.box(w, x - 0.12f, v + h, z - 0.12f, x + a + 0.12f, v + h + 0.12f, z + b + 0.12f, pale, ALL);
+	m.panel(w, x + 0.5f, v, x + 1.4f, v + 2.05f, Paint(PLAIN, hex(0x4a5258), GLOSS), z + b + 0.01f);
+	int units = std::min(6, (int)((u1 - u0) * (n1 - n0) / 45.0f) + 1);
+	for (int k = 0; k < units; k++) {
+		float p = rng.f(u0 + 0.8f, u1 - 2.4f), q = rng.f(n0 + 0.8f, n1 - 1.8f);
+		if (p + 1.7f > x && p < x + a && q + 1.2f > z && q < z + b) {
+			continue;
+		}
+		float uw = rng.f(1.0f, 1.7f), uh = rng.f(0.8f, 1.4f), ud = rng.f(0.8f, 1.1f);
+		m.box(w, p, v + 0.15f, q, p + uw, v + 0.15f + uh, q + ud, pale, SIDES | TOP);
+		m.panel(w, p + 0.08f, v + 0.25f, p + uw - 0.08f, v + uh, dark, q + ud + 0.01f);
+		Vector3 fan = w.at(p + uw * 0.5f, v + 0.15f + uh, q + ud * 0.5f);
+		m.rod(fan, fan + Vector3(0, 0.12f, 0), 0.34f, 0.34f, 12, dark, true);
+	}
+	for (int k = 0; k < 3; k++) {
+		Vector3 p = w.at(rng.f(u0 + 0.6f, u1 - 0.6f), v, rng.f(n0 + 0.6f, n1 - 0.6f));
+		m.rod(p, p + Vector3(0, rng.f(0.5f, 1.0f), 0), 0.07f, 0.07f, 6, pale, true);
+	}
+	if (rng.chance(0.4f)) {
+		// A run of duct.
+		float q = rng.f(n0 + 1.0f, n1 - 1.6f);
+		m.box(w, u0 + 1.0f, v + 0.35f, q, um, v + 0.8f, q + 0.5f, Paint(PLAIN, hex(0xb0b6ba), METAL), SIDES | TOP);
+	}
+	if (kind == 2) {
+		// Water tanks, as roofs in dry country have.
+		for (int k = 0; k < 2; k++) {
+			Vector3 p = w.at(rng.f(u0 + 1.0f, u1 - 1.0f), v + 0.35f, rng.f(n0 + 1.0f, n1 - 1.0f));
+			m.lathe(p, { Vector2(0.62f, 0), Vector2(0.62f, 1.15f), Vector2(0.45f, 1.35f), Vector2(0.18f, 1.42f), Vector2(0.0f, 1.42f) }, 12, Paint(PLAIN, rng.chance(0.5f) ? hex(0x20242a) : hex(0xe0e0dc), GLOSS));
+			m.box(Frame{ p, w.r, w.up, w.n }, -0.5f, -0.35f, -0.5f, 0.5f, 0, 0.5f, Paint(CONCRETE, hex(0xb0aca0)), SIDES);
+		}
+	}
+	aerial(s, w.at(x + a * 0.5f, v + h, z + b * 0.5f), rng.f(1.8f, 3.2f), 0);
+	if (rng.chance(0.6f)) {
+		aerial(s, w.at(u0 + 1.0f, v, n1 - 1.0f), 1.6f, 1);
+	}
+}
+
+} // namespace kit

@@ -1,0 +1,205 @@
+#include "building_kit.h"
+
+#include <godot_cpp/classes/mesh.hpp>
+#include <godot_cpp/core/class_db.hpp>
+
+#include <cstring>
+
+namespace godot {
+
+using namespace kit;
+
+static void raise(Site &s, int use) {
+	s.use = use;
+	switch (use) {
+		case U_HOUSE: build_house(s, false, false); break;
+		case U_SEMI: build_house(s, true, false); break;
+		case U_FARMHOUSE: build_house(s, false, true); break;
+		case U_TERRACE: build_terrace(s); break;
+		case U_FLATS: build_flats(s); break;
+		case U_SHOP: build_shop(s); break;
+		case U_OFFICE: build_office(s); break;
+		case U_TOWER: build_tower(s); break;
+		case U_SCHOOL: build_school(s); break;
+		case U_CHURCH: build_church(s); break;
+		case U_HOSPITAL: build_hospital(s); break;
+		case U_STATION: build_station(s); break;
+		case U_HOTEL: build_hotel(s); break;
+		case U_HALL: build_hall(s); break;
+		case U_STADIUM: build_stadium(s); break;
+		case U_FACTORY: build_factory(s); break;
+		case U_WAREHOUSE: build_warehouse(s); break;
+		case U_BARN: build_barn(s); break;
+		case U_PARK: build_park(s); break;
+		case U_SQUARE: build_square(s); break;
+		case U_CAR_PARK: build_car_park(s); break;
+		case U_FUEL: build_fuel(s); break;
+		case U_BUS_STOP: build_bus_stop(s); break;
+		case U_BUS_DEPOT: build_bus_depot(s); break;
+		case U_TAXI_RANK: build_taxi_rank(s); break;
+		case U_DEPOT: build_depot(s); break;
+		case U_PARKING: build_parking(s); break;
+		case U_CAFE: build_cafe(s); break;
+		case U_SERVICES: build_services(s); break;
+	}
+}
+
+static Ref<ArrayMesh> add_surface(Ref<ArrayMesh> mesh, const Mesher &m) {
+	if (m.idx.empty()) {
+		return mesh;
+	}
+	int64_t n = m.pos.size();
+	PackedVector3Array pos, nrm;
+	PackedVector2Array uv, uv2;
+	PackedColorArray col;
+	PackedByteArray cus;
+	PackedInt32Array idx;
+	pos.resize(n);
+	nrm.resize(n);
+	uv.resize(n);
+	uv2.resize(n);
+	col.resize(n);
+	cus.resize(n * 4);
+	idx.resize(m.idx.size());
+	std::memcpy(pos.ptrw(), m.pos.data(), n * sizeof(Vector3));
+	std::memcpy(nrm.ptrw(), m.nrm.data(), n * sizeof(Vector3));
+	std::memcpy(uv.ptrw(), m.uv.data(), n * sizeof(Vector2));
+	std::memcpy(uv2.ptrw(), m.uv2.data(), n * sizeof(Vector2));
+	std::memcpy(cus.ptrw(), m.cus.data(), n * 4);
+	std::memcpy(idx.ptrw(), m.idx.data(), m.idx.size() * sizeof(int32_t));
+	Color *c = col.ptrw();
+	for (int64_t i = 0; i < n; i++) {
+		const uint8_t *b = &m.col[i * 4];
+		c[i] = Color(b[0] / 255.0f, b[1] / 255.0f, b[2] / 255.0f, b[3] / 255.0f);
+	}
+	Array a;
+	a.resize(Mesh::ARRAY_MAX);
+	a[Mesh::ARRAY_VERTEX] = pos;
+	a[Mesh::ARRAY_NORMAL] = nrm;
+	a[Mesh::ARRAY_TEX_UV] = uv;
+	a[Mesh::ARRAY_TEX_UV2] = uv2;
+	a[Mesh::ARRAY_COLOR] = col;
+	a[Mesh::ARRAY_CUSTOM0] = cus;
+	a[Mesh::ARRAY_INDEX] = idx;
+	if (mesh.is_null()) {
+		mesh.instantiate();
+	}
+	BitField<Mesh::ArrayFormat> flags((uint64_t)Mesh::ARRAY_CUSTOM_RGBA8_UNORM << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT);
+	mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, a, TypedArray<Array>(), Dictionary(), flags);
+	return mesh;
+}
+
+static PackedFloat32Array floats(const std::vector<float> &v) {
+	PackedFloat32Array a;
+	a.resize(v.size());
+	if (!v.empty()) {
+		std::memcpy(a.ptrw(), v.data(), v.size() * sizeof(float));
+	}
+	return a;
+}
+
+static Dictionary pack(const Out &o) {
+	Dictionary d;
+	d["solid"] = add_surface(Ref<ArrayMesh>(), o.solid);
+	d["cut"] = add_surface(Ref<ArrayMesh>(), o.cut);
+	d["glass"] = add_surface(Ref<ArrayMesh>(), o.glass);
+	d["boxes"] = floats(o.boxes);
+	d["doors"] = floats(o.doors);
+	d["lights"] = floats(o.lights);
+	d["props"] = floats(o.props);
+	d["trees"] = floats(o.trees);
+	PackedVector3Array faces;
+	faces.resize(o.faces.size());
+	if (!o.faces.empty()) {
+		std::memcpy(faces.ptrw(), o.faces.data(), o.faces.size() * sizeof(Vector3));
+	}
+	d["faces"] = faces;
+	d["tris"] = (int64_t)(o.solid.triangles() + o.cut.triangles() + o.glass.triangles());
+	d["verts"] = (int64_t)(o.solid.pos.size() + o.cut.pos.size() + o.glass.pos.size());
+	return d;
+}
+
+static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const Frame &f) {
+	uint64_t seed = (uint64_t)(int64_t)lot.get("seed", 0);
+	Site s(out, f, (float)(double)lot.get("w", 12.0), (float)(double)lot.get("d", 16.0), lod, ((style % 6) + 6) % 6, seed * 0x9E3779B97F4A7C15ull + 12345);
+	s.left = lot.get("left", false);
+	s.right = lot.get("right", false);
+	PackedFloat32Array extra = lot.get("extra", PackedFloat32Array());
+	s.extra.assign(extra.ptr(), extra.ptr() + extra.size());
+	raise(s, (int)lot.get("use", 0));
+}
+
+Dictionary BuildingKit::build(const Dictionary &lot, int style, int lod) const {
+	Out out;
+	Frame f{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
+	add_lot(out, lot, style, lod, f);
+	return pack(out);
+}
+
+Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, double ox, double oz, int lod) const {
+	Out out;
+	const Frame level{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
+	for (int64_t i = 0; i < lots.size(); i++) {
+		Dictionary lot = lots[i];
+		Frame f = level.spun((float)(double)lot.get("yaw", 0.0));
+		f.o = Vector3((float)((double)lot["x"] - ox), (float)(double)lot.get("y", 0.0), (float)((double)lot["z"] - oz));
+		add_lot(out, lot, (int)lot.get("style", 0), lod, f);
+	}
+	for (int64_t i = 0; i < streets.size(); i++) {
+		Dictionary d = streets[i];
+		StreetSide st;
+		PackedVector3Array kerb = d["kerb"], away = d["away"]; // already round (ox, oz)
+		if (kerb.size() < 2 || away.size() != kerb.size()) {
+			continue;
+		}
+		st.kerb.assign(kerb.ptr(), kerb.ptr() + kerb.size());
+		st.away.assign(away.ptr(), away.ptr() + away.size());
+		st.s0 = (float)(double)d.get("s0", 0.0);
+		st.pave = (float)(double)d.get("pave", 2.0);
+		st.district = (int)d.get("district", 0);
+		st.side = (int)d.get("side", 1);
+		st.length = (float)(double)d.get("length", 1e9);
+		st.seed = (uint64_t)(int64_t)d.get("seed", 0);
+		PackedFloat32Array clear = d.get("clear", PackedFloat32Array());
+		st.clear.assign(clear.ptr(), clear.ptr() + clear.size());
+		Site s(out, level, 0, 0, lod, (((int)d.get("style", 0) % 6) + 6) % 6, st.seed);
+		furnish_street(s, st);
+	}
+	return pack(out);
+}
+
+Ref<ArrayMesh> BuildingKit::prop_mesh(int kind) const {
+	Mesher m, c;
+	m.seed = c.seed = 1;
+	kit::prop_mesh(m, c, kind);
+	return add_surface(add_surface(Ref<ArrayMesh>(), m), c);
+}
+
+PackedVector4Array BuildingKit::window_table() const {
+	PackedVector4Array a;
+	for (const Window &k : WINDOWS) {
+		a.push_back(Vector4(k.w, k.h, k.sill, k.depth));
+		a.push_back(Vector4(k.cols, k.rows, k.bar, k.frame));
+		a.push_back(Vector4(k.room, k.lit, k.curtain, k.blind));
+		a.push_back(Vector4(k.spandrel, k.tint, k.kind, k.spare));
+	}
+	return a;
+}
+
+PackedStringArray BuildingKit::use_names() const {
+	PackedStringArray a;
+	for (const char *n : USE_NAMES) {
+		a.push_back(n);
+	}
+	return a;
+}
+
+void BuildingKit::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("build", "lot", "style", "lod"), &BuildingKit::build);
+	ClassDB::bind_method(D_METHOD("build_all", "lots", "streets", "ox", "oz", "lod"), &BuildingKit::build_all);
+	ClassDB::bind_method(D_METHOD("prop_mesh", "kind"), &BuildingKit::prop_mesh);
+	ClassDB::bind_method(D_METHOD("window_table"), &BuildingKit::window_table);
+	ClassDB::bind_method(D_METHOD("use_names"), &BuildingKit::use_names);
+}
+
+} // namespace godot
