@@ -5,19 +5,25 @@ extends Node
 ##   --drive=straight|circle|slalom|brake   scripted inputs through the keyboard path
 ##   --shots=2,5,9 --out=tests/output       save a picture at these seconds
 ##   --quit=12                              leave after this many seconds
+##   --gaps=250                             print every frame that took longer than this many ms
+##   --material-kinds=file                  on leaving, add the kinds of material in use to a list
 ##   --camera=3  --inputs                   start camera, show the input display
+##   --menu=title|main|garage|customise:wheels|setup|settings:Page|wheel|loading|pause   open a screen (see main.gd)
 
 var main: Node
 var time := 0.0
 var shots: Array[float] = []
 var out_dir := "tests/output"
 var quit_at := -1.0
+var _gap_from := 0.0
 var drive := ""
 var shot_index := 0
 var label := "shot"
 var bench_from := -1.0 # --bench=5: measure frame times from this second until quitting
 var _frames: PackedFloat32Array = []
 var _last_usec := 0
+var _probe: FrameProbe # --spikes=25: say what made each frame longer than this slow
+var _wall := 0
 var _sum := {"cpu": 0.0, "gpu": 0.0, "draws": 0.0, "prims": 0.0, "process": 0.0, "physics": 0.0, "n": 0.0}
 
 
@@ -27,9 +33,13 @@ func begin(m: Node) -> void:
 		shots.append(float(part))
 	out_dir = Args.text("out", out_dir)
 	quit_at = Args.number("quit", -1.0)
+	_gap_from = Args.number("gaps", 0.0)
 	drive = Args.text("drive", "")
 	label = Args.text("label", "shot")
 	bench_from = Args.number("bench", -1.0)
+	if Args.has("spikes"):
+		_probe = FrameProbe.new()
+		add_child(_probe)
 	if drive == "auto":
 		main.session.driver.autodrive_on = true
 		drive = ""
@@ -41,6 +51,8 @@ func begin(m: Node) -> void:
 	if Args.has("inputs"):
 		main.session.hud.show_inputs = true
 		main.session.hud.show_fps = true
+	if Args.has("postcard"):
+		_postcard()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if shots.is_empty() and quit_at < 0.0 and drive == "" and not has_meta("auto"):
 		set_physics_process(false)
@@ -48,7 +60,9 @@ func begin(m: Node) -> void:
 
 
 func _physics_process(dt: float) -> void:
-	time += dt
+	# With no drive on, time is the clock on the wall: see _process.
+	if main.session != null:
+		time += dt
 	if drive == "":
 		return
 	var v: Vehicle = main.session.vehicle
@@ -71,11 +85,11 @@ func _physics_process(dt: float) -> void:
 var _did: Dictionary = {}
 
 
-## --route=village|town|city@3   --do=delivery|trial|snap@4   --open=map|activities|photo@6
+## --route=village|town|city@3   --do=delivery|trial|snap@4   --open=map|activities|photo@6   --press=hazards@4
 func _scripted() -> void:
 	if main.session == null or main.session.nav == null:
 		return
-	for opt: String in ["route", "do", "open"]:
+	for opt: String in ["route", "do", "open", "press"]:
 		if not Args.has(opt) or _did.has(opt):
 			continue
 		var parts := Args.text(opt).split("@")
@@ -87,6 +101,8 @@ func _scripted() -> void:
 		var nav: Navigator = main.session.nav
 		if opt == "open":
 			main.open_drive_screen(what)
+		elif opt == "press":
+			main.session._on_action(what)
 		elif opt == "do" and what == "snap":
 			if main.overlay is PhotoMode:
 				(main.overlay as PhotoMode).take()
@@ -106,12 +122,22 @@ func _scripted() -> void:
 
 
 func _process(_dt: float) -> void:
+	# A window that is hidden or covered draws few frames or none, and physics then crawls,
+	# so the menus are timed by the clock instead.
+	var wall := Time.get_ticks_usec()
+	if _gap_from > 0.0 and _wall > 0 and wall - _wall > _gap_from * 1000.0:
+		print("gap of %d ms, %.1f s after the start, %s" % [(wall - _wall) / 1000, wall / 1e6, "loading" if main.loading != null else "driving" if main.session != null else "in the menus"])
+	if main.session == null and _wall > 0:
+		time += (wall - _wall) / 1000000.0
+	_wall = wall
 	_scripted()
 	if bench_from >= 0.0:
 		var now := Time.get_ticks_usec()
 		var vp := get_viewport().get_viewport_rid()
 		if _last_usec == 0:
 			RenderingServer.viewport_set_measure_render_time(vp, true)
+		if _probe != null and _frames.is_empty():
+			_probe.reset()
 		if time >= bench_from and _last_usec > 0:
 			_frames.append((now - _last_usec) / 1000.0)
 			_sum["cpu"] += RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()
@@ -130,6 +156,8 @@ func _process(_dt: float) -> void:
 		_save_shot(shot_index)
 	if quit_at >= 0.0 and time >= quit_at and shot_index >= shots.size():
 		Controls.stop_force()
+		if Args.has("material-kinds"):
+			MaterialKinds.gather(get_tree().root, Args.text("material-kinds"))
 		get_tree().quit()
 
 
@@ -144,18 +172,55 @@ func _report_bench() -> void:
 	var worst_total := 0.0
 	for f in worst:
 		worst_total += f
-	var size := get_viewport().get_visible_rect().size
+	var size := Vector2(get_window().size) # real pixels, not interface units
 	var k: float = maxf(_sum["n"], 1.0)
 	print("   render cpu %.1f ms, gpu %.1f ms, scripts %.1f ms, physics step %.2f ms, %d draw calls, %.2f M triangles" % [_sum["cpu"] / k, _sum["gpu"] / k, _sum["process"] / k, _sum["physics"] / k, int(_sum["draws"] / k), _sum["prims"] / k / 1e6])
-	print("bench %s: %.1f fps average, %.1f fps in the slowest 1%%, longest frame %.0f ms, %d frames, %dx%d at scale %.2f, preset %s" % [label, 1000.0 * n / total, 1000.0 * worst.size() / worst_total, sorted[n - 1], n, int(size.x), int(size.y), get_viewport().scaling_3d_scale, Settings.v("graphics/preset")])
+	print("bench %s: %.1f fps average, %.1f fps in the slowest 1%%, longest frame %.0f ms, %d frames, window %dx%d with the world drawn at %.2f of that, preset %s" % [label, 1000.0 * n / total, 1000.0 * worst.size() / worst_total, sorted[n - 1], n, int(size.x), int(size.y), get_viewport().scaling_3d_scale, Settings.v("graphics/preset")])
+	if _probe != null:
+		_probe.report()
+
+
+## --postcard=height,pitch,yaw,fov,side: the country alone, seen from above the road, with no car and no
+## display; --towards=x,z turns it to a point in the world. For the pictures in the menus (tools/art/make_ui_pictures.sh).
+func _postcard() -> void:
+	var p := PackedFloat64Array()
+	for part in Args.text("postcard", "").split(",", false):
+		p.append(float(part))
+	for d: float in [3.0, -4.0, 0.0, 50.0, 0.0].slice(p.size()):
+		p.append(d)
+	main.session.hud.hidden_for_photo = true
+	main.session.visual.visible = false
+	main.session.auto_lights = false
+	var car: Transform3D = main.session.vehicle.global_transform
+	var cam := Camera3D.new()
+	main.session.add_child(cam)
+	cam.far = 12000.0
+	cam.fov = p[3]
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	cam.global_transform = Transform3D(Basis(Vector3.UP, car.basis.get_euler().y + deg_to_rad(p[2])) * Basis(Vector3.RIGHT, deg_to_rad(p[1])), car.origin + Vector3(0.0, p[0], 0.0) + car.basis.x * p[4])
+	if Args.has("towards"):
+		var to := Args.text("towards").split(",")
+		var d := Vector2(float(to[0]) - main.session.world.origin_x - cam.global_position.x, float(to[1]) - main.session.world.origin_z - cam.global_position.z)
+		cam.global_basis = Basis(Vector3.UP, atan2(-d.x, -d.y)) * Basis(Vector3.RIGHT, deg_to_rad(p[1]))
+	cam.make_current()
 
 
 func _save_shot(n: int) -> void:
-	await RenderingServer.frame_post_draw
+	if DisplayServer.window_can_draw():
+		# The frame as the player sees it, with everything at the same moment in time.
+		await RenderingServer.frame_post_draw
+	else:
+		# Drawn on demand: waiting for the next frame would wait for ever behind another window.
+		for i in 4:
+			RenderingServer.force_draw(false)
 	var img := get_viewport().get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://" + out_dir))
 	var path := "res://%s/%s_%02d.png" % [out_dir, label, n]
-	img.save_png(path)
+	if Args.has("jpg"):
+		path = path.get_basename() + ".jpg"
+		img.save_jpg(path, 0.88)
+	else:
+		img.save_png(path)
 	print("saved ", path)
 
 
@@ -197,6 +262,20 @@ func _goto(what: String) -> void:
 			var i := maxi(int(pick["i0"]) - 12, 0)
 			var j := int(pick["i0"])
 			xf = world.teleport(pts[i * 2], pts[i * 2 + 1], Vector3(pts[j * 2] - pts[i * 2], 0.0, pts[j * 2 + 1] - pts[i * 2 + 1]))
+	elif what == "tunnel":
+		# The tunnel nearest the middle of the map: start on the road before it, --back=metres/4 away.
+		for ring in 9:
+			for cj in range(-ring, ring + 1):
+				for ci in range(-ring, ring + 1):
+					for dir in 4:
+						if xf != v.global_transform or maxi(absi(ci), absi(cj)) != ring or not world.gen.has_road(ci, cj, dir):
+							continue
+						var d := world.gen.get_road(ci, cj, dir)
+						for run: Array in Tunnels.runs(d):
+							var pts: PackedFloat64Array = d["points"]
+							var i := maxi(int(run[0]) - int(Args.number("back", 16.0)), 0)
+							xf = world.teleport(pts[i * 2], pts[i * 2 + 1], Vector3(pts[i * 2 + 2] - pts[i * 2], 0.0, pts[i * 2 + 3] - pts[i * 2 + 1]))
+							break
 	elif what == "works" and world.traffic != null:
 		# The nearest roadworks: start on the closed side, a little before the cones.
 		var best := INF
