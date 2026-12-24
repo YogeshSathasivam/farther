@@ -187,7 +187,7 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 	var shapes: Array = []
 	var round_nodes := {}
 	for n: Dictionary in raw.get("nodes", []):
-		if int(n.get("control", 0)) == 3 and float(n.get("ring", 0.0)) > 0.0:
+		if n.has("x") and n.has("z") and int(n.get("control", 0)) == 3 and float(n.get("ring", 0.0)) > 0.0:
 			round_nodes[n.get("id", Vector3i.ZERO)] = n
 	var roads: Array = []
 	var named := {} # name -> [[points, class, key], ...]
@@ -227,7 +227,7 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 	for n: Dictionary in raw.get("nodes", []):
 		var id: Variant = n.get("id", Vector3i.ZERO)
 		var most: Array = widest.get(id, [])
-		if coarse:
+		if coarse or not n.has("x") or not n.has("z"):
 			continue
 		if round_nodes.has(id):
 			var around: float = maxf(float(most[0]) if not most.is_empty() else 4.0, 3.5)
@@ -247,19 +247,19 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 		var kind := use_name(f.get("kind", ""))
 		if not bool(f.get("on_lot", false)):
 			_lot(f, kind, grounds, boxes)
-		if kind != "" and f.has("x"):
+		if kind != "" and f.has("x") and f.has("z"):
 			labels.append({"what": "facility", "kind": kind, "text": String(f.get("name", "")), "x": float(f["x"]), "z": float(f["z"]), "data": f})
 	for s: Dictionary in raw.get("sites", []):
 		_site(s, grounds, boxes, roads)
 		labels.append({"what": "site", "kind": int(s["kind"]), "text": String(s.get("name", "")), "x": float(s["x"]), "z": float(s["z"]), "key": s.get("key", Vector3i.ZERO), "data": s})
 	var place: Dictionary = raw.get("place", {})
-	if not place.is_empty() and place.has("x"):
+	if place.has("x") and place.has("z"):
 		labels.append({"what": "place", "type": int(place.get("type", 1)), "text": String(place.get("name", "")), "x": float(place["x"]), "z": float(place["z"]), "cell": place.get("cell", Vector2i.ZERO), "size": float(place.get("population", 0.0)), "data": place})
 	for d: Dictionary in raw.get("districts", place.get("districts", [])):
-		if d.has("x") and String(d.get("name", "")) != "":
+		if d.has("x") and d.has("z") and String(d.get("name", "")) != "":
 			labels.append({"what": "district", "text": String(d["name"]), "x": float(d["x"]), "z": float(d["z"])})
 	for l: Dictionary in raw.get("landmarks", []):
-		if l.has("x"):
+		if l.has("x") and l.has("z"):
 			labels.append({"what": "landmark", "kind": l.get("kind", ""), "text": String(l.get("name", "")), "x": float(l["x"]), "z": float(l["z"]), "data": l})
 	out["rings"] = rings
 	out["dots"] = dots
@@ -334,7 +334,7 @@ static func _turned(line: PackedFloat64Array) -> PackedFloat64Array:
 
 
 static func _lot(lot: Dictionary, use: String, grounds: PackedFloat64Array, boxes: PackedFloat64Array) -> void:
-	if not lot.has("x") or not lot.has("w"):
+	if not lot.has("x") or not lot.has("z") or not lot.has("w") or not lot.has("d"):
 		return
 	var what: Array = LOTS.get(use, LOTS["house"])
 	var x := float(lot["x"])

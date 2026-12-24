@@ -1,0 +1,264 @@
+extends Node
+## Checks the maps: squares of land fit together, the painter copes with anything missing from the road
+## graph, names never lie over each other, the way is measured rightly, every part of the display keeps to its place at
+## every shape of screen, and the sat-nav costs little.
+##   godot --headless --fixed-fps 60 --path . res://tests/map_test.tscn
+
+var failures := 0
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func check(ok: bool, what: String) -> void:
+	print("  %s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failures += 1
+
+
+func _run() -> void:
+	_tiles()
+	_missing()
+	_names()
+	_way()
+	_display()
+	await _drive()
+	print("map test: %s" % ("PASSED" if failures == 0 else "%d FAILED" % failures))
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _gen() -> WorldGen:
+	var gen := WorldGen.new()
+	gen.set_seed(20261224)
+	return gen
+
+
+func _tiles() -> void:
+	var a := _gen()
+	var b := _gen()
+	var n := MapStore.STEPS
+	var side := MapStore.side_of(3)
+	var one := a.map_tile(side * 2.0, -side, MapStore.step_of(3), n)
+	b.map_tile(-side * 5.0, side * 3.0, MapStore.step_of(3), n) # visited in another order
+	var same := b.map_tile(side * 2.0, -side, MapStore.step_of(3), n)
+	check(one["ground"] == same["ground"] and one["cover"] == same["cover"], "a square of land is the same every time")
+	var next := a.map_tile(side * 3.0, -side, MapStore.step_of(3), n)
+	var wide: int = one["size"]
+	var g1 := Image.create_from_data(wide, wide, false, Image.FORMAT_RGBAH, one["ground"])
+	var g2 := Image.create_from_data(wide, wide, false, Image.FORMAT_RGBAH, next["ground"])
+	var c1: PackedByteArray = one["cover"]
+	var c2: PackedByteArray = next["cover"]
+	var worst := 0.0
+	var cover := 0
+	for j in range(1, wide - 1):
+		# One point beyond each edge is kept too, so the seam can be compared on three columns.
+		for k: int in [0, 1, 2]:
+			var p := g1.get_pixel(wide - 3 + k, j)
+			var q := g2.get_pixel(k, j)
+			worst = maxf(worst, absf(p.r + float(one["base"]) - q.r - float(next["base"])))
+			cover = maxi(cover, absi(c1[(j * wide + wide - 3 + k) * 4] - c2[(j * wide + k) * 4]))
+	check(worst < 0.6 and cover <= 1, "neighbouring squares meet without a seam (%.2f m apart at most)" % worst)
+
+
+## Leaves out every field of every thing in turn.
+func _missing() -> void:
+	var mock := MapMock.new()
+	var whole := mock.cell(0, 0)
+	var shape := MapSource.shape(whole)
+	var parts := MapMesher.build(shape, 1500.0, 1500.0, 0.25, true)
+	check(not (parts["major"] as Array).is_empty() and not (parts["houses"] as Array).is_empty() and not (shape["labels"] as Array).is_empty(), "a city becomes roads, houses and names")
+	var tried := 0
+	for part: String in whole:
+		var without := whole.duplicate()
+		without.erase(part)
+		MapMesher.build(MapSource.shape(without), 1500.0, 1500.0, 0.25, true)
+		tried += 1
+		if not whole[part] is Array or (whole[part] as Array).is_empty() or not (whole[part] as Array)[0] is Dictionary:
+			continue
+		for field: String in ((whole[part] as Array)[0] as Dictionary):
+			var list: Array = []
+			for thing: Dictionary in (whole[part] as Array).slice(0, 60):
+				var t := thing.duplicate()
+				t.erase(field)
+				list.append(t)
+			without = whole.duplicate()
+			without[part] = list
+			var made := MapMesher.build(MapSource.shape(without), 1500.0, 1500.0, 0.25, true)
+			tried += int(made is Dictionary)
+	check(tried > 40, "%d ways of leaving something out are drawn all the same" % tried)
+	check(MapMesher.build({}, 0.0, 0.0, 0.25, true) is Dictionary and (MapSource.shape({})["labels"] as Array).is_empty(), "an empty cell is empty")
+
+
+func _names() -> void:
+	var store := MapStore.new()
+	store.source = MapMock.new()
+	store.source.gen = _gen()
+	store.at_once = 6
+	store.most_land = 400
+	add_child(store)
+	for tilt: bool in [false, true]:
+		var size := Vector2(390, 300) if tilt else Vector2(1600, 900)
+		var p := MapPainter.new()
+		add_child(p)
+		p.setup(store, Vector2i(size), tilt)
+		var words := MapLabels.new()
+		words.painter = p
+		words.store = store
+		words.size = size
+		add_child(words)
+		words.kept_clear = [Rect2(20, 20, 120, 160)]
+		var over := 0
+		var most := 0
+		var frames := 0
+		for way: Array in ([[0.6, 0.0], [1.4, 1.0]] if tilt else [[0.5, 0.0], [1.2, 0.0], [4.0, 0.0], [12.0, 0.0], [40.0, 0.0]]):
+			p.look(1500.0, 1500.0, way[0], way[1])
+			for k in 30:
+				p.step(0.1)
+				store.settle()
+			# Moving, turning and zooming at once, as it is in use.
+			for k in 50:
+				p.look(1500.0 + k * 9.0 * float(way[0]), 1500.0 - k * 4.0 * float(way[0]), float(way[0]) * pow(1.012, k), float(way[1]) + (k * 0.02 if tilt else 0.0))
+				p.step(0.033)
+				words.step(0.033)
+				frames += 1
+				most = maxi(most, words.items.size())
+				over += _overlaps(words)
+		check(over == 0 and most >= (4 if tilt else 40), "%s: up to %d names at once, none over another in %d pictures" % ["tilted" if tilt else "flat", most, frames])
+		words.free()
+		p.free()
+	store.free()
+
+
+func _overlaps(words: MapLabels) -> int:
+	var boxes: Array = [[words.kept_clear[0], "-"]]
+	for id: String in words.items:
+		var it: MapLabels.Item = words.items[id]
+		if it.alpha > 0.0:
+			for r in it.boxes:
+				boxes.append([r, id])
+	var out := 0
+	for i in boxes.size():
+		for j in range(i + 1, boxes.size()):
+			if boxes[i][1] != boxes[j][1] and (boxes[i][0] as Rect2).grow(-0.01).intersects(boxes[j][0]):
+				out += 1
+	return out
+
+
+func _way() -> void:
+	# On the right one leaves a roundabout to the right first; on the left, to the left first.
+	var arms := PackedFloat32Array([PI * 0.5, -PI * 0.5])
+	check(NavRoute.exit_number(arms, 0.0, 1.0) == 2 and NavRoute.exit_number(PackedFloat32Array([0.0, -PI * 0.5]), PI * 0.5, 1.0) == 1 and NavRoute.exit_number(PackedFloat32Array([0.0, -PI * 0.5]), PI * 0.5, -1.0) == 3, "roundabout exits are counted the way round one drives")
+	var gen := _gen()
+	var spawn := gen.find_spawn(0.0, 0.0, -1)
+	var key := Vector3i(spawn["ci"], spawn["cj"], spawn["dir"])
+	var road := gen.get_road(key.x, key.y, key.z)
+	var pts: PackedFloat64Array = road["points"]
+	var end := Vector2(pts[pts.size() - 2], pts[pts.size() - 1])
+	var r := NavRoute.make(gen, [{"key": key, "forward": true, "length": 0.0, "to": road["b_node"]}], 500.0, end, 1.0)
+	check(absf(r.length - (float(road["length"]) - 500.0)) < 30.0, "the way starts where the car is: %d of %d m" % [int(r.length), int(road["length"])])
+	var at := r.at(800.0)
+	check(absf(r.progress(at.x, at.y) - 800.0) < 1.0 and int(r.turns[-1]["way"]) == 2 and absf(float(r.turn_after(100.0)["at"]) - r.length) < 1.0, "progress along it and the arrival at its end")
+	var back := NavRoute.make(gen, [{"key": key, "forward": false, "length": 0.0, "to": road["a_node"]}], 500.0, Vector2(pts[0], pts[1]), 1.0)
+	check(absf(back.length - 500.0) < 30.0, "and the other way along the same road")
+
+
+## Every part of the display in its place, at every shape of screen, size of words and size of sat-nav.
+func _display() -> void:
+	var bad := ""
+	var tried := 0
+	for room: Vector2 in [Vector2(1600, 900), Vector2(1600, 1000), Vector2(2100, 900), Vector2(3200, 900), Vector2(1600, 1200)]:
+		for text: float in [0.85, 1.0, 1.2, 1.4]:
+			for nav: float in [0.0, 0.85, 1.0, 1.2]:
+				for cards: int in [0, 1, 2]:
+					for seat: bool in [false, true]:
+						var unit := 0.3 + 0.7 * text
+						var at := Hud.places(room, unit, nav, {"nav": nav > 0.0, "banner": nav == 0.0 and not seat, "cards": cards, "seat": seat})
+						tried += 1
+						var names := at.keys()
+						for i in names.size():
+							var a: Rect2 = at[names[i]]
+							if not Rect2(Vector2.ZERO, room).grow(9.0).encloses(a) and names[i] != "dial":
+								bad = "%s leaves the screen at %s, words %.2f, sat-nav %.2f, %d cards" % [names[i], room, text, nav, cards]
+							for j in range(i + 1, names.size()):
+								if "corner" in [names[i], names[j]]:
+									continue # figures for checking
+								if a.grow(-1.0).intersects(at[names[j]]):
+									bad = "%s over %s at %s, words %.2f, sat-nav %.2f, %d cards" % [names[i], names[j], room, text, nav, cards]
+	check(bad == "", "nothing on the display lies over anything else in %d layouts%s" % [tried, "" if bad == "" else ": " + bad])
+
+
+## A real drive with the sat-nav on: how long it takes, and that it follows the route.
+func _drive() -> void:
+	var main: Node = load("res://game/main.tscn").instantiate()
+	add_child(main)
+	for i in 20:
+		await get_tree().process_frame
+	Settings.put_base("world/start", 7)
+	main.begin_drive({"scene": "world", "vehicle": "coupe"})
+	for i in 90:
+		await get_tree().process_frame
+	var s: DriveSession = main.session
+	check(s != null and s.hud._map != null and s.hud._map.visible, "the sat-nav is there")
+	s.driver.autodrive_on = true
+	for i in 60:
+		await get_tree().process_frame
+	var here := s.nav.nearest_node(s.vehicle.global_position.x + s.world.origin_x + 6000.0, s.vehicle.global_position.z + s.world.origin_z)
+	s.nav.go_to(here["cell"], here["name"], int(here["type"]))
+	for i in 400:
+		await get_tree().process_frame
+		if s.hud._map.route != null:
+			break
+	var face: NavFace = s.hud._map
+	check(face.route != null and face._says.has("turn") and absf(face.route.length - face._metres - s.nav.remaining) < 80.0, "a route is shown, as long as the navigator says")
+	var total := 0.0
+	var most := 0.0
+	for i in 300:
+		await get_tree().process_frame
+		total += face.spent
+		most = maxf(most, face.spent)
+	# Against the pace of the machine now, since other things may be running on it.
+	var from := Time.get_ticks_usec()
+	var x := 0.0
+	for i in 20000:
+		x += sin(float(i))
+	var pace := maxf((Time.get_ticks_usec() - from) / 1000.0 / 0.7, 1.0)
+	print("  sat-nav: %.2f ms a picture, %.2f at most; pace of the machine %.1f" % [total / 300.0, most, pace])
+	check(total / 300.0 < 0.5 * pace, "the sat-nav takes less than half a millisecond a picture")
+	main.open_drive_screen("map")
+	for i in 60:
+		await get_tree().process_frame
+	var m: MapScreen = main.overlay
+	check(m.route != null and not m.panel.items.is_empty(), "the map opens with the way on it and places in its list")
+	var was := m.mpp
+	UiNav.press("menu_page_right")
+	for i in 40:
+		await get_tree().process_frame
+	check(m.mpp < was * 0.8, "a button zooms in")
+	UiNav.press("menu_x")
+	for i in 5:
+		await get_tree().process_frame
+	UiNav.press("ui_down")
+	for i in 5:
+		await get_tree().process_frame
+	check(m.panel.active and m.panel.chosen == 1, "the list is reached without a mouse")
+	UiNav.press("ui_accept")
+	for i in 60:
+		await get_tree().process_frame
+	check(not m.selected.is_empty() and m.to_world(m._cross()).distance_to(Vector2(m.selected["x"], m.selected["z"])) < 3.0 * m.mpp + 5.0, "picking from it goes there")
+	m.panel.field.text = String(m.selected["name"]).left(4)
+	m._fill()
+	check(not m.panel.items.is_empty() and String(m.panel.items[0]["name"]).begins_with(String(m.selected["name"]).left(4)), "typing finds a place by its name")
+	UiNav.press("ui_accept")
+	for i in 200:
+		await get_tree().process_frame
+		if not s.nav.planning and s.nav.has_route and s.nav.dest_name != here["name"]:
+			break
+	check(s.nav.has_route and s.nav.dest_name != here["name"], "and the same button sets the route there")
+	UiNav.press("ui_cancel")
+	for i in 40:
+		await get_tree().process_frame
+	check(main.overlay == null and not get_tree().paused and not get_viewport().disable_3d, "and back to the drive")
+	main.queue_free()
+	for i in 10:
+		await get_tree().process_frame
