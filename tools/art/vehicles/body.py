@@ -101,6 +101,11 @@ class Body:
         ends = np.maximum(y - (s.y0 - s.D.get("house_from", 0.5)), (s.y1 + s.tail(z) + s.tail_r(ax) + 0.12) - y)
         return smax(np.maximum(d, ends), s.belt(y) - 0.22 - z, 0.02)
 
+    def house_x(s, y, z):
+        """How far out the side glass stands at y, z."""
+        up = z - s.belt(y)
+        return s.cabin(y) - up * s.tumble - s.D.get("glass_curve", 0.10) * up * np.abs(up)
+
     def outer(s, x, y, z):
         d = smin(s.lower(x, y, z), s.house(x, y, z), s.D.get("k_house", 0.035))
         if s.add is not None:
@@ -407,9 +412,9 @@ def build_light(b, pieces):
     from parts import on_front
     for front, items in ((True, b.D.get("head_in", [])), (False, b.D.get("tail_in", []))):
         for it in items:
-            if "ind_r" not in it[:2]:
+            if "ind_r" not in it[:2] and not (it[0] == "ball" and "ind_r" in it[5:]):
                 continue
-            q = A(it[2]) if it[0] == "bar" else A([(it[2], it[4]), (it[3], it[5])])
+            q = A([it[1:3]]) if it[0] == "ball" else A(it[2]) if it[0] == "bar" else A([(it[2], it[4]), (it[3], it[5])])
             x, z = q.mean(0)
             s = 1.0 if front else -1.0
             hx, hz = .055, .018

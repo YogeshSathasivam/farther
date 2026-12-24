@@ -137,6 +137,24 @@ static func lamp(n: String) -> StandardMaterial3D:
 	return m
 
 
+## Something that glows by itself, by as much as it is told.
+static func lamp_like(cold: Color, warm: Color, energy: float) -> StandardMaterial3D:
+	var m := plain(cold, 0.35)
+	m.emission_enabled = true
+	m.emission = warm
+	m.emission_energy_multiplier = energy
+	return m
+
+
+## Tape that throws light back to where it came from.
+static func tape(colour: Color) -> StandardMaterial3D:
+	var m := plain(colour, 0.22, 0.35, 1.0)
+	m.emission_enabled = true
+	m.emission = colour
+	m.emission_energy_multiplier = 0.05
+	return m
+
+
 static func glass(tint: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = GLASS
@@ -224,6 +242,32 @@ static func make(n: String) -> Material:
 		"driver_lips": return plain(Color(0.37, 0.19, 0.145), 0.5)
 		"driver_hair": return soft(Color(0.028, 0.017, 0.011), 0.62, "cloth", 0.007, 1.8)
 		"driver_glasses": return plain(Color(0.006, 0.006, 0.007), 0.05, 0.0, 1.0)
+		"display": return LedBoard.route(Vector2i(128, 16), "", "")
+		"meter": return LedBoard.meter(Vector2i(48, 11), "", "")
+		"taxi_sign": return lamp_like(Color(0.86, 0.85, 0.80), Color(1.0, 0.93, 0.74), 0.0)
+		"canvas": return soft(Color(0.40, 0.42, 0.41), 0.9, "cloth", 0.02, 0.7)
+		"tape_red": return tape(Color(0.55, 0.01, 0.01))
+		"tape_white": return tape(Color(0.75, 0.75, 0.73))
+		"tape_yellow": return tape(Color(0.72, 0.50, 0.02))
+		"galvanised": return plain(Color(0.50, 0.51, 0.52), 0.42, 0.85)
+		"steel": return shiny(Color(0.70, 0.71, 0.72), 0.16, 1.0)
+		"grease": return plain(Color(0.055, 0.050, 0.045), 0.32, 0.6)
+		"hose_red": return plain(Color(0.50, 0.03, 0.02), 0.45)
+		"hose_yellow": return plain(Color(0.62, 0.42, 0.03), 0.45)
+		"hose_black": return plain(Color(0.015, 0.015, 0.016), 0.5)
+		"worktop": return plain(Color(0.34, 0.24, 0.15), 0.4, 0.0, 0.5)
+		"cupboard": return plain(Color(0.60, 0.58, 0.53), 0.5)
+		"bedding": return soft(Color(0.33, 0.38, 0.39), 0.95, "suede", 0.03, 0.8)
+		"pillow": return soft(Color(0.62, 0.60, 0.55), 0.95, "suede", 0.03, 0.6)
+		"curtain": return soft(Color(0.09, 0.085, 0.08), 0.95, "cloth", 0.03, 0.9)
+		"bus_floor": return soft(Color(0.095, 0.10, 0.11), 0.75, "cloth", 0.05, 0.5)
+		"bus_panel": return plain(Color(0.46, 0.47, 0.47), 0.55)
+		"bus_ceiling": return plain(Color(0.62, 0.62, 0.61), 0.6)
+		"seat_shell": return plain(Color(0.10, 0.11, 0.12), 0.45)
+		"moquette": return soft(Color(0.045, 0.10, 0.19), 0.95, "cloth", 0.02, 0.9)
+		"pole": return plain(Color(0.86, 0.56, 0.04), 0.3, 0.0, 0.8)
+		"bell": return lamp_like(Color(0.62, 0.03, 0.02), Color(1.0, 0.1, 0.05), 0.25)
+		"tube_light": return lamp_like(Color(0.8, 0.8, 0.78), Color(0.95, 0.97, 1.0), 0.0)
 		"box": return plain(Color(0.72, 0.72, 0.70), 0.42, 0.0, 0.3)
 		"bed": return soft(Color(0.018, 0.018, 0.019), 0.85, "leather", 0.03, 0.8)
 		"frame": return plain(Color(0.02, 0.02, 0.022), 0.6, 0.3)

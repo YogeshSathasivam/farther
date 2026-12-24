@@ -109,6 +109,12 @@ func _run() -> void:
 			l.visible = false
 		car._lamp("brake", 8.0)
 		car._lamp("taillight", 2.2)
+	if Args.has("open"):
+		car.doors.open_all()
+		car.doors.process(9.0)
+	car.set_route("27", "Riverside")
+	if Args.has("fare"):
+		car.set_fare("12.40")
 	for i in 2:
 		if car.wheel_nodes.size() > i:
 			car.wheel_nodes[i].rotation.y = deg_to_rad(float(Args.number("steer", 0.0)))
@@ -117,6 +123,18 @@ func _run() -> void:
 	add_child(cam)
 	cam.make_current()
 	var k := maxf(float(spec["length"]) / 4.5, float(spec["height"]) / 2.0)
+	var middle := Vector3(0.0, 0.0, VehicleSpecs.body_middle(spec))
+	if Args.has("at"): # a look of your own: --at=x,y,z --to=x,y,z --fov=40, saved as "own"
+		var q := Args.text("at", "").split_floats(",")
+		var t := Args.text("to", "0,1,0").split_floats(",")
+		cam.fov = Args.number("fov", 40.0)
+		cam.near = 0.03
+		cam.look_at_from_position(Vector3(q[0], q[1], q[2]), Vector3(t[0], t[1], t[2]))
+		for i in 6:
+			await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png("%s_own.png" % Args.text("out", "car"))
+		get_tree().quit(0)
+		return
 	var want := Args.text("views", "front34,rear34,side,front").split(",")
 	for v: String in want:
 		cam.near = 0.03
@@ -128,8 +146,8 @@ func _run() -> void:
 		else:
 			var a: Array = VIEWS[v]
 			cam.fov = a[2]
-			cam.position = (a[0] as Vector3) * k
-			cam.look_at((a[1] as Vector3) * k, Vector3.UP if v != "top" else Vector3(1, 0, 0))
+			cam.position = (a[0] as Vector3) * k + middle
+			cam.look_at((a[1] as Vector3) * k + middle, Vector3.UP if v != "top" else Vector3(1, 0, 0))
 		for i in 4:
 			await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png("%s_%s.png" % [Args.text("out", "car"), v])

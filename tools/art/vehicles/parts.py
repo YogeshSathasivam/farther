@@ -71,7 +71,8 @@ def lamps(b, piece):
                 v, n, t, uv = lathe(prof, 32, "y")
                 if front and (n[:, 1]).sum() < 0 or not front and n[:, 1].sum() > 0:
                     n, t = -n, t[:, ::-1]
-                half.add("chrome_dark", v * [1, -s, 1] + [x, y, z], n * [1, -s, 1], t[:, ::-1] if s > 0 else t, uv)
+                if deep >= 0:
+                    half.add("chrome_dark", v * [1, -s, 1] + [x, y, z], n * [1, -s, 1], t[:, ::-1] if s > 0 else t, uv)
                 k = np.linspace(0, np.pi / 2, 9)
                 v, n, t, uv = lathe([(r * np.sin(q), r * .62 * np.cos(q) - .012) for q in k], 28, "y")
                 n = unit(v * [1, 2.2, 1] + [0, .03, 0])
@@ -251,7 +252,7 @@ def plates(b, piece):
             continue
         z, tilt = o[0], np.radians(o[1] if len(o) > 1 else 0)
         s = 1 if front else -1
-        y = max(on_front(b, [0, .24, 0, .24], [z - .05, z - .05, z + .05, z + .05], front) * s) * s + s * .006
+        y = max(on_front(b, [0, .24, 0, .24], [z - .05, z - .05, z + .05, z + .05], front) * s) * s + s * (.006 + (o[2] if len(o) > 2 else 0))
         up = A([0, -np.sin(tilt) * s, np.cos(tilt)]) * .056
         quad(piece, "plate", (0, y + s * .004, z), A([-.26 * s, 0, 0]), up)
         f = lambda X, Y, Z: box(X, *turn(Y, Z, y - s * .004, z, np.degrees(tilt) * s), (0, 0, 0), (.268, .006, .064), .004)

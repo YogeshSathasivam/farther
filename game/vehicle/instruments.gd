@@ -139,6 +139,8 @@ class Face extends Control:
 			"digital": _digital(v)
 			"electric": _electric(v)
 			"truck", "dials", "classic": _dials(v)
+			"vintage": _vintage(v)
+			"heavy": _heavy(v)
 		if kind != "centre":
 			_tell_tales(v)
 
@@ -213,6 +215,76 @@ class Face extends Control:
 		words(Vector2(mid, h * 0.42), _gear(v), h * 0.30, INK)
 		words(Vector2(mid, h * 0.66), str(int(_speed(v))), h * 0.15, INK)
 		words(Vector2(mid, h * 0.77), _unit(), h * 0.065, DIM)
+
+	## One round clock with a cream face, and two small ones let into it, as in a small car of the sixties.
+	func _vintage(v: VehicleVisual) -> void:
+		var h := size.y
+		var c := Vector2(size.x * 0.5, h * 0.5)
+		var r := h * 0.485
+		var paper := Color(0.80, 0.76, 0.64)
+		var ink := Color(0.05, 0.045, 0.04)
+		draw_circle(c, r, Color(0.62, 0.62, 0.60), true, -1.0, true)
+		draw_circle(c, r * 0.955, paper, true, -1.0, true)
+		draw_circle(c, r * 0.60, paper.darkened(0.10), true, -1.0, true)
+		var most := float(v.spec.get("dial_kmh", 160.0))
+		if _mph():
+			most = ceilf(most * 0.621371 / 10.0) * 10.0
+		var a0 := deg_to_rad(145.0)
+		var sweep := deg_to_rad(250.0)
+		for i in int(most / 5.0) + 1:
+			var a := a0 + sweep * i * 5.0 / most
+			var d := Vector2(cos(a), sin(a))
+			var big := i % 4 == 0
+			draw_line(c + d * r * (0.84 if big else 0.88), c + d * r * 0.93, ink, r * (0.022 if big else 0.010), true)
+			if big:
+				words(c + d * r * 0.72, str(i * 5), r * 0.145, ink)
+		words(c + Vector2(0, -r * 0.34), _unit(), r * 0.10, ink)
+		words(c + Vector2(0, -r * 0.20), String(v.spec.get("make", "")), r * 0.09, Color(0.45, 0.10, 0.06))
+		# Fuel on the left and warmth on the right, on one little scale below.
+		var fuel := clampf(_in("fuel") if car != null and car.get("fuel") != null else 0.7, 0.0, 1.0)
+		for k in 2:
+			var at := c + Vector2((k * 2 - 1) * r * 0.27, r * 0.36)
+			var value: float = [fuel, 0.5][k]
+			draw_arc(at, r * 0.17, PI * 1.15, PI * 1.85, 20, ink, r * 0.014, true)
+			words(at + Vector2(0, r * 0.10), ["FUEL", "TEMP"][k], r * 0.062, ink)
+			var q := lerpf(PI * 1.18, PI * 1.82, value)
+			draw_line(at, at + Vector2(cos(q), sin(q)) * r * 0.16, Color(0.6, 0.08, 0.03), r * 0.018, true)
+		if _g() < 0 or _g() == 0:
+			words(c + Vector2(0, r * 0.62), _gear(v), r * 0.13, ink)
+		var way := a0 + sweep * clampf(_speed(v) / most, 0.0, 1.03)
+		var dir := Vector2(cos(way), sin(way))
+		var side := Vector2(-dir.y, dir.x)
+		draw_colored_polygon(PackedVector2Array([c - dir * r * 0.18 + side * r * 0.025, c + dir * r * 0.86, c - dir * r * 0.18 - side * r * 0.025]), Color(0.62, 0.05, 0.02))
+		draw_circle(c, r * 0.075, Color(0.45, 0.45, 0.44), true, -1.0, true)
+
+	## Lorry and bus: engine speed with the thrifty band in green, road speed, and between them the gear,
+	## the air for the brakes, the fuel, and a warning while a door is open.
+	func _heavy(v: VehicleVisual) -> void:
+		var w := size.x
+		var h := size.y
+		var r := minf(h * 0.47, w * 0.235)
+		var redline := float(v.spec["redline_rpm"])
+		var top := ceilf(redline * 1.12 / 500.0) * 0.5
+		var left := Vector2(w * 0.25, h * 0.5)
+		_dial(left, r, _rpm(v) / 1000.0, top, 0.1, 5, redline / 1000.0, "x100 r/min", 10.0)
+		var a0 := deg_to_rad(138.0)
+		var sweep := deg_to_rad(264.0)
+		draw_arc(left, r * 0.94, a0 + sweep * 0.9 / top, a0 + sweep * 1.4 / top, 24, GREEN.darkened(0.25), r * 0.045, true)
+		var most := float(v.spec.get("dial_kmh", 120.0))
+		if _mph():
+			most = ceilf(most * 0.621371 / 10.0) * 10.0
+		_dial(Vector2(w * 0.75, h * 0.5), r, _speed(v), most, 5.0, 4, 1e9, _unit())
+		var mid := w * 0.5
+		words(Vector2(mid, h * 0.36), _gear(v), h * 0.26, INK)
+		words(Vector2(mid, h * 0.55), "%d %s" % [int(_speed(v)), _unit()], h * 0.085, INK)
+		var fuel := clampf(_in("fuel") if car != null and car.get("fuel") != null else 0.7, 0.0, 1.0)
+		var air := clampf(_in("air_pressure") if car != null and car.get("air_pressure") != null else 0.92, 0.0, 1.0)
+		words(Vector2(mid - w * 0.062, h * 0.665), "AIR", h * 0.05, DIM, HORIZONTAL_ALIGNMENT_LEFT)
+		_bar(Rect2(mid - w * 0.022, h * 0.652, w * 0.085, h * 0.026), air, TEAL if air > 0.55 else RED)
+		words(Vector2(mid - w * 0.062, h * 0.735), "FUEL", h * 0.05, DIM, HORIZONTAL_ALIGNMENT_LEFT)
+		_bar(Rect2(mid - w * 0.022, h * 0.722, w * 0.085, h * 0.026), fuel, TEAL if fuel > 0.12 else AMBER)
+		if v.doors.any_open():
+			words(Vector2(mid, h * 0.83), "DOOR OPEN", h * 0.062, RED)
 
 	func _digital(v: VehicleVisual) -> void:
 		var w := size.x

@@ -37,7 +37,13 @@ var glow: OmniLight3D
 var plate_lamp: OmniLight3D
 var rear_glow: Array[OmniLight3D] = [] # left indicator, tail and brake, right indicator
 var instruments: Instruments
+var cabin_lamps: Array[Light3D] = []
 var rain := 0.0
+var doors := VehicleDoors.new()
+var boards := {} # route displays, fare meter and the words on the roof sign, by name
+var route := ["", ""] # number and place on the displays
+var roof_sign := 1 # the taxi's: 0 off, 1 lit and for hire, 2 taken (dark, with the meter running)
+var fare := ""
 
 var _blink_time := 0.0
 var _blink_on := false
@@ -76,6 +82,8 @@ func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) 
 	headlights.clear()
 	wipers.clear()
 	glass.clear()
+	doors.setup(spec)
+	boards.clear()
 	steering_wheel = null
 	driver = null
 	cluster = null
@@ -92,6 +100,9 @@ func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) 
 		_build_glow()
 		_build_rear_glow()
 	_plates()
+	_roof_words()
+	set_route(route[0], route[1])
+	set_fare(fare)
 	_set_wiper_glass()
 	if is_player and cluster != null:
 		instruments = Instruments.new()
@@ -148,7 +159,7 @@ static func beam() -> ImageTexture:
 
 ## What the lamps at the back throw on the road and the plate. Only the player's own car has these.
 func _build_rear_glow() -> void:
-	var back: float = float(spec["length"]) * 0.5
+	var back: float = float(spec["length"]) * 0.5 + VehicleSpecs.body_middle(spec)
 	var up: float = float(spec["clearance"]) + minf(float(spec["height"]), 1.9) * 0.40
 	rear_glow = []
 	for side: float in [-1.0, 0.0, 1.0]:
@@ -176,10 +187,11 @@ func _glow(i: int, energy: float) -> void:
 func _build_lights() -> void:
 	var length: float = spec["length"]
 	var width: float = spec["width"]
+	var nose := VehicleSpecs.body_middle(spec) - length * 0.5
 	var y: float = float(spec["clearance"]) + (float(spec["height"]) - float(spec["clearance"])) * (0.4 if float(spec["height"]) < 2.2 else 0.18)
 	for side: float in [-1.0, 1.0]:
 		var l := SpotLight3D.new()
-		l.position = Vector3(side * width * 0.36, y, -length * 0.5 + 0.12)
+		l.position = Vector3(side * width * 0.36, y, nose + 0.12)
 		l.rotation_degrees = Vector3(-0.6, -side * 1.5, 0.0)
 		l.spot_range = 110.0
 		l.spot_angle = 45.0
@@ -286,12 +298,79 @@ func set_lights(on: bool) -> void:
 		headlights[i].shadow_enabled = on and is_player and i == 0
 	_lamp("headlight", 9.0 if on else 0.0)
 	_lamp("drl", 3.0 if on else 1.6)
+	set_roof_sign(roof_sign)
+	set_cabin_lamps(on)
 
 
 func _lamp(n: String, energy: float) -> void:
 	var m: StandardMaterial3D = lamps.get(n)
 	if m != null and m.emission_energy_multiplier != energy:
 		m.emission_energy_multiplier = energy
+
+
+## What the route displays say, on the front, the side and the back.
+func set_route(number: String, place: String) -> void:
+	route = [number, place]
+	if String(spec.get("category", "")) == "bus" and number == "" and place == "":
+		place = "Not in service"
+	_board("display_front", LedBoard.route.bind(number, place), Vector2i(128, 16))
+	_board("display_side", LedBoard.route.bind(number, place), Vector2i(96, 10))
+	_board("display_rear", LedBoard.route.bind(number, "" if number != "" else place), Vector2i(48, 16))
+
+
+## What the taxi's meter shows, such as "12.40". Empty leaves it saying it is free.
+func set_fare(figures: String) -> void:
+	fare = figures
+	_board("meter", (func(size: Vector2i) -> Material: return LedBoard.meter(size, "" if figures == "" else "", figures if figures != "" else "FREE", LedBoard.RED if figures != "" else Color(0.15, 1.0, 0.3))), Vector2i(34, 9))
+
+
+## The sign on a taxi's roof: 0 off, 1 lit and for hire, 2 taken.
+func set_roof_sign(state: int) -> void:
+	roof_sign = state
+	var m: StandardMaterial3D = own.get("taxi_sign")
+	if m != null:
+		m.emission_energy_multiplier = (3.2 if lights_on else 1.3) if state == 1 else 0.0
+
+
+## The lamps along the ceiling of a bus, or in a camper.
+func set_cabin_lamps(on: bool) -> void:
+	var m: StandardMaterial3D = own.get("tube_light")
+	if m != null:
+		m.emission_energy_multiplier = 2.6 if on else 0.0
+	for l in cabin_lamps:
+		l.visible = on
+
+
+func _board(n: String, make: Callable, size: Vector2i) -> void:
+	if boards.has(n):
+		(boards[n] as MeshInstance3D).set_surface_override_material(0, make.call(size))
+
+
+func _roof_words() -> void:
+	for n: String in ["taxi_word_f", "taxi_word_r"]:
+		if not boards.has(n):
+			continue
+		var sheet: MeshInstance3D = boards[n]
+		var a := sheet.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var out: Vector3 = (sheet.basis * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array)[0]).normalized()
+		var mid := Vector3.ZERO
+		for p in v:
+			mid += p / v.size()
+		sheet.visible = false
+		var label := Label3D.new()
+		label.text = "TAXI"
+		label.font_size = 96
+		label.pixel_size = 0.00105
+		label.outline_size = 10
+		label.outline_modulate = Color(0.02, 0.02, 0.02)
+		label.modulate = Color(0.02, 0.02, 0.02)
+		label.double_sided = false
+		label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+		label.visibility_range_end = 60.0
+		body.add_child(label)
+		var up := (Vector3.UP - out * out.y).normalized()
+		label.transform = Transform3D(Basis(up.cross(out), up, out), sheet.transform * mid + out * 0.002)
 
 
 ## How dirty and how wet the car is, 0 to 1.
@@ -330,6 +409,7 @@ func _turn_wheel(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	_turn_wheel(dt)
+	doors.process(dt)
 	var indicator := vehicle.indicator if vehicle != null else 0
 	var wiper_speed := vehicle.wipers if vehicle != null else 0
 	# Indicators.

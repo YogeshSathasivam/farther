@@ -9,10 +9,17 @@ func _initialize() -> void:
 	for id: String in VehicleSpecs.ORDER:
 		var spec: Dictionary = VehicleSpecs.SPECS[id]
 		var d := {}
-		for key: String in ["length", "width", "height", "clearance", "wheelbase", "track", "wheel_radius", "wheel_width", "travel_up", "redline_rpm"]:
+		for key: String in ["length", "width", "height", "clearance", "wheelbase", "track", "wheel_radius", "wheel_width", "travel_up", "redline_rpm", "overhang"]:
 			d[key] = spec[key]
 		var seat: Vector3 = spec["seat"]
 		d["seat"] = [seat.x, seat.y, seat.z]
+		var points: Array = []
+		for q: Vector3 in spec.get("seat_points", []):
+			points.append([q.x, q.y, q.z])
+		d["seat_points"] = points
+		d["axles"] = spec.get("axles", [])
+		if spec.has("hitch"):
+			d["hitch"] = [spec["hitch"].x, spec["hitch"].y, spec["hitch"].z]
 		d["electric"] = bool(spec.get("electric", false))
 		out[id] = d
 	var f := FileAccess.open("res://tools/art/vehicles/specs.json", FileAccess.WRITE)

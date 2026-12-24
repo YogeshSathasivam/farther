@@ -77,7 +77,9 @@ class Cabin:
         cx = s.con_w + .035
         st = smax(ax - cx - .25 * np.maximum(z - (zt - .24), 0), smax(yb + .012 + .50 * np.maximum(zt - .16 - z, 0) * o.get("stack", 1.0) * -1 + .02 - y, z - zt + .10, .03), .035)
         st = smax(st, np.maximum(s.con_z - .06 - z, y - s.fire), .02)
-        d = smin(d, st, .05)
+        d = smin(d, st, .05) if o.get("console", True) else d
+        if "dash_span" in o:  # a dash that does not reach right across the cabin
+            d = smax(d, np.maximum(o["dash_span"][0] - x, x - o["dash_span"][1]), .04)
         return smax(d, s.hollow(x, y, z) - .018, .006)
 
     def console(s, x, y, z):
@@ -117,6 +119,8 @@ class Cabin:
             c = smax(smax(ax - wd, np.maximum(yb - front, -.085 + .03 * h - yb), .050), np.maximum(-.09 - zb, zb - tall), .06)
             d = smin(a, c, .035)
             # Head rest: part of a sports seat, on two posts otherwise.
+            if not s.o.get("head", True):
+                return d
             hz = tall + (.085 if kind == "sport" else .125)
             hr = smax(smax(ax - (.115 if kind != "sport" else .125 - .04 * np.clip((zb - tall) / .2, 0, 1)), np.abs(yb + .012) - .048, .045), np.abs(zb - hz) - (.105 if kind == "sport" else .080), .055)
             d = smin(d, hr, .05 if kind == "sport" else .004)
@@ -208,11 +212,10 @@ def build_cabin(b, pieces):
     c = Cabin(b)
     o, S = c.o, b.spec
     P = Piece("interior")
-    solids = [c.dash, c.console]
     seats = []
     kind = o.get("seats", "sport")
     sw = o.get("seat_w", .255)
-    for cx in (c.ex, -c.ex):
+    for cx in (c.ex, -c.ex)[:2 if o.get("passenger", True) else 1]:
         seats.append(c.seat(cx, c.ey, c.hip, kind, sw) + (cx, c.ey, c.hip, kind, sw))
     if o.get("rear", None):
         ry, rh = c.ey - o["rear"][0], c.hip + o["rear"][1]
@@ -223,7 +226,8 @@ def build_cabin(b, pieces):
     def field(x, y, z):
         d = np.maximum(-lining(x, y, z), -9)
         d = np.minimum(d, c.dash(x, y, z))
-        d = np.minimum(d, c.console(x, y, z))
+        if o.get("console", True):
+            d = np.minimum(d, c.console(x, y, z))
         for st in seats:
             d = np.minimum(d, st[0](x, y, z))
         return d
@@ -249,6 +253,8 @@ def build_cabin(b, pieces):
     sk.cut(sp, "speaker", only="body", length=.012)
     trim = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .28, arm_z + .222, .003), (c.yb + .03, arm_z + .200, .003), (c.yb + .03, arm_z + .213, .003), (c.ey - .28, arm_z + .235, .003)]), v[:, 1], v[:, 2]), .12)
     sk.cut(trim, "accent", only="body", length=.007)
+    for e in b.D.get("open", []):  # doors take their own part of the lining with them
+        sk.cut(side_view(b, e["poly"]), None, None, .014, reline=lambda old: old + "~")
     sk.simplify(lambda x, y, z: -lining(x, y, z), SMALL * 1.8, .10, 15.0, 9)
     n = -unit(gradient(lining, sk.v))
     n[sk.v[:, 0] == 0, 0] = 0
@@ -256,6 +262,7 @@ def build_cabin(b, pieces):
     half = Piece("half")
     reveal(half, b, sk, ao)
     for i, nm in enumerate(sk.names):
+        nm = nm.split("~")[0]
         if nm == "hole" or not (sk.lab == i).any():
             continue
         t = sk.t[sk.lab == i][:, ::-1]
@@ -279,7 +286,8 @@ def build_cabin(b, pieces):
     yv = _roof_front(b) + o.get("visor", 0.0)
     zv = float(b.roof(A(yv - .16))) - .042
     f = lambda X, Y, Z: box(X, *turn(Y, Z, yv - .16, zv, -5), (.36, 0, 0), (.17, .055, .008), .007)
-    solid(half, "liner", f, (.15, yv - .27, zv - .06), (.56, yv - .05, zv + .06), .012, relax=0)
+    if o.get("visors", True):
+        solid(half, "liner", f, (.15, yv - .27, zv - .06), (.56, yv - .05, zv + .06), .012, relax=0)
     mirror(half)
     for m, i in half.parts.items():
         P.parts.setdefault(m, []).extend(i)
@@ -363,14 +371,15 @@ def build_cabin(b, pieces):
         P.add("metal", v + [kx, y, z], n2, t2, uv)
 
     # ---- console
-    sk = mesh(c.console, (-c.con_w - .04, c.ey - .40, c.floor - .03), (c.con_w + .04, c.yb + .26, c.con_z + .19), .0115)
-    top = lambda v: c.con_z - .012 - v[:, 2]
-    sk.cut(lambda v: np.maximum(top(v), v[:, 1] - c.ey - .055), "leather_a", length=.012)
-    for hx, hy in o.get("cups", [(-.0, .19), (.0, .275)]):  # crisp rims for the cup holders
-        sk.cut(lambda v: np.maximum(np.sqrt((v[:, 0] - hx) ** 2 + (v[:, 1] - c.ey - hy) ** 2) - .0385, c.con_z - .05 - v[:, 2]), "cup", length=.0045)
-    tr = rrect(0, (c.ey + .14 + c.yb + .03) / 2, c.con_w - .022, (c.yb - c.ey - .10) / 2 + .008, .018)
-    sk.cut(lambda v: np.maximum(outline_distance(tr, v[:, 0], v[:, 1]), c.con_z - .06 - v[:, 2]), "accent", only="body", length=.006)
-    add_labelled(P, sk, c.console, field, {"body": ("in_soft", "roll"), "cup": ("in_black", "hard"), "leather_a": ("leather_a", "roll"), "accent": ("accent" if o.get("console_accent", True) else "gloss_black", "hard")})
+    if o.get("console", True):
+        sk = mesh(c.console, (-c.con_w - .04, c.ey - .40, c.floor - .03), (c.con_w + .04, c.yb + .26, c.con_z + .19), .0115)
+        top = lambda v: c.con_z - .012 - v[:, 2]
+        sk.cut(lambda v: np.maximum(top(v), v[:, 1] - c.ey - .055), "leather_a", length=.012)
+        for hx, hy in o.get("cups", [(-.0, .19), (.0, .275)]):  # crisp rims for the cup holders
+            sk.cut(lambda v: np.maximum(np.sqrt((v[:, 0] - hx) ** 2 + (v[:, 1] - c.ey - hy) ** 2) - .0385, c.con_z - .05 - v[:, 2]), "cup", length=.0045)
+        tr = rrect(0, (c.ey + .14 + c.yb + .03) / 2, c.con_w - .022, (c.yb - c.ey - .10) / 2 + .008, .018)
+        sk.cut(lambda v: np.maximum(outline_distance(tr, v[:, 0], v[:, 1]), c.con_z - .06 - v[:, 2]), "accent", only="body", length=.006)
+        add_labelled(P, sk, c.console, field, {"body": ("in_soft", "roll"), "cup": ("in_black", "hard"), "leather_a": ("leather_a", "roll"), "accent": ("accent" if o.get("console_accent", True) else "gloss_black", "hard")})
     gear = o.get("gear", "auto")
     gy, gz = c.yb - .095 + o.get("gear_y", 0), c.con_z + .035
     G = Piece("gear_lever")  # moves in its gate; the driver's hand finds its knob at the top
@@ -448,6 +457,8 @@ def build_cabin(b, pieces):
     for i, nm in enumerate(sk.names):
         P.add("mirror" if nm == "mirror" else "gloss_black", sk.v, n if nm != "mirror" else np.tile([0, -1.0, 0], (len(sk.v), 1)), sk.t[sk.lab == i])
     tube(P, "in_black", [(0, y1 + .02, z1), (0, y1 + .05, z1 + .05), (0, y1 + .055, z1 + .09)], .009, 8)
+    if "fit" in o:  # furniture of its own, for vehicles that are more than a cabin
+        o["fit"](c, P, pieces)
     pieces.append(P)
     steering(c, pieces, gear)
 
@@ -500,7 +511,7 @@ def steering(c, pieces, gear):
     def arms(x, y, z):
         ax = np.abs(x)
         droop = .012 * ax / R
-        d = smax(np.abs(z + .012 + droop) - (.021 - .05 * (ax - .06) * (ax > .06)), smax(np.abs(y - .014 + .05 * (ax - .06)) - .0085, ax - R + .004, .006), .008)
+        d = smax(np.abs(z + .012 + droop) - (o.get("spoke_h", .021) - .05 * (ax - .06) * (ax > .06) * (o.get("spoke_h", .021) > .02)), smax(np.abs(y - .014 + .05 * (ax - .06)) - .0085, ax - R + .004, .006), .008)
         if n_sp == 3:
             e = smax(np.abs(ax - .018 * o.get("split_spoke", 1.0)) - .0095, smax(np.abs(y - .016) - .007, np.maximum(-z - R * (.87 if flat else 1) + .002, z), .006), .006)
             d = smin(d, e, .01)
@@ -537,7 +548,8 @@ def steering(c, pieces, gear):
     pad = lambda v: np.where(v[:, 1] < .004, (np.abs(v[:, 0]) ** 2.8 + (np.abs(v[:, 2] + .004) * 1.12) ** 2.8 + 1e-12) ** (1 / 2.8) - hub_w + .009, .12)
     sk.cut(pad, "leather_a", length=.007)
     sw = lambda v: np.where(v[:, 1] < .012, outline_distance(fillet([(.082, -.030, .006), (.135, -.028, .008), (.138, -.002, .008), (.080, .003, .006)]), np.abs(v[:, 0]), v[:, 2]), .12)
-    sk.cut(sw, "gloss_black", only="body", length=.006)
+    if o.get("keys", True):
+        sk.cut(sw, "gloss_black", only="body", length=.006)
     sk.simplify(None, SMALL, .05, 15.0, .10)
     n = unit(gradient(body, sk.v))
     ao = shade(fld, sk.v, n, (.008, .025, .06), .3)
@@ -545,7 +557,7 @@ def steering(c, pieces, gear):
         t = sk.t[sk.lab == i]
         rolled(P, {"body": o.get("spoke_mat", "metal_dark")}.get(nm, nm), sk.v, n, t, None, ao, .004, .0003, .0015)
     for s in (-1, 1):  # little keys on the spokes
-        for k in range(3):
+        for k in range(3 if o.get("keys", True) else 0):
             for j in (0, 1):
                 bx, bz = s * (.094 + k * .016), -.021 + j * .013
                 g = lambda X, Y, Z: box(X, Y, Z, (bx, .0015, bz), (.0058, .0035, .0042), .0018)

@@ -13,6 +13,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "tools", "art", "vehicles"))
 import body as bd  # noqa: E402
 import designs  # noqa: E402
+import designs_more  # noqa: E402,F401  (adds its vehicles to designs.ALL)
+import doors  # noqa: E402
 import interior  # noqa: E402
 import parts  # noqa: E402
 import surf  # noqa: E402
@@ -62,6 +64,7 @@ def main():
             wheels.build_wheel(spec, b.D, pieces)
             if "--outside" not in args:
                 interior.build_cabin(b, pieces)
+                doors.split_doors(b, interior.Cabin(b), pieces)
             if "--count" in args:
                 for p in pieces:
                     print("   ", p.name, {m: sum(len(i[4]) for i in it) for m, it in p.parts.items()})

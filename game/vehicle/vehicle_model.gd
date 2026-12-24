@@ -62,7 +62,7 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 		3: visual.roof_paint = VehicleMaterials.carbon()
 		_: visual.roof_paint = visual.paint
 	own["paint_roof"] = visual.roof_paint
-	own["paint_stripe"] = VehicleMaterials.paint(look.get("stripe", Color(0.02, 0.02, 0.022)), finish)
+	own["paint_stripe"] = VehicleMaterials.paint(look.get("stripe", Color(0.02, 0.02, 0.022)), int(look.get("stripe_finish", finish)))
 	var tint: float = TINTS[clampi(int(get_option.call("drive/tint")), 0, 3)]
 	for g: String in ["glass_ws", "glass"]:
 		var m := VehicleMaterials.glass(Color(0.018, 0.026, 0.026, 0.08 if g == "glass_ws" else tint))
@@ -78,7 +78,9 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 	own["mirror"] = visual.mirror
 	own["seat_insert"] = VehicleMaterials.make("seat_insert")
 	own["seat_insert"].albedo_color = trim.lerp(Color(0.03, 0.03, 0.032), float(look.get("insert_dark", 0.35)))
-	own["accent"] = _accent(String(look.get("accent", "aluminium")))
+	own["accent"] = _accent(String(look.get("accent", "aluminium"))) if look.get("accent", "") != "paint" else visual.paint
+	for n: String in ["taxi_sign", "tube_light", "bell"]:
+		own[n] = VehicleMaterials.make(n)
 	var rim_i := int(get_option.call("drive/rim_colour"))
 	var rim_colour: Color = VehicleOptions.RIM_COLOURS[rim_i][1] if rim_i >= 0 else look.get("rim_colour", Color(0.62, 0.63, 0.65))
 	own["rim"] = VehicleMaterials.make("rim")
@@ -111,6 +113,13 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 		if meshes.has(n):
 			(meshes[n] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if n == "interior" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			(meshes[n] as MeshInstance3D).visibility_range_end = 60.0
+	for n: String in meshes:
+		if n.ends_with("_glass"):
+			(meshes[n] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if n.begins_with("door_"):
+			visual.doors.add(n, _on_holder(meshes[n]))
+		elif n.begins_with("display") or n.begins_with("meter") or n.begins_with("taxi_word"):
+			visual.boards[n] = meshes[n]
 	if meshes.has("steering_rim"):
 		visual.steering_wheel = _on_holder(meshes["steering_rim"])
 		visual.steering_wheel.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # turned every frame
@@ -162,23 +171,25 @@ static func _dress(mi: MeshInstance3D, own: Dictionary) -> void:
 
 static func _wheels(visual: VehicleVisual, meshes: Dictionary, own: Dictionary, look: Dictionary, style: int) -> void:
 	var spec := visual.spec
-	var axles := VehicleSpecs.axles(spec)
 	var radius: float = spec["wheel_radius"]
 	var width: float = spec["wheel_width"]
-	var rim := rim_mesh(RIMS[style] if style > 0 and style < RIMS.size() else String(look.get("rim", "rim_split")))
+	var axles := VehicleSpecs.axles(spec)
+	var front_rim := rim_mesh(RIMS[style] if style > 0 and style < RIMS.size() else String(look.get("rim", "rim_split")))
+	var rear_rim := rim_mesh(String(look["rim_rear"])) if look.has("rim_rear") else front_rim
 	var rim_r := radius - float(look.get("sidewall", 0.095))
 	var rim_scale := Vector3(width * 0.5 / RIM_SIZE.y * 0.97, rim_r / RIM_SIZE.x, rim_r / RIM_SIZE.x)
 	for i in axles.size() * 2:
-		var axle: Dictionary = axles[i / 2]
 		var left := i % 2 == 0
+		var axle: Dictionary = axles[i / 2]
+		var rim: Mesh = rear_rim if axle["dual"] else front_rim
 		var pivot := Node3D.new()
 		pivot.position = Vector3(float(axle["track"]) * (-0.5 if left else 0.5), radius, axle["z"])
 		visual.add_child(pivot)
 		var spin := Node3D.new()
 		pivot.add_child(spin)
 		var offsets := [0.0]
-		if axle["twin"]:
-			offsets = [0.0, -width * 1.12]
+		if axle["dual"]: # the pair stands either side of the middle; an old single spec keeps its outer wheel in place
+			offsets = [width * 0.56, -width * 0.56] if spec.has("axles") else [0.0, -width * 1.12]
 		for off: float in offsets:
 			var set_node := Node3D.new()
 			set_node.position.x = off * (-1.0 if left else 1.0)
@@ -240,11 +251,23 @@ static func light_material(mat_name: String, colour: Color = Color.WHITE) -> Mat
 			if mat_name == "brake":
 				m.emission_energy_multiplier = 5.0
 		"paint_stripe": m = VehicleMaterials.paint(Color(0.02, 0.02, 0.022), 0)
+		"taxi_sign": m = VehicleMaterials.make("taxi_sign")
 		"rim": m = VehicleMaterials.plain(Color(0.4, 0.41, 0.42), 0.3, 1.0)
 		"tyre": m = VehicleMaterials.plain(Color(0.017, 0.017, 0.018), 0.85)
 		_: m = VehicleMaterials.get_shared(mat_name)
 	_light[key] = m
 	return m
+
+
+## Where buses in traffic say they are going.
+const LINES := [["12", "Town Hall"], ["4", "Station"], ["27", "Riverside"], ["8", "Market Square"], ["31", "Hospital"], ["15", "North Park"], ["2", "Old Quarter"], ["X9", "Airfield"]]
+
+
+static func _stripe(id: String, look: Dictionary) -> Material:
+	var key := "stripe_" + id
+	if not _light.has(key):
+		_light[key] = VehicleMaterials.paint(look["stripe"], int(look.get("stripe_finish", 1)))
+	return _light[key]
 
 
 ## Builds the light copy of a vehicle. Returns the node, its wheels, the body mesh and which
@@ -267,7 +290,13 @@ static func light(id: String, colour: Color) -> Dictionary:
 	for s in body.mesh.get_surface_count():
 		var src_mat := body.mesh.surface_get_material(s)
 		var mat_name: String = src_mat.resource_name if src_mat != null else ""
-		body.set_surface_override_material(s, light_material(mat_name, colour))
+		if mat_name == "display": # a bus going somewhere
+			var line: Array = LINES[randi() % LINES.size()]
+			body.set_surface_override_material(s, LedBoard.route(Vector2i(128, 16), line[0], line[1]))
+		elif mat_name == "paint_stripe" and (spec["look"] as Dictionary).has("stripe"):
+			body.set_surface_override_material(s, _stripe(id, spec["look"]))
+		else:
+			body.set_surface_override_material(s, light_material(mat_name, colour))
 		if mat_name == "taillight":
 			tail = s
 		elif mat_name == "ind_l" or mat_name == "ind_r":
@@ -275,11 +304,11 @@ static func light(id: String, colour: Color) -> Dictionary:
 	Fades.far(body, 900.0, 120.0)
 	root.add_child(body)
 	var wheels: Array[Node3D] = []
-	var wheel_mesh: Mesh = meshes["lod_tyre"]
 	var axles := VehicleSpecs.axles(spec)
 	for i in axles.size() * 2:
-		var axle: Dictionary = axles[i / 2]
 		var left := i % 2 == 0
+		var axle: Dictionary = axles[i / 2]
+		var wheel_mesh: Mesh = meshes["lod_tyre_twin"] if axle["dual"] and meshes.has("lod_tyre_twin") else meshes["lod_tyre"]
 		var pivot := Node3D.new()
 		pivot.position = Vector3(float(axle["track"]) * (-0.5 if left else 0.5), float(spec["wheel_radius"]), axle["z"])
 		root.add_child(pivot)
