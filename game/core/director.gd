@@ -29,6 +29,8 @@ func begin(m: Node) -> void:
 		main.session.driver.autodrive_on = true
 		drive = ""
 		set_meta("auto", true)
+	if Args.has("goto") and main.session.world is World:
+		_goto(Args.text("goto"))
 	if Args.has("camera"):
 		main.session.rig.set_mode(int(Args.number("camera")))
 	if Args.has("inputs"):
@@ -76,3 +78,29 @@ func _save_shot(n: int) -> void:
 	var path := "res://%s/%s_%02d.png" % [out_dir, label, n]
 	img.save_png(path)
 	print("saved ", path)
+
+
+## Moves the player to a kind of place: "junction", or "x,z" in world metres.
+func _goto(what: String) -> void:
+	var world: World = main.session.world
+	var v: Vehicle = main.session.vehicle
+	var wx := v.global_position.x + world.origin_x
+	var wz := v.global_position.z + world.origin_z
+	var xf := v.global_transform
+	if what == "junction":
+		var best := INF
+		var target := Vector2.ZERO
+		for cell: Vector2i in world.roads.nodes:
+			var n: Dictionary = world.roads.nodes[cell]
+			if n.get("exists", false):
+				var d := Vector2(float(n["x"]) - wx, float(n["z"]) - wz).length()
+				if d < best:
+					best = d
+					target = Vector2(float(n["x"]), float(n["z"]))
+		var from := target + Vector2(wx - target.x, wz - target.y).normalized() * 55.0
+		xf = world.teleport(from.x, from.y, Vector3(target.x - from.x, 0.0, target.y - from.y))
+	elif what.contains(","):
+		var parts := what.split(",")
+		xf = world.teleport(float(parts[0]), float(parts[1]), Vector3.ZERO, float(parts[2]) if parts.size() > 2 else 300.0)
+	v.place(xf)
+	main.session.rig.snap()

@@ -29,6 +29,7 @@ var sync_loading := false # finish all loading every tick; for runs faster than 
 var falls := 0
 var shifts := 0
 var _shift_pending := Vector3.ZERO
+var _evict_timer := 90.0
 
 
 func _ready() -> void:
@@ -170,6 +171,18 @@ func recover(xf: Transform3D) -> Transform3D:
 	return _road_transform(hit, facing)
 
 
+## A place to put a vehicle near a world position: on the nearest road if
+## there is one close by, otherwise on the ground. Faces the given way.
+func teleport(wx: float, wz: float, facing: Vector3 = Vector3.ZERO, road_reach: float = 300.0) -> Transform3D:
+	var hit := gen.nearest_road(wx, wz, road_reach) if road_reach > 0.0 else {}
+	if hit.get("found", false):
+		return _road_transform(hit, facing)
+	_prime(wx, wz)
+	if facing.length() < 0.01:
+		facing = Vector3.FORWARD
+	return Transform3D(Basis.looking_at(facing.normalized(), Vector3.UP), to_local_pos(wx, gen.height(wx, wz) + 0.8, wz))
+
+
 func surface_at(pos: Vector3) -> int:
 	return int(gen.surface_at(pos.x + origin_x, pos.z + origin_z)[0])
 
@@ -252,8 +265,13 @@ func update_focus(pos: Vector3, vel: Vector3, dt: float) -> void:
 		jobs.drain()
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	jobs.pump(2.5)
+	_evict_timer -= dt
+	if _evict_timer <= 0.0:
+		_evict_timer = 90.0
+		# Runs on a worker so the pause for re-indexing is never felt.
+		jobs.add(1e9, func() -> int: return gen.evict_far(focus_x, focus_z, 42000.0), func(_n: int) -> void: pass)
 
 
 ## Finishes all loading in progress. Used by loading screens and tests.

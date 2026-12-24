@@ -485,26 +485,8 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	return road;
 }
 
-void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
-	uint64_t k = key(ci, cj);
-	{
-		std::shared_lock<std::shared_mutex> lock(mtx);
-		if (cells.find(k) != cells.end()) {
-			return;
-		}
-	}
-	std::vector<std::unique_ptr<Road>> made;
-	NodeInfo self = node_at(ci, cj);
-	for (int dir = 0; dir < 4; dir++) {
-		NodeInfo a, b;
-		if (edge_exists(ci, cj, dir, a, b)) {
-			made.push_back(generate_road(ci, cj, dir, a, b));
-		}
-	}
-	std::unique_lock<std::shared_mutex> lock(mtx);
-	if (cells.find(k) != cells.end()) {
-		return;
-	}
+// Adds a cell's roads and junction to the spatial index. Caller holds the write lock.
+void WorldGen::index_cell(const std::vector<std::unique_ptr<Road>> &made, const NodeInfo &self) {
 	for (auto &r : made) {
 		const Road *rp = r.get();
 		double reach = rp->half_width + 1.5 + 64.0 + 40.0;
@@ -528,6 +510,56 @@ void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
 			}
 		}
 	}
+}
+
+// Forgets road cells far from a point, so a very long drive does not keep
+// every road it has ever passed in memory.
+int64_t WorldGen::evict_far(double x, double z, double radius) {
+	std::unique_lock<std::shared_mutex> lock(mtx);
+	std::vector<uint64_t> drop;
+	for (const auto &kv : cells) {
+		int64_t ci = (int32_t)(uint32_t)(kv.first >> 32), cj = (int32_t)(uint32_t)(kv.first & 0xffffffffu);
+		double cx = ((double)ci + 0.5) * CELL - x, cz = ((double)cj + 0.5) * CELL - z;
+		if (cx * cx + cz * cz > radius * radius) {
+			drop.push_back(kv.first);
+		}
+	}
+	if (drop.empty()) {
+		return 0;
+	}
+	for (uint64_t k : drop) {
+		cells.erase(k);
+	}
+	buckets.clear();
+	node_buckets.clear();
+	for (const auto &kv : cells) {
+		int64_t ci = (int32_t)(uint32_t)(kv.first >> 32), cj = (int32_t)(uint32_t)(kv.first & 0xffffffffu);
+		index_cell(kv.second, node_at(ci, cj));
+	}
+	return (int64_t)drop.size();
+}
+
+void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
+	uint64_t k = key(ci, cj);
+	{
+		std::shared_lock<std::shared_mutex> lock(mtx);
+		if (cells.find(k) != cells.end()) {
+			return;
+		}
+	}
+	std::vector<std::unique_ptr<Road>> made;
+	NodeInfo self = node_at(ci, cj);
+	for (int dir = 0; dir < 4; dir++) {
+		NodeInfo a, b;
+		if (edge_exists(ci, cj, dir, a, b)) {
+			made.push_back(generate_road(ci, cj, dir, a, b));
+		}
+	}
+	std::unique_lock<std::shared_mutex> lock(mtx);
+	if (cells.find(k) != cells.end()) {
+		return;
+	}
+	index_cell(made, self);
 	cells[k] = std::move(made);
 }
 
@@ -1484,6 +1516,7 @@ PackedByteArray WorldGen::build_map(double centre_x, double centre_z, double mpp
 
 void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("nearest_road", "x", "z", "max_dist"), &WorldGen::nearest_road);
+	ClassDB::bind_method(D_METHOD("evict_far", "x", "z", "radius"), &WorldGen::evict_far);
 	ClassDB::bind_method(D_METHOD("build_map", "centre_x", "centre_z", "metres_per_pixel", "size", "with_roads"), &WorldGen::build_map);
 	ClassDB::bind_method(D_METHOD("set_seed", "seed"), &WorldGen::set_seed);
 	ClassDB::bind_method(D_METHOD("get_seed"), &WorldGen::get_seed);

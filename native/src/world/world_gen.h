@@ -108,6 +108,7 @@ public:
 	void ensure_region(double minx, double minz, double maxx, double maxz);
 	int64_t get_cached_cell_count() const;
 	void clear_cache();
+	int64_t evict_far(double x, double z, double radius);
 
 protected:
 	static void _bind_methods();
@@ -130,6 +131,7 @@ private:
 	bool edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const;
 	std::unique_ptr<Road> generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const;
 	void ensure_cell_locked_free(int64_t ci, int64_t cj);
+	void index_cell(const std::vector<std::unique_ptr<Road>> &made, const NodeInfo &self);
 	const Road *find_road(int64_t ci, int64_t cj, int dir) const;
 	void road_query(double x, double z, double base, double widen, RoadHit &hit) const;
 	double height_nolock(double x, double z, double widen, RoadHit *out_hit = nullptr) const;
