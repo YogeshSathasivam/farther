@@ -2,7 +2,7 @@
 # Exports the game and makes the files people download:
 #   dist/Farther-<version>-windows-x64.zip
 #   dist/Farther-<version>-windows-x64-setup.exe   (needs makensis)
-#   dist/Farther-<version>-macos-arm64.dmg         (on a Mac)
+#   dist/Farther-<version>-macos-universal.dmg         (on a Mac)
 # Usage: tools/package.sh [windows|macos|all]
 # The native libraries must be built first: tools/build_native.sh macos, tools/build_native.sh windows.
 set -e
@@ -43,7 +43,7 @@ fi
 
 if [ "$WHAT" = "macos" ] || [ "$WHAT" = "all" ]; then
 	[ "$(uname)" = "Darwin" ] || { echo "The Mac package can only be made on a Mac"; exit 1; }
-	[ -f bin/libfarther_native.macos.template_release.arm64.dylib ] || { echo "Build the Mac library first: tools/build_native.sh macos"; exit 1; }
+	[ -f bin/libfarther_native.macos.template_release.dylib ] || { echo "Build the Mac library first: tools/build_native.sh macos"; exit 1; }
 	rm -rf build/macos build/macos-package
 	mkdir -p build/macos build/macos-package
 	"$GODOT" --headless --path . --export-release "macOS" build/macos/Farther.app 2>&1 | grep -E "ERROR|WARNING" || true
@@ -51,9 +51,9 @@ if [ "$WHAT" = "macos" ] || [ "$WHAT" = "all" ]; then
 	cp -R build/macos/Farther.app build/macos-package/
 	cp tools/packaging/READ-ME-FIRST.txt build/macos-package/"Read me first.txt"
 	ln -s /Applications build/macos-package/Applications
-	rm -f "dist/Farther-$VERSION-macos-arm64.dmg"
-	hdiutil create -quiet -volname "Farther" -srcfolder build/macos-package -fs HFS+ -format UDZO -imagekey zlib-level=9 "dist/Farther-$VERSION-macos-arm64.dmg"
+	rm -f "dist/Farther-$VERSION-macos-universal.dmg"
+	hdiutil create -quiet -volname "Farther" -srcfolder build/macos-package -fs HFS+ -format UDZO -imagekey zlib-level=9 "dist/Farther-$VERSION-macos-universal.dmg"
 	rm -rf build/macos-package
-	echo "made dist/Farther-$VERSION-macos-arm64.dmg"
+	echo "made dist/Farther-$VERSION-macos-universal.dmg"
 fi
 (cd dist && shasum -a 256 Farther-"$VERSION"-*.* > "SHA256SUMS-$VERSION.txt" && cat "SHA256SUMS-$VERSION.txt")
