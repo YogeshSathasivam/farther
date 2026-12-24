@@ -1,0 +1,93 @@
+class_name DriveSession
+extends Node3D
+## One drive: a world, the player's vehicle, cameras and the driving display.
+
+var world: Node3D
+var vehicle: Vehicle
+var visual: VehicleVisual
+var driver: PlayerDriver
+var rig: CameraRig
+var hud: Hud
+var options: Dictionary = {}
+var paused := false
+
+
+func start(opts: Dictionary) -> void:
+	options = opts
+	var kind: String = opts.get("scene", "world")
+	if kind == "track" or not ResourceLoader.exists("res://game/world/world.gd"):
+		world = TestTrack.new()
+	else:
+		world = load("res://game/world/world.gd").new()
+		world.options = opts
+	world.name = "World"
+	add_child(world)
+
+	driver = PlayerDriver.new()
+	driver.name = "Driver"
+	add_child(driver)
+	rig = CameraRig.new()
+	rig.name = "CameraRig"
+	add_child(rig)
+	var layer := CanvasLayer.new()
+	layer.name = "HudLayer"
+	add_child(layer)
+	hud = Hud.new()
+	layer.add_child(hud)
+	driver.message.connect(hud.say)
+	driver.recover_point = world.recover
+	Controls.action.connect(_on_action)
+	Controls.level_changed.connect(func(_l: int) -> void: hud.say("Controls: " + Controls.level_name()))
+	spawn_vehicle(opts.get("vehicle", Settings.v("drive/vehicle")), world.get_spawn())
+
+
+func spawn_vehicle(id: String, xf: Transform3D) -> void:
+	var carry_speed := Vector3.ZERO
+	if vehicle != null:
+		vehicle.queue_free()
+	vehicle = Vehicle.new()
+	vehicle.name = "PlayerVehicle"
+	add_child(vehicle)
+	vehicle.setup(id)
+	visual = VehicleVisual.new()
+	visual.is_player = true
+	vehicle.add_child(visual)
+	visual.setup(vehicle)
+	if world.has_method("surface_at"):
+		vehicle.surface_lookup = world.surface_at
+	if world.has_method("puddle_at"):
+		vehicle.puddle_lookup = world.puddle_at
+	vehicle.place(xf)
+	vehicle.linear_velocity = carry_speed
+	driver.attach(vehicle)
+	rig.attach(vehicle)
+	hud.vehicle = vehicle
+	hud.driver = driver
+	if world.has_method("set_player"):
+		world.set_player(vehicle, driver)
+	Settings.put("drive/vehicle", id)
+
+
+func _on_action(name: String) -> void:
+	match name:
+		"next_vehicle":
+			var i := VehicleSpecs.ORDER.find(vehicle.spec_id)
+			var next: String = VehicleSpecs.ORDER[(i + 1) % VehicleSpecs.ORDER.size()]
+			var xf := vehicle.global_transform
+			xf.origin += Vector3.UP * 0.6
+			spawn_vehicle(next, world.recover(xf))
+			hud.say(vehicle.spec["name"])
+		"lights":
+			visual.set_lights(not visual.lights_on)
+		"hud":
+			hud.show_inputs = not hud.show_inputs
+			hud.show_fps = hud.show_inputs
+
+
+func _physics_process(dt: float) -> void:
+	if vehicle == null:
+		return
+	if "wetness" in world:
+		vehicle.wetness = world.wetness
+		vehicle.snow_cover = world.snow_cover
+	world.update_focus(vehicle.global_position, vehicle.linear_velocity, dt)

@@ -1,0 +1,266 @@
+class_name PlayerDriver
+extends Node
+## Connects the player's controls to a vehicle: steering feel for each kind of
+## device, gearbox handling for each control level, and force feedback.
+
+signal message(text: String)
+
+var vehicle: Vehicle
+var ffb := ForceFeedback.new()
+var active := true
+var autodrive: Object = null # set by the world when autodrive is available
+var autodrive_on := false
+var reversing := false
+var steer := 0.0
+var low_range := false
+var mode := "auto" # gearbox mode in effect
+var recover_point: Callable # world can supply a safe transform near a position
+
+var _reverse_hold := 0.0
+var _flipped_time := 0.0
+var _last_shifter := 0
+var _stall_told := false
+
+
+func _ready() -> void:
+	process_physics_priority = -50
+	Controls.action.connect(_on_action)
+	Controls.level_changed.connect(func(_l: int) -> void: apply_settings())
+	Settings.changed.connect(func(key: String) -> void:
+		if key.begins_with("drive/"):
+			apply_settings())
+
+
+func attach(v: Vehicle) -> void:
+	vehicle = v
+	reversing = false
+	low_range = false
+	steer = 0.0
+	v.impact.connect(func(strength: float) -> void: ffb.kick(strength))
+	v.gear_ground.connect(func() -> void: message.emit("Gears grinding: press the clutch to change gear"))
+	apply_settings()
+
+
+func apply_settings() -> void:
+	if vehicle == null:
+		return
+	var wanted: String = Settings.v("drive/gearbox")
+	var level := Controls.level
+	mode = wanted
+	if mode == "manual_clutch" and level < Controls.Level.WHEEL:
+		mode = "manual" # no clutch pedal on keys or a gamepad
+	if vehicle.spec.get("electric", false):
+		mode = "auto"
+	var abs_level: float = Settings.v("drive/abs")
+	var tc_level: float = Settings.v("drive/tc")
+	var esc_level: float = Settings.v("drive/esc")
+	if Settings.v("drive/assists_follow_vehicle"):
+		# Each vehicle has its own factory tuning; the sliders scale it.
+		var a: Dictionary = vehicle.spec["assists"]
+		abs_level *= float(a["abs"])
+		tc_level *= float(a["tc"])
+		esc_level *= float(a["esc"])
+	var allow_stall: bool = Settings.v("drive/allow_stall") and mode == "manual_clutch"
+	vehicle.apply_settings(abs_level, tc_level, esc_level, mode == "auto", mode != "manual_clutch", allow_stall)
+	if mode == "auto":
+		vehicle.sim.set_drive_mode(-1 if reversing else 1)
+
+
+func gear_label() -> String:
+	if vehicle == null:
+		return ""
+	if vehicle.spec.get("electric", false) or mode == "auto":
+		if reversing:
+			return "R"
+		return "D" if vehicle.spec.get("electric", false) else "D%d" % maxi(vehicle.gear, 1)
+	if vehicle.gear < 0:
+		return "R"
+	if vehicle.gear == 0:
+		return "N"
+	return str(vehicle.gear)
+
+
+func _on_action(name: String) -> void:
+	if vehicle == null or not active:
+		return
+	match name:
+		"shift_up":
+			if mode == "auto":
+				if absf(vehicle.speed) < 2.0 and reversing:
+					_set_reverse(false)
+			elif Controls.level != Controls.Level.WHEEL_SHIFTER:
+				vehicle.sim.shift_up()
+		"shift_down":
+			if mode == "auto":
+				if absf(vehicle.speed) < 2.0 and not reversing and Controls.level >= Controls.Level.WHEEL:
+					_set_reverse(true)
+			elif Controls.level != Controls.Level.WHEEL_SHIFTER:
+				vehicle.sim.shift_down()
+		"reset":
+			recover()
+		"low_range":
+			if vehicle.spec.has("low_range_ratio"):
+				if absf(vehicle.speed) < 3.0:
+					low_range = not low_range
+					vehicle.sim.set_low_range(low_range)
+					message.emit("Low range on" if low_range else "Low range off")
+				else:
+					message.emit("Slow right down to change range")
+		"autodrive":
+			if autodrive != null:
+				autodrive_on = not autodrive_on
+				message.emit("Autodrive on" if autodrive_on else "Autodrive off")
+			else:
+				message.emit("Autodrive needs a road")
+
+
+func _set_reverse(on: bool) -> void:
+	reversing = on
+	vehicle.sim.set_drive_mode(-1 if on else 1)
+
+
+func recover() -> void:
+	if vehicle == null:
+		return
+	var xf := vehicle.global_transform
+	if recover_point.is_valid():
+		xf = recover_point.call(xf)
+	else:
+		var fwd := -xf.basis.z
+		fwd.y = 0.0
+		fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
+		xf = Transform3D(Basis.looking_at(fwd, Vector3.UP), xf.origin + Vector3.UP * 1.0)
+	vehicle.place(xf)
+	reversing = false
+	if mode == "auto":
+		vehicle.sim.set_drive_mode(1)
+	_flipped_time = 0.0
+
+
+func _physics_process(dt: float) -> void:
+	if vehicle == null:
+		return
+	if not active:
+		vehicle.frozen_input = true
+		ffb.release(Controls.wheel)
+		return
+	vehicle.frozen_input = false
+	var level := Controls.level
+	var speed := vehicle.speed
+	var t := Controls.throttle
+	var b := Controls.brake
+	var c := Controls.clutch
+	var hb := Controls.handbrake
+	var on_wheel := level >= Controls.Level.WHEEL
+
+	if autodrive_on and autodrive != null:
+		# Any firm input from the driver takes the car back.
+		if b > 0.3 or (on_wheel and absf(Controls.wheel_speed_deg) > 250.0) or (not on_wheel and absf(Controls.steer_request) > 0.5):
+			autodrive_on = false
+			message.emit("Autodrive off")
+
+	# --- Steering ---
+	if autodrive_on and autodrive != null:
+		var cmd: Dictionary = autodrive.drive(vehicle, dt)
+		steer = move_toward(steer, cmd["steer"], dt * 2.5)
+		t = cmd["throttle"]
+		b = cmd["brake"]
+		hb = 0.0
+		c = 0.0
+	elif on_wheel:
+		var half_lock := float(vehicle.spec["lock_to_lock_deg"]) * 0.5
+		steer = clampf(Controls.wheel_angle_deg / half_lock, -1.0, 1.0)
+	else:
+		steer = _assisted_steer(dt, Controls.steer_request, level == Controls.Level.GAMEPAD)
+
+	# --- Gearbox ---
+	if not (autodrive_on and autodrive != null):
+		if mode == "auto":
+			if level == Controls.Level.WHEEL_SHIFTER:
+				# The lever only chooses direction when the gearbox is automatic.
+				if Controls.shifter_gear == -1 and not reversing and absf(speed) < 2.0:
+					_set_reverse(true)
+				elif Controls.shifter_gear > 0 and reversing and absf(speed) < 2.0:
+					_set_reverse(false)
+			elif not on_wheel:
+				# Keys and gamepads: hold brake at a standstill to back up.
+				if not reversing:
+					if b > 0.1 and t < 0.1 and absf(speed) < 0.7:
+						_reverse_hold += dt
+						if _reverse_hold > 0.3:
+							_set_reverse(true)
+							_reverse_hold = 0.0
+					else:
+						_reverse_hold = 0.0
+				else:
+					if t > 0.1 and b < 0.1 and absf(speed) < 0.7:
+						_reverse_hold += dt
+						if _reverse_hold > 0.15:
+							_set_reverse(false)
+							_reverse_hold = 0.0
+					else:
+						_reverse_hold = 0.0
+				if reversing:
+					var swap := t
+					t = b
+					b = swap
+		elif level == Controls.Level.WHEEL_SHIFTER:
+			if Controls.shifter_gear != _last_shifter:
+				_last_shifter = Controls.shifter_gear
+				vehicle.sim.set_gear(Controls.shifter_gear)
+		else:
+			reversing = vehicle.gear < 0
+	elif reversing:
+		_set_reverse(false)
+
+	# A stalled engine restarts when the clutch goes down.
+	if vehicle.out[Vehicle.O_STALLED] > 0.5:
+		if not _stall_told:
+			message.emit("Stalled: press the clutch to restart")
+			_stall_told = true
+		if c > 0.8 or vehicle.gear == 0:
+			vehicle.sim.start_engine()
+	else:
+		_stall_told = false
+
+	vehicle.in_steer = steer
+	vehicle.in_throttle = t
+	vehicle.in_brake = b
+	vehicle.in_clutch = c if mode == "manual_clutch" else 0.0
+	vehicle.in_handbrake = hb
+
+	# Upside down or on its side for a while: offer a way out.
+	if vehicle.global_transform.basis.y.y < 0.2 and vehicle.linear_velocity.length() < 2.0:
+		_flipped_time += dt
+		if _flipped_time > 2.0 and _flipped_time - dt <= 2.0:
+			message.emit("Press R to get back on your wheels")
+	else:
+		_flipped_time = 0.0
+
+	if on_wheel:
+		ffb.update(dt, vehicle, Controls.wheel, Controls.wheel_angle_deg, Controls.wheel_speed_deg)
+		var shift_light := clampf((vehicle.rpm / float(vehicle.spec["redline_rpm"]) - 0.7) / 0.27, 0.0, 1.0)
+		Controls.wheel.set_rev_leds(int(round(shift_light * 5.0)))
+
+
+## Keys and sticks cannot hold a precise angle, so shape the request: less
+## lock at speed, a smooth rate of turn, and some help catching a slide.
+func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
+	var spec := vehicle.spec
+	var v := absf(vehicle.speed)
+	var max_steer := deg_to_rad(float(spec["max_steer_deg"]))
+	var peak := deg_to_rad(float(spec.get("tyre_peak_slip_angle_deg", 8.0)))
+	var grip := 9.81 * float(spec.get("tyre_mu", 1.0))
+	var limit := clampf((peak * 1.25 + float(spec["wheelbase"]) * grip / maxf(v * v, 1.0)) / max_steer, 0.05, 1.0)
+	var target := request * limit
+	if Settings.v("drive/steer_assist") and v > 4.0:
+		var local_v := vehicle.global_transform.basis.inverse() * vehicle.linear_velocity
+		var slide := atan2(local_v.x, maxf(absf(local_v.z), 1.0))
+		if absf(slide) > 0.035 and vehicle.speed > 0.0:
+			target += clampf((slide - signf(slide) * 0.035) / max_steer, -1.0, 1.0) * 0.85
+	target = clampf(target, -1.0, 1.0)
+	var quick: float = Settings.v("controls/key_steer_speed")
+	var rate := (6.0 if analogue else lerpf(3.2, 1.6, clampf(v / 50.0, 0.0, 1.0))) * quick
+	if absf(target) < absf(steer) or signf(target) != signf(steer):
+		rate = (8.0 if analogue else 4.5) * quick
+	return move_toward(steer, target, rate * dt)
