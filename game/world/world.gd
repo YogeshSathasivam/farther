@@ -30,9 +30,15 @@ var falls := 0
 var shifts := 0
 var _shift_pending := Vector3.ZERO
 var _evict_timer := 90.0
+var _verbose := Args.has("verbose")
+var _verbose_timer := 1.0
 
 
 func _ready() -> void:
+	# Places can be chosen on the command line, for checks and screenshots.
+	for key: String in ["start", "x", "z", "along", "seed"]:
+		if Args.has(key) and not options.has(key):
+			options[key] = Args.number(key, 0.0)
 	gen = WorldGen.new()
 	gen.set_seed(int(options.get("seed", Settings.v("world/seed"))))
 	gen.set_hilliness(float(Settings.v("world/hilliness")))
@@ -267,6 +273,11 @@ func update_focus(pos: Vector3, vel: Vector3, dt: float) -> void:
 
 func _process(dt: float) -> void:
 	jobs.pump(2.5)
+	if _verbose:
+		_verbose_timer -= dt
+		if _verbose_timer <= 0.0:
+			_verbose_timer = 2.0
+			print("world: %d fps, %d draw calls, %.1f M triangles, at (%.0f, %.0f) %s, chunks %d, jobs waiting %d, trees %d, grass squares %d" % [Engine.get_frames_per_second(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1e6, focus_x, focus_z, describe(player.global_position) if player != null else "", terrain.chunks.size(), jobs.pending_count(), scatter.get("tree_count") if scatter != null else 0, (scatter.get("grass_cells") as Dictionary).size() if scatter != null else 0])
 	_evict_timer -= dt
 	if _evict_timer <= 0.0:
 		_evict_timer = 90.0

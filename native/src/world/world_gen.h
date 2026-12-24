@@ -73,6 +73,7 @@ public:
 		double weight = 0.0; // 1 on the road, falling to 0 at the edge of its earthworks
 		double target = 0.0; // height the terrain is pulled towards
 		double dist = 1e18; // lateral distance from the centre line
+		double verge = 0.0; // 1 on the road surface, falling to 0 a few metres beyond its edge
 		double lateral = 0.0; // signed, positive to the right of travel
 		double along = 0.0;
 		const Road *road = nullptr;

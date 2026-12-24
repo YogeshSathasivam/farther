@@ -126,7 +126,7 @@ func _build_sky() -> void:
 	attributes.auto_exposure_min_sensitivity = 60.0
 	attributes.auto_exposure_max_sensitivity = 1600.0
 	attributes.auto_exposure_speed = 1.2
-	attributes.auto_exposure_scale = 0.4
+	attributes.auto_exposure_scale = 0.3
 	world_env.camera_attributes = attributes
 	add_child(world_env)
 

@@ -60,8 +60,7 @@ void fragment() {
 	// How much of each layer, and the colour each should have here.
 	float w[8];
 	vec3 tint[8];
-	float lush = clamp(moist_trees.x * 1.25 - 0.1 + (n_big - 0.5) * 0.5, 0.0, 1.0);
-	lush = smoothstep(0.25, 0.75, lush + (n_mid - 0.5) * 0.3);
+	float lush = smoothstep(0.22, 0.5, moist_trees.x + (n_big - 0.5) * 0.3 + (n_mid - 0.5) * 0.12);
 	float farm = smoothstep(0.02, 0.2, road_farm.y);
 	float crop = clamp((road_farm.y - 0.25) / 0.75, 0.0, 1.0);
 	vec3 season = season_tint;
@@ -73,7 +72,7 @@ void fragment() {
 	tint[0] = mix(tint[0], crop_col * rows, farm);
 	tint[1] = mix(tint[1], crop_col * rows, farm);
 	lush = mix(lush, 1.0 - smoothstep(0.35, 0.75, crop), farm);
-	tint[2] = vec3(0.085, 0.075, 0.04) * (0.8 + 0.4 * n_mid);
+	tint[2] = vec3(0.07, 0.058, 0.032) * (0.8 + 0.4 * n_mid);
 	float strata = 0.82 + 0.18 * noise(vec2(wp.y * 0.35 + n_mid * 2.0, 0.5));
 	tint[3] = mix(vec3(0.2, 0.19, 0.18), vec3(0.3, 0.27, 0.235), n_mid) * strata;
 	tint[4] = mix(vec3(0.5, 0.42, 0.29), vec3(0.6, 0.5, 0.33), n_big);
@@ -87,12 +86,12 @@ void fragment() {
 		w[i] = 0.0;
 	}
 	float cover[6];
-	cover[0] = clamp(moist_trees.y * 0.85, 0.0, 0.8) * (1.0 - farm); // forest floor
+	cover[0] = clamp(moist_trees.y * 0.85, 0.0, 0.8) * (1.0 - farm) * smoothstep(0.25, 0.6, n_mid * 0.6 + n_fine * 0.4); // forest floor, in patches
 	cover[4] = max(splat.a, farm * smoothstep(0.88, 0.95, crop)); // bare earth
 	cover[2] = splat.g; // sand
 	cover[1] = splat.r; // rock
 	float road = road_farm.x;
-	cover[5] = smoothstep(0.3, 0.9, road + (n_fine - 0.5) * 0.35) * 0.9; // gravel shoulder
+	cover[5] = smoothstep(0.55, 0.85, road + (n_fine - 0.5) * 0.3) * 0.9; // gravel shoulder, about a metre and a half wide
 	float snow = max(splat.b, snow_cover * smoothstep(0.5, 0.8, n.y + (n_fine - 0.5) * 0.2) * (1.0 - splat.g * 0.5));
 	cover[3] = snow;
 	// Applied in this order, each over the ones before.
@@ -170,7 +169,7 @@ void fragment() {
 	col *= 1.0 - 0.35 * wet;
 	ALBEDO = col;
 	ROUGHNESS = mix(rough, 0.5, wet * 0.6);
-	SPECULAR = 0.35;
+	SPECULAR = 0.2;
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.3;
 	// Fine surface relief from the textures, laid over the shape of the land.

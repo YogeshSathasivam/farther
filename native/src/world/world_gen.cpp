@@ -75,9 +75,13 @@ void WorldGen::fields(double x, double z, Fields &f) const {
 
 double WorldGen::height_from_fields(double x, double z, const Fields &f) const {
 	double hills = fbm(seed + 41, x / 1500.0, z / 1500.0, 5);
-	double amp = lerp(10.0, 100.0, f.hfield * f.hfield) * hilliness * (1.0 - 0.6 * f.desert);
+	double amp = lerp(26.0, 165.0, f.hfield * f.hfield) * hilliness * (1.0 - 0.6 * f.desert);
 	double h = -80.0 * (1.0 - f.coast) + f.coast * (5.0 + 38.0 * f.inland);
-	h += hills * amp * (0.25 + 0.75 * f.coast);
+	// Land rises away from the sea, so beaches stay gentle and the interior rolls.
+	double rise = 0.2 + 0.8 * smoothstep(0.0, 0.5, f.inland);
+	h += hills * amp * (0.25 + 0.75 * f.coast) * rise;
+	// Smaller rises and dips between the big hills.
+	h += fbm(seed + 44, x / 430.0, z / 430.0, 3) * lerp(5.0, 17.0, f.hfield) * hilliness * f.coast * rise * (1.0 - 0.5 * f.desert);
 	if (f.mount > 0.002) {
 		double r = ridged(seed + 53, x / 4200.0, z / 4200.0, 6);
 		h += f.mount * (60.0 + r * 1450.0) * hilliness;
@@ -590,7 +594,7 @@ const WorldGen::Road *WorldGen::find_road(int64_t ci, int64_t cj, int dir) const
 void WorldGen::road_query(double x, double z, double base, double widen, RoadHit &hit) const {
 	const int MAXR = 6;
 	const Road *rds[MAXR];
-	double rw[MAXR], rt[MAXR];
+	double rw[MAXR], rt[MAXR], rd[MAXR];
 	int nr = 0;
 	uint64_t bk = key(ifloor(x / BUCKET), ifloor(z / BUCKET));
 	auto it = buckets.find(bk);
@@ -624,7 +628,8 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			if (bridge) {
 				continue; // bridges leave the ground alone
 			}
-			double flat = r->half_width + 1.2 + widen;
+			hit.verge = std::max(hit.verge, 1.0 - smoothstep(r->half_width + 0.2 + widen * 0.5, r->half_width + 5.0 + widen * 1.5, d));
+			double flat = r->half_width + 1.6 + widen;
 			double lat_c = std::clamp(lat, -flat, flat);
 			double target = yr + bank * lat_c - 0.12 - widen * 0.04;
 			double blend = std::clamp(std::fabs(target - base) * 2.2, 6.0, 64.0) + widen;
@@ -645,9 +650,13 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 				}
 				slot = nr++;
 				rds[slot] = r;
-				rw[slot] = -1.0;
+				rd[slot] = 1e18;
 			}
-			if (w > rw[slot]) {
+			// The nearest piece of a road sets the ground under it. (Taking the
+			// strongest instead picks a neighbouring piece on slopes, whose
+			// height is wrong by the gradient, and the ground shows through.)
+			if (d < rd[slot]) {
+				rd[slot] = d;
 				rw[slot] = w;
 				rt[slot] = target;
 			}
@@ -665,6 +674,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		for (const NodeInfo &nd : nit->second) {
 			double dx = x - nd.x, dz = z - nd.z;
 			double d = std::sqrt(dx * dx + dz * dz);
+			hit.verge = std::max(hit.verge, 1.0 - smoothstep(nd.radius + 0.2 + widen * 0.5, nd.radius + 5.0 + widen * 1.5, d));
 			double flat = nd.radius + 1.5 + widen;
 			double target = nd.y - 0.12 - widen * 0.04;
 			double blend = std::clamp(std::fabs(target - base) * 2.2, 6.0, 64.0) + widen;
@@ -975,7 +985,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			RoadHit hit;
 			road_query(x, z, base, widen, hit);
 			hg[(size_t)j * R + i] = (float)(hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base);
-			rw[(size_t)j * R + i] = (float)hit.weight;
+			rw[(size_t)j * R + i] = (float)hit.verge;
 		}
 	}
 
@@ -1232,7 +1242,7 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 			}
 			RoadHit hit;
 			road_query(x, z, base, 0.0, hit);
-			if (hit.junction || (hit.road && hit.dist < hit.road->half_width + 0.9)) {
+			if (hit.junction || (hit.road && hit.dist < hit.road->half_width + 2.0)) {
 				continue;
 			}
 			double h = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;
@@ -1257,7 +1267,7 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 				(float)c, 0.0f, (float)s, (float)(x - ox),
 				0.0f, (float)height, 0.0f, (float)h,
 				(float)-s, 0.0f, (float)c, (float)(z - oz),
-				(float)clamp01(0.5 + f.moist * 1.4), crop ? (float)(0.5 + 0.5 * tint) : 0.0f, (float)r3, (float)hit.weight
+				(float)clamp01(0.5 + f.moist * 1.4), crop ? (float)(0.5 + 0.5 * tint) : 0.0f, (float)r3, (float)hit.verge
 			};
 			acc.insert(acc.end(), t, t + 16);
 		}
@@ -1309,7 +1319,8 @@ Dictionary WorldGen::find_spawn(double near_x, double near_z, int64_t want_biome
 				double score = 0.0;
 				switch (want_biome) {
 					case 0:
-						score = f.hfield * (1.0 - f.mount) * (1.0 - f.desert) * (1.0 - farm) * (1.2 - trees);
+						// Green rolling country, away from the sea, with some woodland but not all forest.
+						score = (0.35 + 0.65 * f.hfield) * smoothstep(0.25, 0.6, f.inland) * (1.0 - f.mount) * (1.0 - f.desert) * (1.0 - farm) * smoothstep(-0.06, 0.12, f.moist) * (0.75 + trees * (1.0 - trees));
 						break;
 					case 1:
 						score = trees * (1.0 - f.mount * 0.5);
@@ -1330,7 +1341,7 @@ Dictionary WorldGen::find_spawn(double near_x, double near_z, int64_t want_biome
 						score = n.type >= 2 ? 1.0 : (n.type == 1 ? 0.4 : 0.0);
 						break;
 					default:
-						score = 1.0;
+						score = (0.35 + 0.65 * f.hfield) * smoothstep(0.25, 0.6, f.inland) * (1.0 - f.mount) * (1.0 - f.desert) * (1.0 - farm) * smoothstep(-0.06, 0.12, f.moist) * (0.75 + trees * (1.0 - trees));
 						break;
 				}
 				score -= (double)ring * 0.03;
