@@ -162,23 +162,22 @@ static func _dress(mi: MeshInstance3D, own: Dictionary) -> void:
 
 static func _wheels(visual: VehicleVisual, meshes: Dictionary, own: Dictionary, look: Dictionary, style: int) -> void:
 	var spec := visual.spec
-	var half_track := float(spec["track"]) * 0.5
-	var half_base := float(spec["wheelbase"]) * 0.5
+	var axles := VehicleSpecs.axles(spec)
 	var radius: float = spec["wheel_radius"]
 	var width: float = spec["wheel_width"]
-	var twin: bool = spec.get("twin_rear", false)
 	var rim := rim_mesh(RIMS[style] if style > 0 and style < RIMS.size() else String(look.get("rim", "rim_split")))
 	var rim_r := radius - float(look.get("sidewall", 0.095))
 	var rim_scale := Vector3(width * 0.5 / RIM_SIZE.y * 0.97, rim_r / RIM_SIZE.x, rim_r / RIM_SIZE.x)
-	for i in 4:
+	for i in axles.size() * 2:
+		var axle: Dictionary = axles[i / 2]
 		var left := i % 2 == 0
 		var pivot := Node3D.new()
-		pivot.position = Vector3(-half_track if left else half_track, radius, -half_base if i < 2 else half_base)
+		pivot.position = Vector3(float(axle["track"]) * (-0.5 if left else 0.5), radius, axle["z"])
 		visual.add_child(pivot)
 		var spin := Node3D.new()
 		pivot.add_child(spin)
 		var offsets := [0.0]
-		if twin and i >= 2:
+		if axle["twin"]:
 			offsets = [0.0, -width * 1.12]
 		for off: float in offsets:
 			var set_node := Node3D.new()
@@ -248,7 +247,7 @@ static func light_material(mat_name: String, colour: Color = Color.WHITE) -> Mat
 	return m
 
 
-## Builds the light copy of a vehicle. Returns the node, its four wheels, the body mesh and which
+## Builds the light copy of a vehicle. Returns the node, its wheels, the body mesh and which
 ## of its surfaces is the tail lamps (-1 if none).
 static func light(id: String, colour: Color) -> Dictionary:
 	if not _light_meshes.has(id):
@@ -277,12 +276,12 @@ static func light(id: String, colour: Color) -> Dictionary:
 	root.add_child(body)
 	var wheels: Array[Node3D] = []
 	var wheel_mesh: Mesh = meshes["lod_tyre"]
-	var half_track := float(spec["track"]) * 0.5
-	var half_base := float(spec["wheelbase"]) * 0.5
-	for i in 4:
+	var axles := VehicleSpecs.axles(spec)
+	for i in axles.size() * 2:
+		var axle: Dictionary = axles[i / 2]
 		var left := i % 2 == 0
 		var pivot := Node3D.new()
-		pivot.position = Vector3(-half_track if left else half_track, float(spec["wheel_radius"]), -half_base if i < 2 else half_base)
+		pivot.position = Vector3(float(axle["track"]) * (-0.5 if left else 0.5), float(spec["wheel_radius"]), axle["z"])
 		root.add_child(pivot)
 		var w := MeshInstance3D.new()
 		w.mesh = wheel_mesh

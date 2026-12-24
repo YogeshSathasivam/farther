@@ -134,9 +134,7 @@ func _process(_dt: float) -> void:
 	_car.setup(id)
 	_car.freeze = true
 	_car.set_physics_process(false)
-	for i in 4:
-		_car.contacts[i * 10] = 1.0
-		_car.out[Vehicle.O_WHEELS + i * Vehicle.W_STRIDE + 4] = _car.ray_setup[i * 6 + 4]
+	_car.rest_pose()
 	var look := VehicleVisual.new()
 	_car.add_child(look)
 	look.setup(_car, VehicleSpecs.paint_colour(id))

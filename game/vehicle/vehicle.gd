@@ -1,7 +1,7 @@
 class_name Vehicle
 extends RigidBody3D
-## A drivable vehicle. Casts a ray per wheel, hands the contacts to the native
-## solver and applies the forces it returns.
+## A drivable vehicle, on any number of axles. Each physics step the native solver feels for the ground under
+## the wheels and works out the forces, which are applied here.
 
 signal gear_ground
 signal impact(strength: float)
@@ -31,7 +31,15 @@ const O_ESC_WORK := 26
 const O_TC_WORK := 27
 const O_FRONT_SLIDE := 28
 const O_WHEELS := 32
-const W_STRIDE := 10
+const W_STRIDE := 12
+## What the solver says about each wheel, for wheel_value().
+const W_SPIN := 0
+const W_SLIP_RATIO := 1
+const W_SLIP_ANGLE := 2
+const W_LOAD := 3
+const W_COMPRESSION := 4
+const W_SLIDING := 5
+const W_STEER := 10
 
 var spec_id := "hatchback"
 var spec: Dictionary
@@ -39,9 +47,12 @@ var sim: VehicleSim
 var out := PackedFloat32Array()
 var contacts := PackedFloat32Array()
 var ray_setup := PackedFloat32Array()
-var wheel_spin := [0.0, 0.0, 0.0, 0.0]
-var wheel_contact_pos: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
-var wheel_surface := [0, 0, 0, 0]
+## Wheels go axle by axle from the front, left then right. See VehicleSpecs.axles.
+var axles: Array = []
+var wheel_count := 4
+var wheel_spin := PackedFloat32Array()
+var wheel_contact_pos := PackedVector3Array()
+var wheel_surface := PackedInt32Array()
 
 # Driver inputs, set by whoever is driving (player, autodrive or a test).
 var in_steer := 0.0
@@ -57,8 +68,16 @@ var indicator_lit := false
 var wipers := 0
 
 # Callables the world can provide: surface id and standing water at a point.
-var surface_lookup: Callable
-var puddle_lookup: Callable
+var surface_lookup: Callable:
+	set(value):
+		surface_lookup = value
+		if sim != null:
+			sim.set_ground(surface_lookup, puddle_lookup)
+var puddle_lookup: Callable:
+	set(value):
+		puddle_lookup = value
+		if sim != null:
+			sim.set_ground(surface_lookup, puddle_lookup)
 var ground_lookup: Callable # height of the ground at a point, for before its collision has loaded
 
 var speed := 0.0 # forward speed, m/s
@@ -80,9 +99,15 @@ func setup(id: String) -> void:
 	sim = VehicleSim.new()
 	var cfg := VehicleSpecs.sim_config(spec)
 	sim.configure(cfg)
+	sim.set_ground(surface_lookup, puddle_lookup)
+	axles = cfg["axles"]
 	ray_setup = sim.get_ray_setup()
-	contacts.resize(40)
-	out.resize(O_WHEELS + 4 * W_STRIDE)
+	wheel_count = sim.get_wheel_count()
+	contacts = sim.get_contacts()
+	out.resize(O_WHEELS + wheel_count * W_STRIDE)
+	wheel_spin.resize(wheel_count)
+	wheel_contact_pos.resize(wheel_count)
+	wheel_surface.resize(wheel_count)
 	mass = spec["mass"]
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = cfg["com"]
@@ -103,6 +128,7 @@ func setup(id: String) -> void:
 	_build_collision()
 	_query.collision_mask = 1 | 4
 	_query.exclude = [get_rid()]
+	sim.set_body(get_rid(), 1 | 4)
 	body_entered.connect(_on_body_entered)
 
 
@@ -114,6 +140,16 @@ func _build_collision() -> void:
 	var width: float = spec["width"]
 	var height: float = spec["height"]
 	var clearance: float = spec["clearance"]
+	if spec.has("boxes"):
+		# Shapes a cab and a box cannot describe, such as a lorry's cab and frame: [centre, size] each.
+		for b: Array in spec["boxes"]:
+			var part := CollisionShape3D.new()
+			var box := BoxShape3D.new()
+			box.size = b[1]
+			part.shape = box
+			part.position = b[0]
+			add_child(part)
+		return
 	# Lower body and cabin as two boxes, kept clear of the ground so only the wheels touch it.
 	var lower := CollisionShape3D.new()
 	var lower_box := BoxShape3D.new()
@@ -143,7 +179,7 @@ func place(xform: Transform3D) -> void:
 	reset_physics_interpolation()
 
 
-## Sets the vehicle down on its wheels: finds the ground under all four, tilts to match it
+## Sets the vehicle down on its wheels: finds the ground under the first and last axles, tilts to match it
 ## and rests at ride height, so a car never drops, bounces or slides into the world.
 func _resting(xform: Transform3D) -> Transform3D:
 	if not is_inside_tree():
@@ -151,7 +187,7 @@ func _resting(xform: Transform3D) -> Transform3D:
 	var space := get_world_3d().direct_space_state
 	var points: Array[Vector3] = []
 	var flat_up := xform.basis.y
-	for i in 4:
+	for i: int in [0, 1, wheel_count - 2, wheel_count - 1]:
 		var b := i * 6
 		var foot := xform * Vector3(ray_setup[b], 0.0, ray_setup[b + 2])
 		_query.from = foot + flat_up * 2.5
@@ -170,85 +206,29 @@ func _resting(xform: Transform3D) -> Transform3D:
 	var up := right.cross(ahead).normalized()
 	if up.dot(Vector3.UP) < 0.5:
 		return xform # far too steep to be the ground
-	return Transform3D(Basis(ahead.cross(up).normalized(), up, -ahead).orthonormalized(), (front + rear) * 0.5)
+	return Transform3D(Basis(ahead.cross(up).normalized(), up, -ahead).orthonormalized(), front.lerp(rear, _middle()))
+
+
+## Where the middle of the body lies between the first and the last axle.
+func _middle() -> float:
+	var first := ray_setup[2]
+	return -first / (ray_setup[(wheel_count - 1) * 6 + 2] - first)
 
 
 func _physics_process(dt: float) -> void:
 	if sim == null:
 		return
 	var xf := global_transform
-	var up := xf.basis.y
-	var fwd := -xf.basis.z
-	var space := get_world_3d().direct_space_state
-	for i in 4:
-		var b := i * 6
-		var centre := Vector3(ray_setup[b], ray_setup[b + 1], ray_setup[b + 2])
-		var t_up := ray_setup[b + 3]
-		var t_down := ray_setup[b + 4]
-		var radius := ray_setup[b + 5]
-		# Three rays along the tyre's footprint, so an edge is climbed like a round wheel
-		# would climb it. They start at the top of the tyre at full travel, never underground.
-		var top := xf * (centre + Vector3.UP * (t_up + radius))
-		var length := t_up + t_down + radius * 2.0 + 0.05
-		var along := fwd if i >= 2 else fwd.rotated(up, -out[22 + i])
-		var c := i * 10
-		var best := -INF
-		var pos := Vector3.ZERO
-		var normal := Vector3.ZERO
-		var collider: Object = null
-		for k in 3:
-			var ahead := (k - 1) * radius * 0.42
-			var from := top + along * ahead
-			_query.from = from
-			_query.to = from - up * length
-			var hit := space.intersect_ray(_query)
-			if hit.is_empty():
-				continue
-			var at: Vector3 = hit["position"]
-			var n: Vector3 = hit["normal"]
-			if n.dot(up) < 0.25:
-				continue # a wall, not something to drive on
-			# The tyre is round: its underside is higher ahead of and behind the middle.
-			var drop := radius * 0.0925 if k != 1 else 0.0
-			var compression := length - 0.05 - radius * 2.0 - (from.distance_to(at) - radius * 2.0) - drop
-			normal += n * (1.0 if k == 1 else 0.5)
-			if compression > best:
-				best = compression
-				pos = at - along * ahead
-				collider = hit["collider"]
-		if best < -0.045:
-			contacts[c] = 0.0
-			wheel_contact_pos[i] = top - up * length
-			continue
-		normal = normal.normalized()
-		var surface := 0
-		if collider != null and collider.has_meta("surface"):
-			surface = collider.get_meta("surface")
-		elif surface_lookup.is_valid():
-			surface = surface_lookup.call(pos)
-		var puddle := 0.0
-		if wetness > 0.3 and puddle_lookup.is_valid():
-			puddle = puddle_lookup.call(pos)
-		contacts[c] = 1.0
-		contacts[c + 1] = best
-		contacts[c + 2] = pos.x
-		contacts[c + 3] = pos.y
-		contacts[c + 4] = pos.z
-		contacts[c + 5] = normal.x
-		contacts[c + 6] = normal.y
-		contacts[c + 7] = normal.z
-		contacts[c + 8] = surface
-		contacts[c + 9] = puddle
-		wheel_contact_pos[i] = pos
-		wheel_surface[i] = surface
-
 	if frozen_input:
 		sim.set_inputs(0.0, 0.0, 1.0, 0.0, 1.0)
 	else:
 		sim.set_inputs(in_steer, in_throttle, in_brake, in_clutch, in_handbrake)
 	sim.set_environment(1.2, wind, wetness, snow_cover, air_temp)
-	var com_world := xf * center_of_mass
-	out = sim.step(dt, xf, com_world, linear_velocity, angular_velocity, contacts)
+	out = sim.drive(get_world_3d().direct_space_state, dt, xf, xf * center_of_mass, linear_velocity, angular_velocity)
+	contacts = sim.get_contacts()
+	wheel_contact_pos = sim.get_contact_points()
+	wheel_surface = sim.get_surfaces()
+	wheel_spin = sim.get_spins()
 	apply_central_force(Vector3(out[0], out[1], out[2]))
 	apply_torque(Vector3(out[3], out[4], out[5]))
 	speed = out[O_SPEED]
@@ -257,15 +237,12 @@ func _physics_process(dt: float) -> void:
 	steer_torque = out[O_STEER_TORQUE]
 	if out[O_GRIND] > 0.5:
 		gear_ground.emit()
-
-	for i in 4:
-		wheel_spin[i] = fmod(wheel_spin[i] + out[O_WHEELS + i * W_STRIDE] * dt, TAU)
 	_last_velocity = linear_velocity
 
 
 func wheels_on_ground() -> int:
 	var n := 0
-	for i in 4:
+	for i in wheel_count:
 		if contacts[i * 10] > 0.5:
 			n += 1
 	return n
@@ -287,11 +264,20 @@ func wheel_local_position(i: int) -> Vector3:
 
 
 func wheel_steer_angle(i: int) -> float:
-	if i == 0:
-		return out[22]
-	if i == 1:
-		return out[23]
-	return 0.0
+	return out[O_WHEELS + i * W_STRIDE + W_STEER]
+
+
+## True for the wheels behind the middle of the weight.
+func wheel_is_rear(i: int) -> bool:
+	return ray_setup[i * 6 + 2] > center_of_mass.z
+
+
+## For a vehicle that is only shown, never driven: sits it on its wheels at ride height, steered a little.
+func rest_pose(steer: float = 0.0) -> void:
+	for i in wheel_count:
+		contacts[i * 10] = 1.0
+		out[O_WHEELS + i * W_STRIDE + W_COMPRESSION] = ray_setup[i * 6 + 4]
+		out[O_WHEELS + i * W_STRIDE + W_STEER] = steer * float(axles[i / 2]["steer"])
 
 
 func speed_kmh() -> float:

@@ -389,9 +389,9 @@ func _orbit(xf: Transform3D) -> float:
 ## Life in the picture: a fine tremble that grows with speed and rough ground, and a jolt on a knock.
 func _add_shake(speed: float) -> void:
 	var rough := 0.0
-	for i in 4:
+	for i in vehicle.wheel_count:
 		if vehicle.contacts[i * 10] > 0.5 and int(vehicle.wheel_surface[i]) not in [0, 6]:
-			rough += 0.25
+			rough += 1.0 / vehicle.wheel_count
 	var amount := (0.20 * smoothstep(22.0, 85.0, speed) + rough * 0.55 * smoothstep(3.0, 22.0, speed) + shake * 1.6) * float(Settings.v("ui/camera_shake"))
 	if amount < 0.01:
 		return

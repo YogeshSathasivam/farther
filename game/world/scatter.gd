@@ -338,8 +338,9 @@ func _press_grass(dt: float) -> void:
 		reach = 45.0
 		var list := PackedVector4Array()
 		for i in 4:
-			var at: Vector3 = player.wheel_contact_pos[i]
-			var on := 1.0 if player.to_local(at).length() < 6.0 else 0.0
+			# The first and the last axle: what is between them runs in the same track.
+			var at: Vector3 = player.wheel_contact_pos[i if i < 2 else player.wheel_count - 4 + i]
+			var on := 1.0 if player.to_local(at).length() < 9.0 else 0.0
 			var old: Vector3 = _track_end[i]
 			# The far end follows at the speed the grass gets up again, and never more than 16 m behind.
 			old = at + (old - at) * exp(-dt / 1.6)

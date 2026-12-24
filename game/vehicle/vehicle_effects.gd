@@ -84,7 +84,9 @@ static func _draw_pass() -> QuadMesh:
 func attach(v: Vehicle, vis: VehicleVisual) -> void:
 	vehicle = v
 	visual = vis
-	_laying = [false, false, false, false]
+	for list: Array in [_last_l, _last_r, _last_a, _laying]:
+		list.resize(v.wheel_count)
+	_laying.fill(false)
 	_emitters.clear()
 	_puff_mat.clear()
 	dirt = 0.0
@@ -100,7 +102,7 @@ func attach(v: Vehicle, vis: VehicleVisual) -> void:
 	var grow_tex := CurveTexture.new()
 	grow_tex.curve = grow
 	# One at each rear wheel, which is where most of it comes from.
-	for i: int in [2, 3]:
+	for i: int in [v.wheel_count - 2, v.wheel_count - 1]:
 		var p := GPUParticles3D.new()
 		var pm := ParticleProcessMaterial.new()
 		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
@@ -135,7 +137,7 @@ func attach(v: Vehicle, vis: VehicleVisual) -> void:
 
 func shift(delta: Vector3) -> void:
 	_marks.position += delta
-	for i in 4:
+	for i in _last_l.size():
 		_last_l[i] += delta
 		_last_r[i] += delta
 	for p in _emitters:
@@ -176,7 +178,7 @@ func _physics_process(dt: float) -> void:
 	var loose_share := 0.0
 	var puff := [0.0, 0.0]
 	var puff_colour := [Color.WHITE, Color.WHITE]
-	for i in 4:
+	for i in vehicle.wheel_count:
 		var c := i * 10
 		if vehicle.contacts[c] < 0.5 or speed < 0.6:
 			_laying[i] = false
@@ -197,10 +199,10 @@ func _physics_process(dt: float) -> void:
 		elif surf != 7:
 			alpha = 0.16 + 0.4 * clampf(slip / 6.0, 0.0, 1.0)
 			colour = Color(0.17, 0.13, 0.09)
-			loose_share += 0.25
+			loose_share += 1.0 / vehicle.wheel_count
 		# What flies up from the rear wheels.
-		if i >= 2:
-			var k := i - 2
+		if i >= vehicle.wheel_count - 2:
+			var k := i % 2
 			if snow > 0.4:
 				puff[k] = clampf(speed / 22.0, 0.0, 0.7) + clampf(slip / 8.0, 0.0, 0.5)
 				puff_colour[k] = Color(0.95, 0.96, 1.0, 0.4)

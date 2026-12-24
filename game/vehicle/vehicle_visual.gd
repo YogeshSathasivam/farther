@@ -369,7 +369,7 @@ func _process(dt: float) -> void:
 func _physics_process(_dt: float) -> void:
 	if vehicle == null or wheel_nodes.is_empty():
 		return
-	for i in 4:
+	for i in wheel_nodes.size():
 		var pivot := wheel_nodes[i]
 		pivot.position = vehicle.wheel_local_position(i)
 		pivot.rotation.y = -vehicle.wheel_steer_angle(i)

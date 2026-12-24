@@ -237,13 +237,8 @@ func _place(id: String) -> void:
 	vehicle.set_physics_process(false)
 	vehicle.collision_layer = 0
 	vehicle.collision_mask = 0
-	# Sit the wheels where they rest, instead of hanging at full droop.
-	for i in 4:
-		vehicle.contacts[i * 10] = 1.0
-		vehicle.out[Vehicle.O_WHEELS + i * Vehicle.W_STRIDE + 4] = vehicle.ray_setup[i * 6 + 4]
-	# Front wheels turned a little, as cars are always photographed.
-	vehicle.out[22] = 0.16
-	vehicle.out[23] = 0.16
+	# At rest, with the front wheels turned a little, as cars are always photographed.
+	vehicle.rest_pose(0.16)
 	visual = VehicleVisual.new()
 	visual.is_player = true # so the instruments are lit
 	vehicle.add_child(visual)

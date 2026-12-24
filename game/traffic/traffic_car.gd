@@ -234,7 +234,7 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 	if near:
 		_spin += dist / float(spec["wheel_radius"])
 		var wheels: Array[Node3D] = visual["wheels"]
-		for i in 4:
+		for i in wheels.size():
 			wheels[i].rotation = Vector3(-_spin, _steer if i < 2 else 0.0, 0.0)
 		_show_brake(accel < -0.9 or speed < 0.2)
 

@@ -243,18 +243,60 @@ static func get_spec(id: String) -> Dictionary:
 	return spec
 
 
-## Builds the dictionary the native solver expects.
+## The axles from the front, each with everything filled in. A car needs none of this in its spec: its two come
+## from "wheelbase", "track", "drive" and so on. Anything longer lists them in "axles", with these keys:
+##   z: metres behind the middle of the body (forward is negative). share: of the weight it carries, all adding to 1.
+##   steer: 1 if it steers (each finds its own angle for the turn), 0 fixed; less than 1 steers less.
+##   drive, brake, handbrake: shares of the engine's pull and of the brakes, each adding to 1.
+##   air: air springs that pump themselves level. rated: kg it is built for (with air), for springs and tyres.
+##   group: axles with the same number share their load. twin: two tyres a side.
+##   track, radius, width, freq (springs, Hz), arb, lsd, grip, inertia: as for the whole vehicle if left out.
+static func axles(spec: Dictionary) -> Array:
+	var list: Array = []
+	var mass := float(spec["mass"])
+	var bias := float(spec.get("brake_bias_front", 0.64))
+	if not spec.has("axles"):
+		var front := float(spec["front_weight"])
+		var drive: String = spec.get("drive", "FWD")
+		var pull := 1.0 if drive == "FWD" else (0.0 if drive == "RWD" else float(spec.get("awd_front_share", 0.4)))
+		var half := float(spec["wheelbase"]) * 0.5
+		list = [
+			{"z": -half, "share": front, "steer": 1.0, "drive": pull, "brake": bias, "handbrake": 0.0},
+			{"z": half, "share": 1.0 - front, "steer": 0.0, "drive": 1.0 - pull, "brake": 1.0 - bias, "handbrake": 1.0, "twin": spec.get("twin_rear", false)},
+		]
+	else:
+		list = (spec["axles"] as Array).duplicate(true)
+	for i in list.size():
+		var a: Dictionary = list[i]
+		var end := "front" if i == 0 else "rear"
+		var share := float(a.get("share", 1.0 / list.size()))
+		a["load"] = mass * share
+		for key: Array in [["steer", 0.0], ["drive", 0.0], ["brake", share], ["handbrake", 0.0], ["twin", false], ["air", false],
+				["group", i], ["rated", a["load"]], ["track", spec["track"]], ["radius", spec["wheel_radius"]], ["width", spec["wheel_width"]],
+				["inertia", spec["wheel_inertia"]], ["freq", spec.get("ride_freq_" + end, 1.5 if i == 0 else 1.7)],
+				["arb", spec.get("arb_" + end, 12000.0 if i == 0 else 8000.0)], ["lsd", spec.get("lsd_" + end, 0.0)],
+				["grip", 1.0 if i == 0 else spec.get("tyre_mu_rear", 1.0)]]:
+			if not a.has(key[0]):
+				a[key[0]] = key[1]
+	return list
+
+
+## Builds the dictionary the native solver expects. "shift_band" is [up gently, up flat out, down gently, down flat
+## out] in rpm; "start_gear", "clutch_span", "engine_brake", "brake_lag", "speed_limit_kmh" and "rolling_scale" are
+## for the heavy ones and may be left out.
 static func sim_config(spec: Dictionary) -> Dictionary:
 	var cfg := spec.duplicate()
 	var wb: float = spec["wheelbase"]
-	var tr: float = spec["track"]
-	var r: float = spec["wheel_radius"]
 	var com_z := -wb * 0.5 + wb * (1.0 - float(spec["front_weight"]))
+	cfg["axles"] = axles(spec)
+	if spec.has("axles"):
+		# The weight sits where the axles' loads balance.
+		com_z = 0.0
+		for a: Dictionary in cfg["axles"]:
+			com_z += float(a["z"]) * float(a["load"]) / float(spec["mass"])
 	cfg["com"] = Vector3(0.0, spec["com_height"], com_z)
-	cfg["wheel_pos"] = [
-		Vector3(-tr * 0.5, r, -wb * 0.5), Vector3(tr * 0.5, r, -wb * 0.5),
-		Vector3(-tr * 0.5, r, wb * 0.5), Vector3(tr * 0.5, r, wb * 0.5),
-	]
 	cfg["torque_curve"] = PackedFloat32Array(spec["torque_curve"])
 	cfg["gears"] = PackedFloat32Array(spec["gears"])
+	if spec.has("shift_band"):
+		cfg["shift_band"] = PackedFloat32Array(spec["shift_band"])
 	return cfg

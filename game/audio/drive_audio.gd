@@ -209,8 +209,10 @@ func attach(v: Vehicle) -> void:
 	_gear = 0
 	_was_stalled = false
 	_lead = 0.0
-	for i in 4:
-		_squash[i] = -1.0
+	_squash.resize(v.wheel_count)
+	_squash.fill(-1.0)
+	_thump_wait.resize(v.wheel_count)
+	_thump_wait.fill(0.0)
 	v.impact.connect(_on_impact)
 	v.gear_ground.connect(func() -> void:
 		if _grind_wait <= 0.0:
@@ -361,34 +363,36 @@ func _update_tyres() -> void:
 	var scrape := 0.0
 	var water := 0.0
 	var snow := vehicle.snow_cover
-	for i in 4:
+	var each := 1.0 / vehicle.wheel_count
+	for i in vehicle.wheel_count:
 		if vehicle.contacts[i * 10] < 0.5:
 			continue
 		var sliding := vehicle.wheel_value(i, 5)
-		water += vehicle.contacts[i * 10 + 9] * 0.25
+		water += vehicle.contacts[i * 10 + 9] * each
 		match int(vehicle.wheel_surface[i]):
 			0, 6, 8:
-				on[0] += 0.25 * (1.0 - snow)
-				on[4] += 0.25 * snow
-				slip[i / 2] = maxf(slip[i / 2], sliding)
+				on[0] += each * (1.0 - snow)
+				on[4] += each * snow
+				var end := 1 if vehicle.wheel_is_rear(i) else 0
+				slip[end] = maxf(slip[end], sliding)
 			1:
-				on[1] += 0.25
+				on[1] += each
 				scrape = maxf(scrape, sliding)
 			3: # bare earth: between gravel and grass
-				on[1] += 0.12
-				on[2] += 0.13
+				on[1] += each * 0.48
+				on[2] += each * 0.52
 				scrape = maxf(scrape, sliding)
 			4:
-				on[3] += 0.25
+				on[3] += each
 				scrape = maxf(scrape, sliding)
 			5:
-				on[4] += 0.25
+				on[4] += each
 				scrape = maxf(scrape, sliding)
 			7:
-				water += 0.25
+				water += each
 			_:
-				on[2] += 0.25 * (1.0 - snow)
-				on[4] += 0.25 * snow
+				on[2] += each * (1.0 - snow)
+				on[4] += each * snow
 				scrape = maxf(scrape, sliding)
 	tyres.set_param(SynthStream.TYRE_SPEED, vehicle.linear_velocity.length())
 	tyres.set_param(SynthStream.TYRE_TARMAC, on[0])
@@ -413,7 +417,7 @@ func _physics_process(dt: float) -> void:
 	if vehicle == null or not is_instance_valid(vehicle) or tyres == null or get_tree().paused:
 		return
 	var moving := vehicle.linear_velocity.length() > 0.8
-	for i in 4:
+	for i in vehicle.wheel_count:
 		var c := vehicle.wheel_value(i, 4) if vehicle.contacts[i * 10] > 0.5 else 0.0
 		var before: float = _squash[i]
 		_squash[i] = c
