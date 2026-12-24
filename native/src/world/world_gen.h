@@ -60,6 +60,8 @@ public:
 		std::vector<double> x, z;
 		std::vector<float> y, bank, drop_l, drop_r;
 		std::vector<uint8_t> bridge;
+		std::vector<uint8_t> built; // 0 open country, 1 village, 2 town, 3 city, 4 farm
+		std::vector<float> extra; // extra width of level ground each side, for buildings
 		double length = 0.0;
 		NodeInfo a, b;
 	};
@@ -77,6 +79,8 @@ public:
 		double lateral = 0.0; // signed, positive to the right of travel
 		double along = 0.0;
 		const Road *road = nullptr;
+		double extra = 0.0; // level building ground beside the nearest road, metres
+		int built = 0; // what kind of place the nearest road runs through here
 		bool on_bridge = false;
 		bool junction = false;
 	};

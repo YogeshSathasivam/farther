@@ -16,6 +16,7 @@ var water: MeshInstance3D
 var atmosphere: Node
 var scatter: Node
 var traffic: Node
+var towns: Node
 var origin_x := 0.0
 var origin_z := 0.0
 var wetness := 0.0
@@ -56,7 +57,7 @@ func _ready() -> void:
 	roads.jobs = jobs
 	add_child(roads)
 	_build_water()
-	for part: Array in [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"]]:
+	for part: Array in [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"]]:
 		if ResourceLoader.exists(part[1]):
 			var node: Node = load(part[1]).new()
 			node.name = String(part[0]).capitalize()
@@ -112,7 +113,7 @@ func set_player(v: Vehicle, d: PlayerDriver) -> void:
 	driver = d
 	if d != null:
 		d.autodrive = Autodrive.new(self)
-	for part in [atmosphere, scatter, traffic]:
+	for part in [atmosphere, scatter, traffic, towns]:
 		if part != null and part.has_method("set_player"):
 			part.set_player(v, d)
 
@@ -121,6 +122,8 @@ func _road_transform(hit: Dictionary, facing: Vector3) -> Transform3D:
 	var tangent := Vector3(float(hit["tx"]), 0.0, float(hit["tz"]))
 	if facing.length() > 0.01 and facing.dot(tangent) < 0.0:
 		tangent = -tangent
+	elif facing.length() <= 0.01 and Args.has("reverse"):
+		tangent = -tangent # start facing the other way along the road
 	var right := Vector3(-tangent.z, 0.0, tangent.x)
 	# Sit in the right-hand lane for the direction faced.
 	var lane := float(hit["half_width"]) * 0.5 * RoadCursor.side
