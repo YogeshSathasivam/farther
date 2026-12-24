@@ -5,7 +5,9 @@ Changes that matter to someone playing or building the game. The layout follows
 
 ## [Unreleased]
 
-This will become 1.0.0, the first public release.
+## [1.0.0] - 2026-12-25
+
+The first public release.
 
 ### Added
 
@@ -32,3 +34,6 @@ This will become 1.0.0, the first public release.
   few processor cores.
 - A rare crash in the first seconds of loading a drive, caused by a fault in Godot 4.8 that the game now avoids.
 - The menu music is ready sooner, and no longer holds up the other sounds for so long on slower computers.
+
+[Unreleased]: https://github.com/YogeshSathasivam/farther/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/YogeshSathasivam/farther/releases/tag/v1.0.0

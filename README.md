@@ -41,11 +41,16 @@ is generated as you go, so the road never runs out. Free, open source, no accoun
 
 ## Get the game
 
-There is no published release yet. Until there is, [build it from source](#build-from-source). Downloads will appear on the
-[Releases](https://github.com/YogeshSathasivam/farther/releases) page.
+| | Download |
+|---|---|
+| Windows 10 or 11 | [Installer](https://github.com/YogeshSathasivam/farther/releases/download/v1.0.0/Farther-1.0.0-windows-x64-setup.exe) or [zip](https://github.com/YogeshSathasivam/farther/releases/download/v1.0.0/Farther-1.0.0-windows-x64.zip) |
+| Mac, Apple silicon or Intel | [Disk image](https://github.com/YogeshSathasivam/farther/releases/download/v1.0.0/Farther-1.0.0-macos-universal.dmg) |
+
+Checksums and older versions are on the [Releases](https://github.com/YogeshSathasivam/farther/releases) page. You can also
+[build it from source](#build-from-source).
 
 <details>
-<summary>Installing a download, and the warnings you will see</summary>
+<summary>Installing, and the warnings you will see</summary>
 
 The game is not signed with paid certificates, so both systems warn you the first time.
 
@@ -98,8 +103,8 @@ tools/build_native.sh macos
 ## Known limits
 
 - **Force feedback is experimental.** It has only been tested against a simulated wheel. Start with a low strength.
-- **Nobody has played the Windows version yet.** It is built and packaged, but untested on a real PC. The Intel
-  Mac version has only been started on Apple silicon, through Rosetta.
+- **Nobody has played the Windows version yet.** It passes the automated tests on Windows, but those draw
+  nothing on screen. The same goes for Intel Macs.
 - **Quitting during the very first loading screen** can leave the Mac version frozen, and you have to force it to
   quit. Quitting at any other time is fine.
 - Trees and walls do not break; fences, signs, marker posts, bushes and cones do. Bodywork takes no damage.
