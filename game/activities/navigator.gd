@@ -6,6 +6,7 @@ extends Node
 signal route_changed
 signal arrived(place: String)
 signal places_found(list: Array)
+signal landmarks_found(list: Array)
 
 const DI := [1, 0, 1, 1]
 const DJ := [0, 1, 1, -1]
@@ -36,6 +37,10 @@ var _task := -1
 var _result: Dictionary = {}
 var _places_task := -1
 var _places: Array = []
+var _sites_task := -1
+var _sites: Array = []
+var _dest_gate: Dictionary = {} # when the destination is beside a road rather than at a junction
+var _past := 0.0 # metres of the last road that lie beyond the destination
 var _plan_for_autodrive: Dictionary = {}
 var replans := 0 # times a new way had to be found after leaving the route
 var replan_reason := ""
@@ -61,6 +66,10 @@ func _process(dt: float) -> void:
 		WorkerThreadPool.wait_for_task_completion(_places_task)
 		_places_task = -1
 		places_found.emit(_places)
+	if _sites_task >= 0 and WorkerThreadPool.is_task_completed(_sites_task):
+		WorkerThreadPool.wait_for_task_completion(_sites_task)
+		_sites_task = -1
+		landmarks_found.emit(_sites)
 	if vehicle == null or not is_instance_valid(vehicle) or world == null:
 		return
 	_timer -= dt
@@ -73,7 +82,7 @@ func _process(dt: float) -> void:
 
 
 func _exit_tree() -> void:
-	for t in [_task, _places_task]:
+	for t in [_task, _places_task, _sites_task]:
 		if t >= 0:
 			WorkerThreadPool.wait_for_task_completion(t)
 
@@ -117,6 +126,53 @@ func find_places(reach_cells: int = 7) -> void:
 		_places = out)
 
 
+## Looks for airfields, quarries and circuits. The answer comes through landmarks_found:
+## [{key, kind, name, x, z (the gate), along, dist}, ...] nearest first.
+func find_landmarks(reach_cells: int = 6) -> void:
+	if _sites_task >= 0 or vehicle == null:
+		return
+	var wx := vehicle.global_position.x + world.origin_x
+	var wz := vehicle.global_position.z + world.origin_z
+	var gen := world.gen
+	_sites_task = WorkerThreadPool.add_task(func() -> void:
+		var out: Array = []
+		var c := Vector2i(int(floor(wx / 3000.0)), int(floor(wz / 3000.0)))
+		var world_seed := int(gen.get_seed())
+		for j in range(-reach_cells, reach_cells + 1):
+			for i in range(-reach_cells, reach_cells + 1):
+				for dir in 4:
+					var key := Vector3i(c.x + i, c.y + j, dir)
+					if not gen.has_road(key.x, key.y, dir):
+						continue
+					var s := gen.get_site(key.x, key.y, dir)
+					if s.is_empty():
+						continue
+					var g := _gate(gen, key, s)
+					g["dist"] = Vector2(float(g["x"]) - wx, float(g["z"]) - wz).length()
+					g["name"] = PlaceNames.landmark(world_seed, key, int(s["kind"]))
+					out.append(g)
+		out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["dist"] < b["dist"])
+		_sites = out)
+
+
+## Where the way into a site leaves its road, and how far along the road that is.
+static func _gate(gen: WorldGen, key: Vector3i, s: Dictionary) -> Dictionary:
+	var at := Vector2(float(s["x"]) + float(s["vx"]) * float(s["road_v"]), float(s["z"]) + float(s["vz"]) * float(s["road_v"]))
+	var pts: PackedFloat64Array = gen.get_road(key.x, key.y, key.z)["points"]
+	var best := INF
+	var along := 0.0
+	var gone := 0.0
+	for i in pts.size() / 2:
+		var p := Vector2(pts[i * 2], pts[i * 2 + 1])
+		if i > 0:
+			gone += p.distance_to(Vector2(pts[i * 2 - 2], pts[i * 2 - 1]))
+		var d := p.distance_squared_to(at)
+		if d < best:
+			best = d
+			along = gone
+	return {"key": key, "kind": int(s["kind"]), "x": at.x, "z": at.y, "along": along, "length": gone}
+
+
 static func _has_roads(gen: WorldGen, cell: Vector2i) -> bool:
 	for dir in 4:
 		if gen.has_road(cell.x, cell.y, dir) or gen.has_road(cell.x - DI[dir], cell.y - DJ[dir], dir):
@@ -155,8 +211,14 @@ func clear_route() -> void:
 	route_changed.emit()
 
 
+## Starts working out a route to the gate of an airfield, a quarry or a circuit, as given by find_landmarks.
+func go_to_landmark(site: Dictionary) -> void:
+	var key: Vector3i = site["key"]
+	go_to(Vector2i(key.x, key.y), site["name"], 0, site)
+
+
 ## Starts working out a route to a node of the road network.
-func go_to(cell: Vector2i, place_name: String = "", type: int = 0) -> void:
+func go_to(cell: Vector2i, place_name: String = "", type: int = 0, gate: Dictionary = {}) -> void:
 	if not on_road:
 		failed = "Get onto a road first"
 		route_changed.emit()
@@ -166,6 +228,7 @@ func go_to(cell: Vector2i, place_name: String = "", type: int = 0) -> void:
 	dest_cell = cell
 	dest_name = place_name if place_name != "" else PlaceNames.name_for(int(world.gen.get_seed()), cell)
 	dest_type = type
+	_dest_gate = gate
 	failed = ""
 	planning = true
 	var gen := world.gen
@@ -176,7 +239,7 @@ func go_to(cell: Vector2i, place_name: String = "", type: int = 0) -> void:
 	_result = {}
 	# Autodrive does not turn round in the road, so its routes always lead on from here.
 	var turn_cost := 1.0e7 if (driver != null and driver.autodrive_on) else 500.0
-	_task = WorkerThreadPool.add_task(func() -> void: _result = _plan(gen, key, forward, done, total, cell, turn_cost))
+	_task = WorkerThreadPool.add_task(func() -> void: _result = _plan(gen, key, forward, done, total, cell, turn_cost) if gate.is_empty() else _plan_gate(gen, key, forward, done, total, gate, turn_cost))
 	route_changed.emit()
 
 
@@ -193,6 +256,41 @@ static func _edge_length(gen: WorldGen, key: Vector3i, cache: Dictionary) -> Arr
 		out = [length, int(r["cls"])]
 	cache[key] = out
 	return out
+
+
+## The way to a gate part of the way along a road: to whichever end of that road is quicker, then along it.
+static func _plan_gate(gen: WorldGen, key: Vector3i, forward: bool, done: float, total: float, gate: Dictionary, turn_cost: float) -> Dictionary:
+	var road: Vector3i = gate["key"]
+	var along := float(gate["along"])
+	var length := float(gate["length"])
+	var best := {}
+	var best_far := INF
+	if key == road and (along > done) == forward:
+		best = {"legs": [{"key": road, "forward": forward, "length": length, "to": Vector2i(road.x, road.y)}]}
+	else:
+		for from_a: bool in [true, false]:
+			var end := Vector2i(road.x, road.y) if from_a else Vector2i(road.x + DI[road.z], road.y + DJ[road.z])
+			var way := _plan(gen, key, forward, done, total, end, turn_cost)
+			if way.has("error"):
+				continue
+			var legs: Array = way["legs"]
+			if legs[-1]["key"] != road or legs.size() == 1:
+				legs.append({"key": road, "forward": from_a, "length": length, "to": Vector2i(road.x + DI[road.z], road.y + DJ[road.z]) if from_a else Vector2i(road.x, road.y)})
+			var far := along if legs[-1]["forward"] else length - along
+			for i in legs.size() - 1:
+				far += float(legs[i]["length"])
+			if legs[0]["forward"] != forward:
+				far += turn_cost
+			if far < best_far:
+				best_far = far
+				best = way
+	if best.is_empty():
+		return {"error": "No way through by road was found"}
+	best["x"] = float(gate["x"])
+	best["z"] = float(gate["z"])
+	best["type"] = 0
+	best["past"] = length - along if (best["legs"] as Array)[-1]["forward"] else along
+	return best
 
 
 ## Shortest way by time over the network of nodes. Runs on a worker thread.
@@ -277,6 +375,7 @@ func _accept(result: Dictionary) -> void:
 	dest_x = result["x"]
 	dest_z = result["z"]
 	dest_type = result["type"]
+	_past = float(result.get("past", 0.0))
 	has_route = true
 	leg = -1
 	_off = 0.0
@@ -298,7 +397,7 @@ func route_length() -> float:
 func _guide(dt: float) -> void:
 	var pos := vehicle.global_position
 	var to_dest := Vector2(dest_x - world.origin_x - pos.x, dest_z - world.origin_z - pos.z).length()
-	if to_dest < 55.0:
+	if to_dest < (55.0 if _dest_gate.is_empty() else 30.0):
 		var place := dest_name
 		clear_route()
 		arrived.emit(place)
@@ -328,7 +427,7 @@ func _guide(dt: float) -> void:
 			_off = 0.0
 			replans += 1
 			replan_reason = "left the route onto road %s at %d m" % [cursor.key, int(cursor.along())]
-			go_to(dest_cell, dest_name, dest_type)
+			go_to(dest_cell, dest_name, dest_type, _dest_gate)
 		return
 	leg = found
 	if bool(route[found]["forward"]) != cursor.forward:
@@ -344,15 +443,17 @@ func _guide(dt: float) -> void:
 			_off = 0.0
 			replans += 1
 			replan_reason = "going the wrong way on road %s" % cursor.key
-			go_to(dest_cell, dest_name, dest_type)
+			go_to(dest_cell, dest_name, dest_type, _dest_gate)
 		return
 	_off = 0.0
 	var here := cursor.to_junction()
 	remaining = here
 	for i in range(found + 1, route.size()):
 		remaining += float(route[i]["length"])
+	remaining = maxf(remaining - _past, 0.0)
 	turn_dist = here
 	if found == route.size() - 1:
+		turn_dist = maxf(here - _past, 0.0)
 		turn = "Arrive at " + dest_name
 		turn_way = 2
 		return

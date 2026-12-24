@@ -29,6 +29,7 @@ var trial: Dictionary = {}
 var drift_score := 0.0 # the slide in progress
 var drift_show := 0.0 # seconds to keep showing a finished slide
 var drift_last := 0.0
+var lap: Dictionary = {} # the race circuit the player is on: {name, key, time (-1 before the line), last, best, count, share}
 var zone: Dictionary = {} # the drift zone the player is in: {key, total, best}
 
 var _profile := ConfigFile.new()
@@ -91,6 +92,11 @@ func discovered(cell: Vector2i) -> bool:
 	return _profile.has_section_key("places", "%d:%d:%d" % [_seed, cell.x, cell.y])
 
 
+## Whether an airfield, quarry or circuit has been visited. key is the road it stands on.
+func discovered_site(key: Vector3i) -> bool:
+	return _profile.has_section_key("places", "%d:%d:%d:%d" % [_seed, key.x, key.y, key.z])
+
+
 func _say(text: String, seconds: float = 4.0, with_chime: bool = false) -> void:
 	message.emit(text, seconds)
 	if with_chime:
@@ -126,6 +132,8 @@ func _physics_process(dt: float) -> void:
 		trip_moving += dt
 	trip_top = maxf(trip_top, speed)
 	_drift(dt, speed)
+	if not lap.is_empty():
+		_lap_tick(dt)
 	if current == "trial":
 		_trial_tick(dt)
 	elif current == "delivery":
@@ -134,6 +142,8 @@ func _physics_process(dt: float) -> void:
 	if _second <= 0.0:
 		_second = 0.5
 		_discover()
+		_discover_sites()
+		_find_circuit()
 		_trail()
 		_zone()
 	_save_timer -= dt
@@ -193,6 +203,103 @@ func _discover() -> void:
 			_dirty = true
 			trip_places += 1
 			_say("Discovered %s" % PlaceNames.full(_seed, cell, int(n["type"])), 5.0, true)
+
+
+# (Landmarks count once the car is through the gate.)
+func _discover_sites() -> void:
+	if world.landmarks == null:
+		return
+	var wx := vehicle.global_position.x + world.origin_x
+	var wz := vehicle.global_position.z + world.origin_z
+	for s: Dictionary in world.landmarks.near(wx, wz):
+		if float(s["dist"]) > 450.0:
+			break
+		var inside := world.gen.surface_at(wx, wz)[11] < 0.0
+		if inside and not discovered_site(s["key"]):
+			var place := PlaceNames.landmark(_seed, s["key"], int(s["kind"]))
+			var k: Vector3i = s["key"]
+			_profile.set_value("places", "%d:%d:%d:%d" % [_seed, k.x, k.y, k.z], place)
+			_dirty = true
+			trip_places += 1
+			_say("Discovered %s" % place, 5.0, true)
+		break
+
+
+# --- Laps of a race circuit ---
+
+func _find_circuit() -> void:
+	if world.landmarks == null:
+		return
+	var wx := vehicle.global_position.x + world.origin_x
+	var wz := vehicle.global_position.z + world.origin_z
+	var site: Dictionary = world.landmarks.inside(wx, wz)
+	var auto: Autodrive = driver.autodrive if driver != null else null
+	if auto != null:
+		auto.way_out = Landmarks.way_out(site) if not site.is_empty() and int(site["kind"]) != Landmarks.CIRCUIT else PackedVector2Array()
+	if not site.is_empty() and int(site["kind"]) == Landmarks.CIRCUIT:
+		if lap.get("key") == site["key"] and lap.get("vehicle") == vehicle.spec_id:
+			if auto != null and auto.circuit.is_empty():
+				auto.circuit = lap["pts"]
+			return
+		var from := Landmarks.start_of(site)
+		var pts := Landmarks.line_of(site)
+		if auto != null:
+			auto.circuit = pts
+		var way := Vector2(from[2].x, from[2].z)
+		var k: Vector3i = site["key"]
+		var record := "%d:%d:%d:%d:%s" % [_seed, k.x, k.y, k.z, vehicle.spec_id]
+		# The line itself is painted a few metres beyond where a drive starts.
+		lap = {"key": k, "name": PlaceNames.landmark(_seed, k, Landmarks.CIRCUIT), "record": record, "vehicle": vehicle.spec_id, "pts": pts, "at": Vector2(from[0], from[1]) + way * 15.0, "way": way,
+			"time": -1.0, "last": 0.0, "best": maxf(float(_profile.get_value("laps", record, 0.0)), 0.0), "count": 0, "share": 0.0, "i": -1, "gone": 0, "side": 0.0}
+		return
+	if auto != null and not lap.is_empty():
+		auto.circuit = PackedVector2Array()
+	lap = {}
+
+
+func _lap_tick(dt: float) -> void:
+	var p := Vector2(vehicle.global_position.x + world.origin_x, vehicle.global_position.z + world.origin_z)
+	var pts: PackedVector2Array = lap["pts"]
+	var n := pts.size()
+	# How far round: the nearest point of the track, looked for close to the last one.
+	var old: int = lap["i"]
+	var best := INF
+	var now := maxi(old, 0)
+	for k in (range(-12, 13) if old >= 0 else range(n)):
+		var j := posmod(old + k, n) if old >= 0 else int(k)
+		var d := pts[j].distance_squared_to(p)
+		if d < best:
+			best = d
+			now = j
+	if old >= 0:
+		lap["gone"] = int(lap["gone"]) + wrapi(now - old, -n / 2, n / 2)
+	lap["i"] = now if best < 60.0 * 60.0 else -1
+	if best > 40.0 * 40.0:
+		lap["time"] = -1.0 # wandered right off, or cut across the middle: no time
+		lap["gone"] = 0
+	var way: Vector2 = lap["way"]
+	var rel: Vector2 = p - (lap["at"] as Vector2)
+	var side := rel.dot(way)
+	var before: float = lap["side"]
+	lap["side"] = side
+	if float(lap["time"]) >= 0.0:
+		lap["time"] = float(lap["time"]) + dt
+	lap["share"] = clampf(float(lap["gone"]) / n, 0.0, 1.0)
+	if not (before < 0.0 and side >= 0.0 and before > -8.0 and absf(rel.dot(Vector2(-way.y, way.x))) < 12.0):
+		return
+	var over := dt * side / maxf(side - before, 0.0001) # crossed part of the way through this step
+	if float(lap["time"]) > 10.0 and int(lap["gone"]) > n * 0.93:
+		var t := float(lap["time"]) - over
+		lap["last"] = t
+		lap["count"] = int(lap["count"]) + 1
+		var had := float(lap["best"])
+		if _best("laps", lap["record"], t, true):
+			lap["best"] = t
+			_say("Lap %s   %s" % [clock(t), "New best, %.1f s quicker" % (had - t) if had > 0.0 else "First time round here"], 5.0, true)
+		else:
+			_say("Lap %s   %.1f s off your best" % [clock(t), t - had], 5.0)
+	lap["time"] = over
+	lap["gone"] = 0
 
 
 # --- Trails: gravel roads driven from one end to the other ---
@@ -456,6 +563,8 @@ func status_lines() -> PackedStringArray:
 			if float(trial["best"]) > 0.0:
 				line += "   Best %s" % clock(float(trial["best"]))
 			out.append(line)
+	if not lap.is_empty() and float(lap["time"]) >= 0.0:
+		out.append("Lap  %s" % clock(float(lap["time"])))
 	if drift_score > 60.0:
 		out.append("Slide  %d" % int(drift_score))
 	elif drift_show > 0.0:
