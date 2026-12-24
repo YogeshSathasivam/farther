@@ -71,7 +71,7 @@ func update(dt: float, vehicle: Vehicle, wheel: Object, wheel_angle_deg: float, 
 
 	# 4. Soft lock: a firm stop where this car's steering runs out.
 	var lock := 0.0
-	var half_lock := float(spec["lock_to_lock_deg"]) * 0.5
+	var half_lock := PlayerDriver.lock_degrees(spec) * 0.5
 	if Settings.v("wheel/ffb_soft_lock") and absf(wheel_angle_deg) > half_lock:
 		var over := absf(wheel_angle_deg) - half_lock
 		lock = -signf(wheel_angle_deg) * clampf(over / 12.0, 0.0, 1.0)

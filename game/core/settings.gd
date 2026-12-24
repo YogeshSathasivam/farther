@@ -28,7 +28,10 @@ const DEFAULTS: Dictionary = {
 	"drive/steer_assist": true,
 	"drive/camera": 0,
 	"drive/vehicle": "coupe",
-	"drive/paint": -1,
+	"drive/paint": -1, # -1 = the colour it left the factory in
+	"drive/steer_rotation": 0, # degrees of wheel rotation lock to lock; 0 = as the vehicle was built
+	"drive/autodrive_style": "normal", # relaxed, normal, brisk
+	"drive/autodrive_mode": "full", # full, cruise (speed only), lane (steering only)
 	# Controls
 	"controls/level": "auto", # auto, keyboard, gamepad, wheel
 	"controls/key_steer_speed": 1.0,
@@ -107,9 +110,49 @@ const DEFAULTS: Dictionary = {
 	"ui/minimap": true,
 	"ui/input_display": false,
 	"ui/first_run": true,
+	"ui/hud_auto_hide": false,
+	"ui/speed_limit": true,
+	"ui/clock": true,
+	"ui/route_hints": true,
+	"ui/text_scale": 1.0,
+	"ui/colour_safe": false,
+	"ui/camera_shake": 1.0,
+	# Keys: 0 = the usual key
+	"keys/throttle": 0,
+	"keys/brake": 0,
+	"keys/steer_left": 0,
+	"keys/steer_right": 0,
+	"keys/handbrake": 0,
+	"keys/shift_up": 0,
+	"keys/shift_down": 0,
+	"keys/camera": 0,
+	"keys/reset": 0,
+	"keys/lights": 0,
+	"keys/horn": 0,
+	"keys/autodrive": 0,
+	"keys/map": 0,
+	"keys/menu": 0,
+	"keys/look_left": 0,
+	"keys/look_right": 0,
+	"keys/look_back": 0,
+	"keys/low_range": 0,
+	"keys/photo": 0,
+	"keys/hud": 0,
+	"keys/next_vehicle": 0,
+	"keys/time_forward": 0,
+	"keys/weather_next": 0,
+	"keys/music": 0,
+	"keys/music_next": 0,
+	"keys/activities": 0,
+	"keys/autodrive_mode": 0,
 }
 
+## Settings a vehicle may have its own value for.
+const PER_VEHICLE: Array[String] = ["drive/steer_rotation", "wheel/ffb_gain", "controls/key_steer_speed", "drive/abs", "drive/tc", "drive/esc", "drive/gearbox", "drive/camera", "drive/paint"]
 var _values: Dictionary = {}
+var _own: Dictionary = {} # vehicle id -> {key: value}
+## The vehicle being driven. Its own values, where it has any, are what v() returns.
+var current_vehicle := ""
 var _dirty := false
 var sandbox := false
 
@@ -131,6 +174,15 @@ func _ready() -> void:
 				var got := typeof(value)
 				if got == want or (got in [TYPE_INT, TYPE_FLOAT] and want in [TYPE_INT, TYPE_FLOAT]):
 					_values[key] = value
+		for section in cfg.get_sections():
+			if section.begins_with("vehicle."):
+				var own := {}
+				for k in cfg.get_section_keys(section):
+					var key := String(k).replace(".", "/")
+					if PER_VEHICLE.has(key):
+						own[key] = cfg.get_value(section, k)
+				if not own.is_empty():
+					_own[section.substr(8)] = own
 
 
 	# For automated runs: --set=traffic/roadworks=1,traffic/density=0.8 (never saved).
@@ -148,10 +200,24 @@ func _ready() -> void:
 
 
 func v(key: String) -> Variant:
+	if current_vehicle != "" and _own.has(current_vehicle) and _own[current_vehicle].has(key):
+		return _own[current_vehicle][key]
+	return _values.get(key, DEFAULTS.get(key))
+
+
+## The value for everything that has no value of its own.
+func base(key: String) -> Variant:
 	return _values.get(key, DEFAULTS.get(key))
 
 
 func put(key: String, value: Variant) -> void:
+	if current_vehicle != "" and _own.has(current_vehicle) and _own[current_vehicle].has(key):
+		put_own(current_vehicle, key, value)
+		return
+	put_base(key, value)
+
+
+func put_base(key: String, value: Variant) -> void:
 	if _values.get(key) == value:
 		return
 	_values[key] = value
@@ -159,10 +225,55 @@ func put(key: String, value: Variant) -> void:
 	changed.emit(key)
 
 
+func has_own(vehicle: String, key: String) -> bool:
+	return _own.has(vehicle) and _own[vehicle].has(key)
+
+
+## What a vehicle uses: its own value, or the general one.
+func for_vehicle(vehicle: String, key: String) -> Variant:
+	if has_own(vehicle, key):
+		return _own[vehicle][key]
+	return base(key)
+
+
+func put_own(vehicle: String, key: String, value: Variant) -> void:
+	if not PER_VEHICLE.has(key):
+		return
+	if not _own.has(vehicle):
+		_own[vehicle] = {}
+	if _own[vehicle].get(key) == value:
+		return
+	_own[vehicle][key] = value
+	_dirty = true
+	if vehicle == current_vehicle:
+		changed.emit(key)
+
+
+func clear_own(vehicle: String, key: String = "") -> void:
+	if not _own.has(vehicle):
+		return
+	var keys: Array = _own[vehicle].keys() if key == "" else [key]
+	for k: String in keys:
+		_own[vehicle].erase(k)
+	_dirty = true
+	if vehicle == current_vehicle:
+		for k: String in keys:
+			changed.emit(k)
+
+
+## Call when the player gets into a vehicle, so its own values take effect.
+func set_vehicle(vehicle: String) -> void:
+	if vehicle == current_vehicle:
+		return
+	current_vehicle = vehicle
+	for key in PER_VEHICLE:
+		changed.emit(key)
+
+
 func reset_section(section: String) -> void:
 	for key: String in DEFAULTS:
 		if key.begins_with(section + "/"):
-			put(key, DEFAULTS[key])
+			put_base(key, DEFAULTS[key])
 
 
 func save() -> void:
@@ -172,6 +283,9 @@ func save() -> void:
 	for key: String in _values:
 		var parts := key.split("/")
 		cfg.set_value(parts[0], parts[1], _values[key])
+	for vehicle: String in _own:
+		for key: String in _own[vehicle]:
+			cfg.set_value("vehicle." + vehicle, key.replace("/", "."), _own[vehicle][key])
 	cfg.save(PATH)
 	_dirty = false
 

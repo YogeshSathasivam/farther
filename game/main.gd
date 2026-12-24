@@ -9,6 +9,7 @@ var menu: MainMenu
 var pause: PauseMenu
 var overlay: Control
 var music: MusicPlayer
+var showroom: Showroom
 
 
 func _ready() -> void:
@@ -19,9 +20,10 @@ func _ready() -> void:
 	add_child(ui)
 	if Args.has("sim-wheel"):
 		Controls.use_simulated_wheel(true)
-	var unattended := Args.has("shots") or Args.has("quit") or Args.has("windowed")
-	if not unattended and Settings.v("graphics/fullscreen") and DisplayServer.get_name() != "headless":
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	_apply_display()
+	Settings.changed.connect(func(key: String) -> void:
+		if key.begins_with("graphics/"):
+			_apply_display(key))
 	Controls.action.connect(_on_action)
 	if DisplayServer.get_name() != "headless":
 		music = MusicPlayer.new()
@@ -37,6 +39,16 @@ func _ready() -> void:
 		open_wheel_test()
 	else:
 		show_menu()
+	# For checks: --menu=setup, or --menu=settings:Traffic to open a page.
+	var want := Args.text("menu", "")
+	if want == "setup":
+		open_setup()
+	elif want.begins_with("settings"):
+		open_settings()
+		if overlay is SettingsMenu:
+			var at := SettingsMenu.PAGES.find(want.get_slice(":", 1))
+			if at >= 0:
+				(overlay as SettingsMenu).show_page.call_deferred(at)
 	director = Director.new()
 	add_child(director)
 	director.begin(self)
@@ -50,12 +62,17 @@ func show_menu() -> void:
 		session = null
 	Controls.enabled = false
 	Controls.stop_force()
+	Settings.set_vehicle("")
+	if showroom == null and DisplayServer.get_name() != "headless":
+		showroom = Showroom.new()
+		add_child(showroom)
 	if menu == null:
 		menu = MainMenu.new()
 		ui.add_child(menu)
 		menu.drive.connect(start_drive)
 		menu.wheel_test.connect(open_wheel_test)
 		menu.settings.connect(open_settings)
+		menu.setup.connect(open_setup)
 		menu.quit.connect(quit_game)
 	menu.visible = true
 
@@ -65,6 +82,9 @@ func start_drive(opts: Dictionary) -> void:
 		menu.visible = false
 	if session != null:
 		session.queue_free()
+	if showroom != null:
+		showroom.queue_free()
+		showroom = null
 	session = DriveSession.new()
 	session.name = "Session"
 	session.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -127,6 +147,24 @@ func open_wheel_test() -> void:
 		_set_under_overlay(true))
 
 
+func open_setup() -> void:
+	if overlay != null:
+		return
+	var screen := DriveSetup.new()
+	overlay = screen
+	ui.add_child(screen)
+	_set_under_overlay(false)
+	screen.vehicle_changed.connect(func(id: String, colour: Color) -> void:
+		if showroom != null:
+			showroom.show_vehicle(id, colour))
+	screen.closed.connect(func() -> void:
+		overlay = null
+		_set_under_overlay(true))
+	screen.start.connect(func(opts: Dictionary) -> void:
+		overlay = null
+		start_drive(opts))
+
+
 func open_settings() -> void:
 	if overlay != null or not ResourceLoader.exists("res://game/ui/settings_menu.gd"):
 		return
@@ -138,6 +176,24 @@ func open_settings() -> void:
 	screen.closed.connect(func() -> void:
 		overlay = null
 		_set_under_overlay(true))
+	screen.connect("open_wheel_test", func() -> void: open_wheel_test.call_deferred())
+
+
+func _apply_display(key: String = "") -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var unattended := Args.has("shots") or Args.has("quit") or Args.has("windowed")
+	if (key == "" or key == "graphics/fullscreen") and not unattended:
+		var full: bool = Settings.v("graphics/fullscreen")
+		var now := DisplayServer.window_get_mode()
+		if full != (now == DisplayServer.WINDOW_MODE_FULLSCREEN or now == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN):
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
+	if key == "" or key == "graphics/vsync":
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if Settings.v("graphics/vsync") and not unattended else DisplayServer.VSYNC_DISABLED)
+	if key == "" or key == "graphics/max_fps":
+		Engine.max_fps = 0 if unattended else int(Settings.v("graphics/max_fps"))
+	if key == "" or key == "graphics/render_scale":
+		get_viewport().scaling_3d_scale = clampf(float(Settings.v("graphics/render_scale")), 0.4, 1.0)
 
 
 func _set_under_overlay(shown: bool) -> void:

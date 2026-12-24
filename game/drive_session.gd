@@ -60,13 +60,14 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 	visual = VehicleVisual.new()
 	visual.is_player = true
 	vehicle.add_child(visual)
-	visual.setup(vehicle)
+	visual.setup(vehicle, VehicleSpecs.paint_colour(id))
 	if world.has_method("surface_at"):
 		vehicle.surface_lookup = world.surface_at
 	if world.has_method("puddle_at"):
 		vehicle.puddle_lookup = world.puddle_at
 	vehicle.place(xf)
 	vehicle.linear_velocity = carry_speed
+	Settings.set_vehicle(id)
 	driver.attach(vehicle)
 	rig.attach(vehicle)
 	hud.vehicle = vehicle
@@ -75,7 +76,7 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 		audio.attach(vehicle)
 	if world.has_method("set_player"):
 		world.set_player(vehicle, driver)
-	Settings.put("drive/vehicle", id)
+	Settings.put_base("drive/vehicle", id)
 
 
 func _on_action(name: String) -> void:

@@ -160,7 +160,7 @@ func _physics_process(_dt: float) -> void:
 	if reverse_material != null:
 		reverse_material.emission_energy_multiplier = 3.0 if vehicle.gear < 0 or (vehicle.speed < -0.3 and vehicle.in_throttle > 0.0) else 0.0
 	if steering_wheel != null:
-		steering_wheel.rotation.z = -vehicle.in_steer * deg_to_rad(float(spec["lock_to_lock_deg"]) * 0.5)
+		steering_wheel.rotation.z = -vehicle.in_steer * deg_to_rad((PlayerDriver.lock_degrees(spec) if is_player else float(spec["lock_to_lock_deg"])) * 0.5)
 	# Dials sweep 240 degrees; the red part of the rev counter starts at 82 %.
 	if needle_rpm != null:
 		needle_rpm.rotation.z = deg_to_rad(120.0 - 240.0 * clampf(vehicle.rpm / (float(spec["redline_rpm"]) / 0.85), 0.0, 1.0))

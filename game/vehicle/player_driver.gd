@@ -32,6 +32,15 @@ func _ready() -> void:
 			apply_settings())
 
 
+## Degrees the wheel turns from lock to lock in this vehicle: its own, or the player's choice,
+## and never more than the wheel on the desk can turn.
+static func lock_degrees(spec: Dictionary) -> float:
+	var own := int(Settings.v("drive/steer_rotation"))
+	var lock := float(own) if own > 0 else float(spec["lock_to_lock_deg"])
+	var physical := SimWheel.RANGE_DEG if Controls.wheel_is_simulated else float(Settings.v("wheel/range"))
+	return clampf(minf(lock, physical), 90.0, 2000.0)
+
+
 func attach(v: Vehicle) -> void:
 	vehicle = v
 	reversing = false
@@ -176,7 +185,7 @@ func _physics_process(dt: float) -> void:
 		c = 0.0
 		_auto_reverse = bool(cmd.get("reverse", false))
 	elif on_wheel:
-		var half_lock := float(vehicle.spec["lock_to_lock_deg"]) * 0.5
+		var half_lock := lock_degrees(vehicle.spec) * 0.5
 		steer = clampf(Controls.wheel_angle_deg / half_lock, -1.0, 1.0)
 	else:
 		steer = _assisted_steer(dt, Controls.steer_request, level == Controls.Level.GAMEPAD)

@@ -136,6 +136,22 @@ const SPECS: Dictionary = {
 }
 
 
+## Colours a vehicle can be painted. The setting drive/paint is an index here, or -1 for the factory colour.
+const PAINTS: Array = [
+	["White", Color(0.86, 0.86, 0.84)], ["Silver", Color(0.55, 0.57, 0.6)], ["Graphite", Color(0.12, 0.13, 0.14)], ["Black", Color(0.02, 0.02, 0.025)],
+	["Red", Color(0.62, 0.03, 0.03)], ["Orange", Color(0.92, 0.36, 0.02)], ["Yellow", Color(0.9, 0.7, 0.04)], ["Green", Color(0.05, 0.25, 0.1)],
+	["Teal", Color(0.02, 0.3, 0.32)], ["Blue", Color(0.03, 0.12, 0.45)], ["Sky", Color(0.3, 0.52, 0.75)], ["Plum", Color(0.25, 0.04, 0.2)],
+]
+
+
+## The paint a vehicle should wear: the player's choice for it, or its factory colour.
+static func paint_colour(id: String) -> Color:
+	var i := int(Settings.for_vehicle(id, "drive/paint"))
+	if i >= 0 and i < PAINTS.size():
+		return PAINTS[i][1]
+	return get_spec(id)["paint"]
+
+
 static func get_spec(id: String) -> Dictionary:
 	var spec: Dictionary = SPECS.get(id, SPECS["hatchback"])
 	return spec

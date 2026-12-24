@@ -5,6 +5,7 @@ extends Control
 signal drive(opts: Dictionary)
 signal wheel_test
 signal settings
+signal setup
 signal quit
 
 var _col: VBoxContainer
@@ -13,8 +14,18 @@ var _col: VBoxContainer
 func _ready() -> void:
 	theme = UiKit.theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.025, 0.03, 0.55)
+	# Dark on the left where the words are, clear on the right where the vehicle stands.
+	var shade := TextureRect.new()
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.02, 0.025, 0.03, 0.82))
+	grad.set_color(1, Color(0.02, 0.025, 0.03, 0.0))
+	grad.set_offset(1, 0.62)
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.width = 256
+	gt.height = 4
+	shade.texture = gt
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(shade)
@@ -33,7 +44,7 @@ func _ready() -> void:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 28
 	_col.add_child(gap)
-	var first := UiKit.button("Drive", func() -> void: drive.emit({"scene": "world"}), 360)
+	var first := UiKit.button("Drive", func() -> void: setup.emit(), 360)
 	_col.add_child(first)
 	_col.add_child(UiKit.button("Proving ground", func() -> void: drive.emit({"scene": "track"}), 360))
 	_col.add_child(UiKit.button("Settings", func() -> void: settings.emit(), 360))

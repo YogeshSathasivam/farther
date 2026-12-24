@@ -36,6 +36,14 @@ func _ready() -> void:
 			set_mode((mode + 1) % MODES.size()))
 	base_fov = Settings.v("graphics/fov")
 	mode = clampi(int(Settings.v("drive/camera")), 0, MODES.size() - 1)
+	Settings.changed.connect(func(key: String) -> void:
+		if key == "graphics/fov":
+			base_fov = Settings.v("graphics/fov")
+		elif key == "drive/camera":
+			var want := clampi(int(Settings.v("drive/camera")), 0, MODES.size() - 1)
+			if want != mode:
+				mode = want
+				_snap = true)
 
 
 func set_mode(m: int) -> void:
@@ -145,7 +153,7 @@ func _process(dt: float) -> void:
 
 	# A little life: vibration that grows with speed and rough ground.
 	if mode != 5:
-		var rough := shake + clampf(speed / 90.0, 0.0, 1.0) * 0.25
+		var rough := (shake + clampf(speed / 90.0, 0.0, 1.0) * 0.25) * float(Settings.v("ui/camera_shake"))
 		if rough > 0.01:
 			var n := Vector3(sin(_noise_t * 37.0) + sin(_noise_t * 61.3), sin(_noise_t * 43.7) + sin(_noise_t * 71.1), 0.0) * 0.0009 * rough
 			camera.rotate_object_local(Vector3.RIGHT, n.y)

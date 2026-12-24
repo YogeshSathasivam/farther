@@ -83,16 +83,36 @@ var _time := 0.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_physics_priority = -100
-	for name: String in KEYS:
-		if not InputMap.has_action(name):
-			InputMap.add_action(name, 0.2)
-		for code: int in KEYS[name]:
-			var ev := InputEventKey.new()
-			ev.physical_keycode = code as Key
-			InputMap.action_add_event(name, ev)
+	bind_keys()
+	Settings.changed.connect(func(key: String) -> void:
+		if key.begins_with("keys/"):
+			bind_keys())
 	if ClassDB.class_exists("WheelDevice"):
 		_native = WheelDevice.new()
 	_scan_devices()
+
+
+## Sets up every action with its usual keys, or the key the player chose.
+func bind_keys() -> void:
+	for name: String in KEYS:
+		if not InputMap.has_action(name):
+			InputMap.add_action(name, 0.2)
+		InputMap.action_erase_events(name)
+		var custom := int(Settings.v("keys/" + name)) if Settings.DEFAULTS.has("keys/" + name) else 0
+		var codes: Array = [custom] if custom > 0 else KEYS[name]
+		for code: int in codes:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = code as Key
+			InputMap.action_add_event(name, ev)
+
+
+## The key or keys for an action, as text for menus.
+func key_text(name: String) -> String:
+	var parts: PackedStringArray = []
+	for ev in InputMap.action_get_events(name):
+		if ev is InputEventKey:
+			parts.append(OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(ev.physical_keycode)) if DisplayServer.get_name() != "headless" else OS.get_keycode_string(ev.physical_keycode))
+	return " or ".join(parts)
 
 
 func _exit_tree() -> void:
