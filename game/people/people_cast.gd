@@ -10,3 +10,4 @@ extends Resource
 @export var joints := PackedFloat32Array()
 @export var fix := PackedFloat32Array()
 @export var far_points := PackedInt32Array()
+@export var props := PackedStringArray()

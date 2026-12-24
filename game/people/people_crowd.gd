@@ -13,6 +13,10 @@ enum Over {
 	WAVE, HAIL, POLE, LAP, HANDS_UP, POINT, HAND_HELD, CLASP, LEAD,
 }
 
+## Things carried, in the order of tools/art/people/props.py: a person's set is the sum of 1 << each.
+enum Prop { UMBRELLA, STICK, HANDBAG, SHOPPING, BRIEFCASE, BACKPACK, PHONE, PRAM }
+
+const PROP_REACH: Array[float] = [260.0, 60.0, 70.0, 90.0, 80.0, 120.0, 25.0, 200.0] # metres to which each is drawn
 const FOLDER := "res://assets/people/"
 const TOPS: Array[Color] = [
 	Color("e9e7e1"), Color("d8d4c8"), Color("23262c"), Color("3a4252"), Color("6d7f96"), Color("8c3a35"), Color("4c6350"),
@@ -55,6 +59,11 @@ func _init(scenario: RID, layers: int = 1) -> void:
 			mesh.surface_set_material(0, near_mat)
 			_keep.append(mesh)
 			sim.set_model_mesh(id, level, mesh.get_rid())
+	for i in cast.props.size():
+		var mesh := load("%sshapes/prop_%s.res" % [FOLDER, cast.props[i]]) as ArrayMesh
+		mesh.surface_set_material(0, near_mat)
+		_keep.append(mesh)
+		sim.set_prop_mesh(i, mesh.get_rid(), PROP_REACH[i])
 	for i in 2:
 		var sheet := load("%sfar_%d.res" % [FOLDER, i]) as Texture2D
 		var mat := far_mat if i == 0 else far_mat.duplicate() as ShaderMaterial

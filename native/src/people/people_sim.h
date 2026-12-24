@@ -24,7 +24,7 @@ class PeopleSim : public RefCounted {
 public:
 	static constexpr int MOST = 384; // people at once
 	static constexpr int LOOK = 8; // colours a person has
-	static constexpr int WIDE = people::BONES * 3 + 2; // of the pose texture
+	static constexpr int WIDE = (people::BONES + people::HOLDS) * 3 + 1; // of the pose texture
 	static constexpr int FAR_LEVELS = 2;
 	static constexpr int PROPS = 24;
 
@@ -56,6 +56,7 @@ public:
 	void look_at(int id, double yaw, double pitch);
 	void set_sit(int id, double height, double forward);
 	void set_talking(int id, bool on);
+	void set_tilt(int id, double forward, double right);
 	void set_visible(int id, double share);
 	void set_hand(int id, int side, bool on, const Vector3 &at);
 	void set_frame(int id, int frame, const Vector3 &at, double yaw);

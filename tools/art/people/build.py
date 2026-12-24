@@ -172,6 +172,24 @@ def trim_shoes(clothes):
                     c.p[i] = np.array(co + no * 0.004)
 
 
+def layers(clothes):
+    """What is worn over something else lies outside it, and hides what it covers."""
+    big = [c for c in clothes if c.near >= 500 and c.p[:, 1].max() > 0.6]
+    for i, c in enumerate(big):
+        for d in big[:i]:
+            if d.name.split("_skirt")[0] != c.name.split("_skirt")[0]:
+                push_out(c, d, 0.006)
+        c.normals()
+    for i, c in enumerate(big[:-1]):
+        over = [d for d in big[i + 1:] if d.name.startswith("own_")]
+        if not over or c.name.startswith("own_"):
+            continue
+        gone = covered(c.p, c.n, over, 0.09)[c.f].all(axis=1)
+        c.f, c.uv, c.slot = c.f[~gone], c.uv[~gone], c.slot[~gone]
+        c.near, c.mid = max(300, int(c.near * (~gone).mean())), max(120, int(c.mid * (~gone).mean()))
+        c.p, c.f, c.w, c.n, c.morph, c.morph_kind = compact(c.p, c.f, c.w, c.n, c.morph, c.morph_kind)
+
+
 def to_mesh(part):
     me = bpy.data.meshes.new("part")
     me.from_pydata(part.p.tolist(), [], part.f.tolist())
@@ -335,7 +353,6 @@ def assemble(name):
             clothes.append(garment_part(n, v, floor, near, mid))
         else:
             clothes += own_cloth.make(n, v, floor, game, J, Part, CLOTH, PAGES)
-    trim_shoes(clothes)
     # Skin that no cloth covers.
     body = np.array([g == "body" for g in base.groups])
     hide = np.zeros(len(v), bool)
@@ -347,6 +364,10 @@ def assemble(name):
     whole.normals()
     for c in clothes:
         push_out(c, whole, 0.003 if c.near < 1000 else 0.004)
+        c.normals()
+    layers(clothes)
+    trim_shoes(clothes)
+    for c in clothes:
         c.normals()
     used = np.unique(f)
     under = np.zeros(len(v), bool)
@@ -409,11 +430,23 @@ def assemble(name):
         parts.append(part)
     if who.get("hair"):
         g = mh.worn(who["hair"])
+        hat = [c for c in clothes if c.name in ("own_hood", "own_beanie")]
         p = mh.to_game(g.fit(v), floor)
         ff, uu, _ = triangles(g.obj.faces, g.obj.fuv, g.obj.uvs, np.ones(len(g.obj.faces), bool))
         q = np.dstack([uu[..., 0], 1.0 - uu[..., 1]])
         part = Part(p, ff, q, head_weights(p, J), HAIR, wd.HAIR.index(who["hair"]), wd.SLOT_ID["hair"], 2600, 620, "hair")
         part.normals()
+        if hat or who.get("cap"):
+            # Under a hat only what hangs below it is left.
+            at = hat[0].p if hat else clothes[[c.name for c in clothes].index(who["cap"])].p
+            low = at[:, 1].min() + (0.01 if hat and hat[0].name == "own_beanie" else 0.0)
+            if hat and hat[0].name == "own_hood":
+                gone = np.ones(len(part.f), bool)
+            else:
+                gone = part.p[part.f][..., 1].max(axis=1) > low + 0.02
+            part.f, part.uv, part.slot = part.f[~gone], part.uv[~gone], part.slot[~gone]
+            if len(part.f) < 20:
+                return parts, pos, fix, J
         parts.append(part)
     return parts, pos, fix, J
 

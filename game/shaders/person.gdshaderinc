@@ -1,5 +1,5 @@
 // People, near and far: bends the body with the bones of the pose sheet and dresses it in that person's colours.
-// Pose sheet: one row a person, three dots a bone, then (blink, mouth, wet, shown). Look sheet: one row a person.
+// Pose sheet: one row a person, three dots a bone and hold, then (blink, mouth, wet, shown). Look sheet: one row a person.
 render_mode cull_disabled;
 
 uniform sampler2D pose_tex : filter_nearest, repeat_disable;
@@ -15,7 +15,7 @@ uniform sampler2D far_tex : filter_nearest, repeat_disable;
 varying flat vec4 kind; // page, sheet, slot, person
 varying vec4 state; // shade, wet, shown, spare
 
-const int POSE_BONES = 32;
+const int POSE_BONES = 37; // with the five places things are held at
 
 void bone(int row, int b, float w, inout vec4 a, inout vec4 c, inout vec4 d) {
 	a += texelFetch(pose_tex, ivec2(b * 3, row), 0) * w;
@@ -103,7 +103,7 @@ void fragment() {
 		albedo = texture(skin_tex, vec3(UV, tint.a >= 0.0 ? tint.a : kind.x)).rgb * tint.rgb;
 		rough = mix(0.52, 0.3, wet);
 		shine = 0.35;
-		BACKLIGHT = albedo * vec3(0.32, 0.13, 0.08);
+		BACKLIGHT = albedo * vec3(0.16, 0.075, 0.05);
 	} else { // hair, brows and lashes
 		vec4 t = texture(hair_tex, vec3(UV, kind.x));
 #ifndef FAR

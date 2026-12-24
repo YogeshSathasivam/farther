@@ -66,6 +66,7 @@ func _put(who: int, x: float, z: float, yaw: float, seed_: int) -> int:
 	rng.seed = seed_
 	var id := crowd.sim.add(who, x, 0.0, z, deg_to_rad(yaw), 1.0, crowd.colours(who, rng), seed_)
 	ids.append(id)
+	crowd.sim.set_props(id, int(Args.number("props", 0)))
 	return id
 
 

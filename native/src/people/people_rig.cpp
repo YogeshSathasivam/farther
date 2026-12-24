@@ -220,6 +220,32 @@ void solve(const Rig &rig, const Pose &pose, const Asks &asks, float *out) {
 			q[r * 4 + 3] = o[r];
 		}
 	}
+	// The palm lies a little below the wrist and in front of the bones.
+	for (int h = 0; h < HOLDS; h++) {
+		Basis m;
+		Vector3 o;
+		if (h == H_HAND_R || h == H_HAND_L) {
+			const int b = h == H_HAND_R ? HAND_R : HAND_L;
+			const float k = h == H_HAND_R ? -1.0f : 1.0f;
+			m = g[b];
+			o = p[b] + g[b].xform(Vector3(k * 0.030f, -0.085f, -0.005f));
+		} else if (h == H_UPRIGHT) {
+			o = p[HAND_R] + g[HAND_R].xform(Vector3(-0.030f, -0.085f, -0.005f));
+			m = Basis(rx(asks.prop_tilt) * rz(asks.prop_roll));
+		} else if (h == H_BACK) {
+			m = g[CHEST];
+			o = p[CHEST];
+		} else {
+			o = Vector3(p[PELVIS].x * 0.3f, 0.0f, 0.0f);
+		}
+		float *q = out + (BONES + h) * 12;
+		for (int r = 0; r < 3; r++) {
+			q[r * 4] = m.rows[r].x;
+			q[r * 4 + 1] = m.rows[r].y;
+			q[r * 4 + 2] = m.rows[r].z;
+			q[r * 4 + 3] = o[r];
+		}
+	}
 }
 
 Vector3 joint_at(const Rig &rig, const float *out, int b) {

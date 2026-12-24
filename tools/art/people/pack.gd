@@ -1,6 +1,6 @@
 extends SceneTree
 ## Turns what build.py wrote into what the game loads: near and middling shapes, one sheet of points for all far ones, and the skeletons.
-##   Godot --headless --path . -s tools/art/people/pack.gd -- <folder with .json and .bin> [res://assets/people]
+##   Godot --headless --path . -s tools/art/people/pack.gd -- <people's folder> <props' folder>
 
 const LEVELS := 2
 
@@ -8,7 +8,7 @@ const LEVELS := 2
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var from := args[0]
-	var to := args[1] if args.size() > 1 else "res://assets/people"
+	var to := "res://assets/people"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(to + "/shapes"))
 	var names: Array[String] = []
 	for f in DirAccess.get_files_at(from):
@@ -20,14 +20,7 @@ func _init() -> void:
 	var counts := [0, 0]
 	for n in names:
 		var head: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(from + "/" + n + ".json"))
-		var blob := FileAccess.get_file_as_bytes(from + "/" + n + ".bin")
-		var parts := {}
-		for a: Array in head["arrays"]:
-			var size := 1
-			for k: float in a[3]:
-				size *= int(k)
-			size *= 1 if a[2] == "uint8" else 4
-			parts["%d/%s" % [int(a[0]), a[1]]] = blob.slice(int(a[4]), int(a[4]) + size)
+		var parts := _parts(head, from + "/" + n + ".bin")
 		for level in LEVELS:
 			var mesh := _mesh(parts, level)
 			ResourceSaver.save(mesh, "%s/shapes/%s_%d.res" % [to, n, level], ResourceSaver.FLAG_COMPRESS)
@@ -55,9 +48,28 @@ func _init() -> void:
 		var img := Image.create_from_data(wide, names.size(), false, Image.FORMAT_RGBA8, all)
 		ResourceSaver.save(ImageTexture.create_from_image(img), "%s/far_%d.res" % [to, i], ResourceSaver.FLAG_COMPRESS)
 		folk.far_points.append(counts[i])
+	folk.props.resize(8)
+	for f in DirAccess.get_files_at(args[1]):
+		if f.ends_with(".json"):
+			var head: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args[1] + "/" + f))
+			var n := f.get_basename()
+			folk.props[int(head["order"])] = n
+			ResourceSaver.save(_mesh(_parts(head, args[1] + "/" + n + ".bin"), 0), "%s/shapes/prop_%s.res" % [to, n], ResourceSaver.FLAG_COMPRESS)
 	ResourceSaver.save(folk, to + "/cast.res", ResourceSaver.FLAG_COMPRESS)
 	print("packed %d people, far points %s" % [names.size(), counts])
 	quit()
+
+
+func _parts(head: Dictionary, path: String) -> Dictionary:
+	var blob := FileAccess.get_file_as_bytes(path)
+	var parts := {}
+	for a: Array in head["arrays"]:
+		var size := 1
+		for k: float in a[3]:
+			size *= int(k)
+		size *= 1 if a[2] == "uint8" else 4
+		parts["%d/%s" % [int(a[0]), a[1]]] = blob.slice(int(a[4]), int(a[4]) + size)
+	return parts
 
 
 func _v3(b: PackedByteArray) -> PackedVector3Array:

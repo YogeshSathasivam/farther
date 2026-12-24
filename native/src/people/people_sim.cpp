@@ -243,6 +243,12 @@ void PeopleSim::set_talking(int id, bool on) {
 	folk[id].talking = on;
 }
 
+void PeopleSim::set_tilt(int id, double forward, double right) {
+	ERR_FAIL_COND(!alive(id));
+	folk[id].asks.prop_tilt = (float)-forward;
+	folk[id].asks.prop_roll = (float)-right;
+}
+
 void PeopleSim::set_visible(int id, double share) {
 	ERR_FAIL_COND(!alive(id));
 	folk[id].shown = (float)share;
@@ -371,7 +377,7 @@ void PeopleSim::pose(Folk &f, int id, float dt, bool close) {
 	}
 	float *out = (float *)(pose_bytes.ptrw() + id * WIDE * 16);
 	solve(rig, p, a, out);
-	float *extra = out + BONES * 12;
+	float *extra = out + (BONES + HOLDS) * 12;
 	// A blink shuts quickly and opens a little slower.
 	const float b = f.blink;
 	extra[0] = b > 0.65f ? (1.0f - b) / 0.35f : b / 0.65f;
@@ -519,6 +525,7 @@ void PeopleSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("look_at", "id", "yaw", "pitch"), &PeopleSim::look_at);
 	ClassDB::bind_method(D_METHOD("set_sit", "id", "height", "forward"), &PeopleSim::set_sit);
 	ClassDB::bind_method(D_METHOD("set_talking", "id", "on"), &PeopleSim::set_talking);
+	ClassDB::bind_method(D_METHOD("set_tilt", "id", "forward", "right"), &PeopleSim::set_tilt);
 	ClassDB::bind_method(D_METHOD("set_visible", "id", "share"), &PeopleSim::set_visible);
 	ClassDB::bind_method(D_METHOD("set_hand", "id", "side", "on", "at"), &PeopleSim::set_hand);
 	ClassDB::bind_method(D_METHOD("set_frame", "id", "frame", "at", "yaw"), &PeopleSim::set_frame);

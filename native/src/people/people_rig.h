@@ -100,10 +100,16 @@ struct Asks {
 	bool hand_on[2] = { false, false };
 	Vector3 hand[2]; // where a hand should be, in the person's own space, metres
 	float hand_share[2] = { 0.0f, 0.0f };
+	float prop_tilt = 0.0f, prop_roll = 0.0f; // of what is held upright: forward, to the right
 	float ground[2] = { 0.0f, 0.0f }; // height under each foot against the person's own
 };
 
-// out: 12 floats a bone, the rows of a 3 by 4 matrix from the modelled place to the person's own space.
+// Where things that are carried or worn hang: after the bones, each like a bone of its own.
+enum Hold { H_HAND_R, H_HAND_L, H_UPRIGHT, H_BACK, H_GROUND, HOLDS };
+// H_HAND: in the palm, turning with it. H_UPRIGHT: in the right palm but standing up (umbrella, stick).
+// H_BACK: between the shoulders. H_GROUND: on the floor under the person (pram).
+
+// out: 12 floats a bone and hold, the rows of a 3 by 4 matrix from the modelled place to the person's own space.
 void solve(const Rig &rig, const Pose &pose, const Asks &asks, float *out);
 // The same for one bone's joint, after solve: used for hands holding things and for tests.
 Vector3 joint_at(const Rig &rig, const float *out, int bone);
