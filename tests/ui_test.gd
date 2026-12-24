@@ -48,17 +48,22 @@ func _run() -> void:
 	check(main.menu != null and main.menu.at_title, "starts at the title")
 	await press("ui_accept", 90)
 	check(not main.menu.at_title and focus() is UiTile, "any button opens the menu, with a tile chosen")
-	await press("ui_right")
-	check((focus() as UiTile).title == "GARAGE", "right moves to the next tile")
-	await _garage()
-	await press("ui_left")
+	check((focus() as UiTile).title == "FREE DRIVE", "free drive is chosen first")
 	await _setup()
+	await press("ui_left")
+	check((focus() as UiTile).title == "CAREER", "left moves to the career")
+	await _career()
 	await press("ui_right")
+	await press("ui_right")
+	check((focus() as UiTile).title == "GARAGE", "right moves on to the garage")
+	await _garage()
 	await press("ui_right")
 	await press("ui_right")
 	check((focus() as UiTile).title == "SETTINGS", "settings tile")
 	await _settings()
-	await press("ui_right")
+	await press("ui_left")
+	await press("ui_down")
+	check((focus() as UiTile).title == "WHEEL", "down to the wheel")
 	await press("ui_accept")
 	check(main.overlay is WheelTest and focus() is UiButton, "wheel test opens with a button chosen")
 	await press("ui_cancel", 30)
@@ -95,6 +100,17 @@ func _garage() -> void:
 	check(main.overlay == g and not g.customising and focus() is UiTile, "back to the row of vehicles")
 	await press("ui_cancel", 30)
 	check(main.overlay == null and String(Settings.base("drive/vehicle")) == was and focus() is UiTile, "back leaves the vehicle as it was")
+
+
+func _career() -> void:
+	await press("ui_accept", 30)
+	check(main.overlay is CareerMenu, "the career opens")
+	var c: CareerMenu = main.overlay
+	for i in c.pages.size():
+		await press("menu_page_right")
+	check(c.page == 0, "its pages turn all the way round")
+	await press("ui_cancel", 30)
+	check(main.overlay == null and focus() is UiTile, "back from the career")
 
 
 func _setup() -> void:

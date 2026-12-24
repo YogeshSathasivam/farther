@@ -9,6 +9,13 @@ signal finished
 
 const SHOW_AFTER := 0.9 # seconds before it is worth telling anyone
 
+## Only the dark picture with the name and the line: for when the menu's country is made again after a drive.
+var only_cover := false
+## The menu draws the name itself from here on.
+var name_taken := false
+var progress := -1.0 # of what comes after the shaders
+var _shown := 0.0
+
 var _logo := TextureRect.new()
 var _line := UiHorizon.new()
 var _view := SubViewport.new()
@@ -32,14 +39,23 @@ func _ready() -> void:
 	_logo.texture = load("res://assets/ui/logo.svg")
 	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_logo.modulate = Color(1.0, 1.0, 1.0, 0.0)
 	add_child(_logo)
 	_line.spread = 1.6
 	_line.modulate.a = 0.0
 	add_child(_line)
-	_build_view()
 	_began = Time.get_ticks_msec()
+	if only_cover:
+		return
+	_build_view()
 	_run.call_deferred()
+
+
+## Where the name stands in the middle of a dark screen: the same in the picture shown while the game starts
+## (tools/art/make_logo.py, splash), here, and in the menu before it slides to the side.
+static func logo_box(screen: Vector2) -> Rect2:
+	var u := minf(screen.x / 1600.0, screen.y / 900.0)
+	var s := Vector2(635.0, 100.0) * u
+	return Rect2(Vector2((screen.x - s.x) * 0.5, screen.y * 0.5 - 80.0 * u), s)
 
 
 ## A tiny scene lit as the game is: a sun with shadows, a lamp, and one thing in it at a time.
@@ -132,7 +148,7 @@ func _run() -> void:
 		_done += 1
 		if Args.has("warm-log"):
 			print("warm %2d of %d: %5d ms" % [_done, _steps.size(), Time.get_ticks_msec() - from])
-		if not _seen and Time.get_ticks_msec() - _began > SHOW_AFTER * 1000.0:
+		if not _seen and Time.get_ticks_msec() - _began > SHOW_AFTER * 4000.0:
 			_seen = true
 	if Args.has("warm-log"):
 		print("warm up took %d ms, from %d ms after the start" % [Time.get_ticks_msec() - _began, _began])
@@ -145,33 +161,34 @@ func _run() -> void:
 	finished.emit()
 
 
-## Clears away, showing the menu behind.
-func vanish() -> void:
+## Clears away, showing what is behind.
+func vanish(seconds: float = 0.5) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if not _seen:
-		queue_free()
-		return
 	var t := create_tween()
-	t.tween_property(self, "modulate:a", 0.0, 0.5)
+	t.tween_property(self, "modulate:a", 0.0, seconds).set_trans(Tween.TRANS_SINE)
 	t.tween_callback(queue_free)
 
 
-func _process(_dt: float) -> void:
-	var u := minf(size.x / 1600.0, size.y / 900.0)
-	# Exactly where the picture shown while the game starts has it (tools/art/make_logo.py, splash).
-	_logo.size = Vector2(635.0, 100.0) * u
-	_logo.position = Vector2((size.x - _logo.size.x) * 0.5, size.y * 0.5 - 80.0 * u)
-	_line.position = Vector2(size.x * 0.25, size.y * 0.56)
-	_line.size = Vector2(size.x * 0.5, 40.0)
-	_line.go(_line.size.x * lerpf(0.03, 0.97, float(_done) / maxf(_count, 1.0)), true)
-	_logo.modulate.a = 1.0 if _seen else 0.0
-	_line.modulate.a = 1.0 if _seen else 0.0
+func _process(dt: float) -> void:
+	var box := logo_box(size)
+	_logo.size = box.size
+	_logo.position = box.position
+	_logo.visible = not name_taken
+	_line.position = Vector2(box.position.x, size.y * 0.5 + 60.0)
+	_line.size = Vector2(box.size.x, 40.0)
+	# The shaders are the first part of the way, whatever is made afterwards the rest.
+	var warm := float(_done) / maxf(_count, 1.0)
+	var want := warm if progress < 0.0 and _seen else (warm * 0.2 if progress < 0.0 else lerpf(0.2, 1.0, progress))
+	_shown = maxf(_shown, lerpf(_shown, want, 1.0 - exp(-minf(dt, 0.05) * 4.0)))
+	_line.go(_line.size.x * lerpf(0.02, 0.98, _shown), true)
+	var late := Time.get_ticks_msec() - _began > 500
+	_line.modulate.a = move_toward(_line.modulate.a, 1.0 if late else 0.0, dt * 2.0)
 	queue_redraw()
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.022, 0.027, 0.035))
-	if _seen:
-		var y := size.y * 0.56 + 70.0
+	if _seen and progress < 0.0 and not only_cover:
+		var y := size.y * 0.5 + 130.0
 		UiKit.write_mid(self, "strong", 0.0, y, "Getting the graphics ready for this computer", UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 		UiKit.write_mid(self, "body", 0.0, y + UiKit.px(30.0), "This happens once, and can take a couple of minutes.", UiKit.fs(16), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, size.x)

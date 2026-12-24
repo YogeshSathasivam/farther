@@ -12,6 +12,10 @@ var music: MusicPlayer
 var showroom: Showroom
 var graphics: GraphicsControl
 var loading: LoadingScreen
+var landing: Landing # the country behind the title and the main menu
+var fader := Fader.new()
+var _behind := CanvasLayer.new()
+var _moving := false # between two screens: nothing else may be opened
 
 
 func _ready() -> void:
@@ -20,6 +24,9 @@ func _ready() -> void:
 	ui.layer = 10
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui)
+	_behind.layer = 1
+	add_child(_behind)
+	add_child(fader)
 	ui.add_child(UiNav.new())
 	if DisplayServer.get_name() != "headless":
 		ui.add_child(UiPictures.new())
@@ -56,11 +63,19 @@ func _ready() -> void:
 			warm = WarmUp.new()
 			ui.add_child(warm)
 			await warm.finished
-		show_menu(want == "title")
-		if warm != null:
-			ui.move_child(warm, -1)
-			warm.vanish()
-		_open_named(want)
+		director = Director.new()
+		add_child(director)
+		if want in ["title", "main"]:
+			show_menu(want == "title", warm)
+		else:
+			# Straight to a screen, for checks: without the country behind the menu.
+			_make_menu(false)
+			if warm != null:
+				ui.move_child(warm, -1)
+				warm.vanish()
+			_open_named(want)
+		director.begin(self)
+		return
 	director = Director.new()
 	add_child(director)
 	director.begin(self)
@@ -76,7 +91,7 @@ func _open_named(want: String) -> void:
 		"garage":
 			open_garage()
 		"customise":
-			open_garage()
+			await open_garage()
 			(overlay as Garage).open_group(part)
 		"settings":
 			open_settings()
@@ -85,6 +100,8 @@ func _open_named(want: String) -> void:
 				(overlay as SettingsMenu).show_page(at)
 		"wheel":
 			open_wheel_test()
+		"career":
+			open_career()
 		"loading":
 			_show_loading({"scene": "world"})
 			var t := create_tween()
@@ -97,38 +114,108 @@ func _open_named(want: String) -> void:
 
 
 ## Back to the menus. at_title starts with the name of the game and waits for a button.
-func show_menu(at_title: bool = false) -> void:
-	get_tree().paused = false
+## A dark screen with the name covers everything until the country behind the menu is ready to be seen.
+func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 	_close_pause()
-	if session != null:
-		if session.acts != null:
-			session.acts.finish()
-		session.queue_free()
-		session = null
 	graphics.active = false
 	Controls.enabled = false
 	Controls.stop_force()
+	if DisplayServer.get_name() == "headless":
+		get_tree().paused = false
+		if session != null:
+			if session.acts != null:
+				session.acts.finish()
+			session.queue_free()
+			session = null
+		Settings.set_vehicle("")
+		_make_menu(at_title)
+		return
+	_moving = true
+	if cover == null:
+		cover = WarmUp.new()
+		cover.only_cover = true
+		ui.add_child(cover)
+		cover.modulate.a = 0.0
+		var t := create_tween()
+		t.tween_property(cover, "modulate:a", 1.0, 0.3)
+		await t.finished
+	cover.progress = 0.0
+	get_tree().paused = false
+	if session != null:
+		if session.acts != null:
+			session.acts.finish()
+		var old := session
+		session = null
+		await Slices.clear(old)
 	Settings.set_vehicle("")
-	if showroom == null and DisplayServer.get_name() != "headless":
-		showroom = Showroom.new()
-		add_child(showroom)
+	_make_menu(at_title, 1.0)
+	cover.name_taken = true
+	_make_landing()
+	while not landing.ready_to_show:
+		cover.progress = landing.share
+		await get_tree().process_frame
+	cover.vanish(1.4)
+	menu.reveal()
+	_moving = false
+
+
+func _make_menu(at_title: bool, intro: float = 0.0) -> void:
 	if menu != null:
 		menu.queue_free()
 	menu = MainMenu.new()
-	menu.showroom = showroom
 	menu.at_title = at_title
+	menu.intro = intro
 	ui.add_child(menu)
 	menu.drive.connect(begin_drive)
+	menu.career.connect(open_career)
 	menu.wheel_test.connect(open_wheel_test)
 	menu.settings.connect(open_settings)
 	menu.setup.connect(open_setup)
 	menu.garage.connect(open_garage)
 	menu.quit.connect(quit_game)
-	if showroom != null:
-		if at_title:
-			showroom.play(["title", "title_b", "title_c"])
-		else:
-			showroom.frame("main")
+
+
+func _make_landing() -> void:
+	if landing == null and DisplayServer.get_name() != "headless":
+		landing = Landing.new()
+		_behind.add_child(landing)
+		get_viewport().disable_3d = true # the landing has a view of its own
+	if menu != null:
+		menu.landing = landing
+
+
+## The studio, for the garage; the country stands still meanwhile.
+func _open_studio() -> void:
+	if DisplayServer.get_name() == "headless" or showroom != null:
+		return
+	await fader.close()
+	if landing != null:
+		landing.set_running(false)
+	get_viewport().disable_3d = false
+	showroom = Showroom.new()
+	add_child(showroom)
+	showroom.frame("garage", true)
+	for i in 3:
+		await get_tree().process_frame
+
+
+func _close_studio() -> void:
+	if showroom == null:
+		return
+	await fader.close()
+	showroom.queue_free()
+	showroom = null
+	if landing != null:
+		get_viewport().disable_3d = true
+		landing.dress_again()
+		landing.set_running(true)
+	else:
+		_make_landing()
+		while not landing.ready_to_show:
+			await get_tree().process_frame
+	for i in 4:
+		await get_tree().process_frame
+	fader.open(0.4)
 
 
 func _show_loading(opts: Dictionary) -> void:
@@ -196,6 +283,11 @@ func _leave_menus() -> void:
 		menu = null
 	get_tree().paused = false
 	await get_tree().process_frame
+	if landing != null:
+		var country := landing
+		landing = null
+		await country.put_away()
+	get_viewport().disable_3d = false
 	if showroom != null:
 		var room := showroom
 		showroom = null
@@ -227,6 +319,10 @@ func start_drive(opts: Dictionary) -> void:
 	if showroom != null:
 		showroom.queue_free()
 		showroom = null
+	if landing != null:
+		landing.queue_free()
+		landing = null
+	get_viewport().disable_3d = false
 	Stock.wait()
 	session = _new_session()
 	session.start(opts)
@@ -342,7 +438,7 @@ func open_drive_screen(kind: String) -> void:
 
 
 func open_setup() -> void:
-	if overlay != null:
+	if overlay != null or _moving:
 		return
 	var screen := DriveSetup.new()
 	overlay = screen
@@ -361,23 +457,44 @@ func open_setup() -> void:
 
 ## The garage; it goes back to the drive set-up when that is where it was opened from.
 func open_garage(from_setup: bool = false) -> void:
-	if overlay != null:
+	if overlay != null or _moving:
 		return
+	_moving = true
+	_set_under_overlay(false)
+	await _open_studio()
 	var screen := Garage.new()
 	screen.showroom = showroom
 	overlay = screen
 	ui.add_child(screen)
-	_set_under_overlay(false)
+	fader.open()
+	_moving = false
 	screen.closed.connect(func() -> void:
 		overlay = null
+		_moving = true
+		await _close_studio()
+		_moving = false
 		if from_setup:
 			open_setup()
 		else:
 			_set_under_overlay(true))
 
 
+## Your firm: jobs, garages, vehicles, people and money.
+func open_career() -> void:
+	if overlay != null or _moving:
+		return
+	var screen := CareerMenu.new()
+	overlay = screen
+	ui.add_child(screen)
+	_set_under_overlay(false)
+	screen.start.connect(begin_drive)
+	screen.closed.connect(func() -> void:
+		overlay = null
+		_set_under_overlay(true))
+
+
 func open_settings() -> void:
-	if overlay != null:
+	if overlay != null or _moving:
 		return
 	var screen := SettingsMenu.new()
 	screen.process_mode = Node.PROCESS_MODE_ALWAYS
