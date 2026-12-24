@@ -26,6 +26,7 @@ run "same world from the same number" godot -s tests/determinism_test.gd
 run "smooth roads, no gaps between pieces" godot res://tests/surface_test.tscn
 run "problem report" godot -s tests/report_test.gd
 run "sound" godot res://tests/audio_test.tscn
+run "closes while still loading" tools/godot_run.sh 90 --headless res://tests/quit_test.tscn
 run "every menu screen" godot --fixed-fps 60 res://tests/ui_test.tscn
 for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar"; do
 	set -- $c

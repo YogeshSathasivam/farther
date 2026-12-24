@@ -120,6 +120,7 @@ func key_text(name: String) -> String:
 
 
 func _exit_tree() -> void:
+	SoundBank.finish()
 	stop_force()
 	if _native != null:
 		_native.close()

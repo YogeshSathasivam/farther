@@ -8,6 +8,7 @@ static var _done: Dictionary = {} # name -> AudioStreamWAV
 static var _tasks: Dictionary = {} # name -> worker task id
 static var _made: Dictionary = {} # filled by the workers, read once their task is finished
 static var _lock := Mutex.new()
+static var _leaving := false
 
 
 ## Starts making every sound, menu sounds first, if that has not been done yet.
@@ -41,6 +42,8 @@ static func take(sound: String) -> AudioStreamWAV:
 	if not has(sound):
 		return null
 	_start(sound)
+	if not _tasks.has(sound): # the game is closing
+		return null
 	WorkerThreadPool.wait_for_task_completion(_tasks[sound])
 	_tasks.erase(sound)
 	_lock.lock()
@@ -50,12 +53,23 @@ static func take(sound: String) -> AudioStreamWAV:
 	return _done[sound]
 
 
+## Before the game closes. Godot never finishes closing while work is still queued, which it is when
+## someone leaves soon after starting on a computer with few cores. Work not yet begun is skipped.
+static func finish() -> void:
+	_leaving = true
+	for sound: String in _tasks:
+		WorkerThreadPool.wait_for_task_completion(_tasks[sound])
+	_tasks.clear()
+
+
 static func _start(sound: String) -> void:
-	if not _done.has(sound) and not _tasks.has(sound):
+	if not _leaving and not _done.has(sound) and not _tasks.has(sound):
 		_tasks[sound] = WorkerThreadPool.add_task(_make.bind(sound))
 
 
 static func _make(sound: String) -> void:
+	if _leaving:
+		return
 	var wav := to_wav(SoundForge.make(sound))
 	_lock.lock()
 	_made[sound] = wav

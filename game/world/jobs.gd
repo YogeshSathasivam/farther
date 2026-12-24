@@ -9,6 +9,8 @@ var _sorted := true
 var _running := 0
 var _done: Array = []
 var _mutex := Mutex.new()
+var _tasks: Dictionary = {} # job number -> worker task id
+var _number := 0
 
 
 func _init() -> void:
@@ -37,7 +39,8 @@ func pump(budget_ms: float = 3.0) -> void:
 	while _running < max_running and not _pending.is_empty():
 		var job: Array = _pending.pop_back()
 		_running += 1
-		WorkerThreadPool.add_task(_run.bind(job[1], job[2]))
+		_number += 1
+		_tasks[_number] = WorkerThreadPool.add_task(_run.bind(_number, job[1], job[2]))
 	var start := Time.get_ticks_usec()
 	while true:
 		_mutex.lock()
@@ -46,6 +49,8 @@ func pump(budget_ms: float = 3.0) -> void:
 		if item == null:
 			break
 		_running -= 1
+		WorkerThreadPool.wait_for_task_completion(_tasks[item[2]]) # it has ended; this lets go of it
+		_tasks.erase(item[2])
 		var from := Time.get_ticks_usec()
 		(item[0] as Callable).call(item[1])
 		FrameProbe.note(String((item[0] as Callable).get_method()), from)
@@ -61,8 +66,19 @@ func drain() -> void:
 			OS.delay_msec(2)
 
 
-func _run(work: Callable, deliver: Callable) -> void:
+## Drops what has not begun and waits for the rest. Godot can hang while closing if work is still
+## queued, so this must run before the world goes away.
+func finish() -> void:
+	_pending.clear()
+	for number: int in _tasks:
+		WorkerThreadPool.wait_for_task_completion(_tasks[number])
+	_tasks.clear()
+	_done.clear()
+	_running = 0
+
+
+func _run(number: int, work: Callable, deliver: Callable) -> void:
 	var result: Variant = work.call()
 	_mutex.lock()
-	_done.append([deliver, result])
+	_done.append([deliver, result, number])
 	_mutex.unlock()

@@ -355,6 +355,10 @@ func update_focus(pos: Vector3, vel: Vector3, dt: float) -> void:
 		jobs.drain()
 
 
+func _exit_tree() -> void:
+	jobs.finish()
+
+
 func _process(dt: float) -> void:
 	jobs.pump(2.5)
 	var cam := get_viewport().get_camera_3d()
