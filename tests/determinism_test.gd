@@ -60,7 +60,7 @@ func _fingerprint(world_seed: int, backwards: bool) -> Dictionary:
 	grass.sort()
 	out["scatter"] = hash(scatter)
 	out["grass"] = hash(grass)
-	out["map"] = hash(gen.build_map(0.0, 0.0, 50.0, 128, true))
+	out["map"] = hash(gen.map_tile(0.0, 0.0, 50.0, 128))
 	return out
 
 

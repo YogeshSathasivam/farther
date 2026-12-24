@@ -1527,106 +1527,10 @@ Dictionary WorldGen::nearest_road(double x, double z, double max_dist) {
 	return d;
 }
 
-// A top-down picture of the land: RGB bytes, row by row, north at the top.
-PackedByteArray WorldGen::build_map(double centre_x, double centre_z, double mpp, int64_t size, bool with_roads) {
-	PackedByteArray out;
-	if (size < 2 || size > 4096) {
-		return out;
-	}
-	double half = mpp * size * 0.5;
-	if (with_roads) {
-		ensure_region(centre_x - half, centre_z - half, centre_x + half, centre_z + half);
-	}
-	out.resize(size * size * 3);
-	uint8_t *px = out.ptrw();
-	std::shared_lock<std::shared_mutex> lock(mtx);
-	for (int64_t j = 0; j < size; j++) {
-		for (int64_t i = 0; i < size; i++) {
-			double x = centre_x - half + (i + 0.5) * mpp;
-			double z = centre_z - half + (j + 0.5) * mpp;
-			Fields f;
-			fields(x, z, f);
-			double h = height_from_fields(x, z, f);
-			double e = std::max(mpp * 0.5, 4.0);
-			double hx = base_height(x + e, z), hz = base_height(x, z + e);
-			double nx = (h - hx) / e, nz = (h - hz) / e;
-			double ny = 1.0 / std::sqrt(nx * nx + nz * nz + 1.0);
-			double shade = std::min(1.25, std::max(0.35, 0.72 + (nx * -0.6 + nz * -0.5) * ny * 1.1));
-			double r, g, b;
-			if (h < -0.15) {
-				double d = clamp01(-h / 60.0);
-				r = lerp(0.20, 0.05, d);
-				g = lerp(0.42, 0.16, d);
-				b = lerp(0.52, 0.30, d);
-				shade = 1.0;
-			} else {
-				float rock, sand, snow, dirt;
-				splat(x, z, h, ny, f, rock, sand, snow, dirt);
-				double farm, hedge, tint;
-				double trees = tree_density(seed, x, z, h, ny, f, farm, hedge, tint);
-				double dry = clamp01(-f.moist * 2.0 + 0.3);
-				r = lerp(0.30, 0.50, dry);
-				g = lerp(0.46, 0.47, dry);
-				b = lerp(0.20, 0.26, dry);
-				if (farm > 0.0) {
-					r = lerp(r, 0.52 + 0.20 * tint, farm);
-					g = lerp(g, 0.54 + 0.08 * tint, farm);
-					b = lerp(b, 0.24, farm);
-				}
-				double t = clamp01(trees * 1.2);
-				r = lerp(r, 0.13, t);
-				g = lerp(g, 0.27, t);
-				b = lerp(b, 0.12, t);
-				r = lerp(r, 0.78, sand);
-				g = lerp(g, 0.70, sand);
-				b = lerp(b, 0.50, sand);
-				r = lerp(r, 0.47, rock);
-				g = lerp(g, 0.45, rock);
-				b = lerp(b, 0.43, rock);
-				r = lerp(r, 0.95, snow);
-				g = lerp(g, 0.96, snow);
-				b = lerp(b, 0.98, snow);
-			}
-			r *= shade;
-			g *= shade;
-			b *= shade;
-			if (with_roads) {
-				RoadHit hit;
-				road_query(x, z, h, 0.0, hit);
-				double reach = std::max(mpp * 0.75, 3.0);
-				if (hit.junction) {
-					r = 0.98;
-					g = 0.95;
-					b = 0.85;
-				} else if (hit.road && hit.dist < std::max(hit.road->half_width, reach * (hit.road->cls == 0 ? 1.5 : 1.0))) {
-					if (hit.road->cls == 0) {
-						r = 1.0;
-						g = 0.86;
-						b = 0.42;
-					} else if (hit.road->cls == 1) {
-						r = 0.97;
-						g = 0.96;
-						b = 0.93;
-					} else {
-						r = 0.72;
-						g = 0.62;
-						b = 0.48;
-					}
-				}
-			}
-			uint8_t *o = px + (j * size + i) * 3;
-			o[0] = (uint8_t)(clamp01(r) * 255.0);
-			o[1] = (uint8_t)(clamp01(g) * 255.0);
-			o[2] = (uint8_t)(clamp01(b) * 255.0);
-		}
-	}
-	return out;
-}
-
 void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("nearest_road", "x", "z", "max_dist"), &WorldGen::nearest_road);
 	ClassDB::bind_method(D_METHOD("evict_far", "x", "z", "radius"), &WorldGen::evict_far);
-	ClassDB::bind_method(D_METHOD("build_map", "centre_x", "centre_z", "metres_per_pixel", "size", "with_roads"), &WorldGen::build_map);
+	ClassDB::bind_method(D_METHOD("map_tile", "x", "z", "step", "steps"), &WorldGen::map_tile);
 	ClassDB::bind_method(D_METHOD("set_seed", "seed"), &WorldGen::set_seed);
 	ClassDB::bind_method(D_METHOD("get_seed"), &WorldGen::get_seed);
 	ClassDB::bind_method(D_METHOD("set_hilliness", "value"), &WorldGen::set_hilliness);

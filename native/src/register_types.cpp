@@ -1,5 +1,6 @@
 #include "audio/sound_forge.h"
 #include "audio/synth_stream.h"
+#include "ui/map_mesher.h"
 #include "vehicle/vehicle_sim.h"
 #include "wheel/wheel_device.h"
 #include "world/world_gen.h"
@@ -20,6 +21,7 @@ static void initialize_farther(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SynthPlayback);
 	GDREGISTER_CLASS(SynthStream);
 	GDREGISTER_CLASS(SoundForge);
+	GDREGISTER_CLASS(MapMesher);
 }
 
 static void uninitialize_farther(ModuleInitializationLevel p_level) {

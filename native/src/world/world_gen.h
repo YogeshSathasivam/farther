@@ -140,7 +140,7 @@ public:
 	PackedFloat32Array build_grass(int64_t gx, int64_t gz, double cell_size, double spacing);
 	Dictionary find_spawn(double near_x, double near_z, int64_t want_biome);
 	Dictionary nearest_road(double x, double z, double max_dist);
-	PackedByteArray build_map(double centre_x, double centre_z, double metres_per_pixel, int64_t size, bool with_roads);
+	Dictionary map_tile(double x0, double z0, double step, int64_t n) const;
 	void ensure_region(double minx, double minz, double maxx, double maxz);
 	int64_t get_cached_cell_count() const;
 	void clear_cache();

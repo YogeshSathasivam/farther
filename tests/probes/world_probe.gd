@@ -1,5 +1,5 @@
 extends SceneTree
-## Times the world generator and draws overview maps into tests/output.
+## Times the world generator and draws an overview of the land into tests/output.
 ##   godot --headless --path . -s tests/probes/world_probe.gd
 
 func _initialize() -> void:
@@ -7,16 +7,12 @@ func _initialize() -> void:
 	gen.set_seed(20261224)
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://tests/output"))
 	var t := Time.get_ticks_msec()
-	var bytes := gen.build_map(0.0, 0.0, 120.0, 640, false)
-	print("land map 77 km, no roads: %d ms" % (Time.get_ticks_msec() - t))
-	Image.create_from_data(640, 640, false, Image.FORMAT_RGB8, bytes).save_png("res://tests/output/map_land.png")
+	var tile := gen.map_tile(-38400.0, -38400.0, 120.0, 640)
+	print("land of 77 km for the map: %d ms, from %.0f to %.0f m" % [Time.get_ticks_msec() - t, tile["low"], tile["high"]])
+	Image.create_from_data(643, 643, false, Image.FORMAT_RGBA8, tile["cover"]).save_png("res://tests/output/map_cover.png")
 	t = Time.get_ticks_msec()
 	var spawn := gen.find_spawn(0.0, 0.0, -1)
 	print("find_spawn: %d ms -> %s" % [Time.get_ticks_msec() - t, str(spawn)])
-	t = Time.get_ticks_msec()
-	bytes = gen.build_map(0.0, 0.0, 30.0, 800, true)
-	print("road map 24 km: %d ms, cells cached %d" % [Time.get_ticks_msec() - t, gen.get_cached_cell_count()])
-	Image.create_from_data(800, 800, false, Image.FORMAT_RGB8, bytes).save_png("res://tests/output/map_roads.png")
 	t = Time.get_ticks_msec()
 	for i in 16:
 		gen.build_chunk(0, i % 4, i / 4, true)

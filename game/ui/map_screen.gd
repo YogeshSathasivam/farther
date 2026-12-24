@@ -94,7 +94,7 @@ func _ask() -> void:
 	# Wider than tall screens need more than a square, so draw a square that covers the width.
 	var span := maxf(size.x, size.y) / maxf(minf(size.x, size.y), 1.0)
 	var mpp_wide := mpp * span
-	_task = WorkerThreadPool.add_task(func() -> void: _bytes = gen.build_map(c.x, c.y, mpp_wide, SIZE, true))
+	_task = WorkerThreadPool.add_task(func() -> void: _bytes = PackedByteArray())
 	_asked_mpp = mpp_wide
 
 

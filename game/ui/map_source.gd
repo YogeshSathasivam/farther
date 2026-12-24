@@ -1,0 +1,396 @@
+class_name MapSource
+extends RefCounted
+## Where the maps get the country from, in the shape they draw it in. Reads the road graph of the
+## world generator when it is there, today's single roads when it is not, and copes with anything missing.
+## Everything here may run on a background thread.
+
+const CELL := 3000.0
+const DI: Array[int] = [1, 0, 1, 1]
+const DJ: Array[int] = [0, 1, 1, -1]
+
+# Lines, in the order of MapMesher::LineClass and of the colours in MapPainter.
+const MOTORWAY := 0
+const SLIP := 1
+const MAIN := 2
+const SECOND := 3
+const STREET := 4
+const YARD := 5
+const TRACK := 6
+const RAIL := 7
+const RUNWAY := 13
+
+# Grounds.
+const G_BUILT := 0
+const G_DENSE := 1
+const G_INDUSTRY := 2
+const G_PARK := 3
+const G_PAVED := 4
+const G_SCHOOL := 5
+const G_HOSPITAL := 6
+const G_PARKING := 7
+const G_SPORT := 8
+const G_QUARRY := 9
+const G_AIRFIELD := 10
+const G_FARM := 11
+const G_WATER := 12
+const G_FUEL := 13
+const G_NONE := -1
+
+# Houses.
+const H_HOUSE := 0
+const H_SHOP := 1
+const H_OFFICE := 2
+const H_PUBLIC := 3
+const H_WORKS := 4
+const H_SPECIAL := 5
+
+## What stands on each kind of lot: [ground, house or -1, how tall in metres, how much of the lot it fills].
+const LOTS := {
+	"house": [G_NONE, H_HOUSE, 7.5, 0.62], "terrace": [G_NONE, H_HOUSE, 9.0, 0.8], "flats": [G_NONE, H_HOUSE, 20.0, 0.75],
+	"shop": [G_NONE, H_SHOP, 9.0, 0.86], "office": [G_NONE, H_OFFICE, 28.0, 0.82], "tower": [G_NONE, H_OFFICE, 75.0, 0.72],
+	"school": [G_SCHOOL, H_PUBLIC, 9.0, 0.5], "church": [G_PARK, H_PUBLIC, 15.0, 0.5], "hospital": [G_HOSPITAL, H_PUBLIC, 24.0, 0.62],
+	"station": [G_PAVED, H_PUBLIC, 12.0, 0.6], "hotel": [G_NONE, H_SHOP, 28.0, 0.76], "hall": [G_PAVED, H_PUBLIC, 14.0, 0.7],
+	"stadium": [G_SPORT, H_SPECIAL, 20.0, 0.8], "factory": [G_INDUSTRY, H_WORKS, 12.0, 0.7], "warehouse": [G_INDUSTRY, H_WORKS, 10.0, 0.72],
+	"barn": [G_FARM, H_WORKS, 8.0, 0.55], "park": [G_PARK, -1, 0.0, 0.0], "square": [G_PAVED, -1, 0.0, 0.0], "car_park": [G_PARKING, -1, 0.0, 0.0],
+	"fuel": [G_FUEL, H_SPECIAL, 6.0, 0.4], "bus_stop": [G_NONE, -1, 0.0, 0.0], "bus_depot": [G_INDUSTRY, H_WORKS, 9.0, 0.5],
+	"taxi_rank": [G_PAVED, -1, 0.0, 0.0], "depot": [G_INDUSTRY, H_WORKS, 11.0, 0.5], "parking": [G_PARKING, -1, 0.0, 0.0],
+	"cafe": [G_PAVED, H_SHOP, 6.0, 0.55], "services": [G_FUEL, H_SPECIAL, 8.0, 0.35],
+}
+## Grounds of blocks, by what they are used for.
+const BLOCKS := {"park": G_PARK, "green": G_PARK, "garden": G_PARK, "gardens": G_PARK, "square": G_PAVED, "industry": G_INDUSTRY, "yard": G_INDUSTRY, "factory": G_INDUSTRY, "warehouse": G_INDUSTRY,
+	"school": G_SCHOOL, "hospital": G_HOSPITAL, "car_park": G_PARKING, "parking": G_PARKING, "stadium": G_SPORT, "sport": G_SPORT, "farm": G_FARM, "water": G_WATER, "centre": G_DENSE, "city": G_DENSE, "office": G_DENSE, "shop": G_DENSE}
+## And of blocks by their part of town, when they do not say: open, village, town, city, old, flats, suburb, industry, farm.
+const DISTRICT_GROUND: Array[int] = [G_NONE, G_BUILT, G_DENSE, G_DENSE, G_DENSE, G_BUILT, G_BUILT, G_INDUSTRY, G_FARM]
+
+var gen: WorldGen
+
+
+## Everything a cell owns, as the generator gives it.
+func cell(ci: int, cj: int) -> Dictionary:
+	if gen == null:
+		return {}
+	if gen.has_method("get_cell"):
+		var d: Dictionary = gen.call("get_cell", ci, cj)
+		var roads: Array = []
+		for n: Variant in d.get("roads", []):
+			if n is Dictionary:
+				roads.append(n)
+				continue
+			var r := gen.get_road(ci, cj, int(n))
+			if r.get("exists", false):
+				r["key"] = Vector3i(ci, cj, int(n))
+				roads.append(r)
+		var out := d.duplicate()
+		out["roads"] = roads
+		out["sites"] = _sites(ci, cj, roads)
+		return out
+	return _old_cell(ci, cj)
+
+
+## Land for one square of the map. See WorldGen.map_tile.
+func land(x0: float, z0: float, step: float, steps: int) -> Dictionary:
+	return gen.map_tile(x0, z0, step, steps) if gen != null else {}
+
+
+func world_seed() -> int:
+	return int(gen.get_seed()) if gen != null else 0
+
+
+## One junction and up to four roads a cell, as in version 1.
+func _old_cell(ci: int, cj: int) -> Dictionary:
+	var out := {"nodes": [], "roads": [], "lots": [], "facilities": [], "blocks": []}
+	var node := gen.get_node(ci, cj)
+	if not node.get("exists", false):
+		return out
+	node["id"] = Vector3i(ci, cj, 0)
+	(out["nodes"] as Array).append(node)
+	var roads: Array = out["roads"]
+	var joined := false
+	for dir in 4:
+		if gen.has_road(ci - DI[dir], cj - DJ[dir], dir):
+			joined = true
+		if gen.has_road(ci, cj, dir):
+			var r := gen.get_road(ci, cj, dir)
+			if r.get("exists", false):
+				r["key"] = Vector3i(ci, cj, dir)
+				r["a_node"] = Vector3i(ci, cj, 0)
+				r["b_node"] = Vector3i(ci + DI[dir], cj + DJ[dir], 0)
+				roads.append(r)
+				joined = true
+	var type := int(node.get("type", 0))
+	if type >= 1 and type <= 3 and joined:
+		out["place"] = {"cell": Vector2i(ci, cj), "type": type, "name": PlaceNames.name_for(world_seed(), Vector2i(ci, cj)), "x": float(node["x"]), "z": float(node["z"]), "radius": [0.0, 170.0, 420.0, 800.0][type]}
+	out["sites"] = _sites(ci, cj, roads)
+	return out
+
+
+## Airfields, quarries and circuits beside the roads of a cell.
+func _sites(ci: int, cj: int, roads: Array) -> Array:
+	var out: Array = []
+	for r: Dictionary in roads:
+		var key: Vector3i = r.get("key", Vector3i(ci, cj, 0))
+		var s := gen.get_site(key.x, key.y, key.z)
+		if s.is_empty():
+			continue
+		s["key"] = key
+		s["name"] = PlaceNames.landmark(world_seed(), key, int(s["kind"]))
+		out.append(s)
+	return out
+
+
+# --- Into the shape that is drawn ---
+
+static func line_class(r: Dictionary) -> int:
+	match int(r.get("kind", 0)):
+		1:
+			return TRACK if int(r.get("cls", 1)) == 2 else STREET
+		2:
+			return MOTORWAY
+		3:
+			return SLIP
+		4:
+			return YARD
+	return [MAIN, SECOND, TRACK][clampi(int(r.get("cls", 1)), 0, 2)]
+
+
+static func road_half(r: Dictionary) -> float:
+	var half := float(r.get("half_width", 3.5))
+	if r.has("lanes") and r.has("lane_width"):
+		var each := float(r["lanes"]) * float(r["lane_width"])
+		half = maxf(half, each * 0.5 if bool(r.get("one_way", false)) else float(r.get("median", 0.0)) * 0.5 + each)
+	return half
+
+
+## The name of a use, whatever way it is given.
+static func use_name(use: Variant) -> String:
+	if use is String or use is StringName:
+		return String(use)
+	return ""
+
+
+## Works out what MapMesher.build needs, and beside it "labels": what there is to write on the map.
+## coarse leaves out everything but the bigger roads, for seeing a whole region.
+static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
+	var out := {}
+	var labels: Array[Dictionary] = []
+	var rings := PackedFloat64Array()
+	var dots := PackedFloat64Array()
+	var grounds := PackedFloat64Array()
+	var boxes := PackedFloat64Array()
+	var shapes: Array = []
+	var round_nodes := {}
+	for n: Dictionary in raw.get("nodes", []):
+		if int(n.get("control", 0)) == 3 and float(n.get("ring", 0.0)) > 0.0:
+			round_nodes[n.get("id", Vector3i.ZERO)] = n
+	var roads: Array = []
+	var named := {} # name -> [[points, class, key], ...]
+	var widest := {} # node -> [half width, class]
+	var has_blocks: bool = not (raw.get("blocks", []) as Array).is_empty() or not (raw.get("lots", []) as Array).is_empty()
+	for r: Dictionary in raw.get("roads", []):
+		var points: PackedFloat64Array = r.get("points", PackedFloat64Array())
+		if points.size() < 4:
+			continue
+		var cls := line_class(r)
+		if coarse and cls >= STREET:
+			continue
+		var half := road_half(r)
+		var one := {"points": points, "half_width": half, "map_class": cls, "has_blocks": has_blocks, "one_way": bool(r.get("one_way", false)), "lanes": int(r.get("lanes", 1)), "median": float(r.get("median", 0.0)), "pave": float(r.get("pave", 0.0)), "park": float(r.get("park", 0.0))}
+		for name: String in ["bridge", "tunnel", "built"]:
+			if r.get(name) is PackedByteArray:
+				one[name] = r[name]
+		var step := 0
+		for end: String in ["a_node", "b_node"]:
+			var id: Variant = r.get(end)
+			if id != null:
+				if round_nodes.has(id):
+					one[["trim_a", "trim_b"][step]] = maxf(float((round_nodes[id] as Dictionary)["ring"]) - 1.0, 0.0)
+				var was: Array = widest.get(id, [0.0, 99])
+				if half > float(was[0]) and cls != MOTORWAY:
+					widest[id] = [half, mini(cls, int(was[1]))]
+			step += 1
+		roads.append(one)
+		var title := String(r.get("name", ""))
+		if title != "":
+			var row: Array = named.get(title, [])
+			row.append([points, cls, r.get("key", Vector3i.ZERO)])
+			named[title] = row
+	out["roads"] = roads
+	for title: String in named:
+		_join(title, named[title], labels)
+	for n: Dictionary in raw.get("nodes", []):
+		var id: Variant = n.get("id", Vector3i.ZERO)
+		var most: Array = widest.get(id, [])
+		if coarse:
+			continue
+		if round_nodes.has(id):
+			var around: float = maxf(float(most[0]) if not most.is_empty() else 4.0, 3.5)
+			rings.append_array(PackedFloat64Array([float(n["x"]), float(n["z"]), float(n["ring"]), minf(around, 5.0), float(most[1]) if not most.is_empty() else float(STREET)]))
+		elif not most.is_empty() and int(most[1]) != TRACK:
+			dots.append_array(PackedFloat64Array([float(n["x"]), float(n["z"]), float(most[0]) * 1.12, float(most[1])]))
+	for b: Dictionary in raw.get("blocks", []):
+		var outline: PackedFloat64Array = b.get("outline", PackedFloat64Array())
+		if outline.size() < 6:
+			continue
+		var ground: int = BLOCKS.get(use_name(b.get("use", "")), DISTRICT_GROUND[clampi(int(b.get("district", 1)), 0, 8)])
+		if ground >= 0:
+			shapes.append([outline, ground])
+	for lot: Dictionary in raw.get("lots", []):
+		_lot(lot, use_name(lot.get("use", "house")), grounds, boxes)
+	for f: Dictionary in raw.get("facilities", []):
+		var kind := use_name(f.get("kind", ""))
+		if not bool(f.get("on_lot", false)):
+			_lot(f, kind, grounds, boxes)
+		if kind != "" and f.has("x"):
+			labels.append({"what": "facility", "kind": kind, "text": String(f.get("name", "")), "x": float(f["x"]), "z": float(f["z"]), "data": f})
+	for s: Dictionary in raw.get("sites", []):
+		_site(s, grounds, boxes, roads)
+		labels.append({"what": "site", "kind": int(s["kind"]), "text": String(s.get("name", "")), "x": float(s["x"]), "z": float(s["z"]), "key": s.get("key", Vector3i.ZERO), "data": s})
+	var place: Dictionary = raw.get("place", {})
+	if not place.is_empty() and place.has("x"):
+		labels.append({"what": "place", "type": int(place.get("type", 1)), "text": String(place.get("name", "")), "x": float(place["x"]), "z": float(place["z"]), "cell": place.get("cell", Vector2i.ZERO), "size": float(place.get("population", 0.0)), "data": place})
+	for d: Dictionary in raw.get("districts", place.get("districts", [])):
+		if d.has("x") and String(d.get("name", "")) != "":
+			labels.append({"what": "district", "text": String(d["name"]), "x": float(d["x"]), "z": float(d["z"])})
+	for l: Dictionary in raw.get("landmarks", []):
+		if l.has("x"):
+			labels.append({"what": "landmark", "kind": l.get("kind", ""), "text": String(l.get("name", "")), "x": float(l["x"]), "z": float(l["z"]), "data": l})
+	out["rings"] = rings
+	out["dots"] = dots
+	out["grounds"] = grounds
+	out["boxes"] = boxes
+	out["shapes"] = shapes
+	out["rails"] = raw.get("rails", [])
+	out["rivers"] = raw.get("rivers", [])
+	out["labels"] = labels
+	return out
+
+
+## A street is split wherever another meets it: its pieces are put together again, so that its name is
+## written once along the whole of it.
+static func _join(title: String, pieces: Array, labels: Array[Dictionary]) -> void:
+	while not pieces.is_empty():
+		var first: Array = pieces.pop_back()
+		var line: PackedFloat64Array = (first[0] as PackedFloat64Array).duplicate()
+		var cls := int(first[1])
+		var going := true
+		while going:
+			going = false
+			for i in pieces.size():
+				var more: PackedFloat64Array = pieces[i][0]
+				var n := line.size()
+				var m := more.size()
+				var tail := Vector2(line[n - 2], line[n - 1])
+				var head := Vector2(line[0], line[1])
+				var a := Vector2(more[0], more[1])
+				var b := Vector2(more[m - 2], more[m - 1])
+				if tail.distance_squared_to(a) < 100.0:
+					line.append_array(more)
+				elif tail.distance_squared_to(b) < 100.0:
+					line.append_array(_turned(more))
+				elif head.distance_squared_to(b) < 100.0:
+					var whole := more.duplicate()
+					whole.append_array(line)
+					line = whole
+				elif head.distance_squared_to(a) < 100.0:
+					var whole := _turned(more)
+					whole.append_array(line)
+					line = whole
+				else:
+					continue
+				cls = mini(cls, int(pieces[i][1]))
+				pieces.remove_at(i)
+				going = true
+				break
+		var pts := PackedVector2Array()
+		var gone := PackedFloat32Array()
+		var total := 0.0
+		for i in line.size() / 2:
+			var p := Vector2(line[i * 2], line[i * 2 + 1])
+			if not pts.is_empty():
+				var d := p.distance_to(pts[pts.size() - 1])
+				if d < 4.0:
+					continue
+				total += d
+			pts.append(p)
+			gone.append(total)
+		labels.append({"what": "road", "text": title, "points": pts, "gone": gone, "length": total, "class": cls, "key": first[2]})
+
+
+static func _turned(line: PackedFloat64Array) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	out.resize(line.size())
+	var n := line.size() / 2
+	for i in n:
+		out[i * 2] = line[(n - 1 - i) * 2]
+		out[i * 2 + 1] = line[(n - 1 - i) * 2 + 1]
+	return out
+
+
+static func _lot(lot: Dictionary, use: String, grounds: PackedFloat64Array, boxes: PackedFloat64Array) -> void:
+	if not lot.has("x") or not lot.has("w"):
+		return
+	var what: Array = LOTS.get(use, LOTS["house"])
+	var x := float(lot["x"])
+	var z := float(lot["z"])
+	var yaw := float(lot.get("yaw", 0.0))
+	var w := float(lot["w"])
+	var d := float(lot.get("d", w))
+	if int(what[0]) >= 0:
+		grounds.append_array(PackedFloat64Array([x, z, yaw, w, d, float(what[0])]))
+	if int(what[1]) < 0:
+		return
+	# No two houses in a row are quite alike.
+	var h := hash(int(lot.get("seed", int(x * 7.0 + z * 13.0))))
+	var a := float(h % 97) / 96.0
+	var b := float((h / 97) % 89) / 88.0
+	var c := float((h / 8633) % 83) / 82.0
+	var fill := float(what[3])
+	var hw := maxf(minf(w - 1.0, w * (fill + 0.16 * a)), 3.0)
+	var hd := maxf(minf(d - 1.0, d * (fill - 0.12 + 0.2 * b)), 3.0)
+	if use in ["house", "terrace"]:
+		hd = clampf(hd, 6.0, 12.0)
+		hw = minf(hw, 14.0) if use == "house" else maxf(hw, w - 0.4)
+	var tall := float(lot.get("height", float(what[2]) * (0.75 + 0.6 * c)))
+	# Set towards the street, which lies on the side of -z before turning.
+	var back := -(d - hd) * 0.5 * (0.45 if use == "house" else 0.75)
+	var cx := x + sin(yaw) * back
+	var cz := z + cos(yaw) * back
+	boxes.append_array(PackedFloat64Array([cx, cz, yaw, hw, hd, tall, float(what[1]), a]))
+	if a > 0.45 and hw > 8.0 and use != "terrace":
+		# A lower wing behind.
+		var ww := hw * (0.35 + 0.2 * b)
+		var wd := minf((d - hd) * 0.5, hd * 0.7)
+		if wd > 2.5:
+			var side := (hw - ww) * (0.5 if c > 0.5 else -0.5)
+			var off := (hd + wd) * 0.5 - 0.3
+			boxes.append_array(PackedFloat64Array([cx + cos(yaw) * side + sin(yaw) * off, cz - sin(yaw) * side + cos(yaw) * off, yaw, ww, wd, tall * 0.6, float(what[1]), b]))
+
+
+static func _site(s: Dictionary, grounds: PackedFloat64Array, boxes: PackedFloat64Array, roads: Array) -> void:
+	var x := float(s["x"])
+	var z := float(s["z"])
+	var ux := float(s["ux"])
+	var uz := float(s["uz"])
+	var vx := float(s["vx"])
+	var vz := float(s["vz"])
+	var half_u := float(s["half_u"])
+	var half_v := float(s["half_v"])
+	var yaw := atan2(-uz, ux)
+	var kind := int(s["kind"])
+	grounds.append_array(PackedFloat64Array([x, z, yaw, half_u * 2.0, half_v * 2.0, float([G_NONE, G_AIRFIELD, G_QUARRY, G_SPORT][clampi(kind, 0, 3)])]))
+	if kind == 1:
+		var strip := PackedFloat64Array()
+		for t: float in [-385.0, 385.0]:
+			strip.append_array(PackedFloat64Array([x + ux * t + vx * 24.0, z + uz * t + vz * 24.0]))
+		roads.append({"points": strip, "half_width": 15.0, "map_class": RUNWAY})
+		grounds.append_array(PackedFloat64Array([x - vx * 38.0, z - vz * 38.0, yaw, 140.0, 40.0, float(G_PAVED)]))
+		for t: float in [-50.0, 50.0]:
+			boxes.append_array(PackedFloat64Array([x + ux * t - vx * 51.0, z + uz * t - vz * 51.0, yaw, 24.0, 18.0, 9.0, float(H_WORKS), 0.5]))
+	elif kind == 3:
+		var line := Landmarks.line_of(s)
+		var pts := PackedFloat64Array()
+		for p in line:
+			pts.append_array(PackedFloat64Array([p.x, p.y]))
+		if not line.is_empty():
+			pts.append_array(PackedFloat64Array([line[0].x, line[0].y]))
+			roads.append({"points": pts, "half_width": 6.0, "map_class": RUNWAY})
