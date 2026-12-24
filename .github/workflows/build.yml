@@ -24,7 +24,7 @@ env:
 jobs:
   mac:
     name: Mac, build and test
-    runs-on: macos-15
+    runs-on: macos-15-intel # GitHub rarely has an Apple silicon Mac free; the game is built for both either way
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
@@ -34,7 +34,7 @@ jobs:
         run: |
           python3 -m pip install --break-system-packages scons
           cd "$RUNNER_TEMP"
-          curl -fsSL --retry 3 -o godot.zip "${GODOT_URL}_macos.arm64.zip"
+          curl -fsSL --retry 3 -o godot.zip "${GODOT_URL}_macos.x86_64.zip"
           unzip -q godot.zip
           echo "GODOT=$RUNNER_TEMP/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
       - name: Export templates
