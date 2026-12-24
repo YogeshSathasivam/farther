@@ -10,6 +10,7 @@ var pause: PauseMenu
 var overlay: Control
 var music: MusicPlayer
 var showroom: Showroom
+var graphics: GraphicsControl
 
 
 func _ready() -> void:
@@ -21,6 +22,9 @@ func _ready() -> void:
 	if Args.has("sim-wheel"):
 		Controls.use_simulated_wheel(true)
 	_apply_display()
+	graphics = GraphicsControl.new()
+	graphics.name = "Graphics"
+	add_child(graphics)
 	Settings.changed.connect(func(key: String) -> void:
 		if key.begins_with("graphics/"):
 			_apply_display(key))
@@ -62,6 +66,7 @@ func show_menu() -> void:
 			session.acts.finish()
 		session.queue_free()
 		session = null
+	graphics.active = false
 	Controls.enabled = false
 	Controls.stop_force()
 	Settings.set_vehicle("")
@@ -94,6 +99,9 @@ func start_drive(opts: Dictionary) -> void:
 	session.start(opts)
 	Controls.enabled = true
 	get_tree().paused = false
+	graphics.active = true
+	graphics.message = session.hud.say
+	graphics.drive_started()
 
 
 func _on_action(name: String) -> void:
@@ -238,8 +246,6 @@ func _apply_display(key: String = "") -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if Settings.v("graphics/vsync") and not unattended else DisplayServer.VSYNC_DISABLED)
 	if key == "" or key == "graphics/max_fps":
 		Engine.max_fps = 0 if unattended else int(Settings.v("graphics/max_fps"))
-	if key == "" or key == "graphics/render_scale":
-		get_viewport().scaling_3d_scale = clampf(float(Settings.v("graphics/render_scale")), 0.4, 1.0)
 
 
 func _set_under_overlay(shown: bool) -> void:

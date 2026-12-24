@@ -12,7 +12,9 @@ const DEFAULTS: Dictionary = {
 	"graphics/vsync": true,
 	"graphics/max_fps": 0,
 	"graphics/render_scale": 1.0,
-	"graphics/upscaler": "auto", # auto, off, fsr2, metalfx
+	"graphics/upscaler": "auto", # auto, off, fsr1, fsr2, metalfx, metalfx_temporal
+	"graphics/smoothing": "auto", # edges: auto, off, fast, best
+	"graphics/chosen": false, # true once the first drive has picked a quality level
 	"graphics/fov": 62.0,
 	"graphics/motion_blur": true,
 	"graphics/draw_distance": 1.0,

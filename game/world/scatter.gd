@@ -3,7 +3,7 @@ extends Node3D
 ## Trees, bushes, rocks and grass. Trees and rocks are tied to the terrain
 ## chunks; grass grows in small squares around the camera.
 
-const NEAR_RANGE := 105.0 # full tree models inside this distance, pictures beyond
+var near_range := 105.0 # full tree models inside this distance, pictures beyond
 const GRASS_CELL := 16.0
 const ROCKS := ["rock_07", "rock_09", "namaqualand_boulder_02", "stone_01"]
 
@@ -56,6 +56,12 @@ func apply_quality() -> void:
 	grass_near = [0.0, 24.0, 34.0, 46.0, 60.0][level]
 	grass_spacing_near = [0.8, 0.62, 0.5, 0.42, 0.36][level]
 	grass_spacing_far = [1.2, 1.0, 0.85, 0.7, 0.6][level]
+	near_range = Args.number("near", [55.0, 80.0, 105.0, 130.0, 160.0][level])
+	# Trees already standing change over at the new distance too.
+	for mmi: Node in get_tree().get_nodes_in_group("tree_near"):
+		(mmi as MultiMeshInstance3D).visibility_range_end = near_range
+	for mmi: Node in get_tree().get_nodes_in_group("tree_far"):
+		(mmi as MultiMeshInstance3D).visibility_range_begin = near_range
 	if Args.has("no-grass"):
 		grass_radius = 0.0
 	grass_material.set_shader_parameter("fade_start", grass_radius * 0.6)
@@ -245,8 +251,9 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 		mmi.position = Vector3((int(parts[2]) + 0.5) * cell_size, 0.0, (int(parts[3]) + 0.5) * cell_size)
 		var is_tree: bool = float(TreeBuilder.TRUNK_RADIUS[parts[0]]) > 0.0
 		if is_tree and Flora.has_impostor(parts[0]):
-			mmi.visibility_range_end = NEAR_RANGE
+			mmi.visibility_range_end = near_range
 			mmi.visibility_range_end_margin = 6.0
+			mmi.add_to_group("tree_near")
 		elif not is_tree:
 			mmi.visibility_range_end = 260.0
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if tree_level < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -258,8 +265,9 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 		var mmi := _multimesh(far[fk], Flora.impostor(parts[0]), true)
 		mmi.position = Vector3((int(parts[1]) + 0.5) * cell_size, 0.0, (int(parts[2]) + 0.5) * cell_size)
 		if key.x == 0:
-			mmi.visibility_range_begin = NEAR_RANGE
+			mmi.visibility_range_begin = near_range
 			mmi.visibility_range_begin_margin = 6.0
+			mmi.add_to_group("tree_far")
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key.x <= 1 and tree_level >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(mmi)
 		if key.x > 0:

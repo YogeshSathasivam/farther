@@ -13,6 +13,7 @@ var orbit_angle := 0.6
 var orbit_pitch := 0.25
 var orbit_distance := 7.5
 var shake := 0.0
+var blur: SpeedBlur
 
 var _pos := Vector3.ZERO
 var _look_dir := Vector3.FORWARD
@@ -159,6 +160,7 @@ func _process(dt: float) -> void:
 			camera.rotate_object_local(Vector3.RIGHT, n.y)
 			camera.rotate_object_local(Vector3.UP, n.x)
 	shake = maxf(0.0, shake - dt * 3.0)
+	_update_blur(speed)
 	camera.fov = lerpf(camera.fov, fov, clampf(dt * 4.0, 0.0, 1.0)) if not _snap else fov
 	_snap = false
 
@@ -180,3 +182,21 @@ func _ground_height(p: Vector3) -> float:
 	var q := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 30.0, p - Vector3.UP * 30.0, 1)
 	var hit := space.intersect_ray(q)
 	return hit["position"].y if not hit.is_empty() else -1e9
+
+
+## Motion blur grows with speed, and is gentler from inside the car where the dashboard fills the edges.
+func _update_blur(speed: float) -> void:
+	var want: bool = Settings.v("graphics/motion_blur") and String(Settings.v("graphics/preset")) != "low" and not Args.has("no-blur")
+	if want and blur == null and RenderingServer.get_rendering_device() != null:
+		blur = SpeedBlur.new()
+		var comp := Compositor.new()
+		comp.compositor_effects = [blur]
+		camera.compositor = comp
+	if blur == null:
+		return
+	var amount := clampf((speed * 3.6 - 90.0) / 220.0, 0.0, 1.0) * 0.075
+	if mode == 2 or mode == 3:
+		amount *= 0.45
+	if not want or get_tree().paused or not camera.current:
+		amount = 0.0
+	blur.strength = amount

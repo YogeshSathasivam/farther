@@ -15,6 +15,10 @@ var quit_at := -1.0
 var drive := ""
 var shot_index := 0
 var label := "shot"
+var bench_from := -1.0 # --bench=5: measure frame times from this second until quitting
+var _frames: PackedFloat32Array = []
+var _last_usec := 0
+var _sum := {"cpu": 0.0, "gpu": 0.0, "draws": 0.0, "prims": 0.0, "process": 0.0, "physics": 0.0, "n": 0.0}
 
 
 func begin(m: Node) -> void:
@@ -25,6 +29,7 @@ func begin(m: Node) -> void:
 	quit_at = Args.number("quit", -1.0)
 	drive = Args.text("drive", "")
 	label = Args.text("label", "shot")
+	bench_from = Args.number("bench", -1.0)
 	if drive == "auto":
 		main.session.driver.autodrive_on = true
 		drive = ""
@@ -99,12 +104,47 @@ func _scripted() -> void:
 
 func _process(_dt: float) -> void:
 	_scripted()
+	if bench_from >= 0.0:
+		var now := Time.get_ticks_usec()
+		var vp := get_viewport().get_viewport_rid()
+		if _last_usec == 0:
+			RenderingServer.viewport_set_measure_render_time(vp, true)
+		if time >= bench_from and _last_usec > 0:
+			_frames.append((now - _last_usec) / 1000.0)
+			_sum["cpu"] += RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()
+			_sum["gpu"] += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+			_sum["draws"] += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+			_sum["prims"] += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+			_sum["process"] += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+			_sum["physics"] += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+			_sum["n"] += 1.0
+		_last_usec = now
+		if quit_at >= 0.0 and time >= quit_at and not _frames.is_empty():
+			_report_bench()
+			bench_from = -1.0
 	if shot_index < shots.size() and time >= shots[shot_index]:
 		shot_index += 1
 		_save_shot(shot_index)
 	if quit_at >= 0.0 and time >= quit_at and shot_index >= shots.size():
 		Controls.stop_force()
 		get_tree().quit()
+
+
+func _report_bench() -> void:
+	var sorted := _frames.duplicate()
+	sorted.sort()
+	var total := 0.0
+	for f in sorted:
+		total += f
+	var n := sorted.size()
+	var worst := sorted.slice(maxi(n - maxi(n / 100, 1), 0))
+	var worst_total := 0.0
+	for f in worst:
+		worst_total += f
+	var size := get_viewport().get_visible_rect().size
+	var k: float = maxf(_sum["n"], 1.0)
+	print("   render cpu %.1f ms, gpu %.1f ms, scripts %.1f ms, physics step %.2f ms, %d draw calls, %.2f M triangles" % [_sum["cpu"] / k, _sum["gpu"] / k, _sum["process"] / k, _sum["physics"] / k, int(_sum["draws"] / k), _sum["prims"] / k / 1e6])
+	print("bench %s: %.1f fps average, %.1f fps in the slowest 1%%, longest frame %.0f ms, %d frames, %dx%d at scale %.2f, preset %s" % [label, 1000.0 * n / total, 1000.0 * worst.size() / worst_total, sorted[n - 1], n, int(size.x), int(size.y), get_viewport().scaling_3d_scale, Settings.v("graphics/preset")])
 
 
 func _save_shot(n: int) -> void:

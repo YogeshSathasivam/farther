@@ -238,10 +238,23 @@ func apply_quality() -> void:
 	env.volumetric_fog_ambient_inject = 0.35
 	env.volumetric_fog_sky_affect = 0.0
 	var sky: Sky = env.sky
-	sky.process_mode = Sky.PROCESS_MODE_REALTIME if level >= 1 else Sky.PROCESS_MODE_INCREMENTAL
+	sky.process_mode = Sky.PROCESS_MODE_REALTIME if level >= 3 else Sky.PROCESS_MODE_INCREMENTAL
 	rain_particles.amount = [3500, 6000, 9000, 14000, 20000][level]
 	snow_particles.amount = [2500, 4500, 7000, 10000, 14000][level]
 	attributes.dof_blur_far_enabled = false
+	# Switches for finding out what costs what.
+	if Args.has("no-ssr"):
+		env.ssr_enabled = false
+	if Args.has("no-ssao"):
+		env.ssao_enabled = false
+	if Args.has("no-glow"):
+		env.glow_enabled = false
+	if Args.has("no-shadow"):
+		light.shadow_enabled = false
+	if Args.has("shadow-dist"):
+		light.directional_shadow_max_distance = Args.number("shadow-dist", 320.0)
+	if Args.has("sky-inc"):
+		sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 
 
 func _on_setting(key: String) -> void:
