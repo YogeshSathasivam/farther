@@ -105,13 +105,18 @@ const DEFAULTS: Dictionary = {
 
 var _values: Dictionary = {}
 var _dirty := false
+var sandbox := false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_values = DEFAULTS.duplicate()
+	# Automated runs and tests use the defaults and leave the player's settings alone.
+	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		if arg.begins_with("res://tests/") or arg.begins_with("--shots") or arg.begins_with("--quit") or arg == "--defaults":
+			sandbox = true
 	var cfg := ConfigFile.new()
-	if cfg.load(PATH) == OK:
+	if not sandbox and cfg.load(PATH) == OK:
 		for key: String in DEFAULTS:
 			var parts := key.split("/")
 			if cfg.has_section_key(parts[0], parts[1]):
@@ -141,7 +146,7 @@ func reset_section(section: String) -> void:
 
 
 func save() -> void:
-	if not _dirty:
+	if not _dirty or sandbox:
 		return
 	var cfg := ConfigFile.new()
 	for key: String in _values:
