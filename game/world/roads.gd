@@ -7,17 +7,16 @@ const SECTION := 32 # road points per mesh section (192 m)
 const CELL := 3000.0
 const LOD_DIST := [520.0, 1150.0, 2100.0]
 const LOD_STRIDE := [1, 2, 4]
-const DI := [1, 0, 1, 1]
-const DJ := [0, 1, 1, -1]
 
 var gen: WorldGen
 var world: World
 var jobs: JobQueue
 var material: ShaderMaterial
 var junction_material: ShaderMaterial
-var roads: Dictionary = {} # Vector3i(ci, cj, dir) -> road record
+var roads: Dictionary = {} # road key -> road record
 var cells: Dictionary = {} # Vector2i -> 0 loading, 1 ready
-var nodes: Dictionary = {} # Vector2i -> node info Dictionary
+var nodes: Dictionary = {} # node id -> node, see get_node in world_gen.cpp
+var owned: Dictionary = {} # Vector2i -> what get_cell gave, with "keys" of its roads and "ids" of its nodes
 var _junction_nodes: Dictionary = {}
 var _timer := 0.0
 var road_added: Callable
@@ -30,12 +29,29 @@ func _ready() -> void:
 
 
 func _load_cell(cell: Vector2i) -> Dictionary:
-	var out := {"roads": {}, "node": gen.get_node(cell.x, cell.y)}
-	for dir in 4:
-		if gen.has_road(cell.x, cell.y, dir):
-			var d := gen.get_road(cell.x, cell.y, dir)
-			if d.get("exists", false):
-				out["roads"][dir] = d
+	var out := gen.get_cell(cell.x, cell.y)
+	var keys: Array[Vector3i] = []
+	var records: Array = []
+	for n: int in out["roads"]:
+		var d := gen.get_road(cell.x, cell.y, n)
+		if not d.get("exists", false):
+			continue
+		var pts: PackedFloat64Array = d["points"]
+		var count := pts.size() / 2
+		var sections := int(ceil(float(count - 1) / SECTION))
+		var mids := PackedFloat64Array()
+		for s in sections:
+			var m := mini(s * SECTION + SECTION / 2, count - 1)
+			mids.append(pts[m * 2])
+			mids.append(pts[m * 2 + 1])
+		keys.append(Vector3i(cell.x, cell.y, n))
+		records.append({"data": d, "n": count, "count": sections, "mids": mids, "sections": {}})
+	var ids: Array[Vector3i] = []
+	for node: Dictionary in out["nodes"]:
+		ids.append(node["id"])
+	out["keys"] = keys
+	out["records"] = records
+	out["ids"] = ids
 	return out
 
 
@@ -43,21 +59,16 @@ func _accept_cell(result: Dictionary, cell: Vector2i) -> void:
 	if not cells.has(cell):
 		return
 	cells[cell] = 1
-	nodes[cell] = result["node"]
-	for dir: int in result["roads"]:
-		var d: Dictionary = result["roads"][dir]
-		var pts: PackedFloat64Array = d["points"]
-		var n := pts.size() / 2
-		var count := int(ceil(float(n - 1) / SECTION))
-		var mids := PackedFloat64Array()
-		for s in count:
-			var m := mini(s * SECTION + SECTION / 2, n - 1)
-			mids.append(pts[m * 2])
-			mids.append(pts[m * 2 + 1])
-		var key := Vector3i(cell.x, cell.y, dir)
-		roads[key] = {"data": d, "n": n, "count": count, "mids": mids, "sections": {}}
+	for node: Dictionary in result["nodes"]:
+		nodes[node["id"]] = node
+	var keys: Array[Vector3i] = result["keys"]
+	var records: Array = result["records"]
+	result.erase("records")
+	owned[cell] = result
+	for i in keys.size():
+		roads[keys[i]] = records[i]
 		if road_added.is_valid():
-			road_added.call(key, d)
+			road_added.call(keys[i], records[i]["data"])
 
 
 ## Loads road data around a point straight away. For spawning and loading screens.
@@ -93,20 +104,22 @@ func update(fx: float, fz: float, dt: float) -> void:
 			drop.append(cell)
 	for cell in drop:
 		cells.erase(cell)
-		nodes.erase(cell)
-		if _junction_nodes.has(cell):
-			_junction_nodes[cell].queue_free()
-			_junction_nodes.erase(cell)
-		for dir in 4:
-			var key := Vector3i(cell.x, cell.y, dir)
-			if roads.has(key):
-				for s: int in roads[key]["sections"]:
-					var sec: Dictionary = roads[key]["sections"][s]
-					if sec.get("node") != null:
-						sec["node"].queue_free()
-				roads.erase(key)
-				if road_removed.is_valid():
-					road_removed.call(key)
+		if not owned.has(cell):
+			continue
+		for id: Vector3i in owned[cell]["ids"]:
+			nodes.erase(id)
+			if _junction_nodes.has(id):
+				_junction_nodes[id].queue_free()
+				_junction_nodes.erase(id)
+		for key: Vector3i in owned[cell]["keys"]:
+			for s: int in roads[key]["sections"]:
+				var sec: Dictionary = roads[key]["sections"][s]
+				if sec.get("node") != null:
+					sec["node"].queue_free()
+			roads.erase(key)
+			if road_removed.is_valid():
+				road_removed.call(key)
+		owned.erase(cell)
 	_update_sections(fx, fz, false)
 	_update_junctions(fx, fz)
 
@@ -214,17 +227,17 @@ func _accept_section(result: Dictionary, key: Vector3i, s: int, lod: int) -> voi
 
 func _update_junctions(fx: float, fz: float) -> void:
 	_update_squares(fx, fz)
-	for cell: Vector2i in nodes:
-		var info: Dictionary = nodes[cell]
+	for id: Vector3i in nodes:
+		var info: Dictionary = nodes[id]
 		if not info.get("exists", false):
 			continue
 		var d := Vector2(float(info["x"]) - fx, float(info["z"]) - fz).length()
-		var has: bool = _junction_nodes.has(cell)
+		var has: bool = _junction_nodes.has(id)
 		if d < 2200.0 and not has:
-			_junction_nodes[cell] = _make_junction(info)
+			_junction_nodes[id] = _make_junction(info)
 		elif d > 2500.0 and has:
-			_junction_nodes[cell].queue_free()
-			_junction_nodes.erase(cell)
+			_junction_nodes[id].queue_free()
+			_junction_nodes.erase(id)
 
 
 ## Tells the land where the nearest town and city middles are, so it can lay asphalt there.
@@ -232,8 +245,8 @@ func _update_squares(fx: float, fz: float) -> void:
 	if world.terrain == null or world.terrain.material == null:
 		return
 	var found: Array = []
-	for cell: Vector2i in nodes:
-		var info: Dictionary = nodes[cell]
+	for id: Vector3i in nodes:
+		var info: Dictionary = nodes[id]
 		if not info.get("exists", false) or int(info["type"]) < 2 or int(info["type"]) > 3:
 			continue
 		var d := Vector2(float(info["x"]) - fx, float(info["z"]) - fz).length()
@@ -301,8 +314,8 @@ func shift_origin() -> void:
 			var sec: Dictionary = sections[s]
 			if sec.get("node") != null:
 				sec["node"].position = Vector3(sec["ox"] - world.origin_x, 0.0, sec["oz"] - world.origin_z)
-	for cell: Vector2i in _junction_nodes:
-		var n: Node3D = _junction_nodes[cell]
+	for id: Vector3i in _junction_nodes:
+		var n: Node3D = _junction_nodes[id]
 		n.position = Vector3(float(n.get_meta("wx")) - world.origin_x, n.position.y, float(n.get_meta("wz")) - world.origin_z)
 
 
@@ -314,18 +327,15 @@ func get_data(key: Vector3i) -> Dictionary:
 	return {}
 
 
-## Roads that meet at a node, as [[key, starts_here], ...].
-func roads_at(cell: Vector2i) -> Array:
+## The roads that meet at a node and are on hand, as [[key, starts_here], ...].
+func roads_at(id: Vector3i) -> Array:
 	var out: Array = []
-	for dir in 4:
-		var k := Vector3i(cell.x, cell.y, dir)
-		if roads.has(k):
-			out.append([k, true])
-		var from := Vector3i(cell.x - DI[dir], cell.y - DJ[dir], dir)
-		if roads.has(from):
-			out.append([from, false])
+	for arm: Array in (nodes[id] as Dictionary).get("arms", []) if nodes.has(id) else []:
+		if roads.has(arm[0]):
+			out.append(arm)
 	return out
 
 
-func end_cell(key: Vector3i) -> Vector2i:
-	return Vector2i(key.x + DI[key.z], key.y + DJ[key.z])
+## The node a road comes to at its last point, or at its first.
+func end_node(key: Vector3i, last: bool = true) -> Vector3i:
+	return get_data(key).get("b_node" if last else "a_node", Vector3i.ZERO)

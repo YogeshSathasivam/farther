@@ -15,6 +15,7 @@ const MIN_GREEN := 5.0
 const MAX_GREEN := 18.0
 const AMBER := 2.5
 const ALL_RED := 1.5
+const SIGNALS := 2 # the kind of junction that has traffic lights
 const SIG_GREEN := 0
 const SIG_AMBER := 1
 const SIG_RED := 2
@@ -25,8 +26,8 @@ var world: World
 var player: Vehicle
 var driver: PlayerDriver
 var cars: Array[TrafficCar] = []
-var junctions := {} # cell -> who is crossing
-var signals := {} # cell -> lights at that junction
+var junctions := {} # node_id -> who is crossing
+var signals := {} # node_id -> lights at that junction
 var clock := 0.0
 var stats := {"spawned": 0, "removed_far": 0, "removed_stuck": 0, "wrecks": 0, "longest_stop": 0.0, "passed_junctions": 0}
 var _rng := RandomNumberGenerator.new()
@@ -128,8 +129,8 @@ func _on_shift(delta: Vector3) -> void:
 		if c.state == TrafficCar.State.RECOVERING:
 			c._from.origin += delta
 		c.reset_physics_interpolation()
-	for cell: Vector2i in signals:
-		var node: Node3D = signals[cell]["node"]
+	for node_id: Vector3i in signals:
+		var node: Node3D = signals[node_id]["node"]
 		node.position += delta
 	for key: Vector3i in _works:
 		if _works[key] != null and _works[key]["node"] != null:
@@ -291,21 +292,21 @@ func _look_ahead(car: TrafficCar) -> void:
 
 	# The junction ahead: wait at the line unless it is ours to cross.
 	var jd := c.to_junction()
-	var cell := c.junction_ahead()
+	var node_id := c.junction_ahead()
 	var stop_gap := INF
 	car.waiting = false
-	if car.has_lock and car.lock_cell != cell:
-		var info: Dictionary = world.roads.nodes.get(car.lock_cell, {})
+	if car.has_lock and car.lock_node != node_id:
+		var info: Dictionary = world.roads.nodes.get(car.lock_node, {})
 		if info.is_empty() or _node_pos(info).distance_to(here) > float(info.get("radius", 12.0)) + 6.0:
 			release(car)
 			stats["passed_junctions"] += 1
-	if not (car.has_lock and car.lock_cell == cell):
-		var info: Dictionary = world.roads.nodes.get(cell, {})
+	if not (car.has_lock and car.lock_node == node_id):
+		var info: Dictionary = world.roads.nodes.get(node_id, {})
 		var line := jd - float(info.get("radius", 12.0)) - 3.5 - car.length * 0.5
 		var need := car.speed * car.speed / (2.0 * car.ease) + 10.0 + car.speed
 		if line < need:
-			if line < -1.5 or _request(car, cell, line):
-				_grant(car, cell)
+			if line < -1.5 or _request(car, node_id, line):
+				_grant(car, node_id)
 			else:
 				stop_gap = maxf(line, 0.0)
 				car.waiting = true
@@ -752,29 +753,29 @@ func _node_pos(info: Dictionary) -> Vector3:
 	return Vector3(float(info["x"]) - world.origin_x, float(info["y"]), float(info["z"]) - world.origin_z)
 
 
-func _junction(cell: Vector2i) -> Dictionary:
-	if not junctions.has(cell):
-		junctions[cell] = {"holders": [], "from": Vector3i.ZERO, "t": 0.0, "first": 0.0}
-	return junctions[cell]
+func _junction(node_id: Vector3i) -> Dictionary:
+	if not junctions.has(node_id):
+		junctions[node_id] = {"holders": [], "from": Vector3i.ZERO, "t": 0.0, "first": 0.0}
+	return junctions[node_id]
 
 
-func _request(car: TrafficCar, cell: Vector2i, line: float) -> bool:
-	var j := _junction(cell)
+func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
+	var j := _junction(node_id)
 	var holders: Array = j["holders"]
 	for i in range(holders.size() - 1, -1, -1):
 		var h: TrafficCar = holders[i]
-		if not is_instance_valid(h) or not h.has_lock or h.lock_cell != cell:
+		if not is_instance_valid(h) or not h.has_lock or h.lock_node != node_id:
 			holders.remove_at(i)
 	if not holders.is_empty() and clock - float(j["t"]) > 25.0:
 		for h: TrafficCar in holders:
 			h.has_lock = false
 		holders.clear()
-	var sig := signal_state(cell, car.cursor.key)
-	if sig == SIG_RED and (car.lawful or not _just_turned_red(cell, car.cursor.key)):
+	var sig := signal_state(node_id, car.cursor.key)
+	if sig == SIG_RED and (car.lawful or not _just_turned_red(node_id, car.cursor.key)):
 		return false
 	if sig == SIG_AMBER and line > car.speed * car.speed / 6.0:
 		return false
-	if _player_claims(cell, car, line):
+	if _player_claims(node_id, car, line):
 		return false
 	if sig >= 0:
 		# On a green, everyone from this road goes, once the last road's stragglers are clear.
@@ -782,13 +783,13 @@ func _request(car: TrafficCar, cell: Vector2i, line: float) -> bool:
 	if not holders.is_empty():
 		# Others from the same road may follow the first across, but not for ever.
 		return j["from"] == car.cursor.key and clock - float(j["first"]) < 8.0
-	if sig < 0 and _must_yield(car, cell):
+	if sig < 0 and _must_yield(car, node_id):
 		return false
 	return true
 
 
-func _grant(car: TrafficCar, cell: Vector2i) -> void:
-	var j := _junction(cell)
+func _grant(car: TrafficCar, node_id: Vector3i) -> void:
+	var j := _junction(node_id)
 	var holders: Array = j["holders"]
 	if holders.is_empty():
 		j["first"] = clock
@@ -797,24 +798,24 @@ func _grant(car: TrafficCar, cell: Vector2i) -> void:
 	j["from"] = car.cursor.key
 	j["t"] = clock
 	car.has_lock = true
-	car.lock_cell = cell
+	car.lock_node = node_id
 
 
 func release(car: TrafficCar) -> void:
 	if not car.has_lock:
 		return
 	car.has_lock = false
-	if junctions.has(car.lock_cell):
-		(junctions[car.lock_cell]["holders"] as Array).erase(car)
+	if junctions.has(car.lock_node):
+		(junctions[car.lock_node]["holders"] as Array).erase(car)
 
 
 ## Give way to bigger roads, then to whoever has waited longest.
-func _must_yield(car: TrafficCar, cell: Vector2i) -> bool:
+func _must_yield(car: TrafficCar, node_id: Vector3i) -> bool:
 	var mine := car.cursor.road_class()
 	# A bigger road is worth ten seconds of waiting, so side roads still get a turn.
 	var my_rank := car.stopped_for + (2 - mine) * 10.0
 	for o in cars:
-		if o == car or not o.is_moving_traffic() or o.cursor.key == car.cursor.key or o.cursor.junction_ahead() != cell:
+		if o == car or not o.is_moving_traffic() or o.cursor.key == car.cursor.key or o.cursor.junction_ahead() != node_id:
 			continue
 		var theirs := o.cursor.road_class()
 		if o.waiting:
@@ -827,10 +828,10 @@ func _must_yield(car: TrafficCar, cell: Vector2i) -> bool:
 
 
 ## The player gets the junction if they are coming up to it at speed.
-func _player_claims(cell: Vector2i, car: TrafficCar, line: float) -> bool:
+func _player_claims(node_id: Vector3i, car: TrafficCar, line: float) -> bool:
 	if line < 1.0 or absf(player.speed) < 1.5:
 		return false
-	var info: Dictionary = world.roads.nodes.get(cell, {})
+	var info: Dictionary = world.roads.nodes.get(node_id, {})
 	if info.is_empty():
 		return false
 	var to_node := _node_pos(info) - player.global_position
@@ -846,10 +847,10 @@ func _same_way(car: TrafficCar) -> bool:
 
 # --- Traffic lights ---
 
-func signal_state(cell: Vector2i, approach: Vector3i) -> int:
-	if not signals.has(cell):
+func signal_state(node_id: Vector3i, approach: Vector3i) -> int:
+	if not signals.has(node_id):
 		return -1
-	var s: Dictionary = signals[cell]
+	var s: Dictionary = signals[node_id]
 	var list: Array = s["approaches"]
 	var i := list.find(approach)
 	if i < 0:
@@ -860,8 +861,8 @@ func signal_state(cell: Vector2i, approach: Vector3i) -> int:
 
 
 ## True for the moment after an approach has lost its green, when the impatient still go.
-func _just_turned_red(cell: Vector2i, approach: Vector3i) -> bool:
-	var s: Dictionary = signals[cell]
+func _just_turned_red(node_id: Vector3i, approach: Vector3i) -> bool:
+	var s: Dictionary = signals[node_id]
 	return int(s["stage"]) == 2 and float(s["t"]) < 1.0 and (s["approaches"] as Array).find(approach) == int(s["phase"])
 
 
@@ -871,25 +872,25 @@ func _run_signals(dt: float) -> void:
 	var demand := {}
 	for c in cars:
 		if c.is_moving_traffic():
-			var cell := c.cursor.junction_ahead()
-			if signals.has(cell) and c.cursor.to_junction() < 80.0:
-				var k := [cell, c.cursor.key]
+			var node_id := c.cursor.junction_ahead()
+			if signals.has(node_id) and c.cursor.to_junction() < 80.0:
+				var k := [node_id, c.cursor.key]
 				demand[k] = int(demand.get(k, 0)) + 1
 	if _player_cursor.valid() and signals.has(_player_cursor.junction_ahead()) and _player_cursor.to_junction() < 110.0:
 		var k := [_player_cursor.junction_ahead(), _player_cursor.key]
 		demand[k] = int(demand.get(k, 0)) + 1
-	for cell: Vector2i in signals:
-		var s: Dictionary = signals[cell]
+	for node_id: Vector3i in signals:
+		var s: Dictionary = signals[node_id]
 		var list: Array = s["approaches"]
 		var phase := int(s["phase"])
 		s["t"] = float(s["t"]) + dt
 		var t := float(s["t"])
 		match int(s["stage"]):
 			0:
-				var own := int(demand.get([cell, list[phase]], 0))
+				var own := int(demand.get([node_id, list[phase]], 0))
 				var others := false
 				for i in list.size():
-					if i != phase and demand.has([cell, list[i]]):
+					if i != phase and demand.has([node_id, list[i]]):
 						others = true
 				if others and (t >= MAX_GREEN or (t >= MIN_GREEN and own == 0)):
 					s["stage"] = 1
@@ -903,7 +904,7 @@ func _run_signals(dt: float) -> void:
 					var next := (phase + 1) % list.size()
 					for step in list.size():
 						var i := (phase + 1 + step) % list.size()
-						if demand.has([cell, list[i]]):
+						if demand.has([node_id, list[i]]):
 							next = i
 							break
 					s["phase"] = next
@@ -915,36 +916,36 @@ func _update_signals() -> void:
 	var px := player.global_position.x + world.origin_x
 	var pz := player.global_position.z + world.origin_z
 	_run_signals(0.2)
-	for cell: Vector2i in world.roads.nodes:
-		var info: Dictionary = world.roads.nodes[cell]
-		if not info.get("exists", false) or int(info["type"]) < 2 or int(info["type"]) > 3:
+	for node_id: Vector3i in world.roads.nodes:
+		var info: Dictionary = world.roads.nodes[node_id]
+		if int(info["control"]) != SIGNALS:
 			continue
 		var d := Vector2(float(info["x"]) - px, float(info["z"]) - pz).length()
-		if d < 1300.0 and not signals.has(cell):
-			var arms := world.roads.roads_at(cell)
+		if d < 1300.0 and not signals.has(node_id):
+			var arms := world.roads.roads_at(node_id)
 			if arms.size() >= 3:
-				_build_signals(cell, info, arms)
-	var drop: Array[Vector2i] = []
-	for cell: Vector2i in signals:
-		var s: Dictionary = signals[cell]
-		if not world.roads.nodes.has(cell) or Vector2(float(s["x"]) - px, float(s["z"]) - pz).length() > 1700.0:
-			drop.append(cell)
+				_build_signals(node_id, info, arms)
+	var drop: Array[Vector3i] = []
+	for node_id: Vector3i in signals:
+		var s: Dictionary = signals[node_id]
+		if not world.roads.nodes.has(node_id) or Vector2(float(s["x"]) - px, float(s["z"]) - pz).length() > 1700.0:
+			drop.append(node_id)
 			continue
 		var list: Array = s["approaches"]
 		for i in list.size():
-			var state := signal_state(cell, list[i])
+			var state := signal_state(node_id, list[i])
 			if state != int(s["shown"][i]):
 				s["shown"][i] = state
 				var lamps: Array = s["lamps"][i]
 				(lamps[0] as MeshInstance3D).material_override = _lamp_materials["red" if state == SIG_RED else "off"]
 				(lamps[1] as MeshInstance3D).material_override = _lamp_materials["amber" if state == SIG_AMBER else "off"]
 				(lamps[2] as MeshInstance3D).material_override = _lamp_materials["green" if state == SIG_GREEN else "off"]
-	for cell in drop:
-		(signals[cell]["node"] as Node3D).queue_free()
-		signals.erase(cell)
+	for node_id in drop:
+		(signals[node_id]["node"] as Node3D).queue_free()
+		signals.erase(node_id)
 
 
-func _build_signals(cell: Vector2i, info: Dictionary, arms: Array) -> void:
+func _build_signals(node_id: Vector3i, info: Dictionary, arms: Array) -> void:
 	var node := Node3D.new()
 	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(node)
@@ -1021,7 +1022,7 @@ func _build_signals(cell: Vector2i, info: Dictionary, arms: Array) -> void:
 		approaches.append(key)
 		lamps.append(set_of)
 		shown.append(-1)
-	signals[cell] = {"node": node, "approaches": approaches, "lamps": lamps, "shown": shown, "phase": absi(hash(cell)) % approaches.size(), "stage": 0, "t": 0.0, "x": float(info["x"]), "z": float(info["z"])}
+	signals[node_id] = {"node": node, "approaches": approaches, "lamps": lamps, "shown": shown, "phase": absi(hash(node_id)) % approaches.size(), "stage": 0, "t": 0.0, "x": float(info["x"]), "z": float(info["z"])}
 
 
 # --- The player ---
@@ -1107,10 +1108,10 @@ func obstacle_for(v: Vehicle) -> Array:
 				best = line + 5.0
 				best_speed = 0.0
 	# A red light counts as something standing at the stop line.
-	var cell := c.junction_ahead()
-	var sig := signal_state(cell, c.key)
+	var node_id := c.junction_ahead()
+	var sig := signal_state(node_id, c.key)
 	if sig == SIG_RED or sig == SIG_AMBER:
-		var info: Dictionary = world.roads.nodes.get(cell, {})
+		var info: Dictionary = world.roads.nodes.get(node_id, {})
 		var line := c.to_junction() - float(info.get("radius", 12.0)) - 3.5 - _player_length * 0.5
 		if line > -2.0 and line < best and not (sig == SIG_AMBER and line < v.speed * v.speed / 7.0):
 			best = line + 5.0
@@ -1202,7 +1203,7 @@ func _target_count() -> int:
 	n *= 1.0 - 0.4 * float(world.snow_cover)
 	if bool(Settings.v("traffic/adapt_to_place")) and _player_cursor.valid():
 		var cls := _player_cursor.road_class()
-		if _player_cursor.built_up() > 0.0:
+		if _player_cursor.built_up():
 			n *= 1.3
 		else:
 			n *= 0.45 if cls == 2 else (1.15 if cls == 0 else 0.85)
@@ -1336,7 +1337,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	cars.append(car)
 	stats["spawned"] += 1
 	# Now and then one has broken down at the side of the road.
-	if _rng.randf() < float(Settings.v("traffic/breakdowns")) * 0.12 and c.built_up() <= 0.0:
+	if _rng.randf() < float(Settings.v("traffic/breakdowns")) * 0.12 and not c.built_up():
 		var edge := RoadCursor.side * (c.half_width() + 0.7)
 		var q := c.lane_point(edge)
 		q.y = float(world.gen.surface_at(q.x + world.origin_x, q.z + world.origin_z)[6])

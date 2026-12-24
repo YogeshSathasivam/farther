@@ -39,9 +39,9 @@ var passing := false
 var pass_obj: Object
 var aside := 0.0
 var has_lock := false
-var lock_cell := Vector2i.ZERO
+var lock_node := Vector3i.ZERO
 var conn := {}
-var conn_cell := Vector2i(1 << 30, 0)
+var conn_node := Vector3i(1 << 30, 0, 0)
 var wreck_time := 0.0
 var rest_time := 0.0
 var hazard := false
@@ -192,7 +192,7 @@ func _drive(dt: float, near: bool) -> void:
 
 func _pose(dist: float, dt: float, near: bool) -> void:
 	var jd := cursor.to_junction()
-	if conn.is_empty() and jd < JUNCTION_R and cursor.junction_ahead() != conn_cell:
+	if conn.is_empty() and jd < JUNCTION_R and cursor.junction_ahead() != conn_node:
 		_begin_turn(jd)
 	var p: Vector3
 	var fwd: Vector3
@@ -248,7 +248,7 @@ func _lane() -> float:
 
 
 func _begin_turn(jd: float) -> void:
-	conn_cell = cursor.junction_ahead()
+	conn_node = cursor.junction_ahead()
 	var ahead := cursor.copy()
 	if not ahead.advance(jd + JUNCTION_R):
 		return
@@ -332,7 +332,7 @@ func try_recover() -> bool:
 	lane = lane_home
 	lane_target = lane_home
 	conn = {}
-	conn_cell = Vector2i(1 << 30, 0)
+	conn_node = Vector3i(1 << 30, 0, 0)
 	_from = global_transform
 	_blend = 0.0
 	freeze = true

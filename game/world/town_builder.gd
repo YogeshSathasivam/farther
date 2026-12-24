@@ -6,6 +6,7 @@ extends RefCounted
 
 const STEP := 6.0
 const STOREY := 3.0
+const REACH := [0.0, 170.0, 420.0, 800.0] # how far along its roads each kind of settlement goes
 # Layers of the wall sheet and of the roof sheet (see tools/art/build_buildings.py).
 const BRICK := 0
 const CONCRETE := 1
@@ -151,7 +152,7 @@ static func build(gen: WorldGen, d: Dictionary, i0: int, i1: int, kind: int, see
 	var at_a := i0 == 0
 	var node_radius := float(d["a_radius"] if at_a else d["b_radius"])
 	var skip := int(ceil((node_radius + 9.0) / STEP)) if kind != 4 else 0
-	var reach := float(RoadCursor.TOWN_REACH[kind]) if kind < 4 else 1.0
+	var reach := float(REACH[kind]) if kind < 4 else 1.0
 	var from := i0 + skip if at_a else i0
 	var to := i1 if at_a else i1 - skip
 	if kind == 4:

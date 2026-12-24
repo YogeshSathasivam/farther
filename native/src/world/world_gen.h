@@ -4,6 +4,7 @@
 #pragma once
 
 #include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
@@ -127,7 +128,8 @@ public:
 	PackedFloat32Array biome_at(double x, double z) const;
 	PackedFloat32Array surface_at(double x, double z);
 
-	Dictionary get_node(int64_t ci, int64_t cj) const;
+	Dictionary get_node(int64_t ci, int64_t cj, int64_t k = 0) const;
+	Dictionary get_cell(int64_t ci, int64_t cj);
 	bool has_road(int64_t ci, int64_t cj, int64_t dir) const;
 	Dictionary get_road(int64_t ci, int64_t cj, int64_t dir);
 	Dictionary get_site(int64_t ci, int64_t cj, int64_t dir);
@@ -164,6 +166,7 @@ private:
 	void fields(double x, double z, Fields &f) const;
 	double height_from_fields(double x, double z, const Fields &f) const;
 	NodeInfo node_at(int64_t ci, int64_t cj) const;
+	Array arms_at(int64_t ci, int64_t cj) const;
 	bool edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const;
 	void ensure_roads(double minx, double minz, double maxx, double maxz, double reach);
 	void settle_cell(int64_t ci, int64_t cj);

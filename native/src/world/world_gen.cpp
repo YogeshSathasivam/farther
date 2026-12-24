@@ -1065,17 +1065,78 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 // Data for the game: nodes, roads, meshes
 // ---------------------------------------------------------------------------
 
-Dictionary WorldGen::get_node(int64_t ci, int64_t cj) const {
-	NodeInfo n = node_at(ci, cj);
+// The roads that meet at a cell's main junction: [road key, whether the road starts here].
+Array WorldGen::arms_at(int64_t ci, int64_t cj) const {
+	static const int DI[4] = { 1, 0, 1, 1 };
+	static const int DJ[4] = { 0, 1, 1, -1 };
+	Array out;
+	NodeInfo a, b;
+	for (int dir = 0; dir < 4; dir++) {
+		for (int in = 0; in < 2; in++) {
+			int64_t fi = in ? ci - DI[dir] : ci, fj = in ? cj - DJ[dir] : cj;
+			if (edge_exists(fi, fj, dir, a, b)) {
+				Array arm;
+				arm.push_back(Vector3i((int32_t)fi, (int32_t)fj, dir));
+				arm.push_back(in == 0);
+				out.push_back(arm);
+			}
+		}
+	}
+	return out;
+}
+
+Dictionary WorldGen::get_node(int64_t ci, int64_t cj, int64_t k) const {
+	NodeInfo n;
+	if (k == 0) {
+		n = node_at(ci, cj);
+	}
 	Dictionary d;
 	d["exists"] = n.exists;
 	if (n.exists) {
+		Array arms = arms_at(ci, cj);
+		d["id"] = Vector3i((int32_t)ci, (int32_t)cj, (int32_t)k);
 		d["x"] = n.x;
 		d["z"] = n.z;
 		d["y"] = n.y;
 		d["type"] = n.type;
 		d["radius"] = n.radius;
+		d["control"] = n.type >= 2 && n.type <= 3 && arms.size() >= 3 ? 2 : 0;
+		d["arms"] = arms;
 	}
+	return d;
+}
+
+// Everything one cell owns.
+Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
+	Dictionary d;
+	Array nodes, roads;
+	Dictionary place;
+	Dictionary n = get_node(ci, cj, 0);
+	if ((bool)n["exists"]) {
+		nodes.push_back(n);
+		NodeInfo a, b;
+		for (int dir = 0; dir < 4; dir++) {
+			if (edge_exists(ci, cj, dir, a, b)) {
+				roads.push_back(dir);
+			}
+		}
+		int type = n["type"];
+		if (type >= 1 && type <= 3) {
+			static const double REACH[4] = { 0.0, 170.0, 420.0, 800.0 };
+			place["cell"] = Vector2i((int32_t)ci, (int32_t)cj);
+			place["type"] = type;
+			place["x"] = n["x"];
+			place["z"] = n["z"];
+			place["y"] = n["y"];
+			place["radius"] = REACH[type];
+		}
+	}
+	d["nodes"] = nodes;
+	d["roads"] = roads;
+	d["place"] = place;
+	d["lots"] = Array();
+	d["facilities"] = Array();
+	d["blocks"] = Array();
 	return d;
 }
 
@@ -1136,8 +1197,17 @@ Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 	d["b_radius"] = r->b.radius;
 	d["a_type"] = r->a.type;
 	d["b_type"] = r->b.type;
-	d["to_ci"] = ci + DI[dir];
-	d["to_cj"] = cj + DJ[dir];
+	d["a_node"] = Vector3i((int32_t)ci, (int32_t)cj, 0);
+	d["b_node"] = Vector3i((int32_t)(ci + DI[dir]), (int32_t)(cj + DJ[dir]), 0);
+	d["kind"] = 0;
+	d["lanes"] = 1;
+	d["lane_width"] = r->half_width;
+	d["one_way"] = false;
+	d["median"] = 0.0;
+	d["pave"] = 0.0;
+	d["park"] = 0.0;
+	d["name"] = "";
+	d["district"] = 0;
 	return d;
 }
 
@@ -1438,6 +1508,7 @@ Dictionary WorldGen::nearest_road(double x, double z, double max_dist) {
 	d["ci"] = br->ci;
 	d["cj"] = br->cj;
 	d["dir"] = br->dir;
+	d["key"] = Vector3i((int32_t)br->ci, (int32_t)br->cj, br->dir);
 	d["index"] = bi;
 	d["t"] = bt;
 	d["x"] = px;
@@ -1566,7 +1637,8 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("height", "x", "z"), &WorldGen::height);
 	ClassDB::bind_method(D_METHOD("biome_at", "x", "z"), &WorldGen::biome_at);
 	ClassDB::bind_method(D_METHOD("surface_at", "x", "z"), &WorldGen::surface_at);
-	ClassDB::bind_method(D_METHOD("get_node", "ci", "cj"), &WorldGen::get_node);
+	ClassDB::bind_method(D_METHOD("get_node", "ci", "cj", "k"), &WorldGen::get_node, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("get_cell", "ci", "cj"), &WorldGen::get_cell);
 	ClassDB::bind_method(D_METHOD("has_road", "ci", "cj", "dir"), &WorldGen::has_road);
 	ClassDB::bind_method(D_METHOD("get_road", "ci", "cj", "dir"), &WorldGen::get_road);
 	ClassDB::bind_method(D_METHOD("build_road_section", "ci", "cj", "dir", "i0", "i1", "stride"), &WorldGen::build_road_section);

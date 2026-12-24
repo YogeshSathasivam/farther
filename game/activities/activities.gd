@@ -192,10 +192,11 @@ func _on_impact(strength: float) -> void:
 
 func _discover() -> void:
 	var pos := vehicle.global_position
-	for cell: Vector2i in world.roads.nodes:
-		var n: Dictionary = world.roads.nodes[cell]
-		if not n.get("exists", false) or not Navigator.is_place(int(n["type"])):
+	for id: Vector3i in world.roads.nodes:
+		var n: Dictionary = world.roads.nodes[id]
+		if id.z != 0 or not Navigator.is_place(int(n["type"])):
 			continue
+		var cell := Vector2i(id.x, id.y)
 		var d := Vector2(float(n["x"]) - world.origin_x - pos.x, float(n["z"]) - world.origin_z - pos.z).length()
 		if d < 130.0 and not discovered(cell):
 			var place := PlaceNames.name_for(_seed, cell)

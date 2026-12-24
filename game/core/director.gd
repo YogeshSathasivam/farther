@@ -234,9 +234,9 @@ func _goto(what: String) -> void:
 	if what == "junction":
 		var best := INF
 		var target := Vector2.ZERO
-		for cell: Vector2i in world.roads.nodes:
-			var n: Dictionary = world.roads.nodes[cell]
-			if n.get("exists", false):
+		for id: Vector3i in world.roads.nodes:
+			var n: Dictionary = world.roads.nodes[id]
+			if id.z == 0:
 				var d := Vector2(float(n["x"]) - wx, float(n["z"]) - wz).length()
 				if d < best:
 					best = d

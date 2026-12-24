@@ -4,8 +4,6 @@ extends RefCounted
 ## through each junction. Used by autodrive, traffic and route guidance.
 
 const STEP := 6.0 # metres between road points
-## How far along its roads each kind of settlement reaches: nothing, village, town, city, landmark.
-const TOWN_REACH := [0.0, 170.0, 420.0, 800.0, 0.0]
 const TOWN_LIMIT := 50.0
 
 ## 1 to drive on the right, -1 on the left.
@@ -15,7 +13,7 @@ var roads: RoadStreamer
 var key := Vector3i.ZERO
 var forward := true
 var idx := 0.0
-var choices: Dictionary = {} # junction cell -> [key, forward]; shared with look-ahead copies
+var choices: Dictionary = {} # node id -> [key, forward]; shared with look-ahead copies
 var plan: Dictionary = {} # the same, for a route being followed; wins over choices and is kept when re-seated
 var wander := 0.0 # 0 always takes the straightest way on, 1 picks freely
 var seed_value := 0
@@ -53,21 +51,28 @@ func half_width() -> float:
 
 func speed_limit() -> float:
 	var limit := float(data()["speed_limit"])
-	return minf(limit, TOWN_LIMIT) if built_up() > 0.0 else limit
+	return minf(limit, TOWN_LIMIT) if built_up() else limit
 
 
-## How far into a settlement this point is, in metres; 0 in open country.
-func built_up() -> float:
+## Whether this point is in a village, a town or a city.
+func built_up() -> bool:
+	var b: PackedByteArray = data()["built"]
+	var kind := b[clampi(int(idx + 0.5), 0, b.size() - 1)]
+	return kind >= 1 and kind <= 3
+
+
+## A lane as a distance to the right of the centre line. Lane 0 is nearest the middle;
+## -1 is the one to drive in, which is the one nearest the edge.
+func lane_offset(i: int = -1) -> float:
 	var d := data()
-	var from_a := idx * STEP
-	var from_b := (count() - 1 - idx) * STEP
-	return maxf(float(TOWN_REACH[int(d["a_type"])]) - from_a, maxf(float(TOWN_REACH[int(d["b_type"])]) - from_b, 0.0))
-
-
-## The lane to drive in, as a distance to the right of the centre line.
-func lane_offset() -> float:
-	var hw := half_width()
-	return side * hw * (0.5 if road_class() < 2 else 0.46)
+	if road_class() == 2:
+		return side * half_width() * 0.46
+	var lanes := int(d["lanes"])
+	if i < 0 or i >= lanes:
+		i = lanes - 1
+	if bool(d["one_way"]):
+		return side * float(d["lane_width"]) * (i + 0.5 - lanes * 0.5)
+	return side * (float(d["median"]) * 0.5 + float(d["lane_width"]) * (i + 0.5))
 
 
 func road_class() -> int:
@@ -186,8 +191,9 @@ func to_junction() -> float:
 	return (length() - s) if forward else s
 
 
-func junction_ahead() -> Vector2i:
-	return roads.end_cell(key) if forward else Vector2i(key.x, key.y)
+## The node this position is heading for.
+func junction_ahead() -> Vector3i:
+	return data()["b_node" if forward else "a_node"]
 
 
 ## Moves along the road. Returns false if the road data ran out.
@@ -209,14 +215,14 @@ func advance(metres: float) -> bool:
 
 
 func _take_junction() -> bool:
-	var cell := junction_ahead()
-	var pick: Array = plan.get(cell, choices.get(cell, []))
+	var node := junction_ahead()
+	var pick: Array = plan.get(node, choices.get(node, []))
 	if pick.is_empty() or pick[0] == key or not roads.roads.has(pick[0]):
 		var dir_in := tangent()
-		var options := roads.roads_at(cell)
+		var options := roads.roads_at(node)
 		var best_score := -9.0
 		pick = []
-		var h := hash(Vector3i(cell.x, cell.y, seed_value))
+		var h := hash(Vector4i(node.x, node.y, node.z, seed_value))
 		for o: Array in options:
 			var k: Vector3i = o[0]
 			if k == key:
@@ -241,7 +247,7 @@ func _take_junction() -> bool:
 			forward = not forward
 			turned_back = true
 			return true
-		choices[cell] = pick
+		choices[node] = pick
 	key = pick[0]
 	forward = pick[1]
 	idx = 0.0 if forward else float(count() - 1)
@@ -291,7 +297,7 @@ func seat(pos: Vector3, facing: Vector3, max_dist: float = 80.0) -> bool:
 	var hit := roads.gen.nearest_road(pos.x + roads.world.origin_x, pos.z + roads.world.origin_z, max_dist)
 	if not hit.get("found", false):
 		return false
-	var k := Vector3i(int(hit["ci"]), int(hit["cj"]), int(hit["dir"]))
+	var k: Vector3i = hit["key"]
 	if not roads.roads.has(k):
 		return false
 	key = k

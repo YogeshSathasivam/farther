@@ -63,7 +63,7 @@ func step(dt: float) -> void:
 	if _check <= 0.0:
 		_check = 0.4
 		var sig := w.roads.roads.size() * 31 + hud.nav.route.size() * 7 + (1 if hud.nav.has_route else 0)
-		sig = hash([sig, hud.nav.dest_cell, hud.nav.cursor.key if hud.nav.on_road else Vector3i.ZERO])
+		sig = hash([sig, hud.nav.dest_node, hud.nav.cursor.key if hud.nav.on_road else Vector3i.ZERO])
 		if sig != _signature or _me.distance_to(_anchor) > 90.0 or absf(_range / maxf(_baked_range, 1.0) - 1.0) > 0.12:
 			_signature = sig
 			_anchor = _me
@@ -150,14 +150,14 @@ func _draw_marks() -> void:
 			var p := _to_map(car.global_position.x + w.origin_x, car.global_position.z + w.origin_z)
 			if p.length() < radius * 0.9:
 				_spot(p, 2.6 * unit, Color(0.55, 0.8, 1.0, 0.95))
-	for cell: Vector2i in w.roads.nodes:
-		var node: Dictionary = w.roads.nodes[cell]
-		if not node.get("exists", false) or not Navigator.is_place(int(node["type"])):
+	for id: Vector3i in w.roads.nodes:
+		var node: Dictionary = w.roads.nodes[id]
+		if id.z != 0 or not Navigator.is_place(int(node["type"])):
 			continue
 		var p := _to_map(float(node["x"]), float(node["z"]))
 		if p.length() < radius - 8.0 * unit:
 			_spot(p, (3.0 + int(node["type"])) * unit, UiKit.TEXT)
-			var name := PlaceNames.name_for(int(w.gen.get_seed()), cell)
+			var name := PlaceNames.name_for(int(w.gen.get_seed()), Vector2i(id.x, id.y))
 			_marks.draw_string_outline(UiKit.font("strong"), p + Vector2(9, 4) * unit, name, HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * unit), 4, Color(UiKit.INK, 0.85))
 			_marks.draw_string(UiKit.font("strong"), p + Vector2(9, 4) * unit, name, HORIZONTAL_ALIGNMENT_LEFT, -1, int(12 * unit), UiKit.TEXT)
 	if w.landmarks != null:

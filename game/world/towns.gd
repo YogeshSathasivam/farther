@@ -15,7 +15,7 @@ var world: World
 var player: Vehicle
 var runs := {} # id -> record of one built-up stretch
 var by_road := {} # road key -> [ids]
-var squares := {} # junction cell -> record of where the streets of a town meet
+var squares := {} # node id -> record of where the streets of a town meet
 var paint_material: ShaderMaterial
 var wall_material: ShaderMaterial
 var shop_material: ShaderMaterial
@@ -183,8 +183,8 @@ func _on_shift(delta: Vector3) -> void:
 		var run: Dictionary = runs[id]
 		if run["node"] != null:
 			(run["node"] as Node3D).position = Vector3(float(run["ox"]) - world.origin_x, 0.0, float(run["oz"]) - world.origin_z)
-	for cell: Vector2i in squares:
-		var run: Dictionary = squares[cell]
+	for id: Vector3i in squares:
+		var run: Dictionary = squares[id]
 		if run["node"] != null:
 			(run["node"] as Node3D).position = Vector3(float(run["ox"]) - world.origin_x, 0.0, float(run["oz"]) - world.origin_z)
 	for l in _lights:
@@ -252,38 +252,35 @@ func _plant_trees(trees: PackedFloat32Array, node: Node3D, body: StaticBody3D) -
 
 ## The meeting place of a town's streets, once every street there is known.
 func _update_squares(px: float, pz: float) -> void:
-	for cell: Vector2i in world.roads.nodes:
-		var info: Dictionary = world.roads.nodes[cell]
-		if squares.has(cell) or not info.get("exists", false) or int(info["type"]) < 2 or int(info["type"]) > 3:
+	for id: Vector3i in world.roads.nodes:
+		var info: Dictionary = world.roads.nodes[id]
+		if squares.has(id) or not info.get("exists", false) or int(info["type"]) < 2 or int(info["type"]) > 3:
 			continue
 		var dist := Vector2(float(info["x"]) - px, float(info["z"]) - pz).length()
 		if dist > LOAD_DIST:
 			continue
-		var expected := 0
-		for dir in 4:
-			expected += int(world.gen.has_road(cell.x, cell.y, dir))
-			expected += int(world.gen.has_road(cell.x - RoadStreamer.DI[dir], cell.y - RoadStreamer.DJ[dir], dir))
+		var expected := (info["arms"] as Array).size()
 		var arms: Array = []
-		for arm: Array in world.roads.roads_at(cell):
+		for arm: Array in world.roads.roads_at(id):
 			arms.append([world.roads.get_data(arm[0]), arm[1]])
 		if arms.size() < expected or arms.size() < 2:
 			continue
-		squares[cell] = {"state": 1, "node": null, "lamps": PackedVector3Array(), "x": float(info["x"]), "z": float(info["z"])}
-		world.jobs.add(dist + 150.0, TownBuilder.square.bind(world.gen, info, arms, int(info["type"]), RoadCursor.side), _deliver_square.bind(cell))
-	var drop: Array[Vector2i] = []
-	for cell: Vector2i in squares:
-		var run: Dictionary = squares[cell]
+		squares[id] = {"state": 1, "node": null, "lamps": PackedVector3Array(), "x": float(info["x"]), "z": float(info["z"])}
+		world.jobs.add(dist + 150.0, TownBuilder.square.bind(world.gen, info, arms, int(info["type"]), RoadCursor.side), _deliver_square.bind(id))
+	var drop: Array[Vector3i] = []
+	for id: Vector3i in squares:
+		var run: Dictionary = squares[id]
 		if run["state"] == 2 and Vector2(float(run["x"]) - px, float(run["z"]) - pz).length() > DROP_DIST:
-			drop.append(cell)
-	for cell in drop:
-		if squares[cell]["node"] != null:
-			(squares[cell]["node"] as Node3D).queue_free()
-		squares.erase(cell)
+			drop.append(id)
+	for id in drop:
+		if squares[id]["node"] != null:
+			(squares[id]["node"] as Node3D).queue_free()
+		squares.erase(id)
 
 
-func _deliver_square(result: Dictionary, cell: Vector2i) -> void:
-	if squares.has(cell):
-		_put_up(result, squares[cell])
+func _deliver_square(result: Dictionary, id: Vector3i) -> void:
+	if squares.has(id):
+		_put_up(result, squares[id])
 
 
 func _deliver(result: Dictionary, id: int) -> void:

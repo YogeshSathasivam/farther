@@ -53,7 +53,7 @@ func _run() -> void:
 func _follow(start: int, hit: Dictionary) -> void:
 	var c := RoadCursor.new()
 	c.roads = world.roads
-	c.key = Vector3i(int(hit["ci"]), int(hit["cj"]), int(hit["dir"]))
+	c.key = hit["key"]
 	c.idx = float(hit["index"])
 	var middle := c.along()
 	var hw := c.half_width()
