@@ -1,0 +1,6 @@
+[submodule "native/thirdparty/godot-cpp"]
+	path = native/thirdparty/godot-cpp
+	url = https://github.com/godotengine/godot-cpp
+[submodule "native/thirdparty/SDL"]
+	path = native/thirdparty/SDL
+	url = https://github.com/libsdl-org/SDL

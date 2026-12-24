@@ -30,3 +30,17 @@ export_credentials.cfg
 # System
 .DS_Store
 Thumbs.db
+
+# Built native libraries (build them with tools/build_native.sh)
+/bin/*.dylib
+/bin/*.dll
+/bin/*.so
+/bin/*.a
+/native/thirdparty/build/
+/native/**/*.o
+
+# Downloaded art sources (fetched by tools/fetch_assets.py)
+/assets/_downloads/
+
+# Test and benchmark output
+/tests/output/

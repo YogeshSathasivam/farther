@@ -1,0 +1,146 @@
+extends SceneTree
+## Headless physics check: acceleration, braking and cornering for each vehicle
+## on dry, wet and snowy asphalt.
+##   godot --headless --fixed-fps 30 --path . -s tests/physics_test.gd
+
+var results: Array = []
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _make_ground(surface: int) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(20000.0, 1.0, 20000.0)
+	shape.shape = box
+	shape.position = Vector3(0.0, -0.5, 0.0)
+	body.add_child(shape)
+	body.set_meta("surface", surface)
+	root.add_child(body)
+	return body
+
+
+func _wait(seconds: float) -> void:
+	var n := int(seconds * 120.0)
+	for i in n:
+		await physics_frame
+
+
+func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
+	var v := Vehicle.new()
+	root.add_child(v)
+	v.setup(id)
+	v.apply_settings(1.0, 1.0, 1.0, true, true, false)
+	v.wetness = wet
+	v.snow_cover = snow
+	v.place(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.15, 0.0)))
+	await _wait(2.0)
+	var r := {"id": id, "wet": wet, "snow": snow}
+	r["rest_height"] = v.global_position.y
+	r["rest_speed"] = v.linear_velocity.length()
+
+	# 0-100 km/h
+	v.in_throttle = 1.0
+	var t := 0.0
+	var t100 := -1.0
+	while t < 60.0:
+		await physics_frame
+		t += 1.0 / 120.0
+		if v.speed_kmh() >= 100.0:
+			t100 = t
+			break
+	r["t100"] = t100
+	# Carry on to find a rough top speed over the next stretch.
+	var top := v.speed_kmh()
+	if snow < 0.5 and wet < 0.5:
+		var t2 := 0.0
+		while t2 < 45.0:
+			await physics_frame
+			t2 += 1.0 / 120.0
+			top = maxf(top, v.speed_kmh())
+	r["top"] = top
+
+	# Bring it back to 100 and brake.
+	v.in_throttle = 0.0
+	while v.speed_kmh() > 101.0:
+		v.in_brake = 0.3
+		await physics_frame
+	v.in_brake = 0.0
+	if v.speed_kmh() < 99.0:
+		v.in_throttle = 1.0
+		while v.speed_kmh() < 100.0 and t < 200.0:
+			await physics_frame
+			t += 1.0 / 120.0
+		v.in_throttle = 0.0
+	var start := v.global_position
+	var v0 := v.speed_kmh()
+	v.in_brake = 1.0
+	var tb := 0.0
+	while v.speed_kmh() > 1.0 and tb < 30.0:
+		await physics_frame
+		tb += 1.0 / 120.0
+	r["brake_from"] = v0
+	r["brake_dist"] = start.distance_to(v.global_position)
+	r["brake_yaw"] = rad_to_deg(absf(v.global_transform.basis.get_euler().y))
+	v.in_brake = 0.0
+
+	# Cornering: hold about 70 km/h and wind on steering lock. Stability control off, to measure the tyres.
+	v.apply_settings(1.0, 1.0, 0.0, true, true, false)
+	v.in_throttle = 1.0
+	var tc := 0.0
+	while v.speed_kmh() < 70.0 and tc < 60.0:
+		await physics_frame
+		tc += 1.0 / 120.0
+	var max_lat := 0.0
+	var steer := 0.0
+	var tt := 0.0
+	var flipped := false
+	while tt < 14.0:
+		steer = minf(steer + 0.08 / 120.0, 0.5)
+		v.in_steer = steer
+		v.in_throttle = 0.35 if v.speed_kmh() < 70.0 else 0.0
+		await physics_frame
+		tt += 1.0 / 120.0
+		var lat := absf(v.out[Vehicle.O_YAW] * v.speed) / 9.81
+		if tt > 1.0:
+			max_lat = maxf(max_lat, lat)
+		if v.global_transform.basis.y.y < 0.3:
+			flipped = true
+			break
+	r["lat_g"] = max_lat
+	r["flipped"] = flipped
+	v.queue_free()
+	await physics_frame
+	return r
+
+
+func _run() -> void:
+	await process_frame
+	_make_ground(0)
+	var ids := VehicleSpecs.ORDER
+	var failures := 0
+	print("vehicle      cond  0-100s  top km/h  brake m  lat g  rest m")
+	for id in ids:
+		for cond in [[0.0, 0.0, "dry "], [1.0, 0.0, "wet "], [0.0, 1.0, "snow"]]:
+			var r: Dictionary = await _test_vehicle(id, cond[0], cond[1])
+			print("%-12s %s  %6.2f  %7.1f  %7.1f  %5.2f  %5.3f%s" % [id, cond[2], r["t100"], r["top"], r["brake_dist"], r["lat_g"], r["rest_height"], "  FLIPPED" if r["flipped"] else ""])
+			results.append(r)
+	# Sanity rules: wet must brake longer than dry, snow longer than wet.
+	for i in range(0, results.size(), 3):
+		var dry: Dictionary = results[i]
+		var wet: Dictionary = results[i + 1]
+		var snow: Dictionary = results[i + 2]
+		if not (dry["brake_dist"] < wet["brake_dist"] and wet["brake_dist"] < snow["brake_dist"]):
+			print("FAIL braking order for ", dry["id"])
+			failures += 1
+		if dry["t100"] < 0.0:
+			print("FAIL never reached 100 km/h: ", dry["id"])
+			failures += 1
+		if dry["rest_speed"] > 0.05:
+			print("FAIL does not sit still: ", dry["id"], " ", dry["rest_speed"])
+			failures += 1
+	print("PHYSICS TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
+	quit(1 if failures > 0 else 0)

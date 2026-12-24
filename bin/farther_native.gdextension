@@ -1,0 +1,12 @@
+[configuration]
+
+entry_symbol = "farther_library_init"
+compatibility_minimum = "4.8"
+reloadable = false
+
+[libraries]
+
+macos.debug = "res://bin/libfarther_native.macos.template_release.arm64.dylib"
+macos.release = "res://bin/libfarther_native.macos.template_release.arm64.dylib"
+windows.debug.x86_64 = "res://bin/libfarther_native.windows.template_release.x86_64.dll"
+windows.release.x86_64 = "res://bin/libfarther_native.windows.template_release.x86_64.dll"

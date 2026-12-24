@@ -1,0 +1,45 @@
+#!/usr/bin/env python
+# Builds the game's native library (physics, world generation, wheel support).
+#   scons platform=macos arch=arm64 target=template_release
+#   scons platform=windows arch=x86_64 use_mingw=yes target=template_release
+import os
+
+env = SConscript("thirdparty/godot-cpp/SConstruct", {"api_version": "4.8"})
+
+env.Append(CPPPATH=["src", "thirdparty/SDL/include"])
+sources = Glob("src/*.cpp") + Glob("src/*/*.cpp")
+
+sdl_dir = "thirdparty/build/sdl-" + env["platform"]
+env.Append(LIBPATH=[sdl_dir])
+env.Append(LIBS=["SDL3"])
+
+if env["platform"] == "macos":
+    env.Append(
+        LINKFLAGS=[
+            "-framework", "IOKit",
+            "-framework", "CoreFoundation",
+            "-framework", "ForceFeedback",
+            "-framework", "GameController",
+            "-framework", "CoreHaptics",
+            "-framework", "Foundation",
+            "-framework", "Carbon",
+            "-framework", "AppKit",
+            "-framework", "CoreServices",
+            "-liconv",
+        ]
+    )
+elif env["platform"] == "windows":
+    env.Append(
+        LIBS=["setupapi", "winmm", "imm32", "ole32", "oleaut32", "version", "uuid", "advapi32", "shell32", "user32", "gdi32", "dinput8", "dxguid", "cfgmgr32", "hid"]
+    )
+    env.Append(LINKFLAGS=["-static-libgcc", "-static-libstdc++", "-static"])
+
+suffix = env["suffix"].replace(".dev", "").replace(".universal", "")
+name = "farther_native"
+if env["platform"] == "macos":
+    target = "../bin/lib{}{}{}".format(name, suffix, env["SHLIBSUFFIX"])
+else:
+    target = "../bin/lib{}{}{}".format(name, suffix, env["SHLIBSUFFIX"])
+
+library = env.SharedLibrary(target, source=sources)
+Default(library)
