@@ -16,6 +16,8 @@ var tail_material: StandardMaterial3D
 var head_material: StandardMaterial3D
 var reverse_material: StandardMaterial3D
 var steering_wheel: Node3D
+var needle_rpm: Node3D
+var needle_speed: Node3D
 var is_player := false
 
 
@@ -159,3 +161,8 @@ func _physics_process(_dt: float) -> void:
 		reverse_material.emission_energy_multiplier = 3.0 if vehicle.gear < 0 or (vehicle.speed < -0.3 and vehicle.in_throttle > 0.0) else 0.0
 	if steering_wheel != null:
 		steering_wheel.rotation.z = -vehicle.in_steer * deg_to_rad(float(spec["lock_to_lock_deg"]) * 0.5)
+	# Dials sweep 240 degrees; the red part of the rev counter starts at 82 %.
+	if needle_rpm != null:
+		needle_rpm.rotation.z = deg_to_rad(120.0 - 240.0 * clampf(vehicle.rpm / (float(spec["redline_rpm"]) / 0.85), 0.0, 1.0))
+	if needle_speed != null:
+		needle_speed.rotation.z = deg_to_rad(120.0 - 240.0 * clampf(vehicle.speed_kmh() / float(spec.get("dial_kmh", 260.0)), 0.0, 1.0))

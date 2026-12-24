@@ -10,6 +10,8 @@ var rig: CameraRig
 var hud: Hud
 var options: Dictionary = {}
 var paused := false
+## Headlights follow the light outside until the driver switches them by hand.
+var auto_lights := true
 
 
 func start(opts: Dictionary) -> void:
@@ -78,6 +80,7 @@ func _on_action(name: String) -> void:
 			spawn_vehicle(next, world.recover(xf))
 			hud.say(vehicle.spec["name"])
 		"lights":
+			auto_lights = false
 			visual.set_lights(not visual.lights_on)
 		"hud":
 			hud.show_inputs = not hud.show_inputs
@@ -91,3 +94,7 @@ func _physics_process(dt: float) -> void:
 		vehicle.wetness = world.wetness
 		vehicle.snow_cover = world.snow_cover
 	world.update_focus(vehicle.global_position, vehicle.linear_velocity, dt)
+	if auto_lights and visual != null and "atmosphere" in world and world.atmosphere != null:
+		var dark: bool = world.atmosphere.is_dark()
+		if dark != visual.lights_on:
+			visual.set_lights(dark)

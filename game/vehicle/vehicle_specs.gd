@@ -24,7 +24,7 @@ const SPECS: Dictionary = {
 		"ffb_ref": 9.0, "power_steering": 0.55,
 		"sound": {"cylinders": 4, "roughness": 0.5, "pitch": 1.0},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
-		"seat": Vector3(-0.36, 1.08, 0.05), "paint": Color(0.75, 0.08, 0.06),
+		"seat": Vector3(-0.36, 1.08, 0.05), "dial_kmh": 240.0, "paint": Color(0.75, 0.08, 0.06),
 	},
 	"coupe": {
 		"name": "Sports coupe",
@@ -45,7 +45,7 @@ const SPECS: Dictionary = {
 		"ffb_ref": 11.0, "power_steering": 0.5,
 		"sound": {"cylinders": 6, "roughness": 0.35, "pitch": 1.0},
 		"assists": {"abs": 1.0, "tc": 0.7, "esc": 0.7},
-		"seat": Vector3(-0.37, 0.98, 0.25), "paint": Color(0.06, 0.18, 0.42),
+		"seat": Vector3(-0.37, 0.98, 0.25), "dial_kmh": 300.0, "paint": Color(0.06, 0.18, 0.42),
 	},
 	"supercar": {
 		"name": "Supercar",
@@ -67,7 +67,7 @@ const SPECS: Dictionary = {
 		"ffb_ref": 13.0, "power_steering": 0.45,
 		"sound": {"cylinders": 8, "roughness": 0.3, "pitch": 1.15},
 		"assists": {"abs": 1.0, "tc": 0.8, "esc": 0.8},
-		"seat": Vector3(-0.38, 0.86, 0.05), "paint": Color(0.92, 0.42, 0.02),
+		"seat": Vector3(-0.38, 0.99, 0.05), "dial_kmh": 400.0, "paint": Color(0.92, 0.42, 0.02),
 	},
 	"sedan_ev": {
 		"name": "Electric sedan",
@@ -110,7 +110,7 @@ const SPECS: Dictionary = {
 		"ffb_ref": 14.0, "power_steering": 0.65,
 		"sound": {"cylinders": 4, "roughness": 0.8, "pitch": 0.9},
 		"assists": {"abs": 1.0, "tc": 0.8, "esc": 0.8},
-		"seat": Vector3(-0.40, 1.52, -0.15), "paint": Color(0.16, 0.24, 0.18),
+		"seat": Vector3(-0.40, 1.52, -0.15), "dial_kmh": 220.0, "paint": Color(0.16, 0.24, 0.18),
 	},
 	"truck": {
 		"name": "Box truck",
@@ -131,7 +131,7 @@ const SPECS: Dictionary = {
 		"ffb_ref": 20.0, "power_steering": 0.75,
 		"sound": {"cylinders": 6, "roughness": 0.9, "pitch": 0.75},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
-		"seat": Vector3(-0.52, 2.05, -2.15), "paint": Color(0.88, 0.88, 0.86),
+		"seat": Vector3(-0.52, 2.05, -2.15), "dial_kmh": 140.0, "twin_rear": true, "paint": Color(0.88, 0.88, 0.86),
 	},
 }
 
