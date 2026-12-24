@@ -382,7 +382,7 @@ func _update(dt: float) -> void:
 	var col := sun_color(maxf(sun_dir.y, 0.0), float(state[7]))
 	var peak := maxf(col.r, maxf(col.g, col.b))
 	if sun_part > 0.001:
-		light.light_color = Color(col.r / peak, col.g / peak, col.b / peak).lerp(Color(1.0, 0.96, 0.9), 0.25)
+		light.light_color = Color(col.r / peak, col.g / peak, col.b / peak).lerp(Color(1.0, 0.9, 0.78), 0.45)
 		light.light_energy = 3.4 * sun_part * through * clampf(pow(peak, 0.6) * 1.25, 0.05, 1.0)
 		light.look_at_from_position(Vector3.ZERO, -sun_dir, Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT)
 	else:
@@ -439,7 +439,8 @@ func _update(dt: float) -> void:
 	env.ambient_light_energy = 1.0 + flash * 2.0
 	# Nights are kept a little brighter than real, so driving stays possible.
 	env.ambient_light_sky_contribution = 1.0
-	attributes.exposure_multiplier = lerpf(1.25, 1.0, daylight)
+	attributes.exposure_multiplier = lerpf(0.75, 1.0, daylight)
+	attributes.auto_exposure_max_sensitivity = lerpf(420.0, 1600.0, daylight)
 
 	# Ground state: rain soaks the road, then it dries; snow settles and melts.
 	if world != null and dt > 0.0:

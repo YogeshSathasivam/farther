@@ -89,7 +89,9 @@ void sky() {
 	air(sun, sun, sun_ext);
 	// Direct sunlight weakens and reddens as it passes through more air.
 	float sun_strength = clamp(pow(max(sun_ext.r, max(sun_ext.g, sun_ext.b)), 0.6) * 1.25, 0.05, 1.0);
-	vec3 sun_col = normalize(sun_ext + 0.02) * 1.6 * day * sun_strength;
+	// Low sun is orange rather than the deep red pure scattering gives.
+	vec3 sun_tone = mix(normalize(sun_ext + 0.02), vec3(0.74, 0.56, 0.37), 0.45 * (1.0 - smoothstep(0.0, 0.3, sun.y)));
+	vec3 sun_col = sun_tone * 1.6 * day * sun_strength;
 
 	if (!AT_CUBEMAP_PASS && dir.y > -0.02) {
 		// Stars.
@@ -98,8 +100,9 @@ void sky() {
 			float h = hash3(cell);
 			vec3 centre = (cell + 0.5 + (vec3(hash3(cell + 3.1), hash3(cell + 7.7), hash3(cell + 11.3)) - 0.5) * 0.6) / 190.0;
 			float d = length(normalize(centre) - dir);
-			float star = step(0.985, h) * smoothstep(0.0028, 0.0006, d) * (0.5 + 0.5 * sin(TIME * (2.0 + h * 5.0) + h * 80.0) * 0.3);
-			col += vec3(0.8, 0.85, 1.0) * star * night * (0.4 + 4.0 * fract(h * 57.0)) * smoothstep(0.0, 0.2, dir.y);
+			float big = fract(h * 57.0);
+			float star = step(0.988, h) * smoothstep(0.0011 + 0.0009 * big * big, 0.0003, d) * (0.8 + 0.2 * sin(TIME * (2.0 + h * 5.0) + h * 80.0));
+			col += vec3(0.8, 0.85, 1.0) * star * night * (0.15 + 2.2 * big * big * big) * smoothstep(0.0, 0.2, dir.y);
 		}
 		// Sun disc with a soft edge, and its glare.
 		float disc = smoothstep(0.99990, 0.99996, mu);
@@ -118,7 +121,10 @@ void sky() {
 		float detail = AT_CUBEMAP_PASS ? 0.0 : 1.0;
 		float horizon = smoothstep(0.0, 0.16, dir.y);
 		vec3 ambient = air(vec3(0.0, 1.0, 0.0), sun, ext) * 1.4 * (1.0 - night * 0.97) + night_col * 2.5 * night;
-		vec3 lit = (sun_col * 1.15 + ambient * 0.9);
+		// At sunrise and sunset only the clouds on the sun's side of the sky catch the colour.
+		float toward_sun = 0.5 + 0.5 * dot(normalize(dir.xz + vec2(0.0001)), normalize(sun.xz + vec2(0.0001)));
+		float low_sun = 1.0 - smoothstep(0.0, 0.35, sun.y);
+		vec3 lit = (sun_col * 1.15 * mix(1.0, 0.12 + 0.88 * toward_sun * toward_sun, low_sun) + ambient * 0.9);
 		// Thin high cloud.
 		vec2 huv = dir.xz / (dir.y + 0.12) * 0.55;
 		float hc = texture(noise_tex, huv * vec2(0.09, 0.22) + cloud_offset * 0.25 + 0.5).r;
