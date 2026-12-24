@@ -394,3 +394,16 @@ func _page_interface() -> void:
 	_row("Text size", UiKit.choice("ui/text_scale", [[0.85, "Small"], [1.0, "Normal"], [1.2, "Large"], [1.4, "Larger"]]), "Menus change the next time they open.")
 	_row("Colours for colour blindness", UiKit.toggle("ui/colour_safe"), "Uses blue and orange instead of green and red, and never colour alone.")
 	_row("Camera shake", UiKit.slider("ui/camera_shake", 0.0, 1.0, 0.05), "Vibration at speed and on rough ground. Turn down if it is uncomfortable.")
+	_heading("If something goes wrong")
+	_note("Saves a text file with your system details, changed settings and the end of the game's log, to attach when you report a problem. Nothing is sent anywhere.")
+	var report_line := HBoxContainer.new()
+	var report_note := UiKit.label("", true, 15)
+	report_line.add_child(UiKit.button("Save a problem report", func() -> void:
+		var path := ProblemReport.save()
+		if path == "":
+			report_note.text = "Could not write the file."
+		else:
+			report_note.text = "Saved to %s" % path
+			OS.shell_show_in_file_manager(path)))
+	report_line.add_child(report_note)
+	_body.add_child(report_line)

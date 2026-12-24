@@ -1,0 +1,57 @@
+Farther 1.0.0
+=============
+
+An endless open-world driving game. Pick a vehicle, pick a place and drive.
+Free and open source (MIT licence). Source, help and updates: see the project
+page on GitHub.
+
+Starting the game
+-----------------
+Windows: run Farther.exe (or the Start menu entry if you used the installer).
+  The game is not signed with a paid certificate, so Windows may say
+  "Windows protected your PC". Choose "More info", then "Run anyway".
+
+Mac: open the disk image and drag Farther to Applications.
+  The game is not notarised by Apple, so the first time, right-click (or
+  Control-click) Farther and choose Open, then Open again. On macOS 15 or
+  later you may instead need System Settings > Privacy & Security >
+  "Open Anyway". Apple Silicon (M1 or newer) only.
+
+The first drive measures your computer for a few seconds and picks a picture
+quality. Change it any time under Settings > Graphics.
+
+Keys
+----
+  W A S D or arrows   drive                Space   handbrake
+  E / Q               gear up / down       C       camera
+  F                   autodrive on / off   O       autodrive mode
+  M                   map                  Tab     things to do
+  P                   photo mode           R       back on the road
+  L                   lights               H       horn
+  Z X B               look left, right, back
+  T / Y               time of day / weather
+  N / .               music on or off / next track
+  V                   next vehicle         F1      hide the display
+  Esc                 pause and settings
+Every key can be changed under Settings > Controls.
+
+Steering wheels
+---------------
+Plug the wheel in before starting the game. Logitech wheels: install G HUB,
+leave the wheel at 900 degrees and switch its centring spring off. Then choose
+Settings > Wheel > "Open the wheel test" and follow the guided set-up. Keep your
+hands clear of the wheel while it tests itself. Force feedback is new and has
+been tested with a simulated wheel only, so treat it as experimental and start
+with a low strength. A wheel with or without an H-shifter and clutch both work.
+
+Your own music
+--------------
+Put mp3, ogg or wav files in the music folder (Settings > Sound > "Open the
+music folder"), then press N while driving.
+
+Where things are kept
+---------------------
+Settings, trip records and best times:
+  Windows  %APPDATA%\Godot\app_userdata\Farther
+  Mac      ~/Library/Application Support/Godot/app_userdata/Farther
+Photos are saved to Pictures/Farther.

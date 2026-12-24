@@ -46,6 +46,10 @@ var chatty := false
 var _player_pass: Object
 var _player_wait := 0.0
 var _player_pass_time := 0.0
+var _player_blocking := false # the player has stopped in the road for no reason traffic can see
+var _player_still := 0.0
+const WORKS_LINE := 42.0 # the closed side waits this far before the works truck, ahead of the cones
+const WORKS_FAR := 40.0 # the open side waits this far beyond it
 var _works := {} # road key -> roadworks site, or null where a road has none
 var _cone_mesh: Mesh
 var _board_mesh: Mesh
@@ -306,6 +310,38 @@ func _look_ahead(car: TrafficCar) -> void:
 				stop_gap = maxf(line, 0.0)
 				car.waiting = true
 
+	# Moving across into a lane: never into the side of someone already there. Drop in
+	# behind whoever is level or ahead; anyone further back is left behind first.
+	car.hold_lane = false
+	if absf(car.lane - car.lane_target) > 0.4:
+		var across := c.lane_point(car.lane_target) - c.lane_point(car.lane)
+		across.y = 0.0
+		var width := across.length()
+		across /= maxf(width, 0.01)
+		for o: TrafficCar in near:
+			var rel := o.global_position - here
+			var beside := rel.dot(across)
+			var ahead := rel.dot(car.heading)
+			var room := (o.length + car.length) * 0.5
+			if beside > 0.5 and beside < width + o.half_w + car.half_w + 0.3 and absf(ahead) < room + 1.5 and absf(rel.y) < 3.0:
+				car.hold_lane = true
+				if ahead > -1.0 and o.heading.dot(car.heading) > 0.0:
+					var g := maxf(ahead - room, 0.0) + 1.0
+					if g < gap:
+						gap = g
+						gap_speed = maxf(0.0, o.speed - 1.5)
+						lead = o
+
+	# Roadworks on this road: wait at the line for our turn, or stop for those coming through.
+	car.works_wait = false
+	var site: Variant = _works.get(c.key)
+	if site != null and site["node"] != null:
+		stop_gap = minf(stop_gap, _works_rule(car, site))
+		if car.passing and car.pass_obj == site["truck"]:
+			allowed = minf(allowed, 9.0)
+		elif absf(_works_s(site, c.along())) < 90.0:
+			allowed = minf(allowed, 14.0)
+
 	# Stuck behind something that is not going to move: go round it if the other lane is clear.
 	if car.passing:
 		var done := not is_instance_valid(car.pass_obj)
@@ -317,10 +353,23 @@ func _look_ahead(car: TrafficCar) -> void:
 			car.pass_obj = null
 			car.lane_target = car.lane_home
 	elif lead != null and gap < 14.0 and car.stopped_for > 3.5 and not car.waiting and jd > 70.0 and bool(Settings.v("traffic/overtaking")) and _is_blocker(lead):
-		if _lane_clear(car, -car.lane_home, 210.0):
+		var at_works: bool = site != null and site["truck"] == lead
+		var queue_beyond := false
+		if not at_works:
+			var mine := c.along()
+			for o: TrafficCar in near:
+				if o != lead and o.is_moving_traffic() and o.speed < 2.0 and not o.passing and o.cursor != null and o.cursor.key == c.key and o.cursor.forward == c.forward:
+					var beyond := (o.cursor.along() - mine) * (1.0 if c.forward else -1.0)
+					if beyond > gap + 3.0 and beyond < gap + 55.0:
+						queue_beyond = true
+		if (at_works and int(site["turn"]) == 1 and _works_clear(c.key, site) and _works_exit_free(c.key, site)) or (not at_works and not queue_beyond and _lane_clear(car, -car.lane_home, 210.0)):
 			car.passing = true
 			car.pass_obj = lead
 			car.lane_target = -car.lane_home * 0.95
+			if at_works:
+				(site["holders"] as Array).append(car)
+		elif at_works:
+			car.works_wait = true
 	car.allowed = allowed
 	car.lead = lead
 	car.lead_gap = gap
@@ -388,7 +437,7 @@ func _boxes_touch(ca: Vector2, fa: Vector2, ha: Vector2, cb: Vector2, fb: Vector
 
 func _is_blocker(o: Object) -> bool:
 	if o == player:
-		return absf(player.speed) < 1.0
+		return _player_blocking
 	var c := o as TrafficCar
 	return c != null and (c.state == TrafficCar.State.WRECKED or c.state == TrafficCar.State.PARKED)
 
@@ -416,7 +465,7 @@ func _update_roadworks(ppos: Vector3) -> void:
 				ok = false
 		if ok:
 			var pts: PackedFloat64Array = d["points"]
-			_works[key] = {"idx": idx, "forward": (h / 7) % 2 == 0, "x": pts[idx * 2], "z": pts[idx * 2 + 1], "node": null, "truck": null}
+			_works[key] = {"idx": idx, "forward": (h / 7) % 2 == 0, "x": pts[idx * 2], "z": pts[idx * 2 + 1], "node": null, "truck": null, "along": 0.0, "turn": 0, "since": 0.0, "holders": [], "player_in": false, "player_against": false, "player_wait_at": -10.0}
 	for key: Vector3i in _works.keys():
 		if not world.roads.roads.has(key):
 			_drop_works(key)
@@ -430,6 +479,146 @@ func _update_roadworks(ppos: Vector3) -> void:
 			_build_works(key, site)
 		elif site["node"] != null and dist > 800.0:
 			_drop_works(key)
+		elif site["node"] != null:
+			_run_works(key, site)
+
+
+## Metres past the works truck, measured the way the closed lane runs.
+func _works_s(site: Dictionary, along: float) -> float:
+	return (along - float(site["along"])) * (1.0 if site["forward"] else -1.0)
+
+
+## True when nothing on the open side is in the single lane or about to arrive in it.
+func _works_clear(key: Vector3i, site: Dictionary) -> bool:
+	if site["player_against"]:
+		return false
+	for o in cars:
+		if not o.is_moving_traffic() or o.cursor == null or o.cursor.key != key or o.cursor.forward == bool(site["forward"]):
+			continue
+		var s := _works_s(site, o.cursor.along())
+		if s > -WORKS_LINE - 4.0 and s < WORKS_FAR:
+			return false
+		if s >= WORKS_FAR and not o.works_wait and s - WORKS_FAR < maxf(o.speed, 8.0) * 7.0 + 20.0:
+			return false
+	return true
+
+
+## Decides whether the player is standing in the road for no good reason, so that
+## traffic goes round. Someone queueing behind others, waiting at a junction or
+## waiting their turn at roadworks is left alone, like any other driver.
+func _judge_player(ppos: Vector3, heading: Vector3) -> void:
+	_player_still = _player_still + 0.25 if absf(player.speed) < 1.0 else 0.0
+	_player_blocking = false
+	if _player_still < 5.0:
+		return
+	if _player_cursor.valid():
+		if _player_cursor.to_junction() < 45.0:
+			return
+		var site: Variant = _works.get(_player_cursor.key)
+		if site != null and site["node"] != null and _player_cursor.forward == bool(site["forward"]):
+			var s := _works_s(site, _player_cursor.along())
+			if s > -WORKS_LINE - 30.0 and s < -WORKS_LINE + 6.0:
+				return
+	var right := Vector3(-heading.z, 0.0, heading.x)
+	for o in cars:
+		var rel := o.global_position - ppos
+		var ahead := rel.dot(heading)
+		if ahead > 1.0 and ahead < (o.length + _player_length) * 0.5 + 9.0 and absf(rel.dot(right)) < 1.6 and (o.is_moving_traffic() or o.hazard):
+			return # in a queue, or held up by something everyone has to go round
+	_player_blocking = true
+
+
+## True when there is room to come back in beyond the works: nobody sets off round
+## the truck only to find a queue standing where they need to pull in.
+func _works_exit_free(key: Vector3i, site: Dictionary) -> bool:
+	var reach := 60.0 + 12.0 * (site["holders"] as Array).size()
+	for o in cars:
+		if o.is_moving_traffic() and not o.passing and o.speed < 3.0 and o.cursor != null and o.cursor.key == key and o.cursor.forward == bool(site["forward"]):
+			var s := _works_s(site, o.cursor.along())
+			if s > 2.0 and s < reach:
+				return false
+	return true
+
+
+## The two directions take turns through roadworks, as with temporary lights:
+## the open side goes by default, and the closed side gets its turn in a gap
+## or after the open side has had a fair while.
+func _run_works(key: Vector3i, site: Dictionary) -> void:
+	var holders: Array = site["holders"]
+	for i in range(holders.size() - 1, -1, -1):
+		var h: Variant = holders[i]
+		if not is_instance_valid(h):
+			holders.remove_at(i)
+		elif h == player:
+			if _player_pass != site["truck"]:
+				holders.remove_at(i)
+		elif not (h as TrafficCar).passing or not (h as TrafficCar).is_moving_traffic():
+			holders.remove_at(i)
+	var truck: TrafficCar = site["truck"]
+	site["player_in"] = false
+	site["player_against"] = false
+	if truck != null and is_instance_valid(truck):
+		var rel := player.global_position - truck.global_position
+		var s := rel.dot(truck.heading)
+		var facing := (-player.global_transform.basis.z).dot(truck.heading)
+		if (rel - truck.heading * s).length() < 9.0 and absf(player.speed) > 1.0:
+			if facing > 0.3 and s > -WORKS_LINE - 2.0 and s < WORKS_FAR - 10.0:
+				site["player_in"] = true
+			elif facing < -0.3 and s > -WORKS_LINE - 4.0 and s < WORKS_FAR + absf(player.speed) * 7.0 + 20.0:
+				site["player_against"] = true
+	var closed_waiting := clock - float(site["player_wait_at"]) < 0.5
+	var closed_coming := false
+	var open_waiting := false
+	for o in cars:
+		if not o.is_moving_traffic() or o.cursor == null or o.cursor.key != key:
+			continue
+		if o.cursor.forward == bool(site["forward"]):
+			if o.works_wait:
+				closed_waiting = true
+			elif not o.passing:
+				var s := _works_s(site, o.cursor.along())
+				if s < -WORKS_LINE and s > -WORKS_LINE - 60.0 and o.speed > 2.0:
+					closed_coming = true
+		elif o.works_wait and o.speed < 1.0:
+			open_waiting = true
+	var lasted := clock - float(site["since"])
+	if int(site["turn"]) == 0:
+		if closed_waiting and (lasted > 18.0 or _works_clear(key, site)):
+			site["turn"] = 1
+			site["since"] = clock
+	elif (holders.is_empty() and not closed_waiting and not closed_coming and lasted > 2.0) or (lasted > 16.0 and open_waiting):
+		site["turn"] = 0
+		site["since"] = clock
+
+
+## What roadworks ahead ask of a vehicle: the distance to the line it must stop at,
+## or INF when it may carry on. Starts it round the closed lane when it is its turn.
+func _works_rule(car: TrafficCar, site: Dictionary) -> float:
+	var c := car.cursor
+	var s := _works_s(site, c.along())
+	var holders: Array = site["holders"]
+	if c.forward == bool(site["forward"]):
+		if car.passing or s > -WORKS_LINE + 3.0:
+			return INF
+		var line := -WORKS_LINE - s - car.length * 0.5
+		if line > car.speed * car.speed / (2.0 * car.ease) + 10.0 + car.speed:
+			car.works_wait = car.speed < 1.0 and line < 160.0 # standing in the queue for it
+			return INF
+		if int(site["turn"]) == 1 and site["truck"] != null and _works_clear(c.key, site) and _works_exit_free(c.key, site):
+			car.passing = true
+			car.pass_obj = site["truck"]
+			car.lane_target = -car.lane_home * 0.95
+			holders.append(car)
+			return INF
+		car.works_wait = true
+		return maxf(line, 0.0)
+	var far_line := s - car.length * 0.5 - WORKS_FAR
+	if far_line < -1.0 or far_line > 400.0 or not (int(site["turn"]) == 1 or not holders.is_empty() or site["player_in"]):
+		return INF
+	if far_line < car.speed * car.speed / 12.0 - 2.0:
+		return INF # too close to stop: it comes through, and the others wait for it
+	car.works_wait = true
+	return maxf(far_line, 0.0)
 
 
 func _drop_works(key: Vector3i) -> void:
@@ -442,6 +631,8 @@ func _drop_works(key: Vector3i) -> void:
 	if site["truck"] != null and is_instance_valid(site["truck"]):
 		remove(site["truck"])
 	site["truck"] = null
+	(site["holders"] as Array).clear()
+	site["turn"] = 0
 
 
 func _build_works(key: Vector3i, site: Dictionary) -> void:
@@ -514,6 +705,9 @@ func _build_works(key: Vector3i, site: Dictionary) -> void:
 	if world.knock != null:
 		world.knock.add_multimesh(mmi, 0.16, 0.55, 3.0)
 	site["node"] = node
+	site["along"] = probe.along()
+	site["turn"] = 0
+	site["since"] = clock
 	var truck_at := probe.lane_point(lane)
 	var truck := TrafficCar.new()
 	truck.setup(self, "truck" if absi(hash(key)) % 3 > 0 else "pickup", Color(0.9, 0.62, 0.06), bool(Settings.v("traffic/collisions")))
@@ -889,6 +1083,29 @@ func obstacle_for(v: Vehicle) -> Array:
 		_player_wait = 0.0
 	if blocker != null and blocker != _player_pass and _is_blocker(blocker):
 		best -= 4.0 # hold well back from something standing in the road: room to see past it and pull out
+	# Roadworks: wait at the line with everyone else, and go round when it is this side's turn.
+	var site: Variant = _works.get(c.key)
+	if site != null and site["node"] != null and site["truck"] != null:
+		var s := _works_s(site, c.along())
+		if c.forward == bool(site["forward"]):
+			var line := -WORKS_LINE - s - _player_length * 0.5
+			if _player_pass == null and s < -WORKS_LINE + 3.0 and line < v.speed * v.speed / 5.0 + 25.0:
+				if int(site["turn"]) == 1 and line < 12.0 and _works_clear(c.key, site) and _works_exit_free(c.key, site):
+					_player_pass = site["truck"]
+					_player_pass_time = 0.0
+					auto.pass_shift = -2.0 * c.lane_offset() * 0.97
+					(site["holders"] as Array).append(player)
+				else:
+					if line < 14.0 and absf(v.speed) < 1.5:
+						site["player_wait_at"] = clock
+					if line + 5.0 < best:
+						best = line + 5.0
+						best_speed = 0.0
+		elif int(site["turn"]) == 1 or not (site["holders"] as Array).is_empty():
+			var line := s - _player_length * 0.5 - WORKS_FAR
+			if line > -1.0 and line > v.speed * v.speed / 14.0 - 2.0 and line + 5.0 < best:
+				best = line + 5.0
+				best_speed = 0.0
 	# A red light counts as something standing at the stop line.
 	var cell := c.junction_ahead()
 	var sig := signal_state(cell, c.key)
@@ -1000,7 +1217,7 @@ func _manage() -> void:
 		if not c.temporary:
 			continue
 		var d := c.global_position.distance_to(ppos)
-		stats["longest_stop"] = maxf(float(stats["longest_stop"]), c.stopped_for if c.is_moving_traffic() and not c.waiting else 0.0)
+		stats["longest_stop"] = maxf(float(stats["longest_stop"]), c.stopped_for if c.is_moving_traffic() and not c.waiting and not c.works_wait else 0.0)
 		if c.state == TrafficCar.State.WRECKED:
 			if d > 330.0 or (c.wreck_time > 150.0 and d > 140.0):
 				remove(c)
@@ -1011,11 +1228,12 @@ func _manage() -> void:
 		elif d > far or (c.cursor != null and not c.cursor.valid()):
 			remove(c)
 			stats["removed_far"] += 1
-		elif c.is_moving_traffic() and c.stopped_for > 60.0 and d > 80.0 and signal_state(c.cursor.junction_ahead(), c.cursor.key) < 0:
+		elif c.is_moving_traffic() and not c.works_wait and c.stopped_for > 60.0 and d > 80.0 and signal_state(c.cursor.junction_ahead(), c.cursor.key) < 0:
 			remove(c)
 			stats["removed_stuck"] += 1
 	var heading := -player.global_transform.basis.z
 	_player_cursor.seat(ppos, heading, 60.0)
+	_judge_player(ppos, heading)
 	var want := _target_count()
 	var have := moving_count()
 	for k in 3:

@@ -32,6 +32,8 @@ var lead_gap := INF
 var lead_speed := 0.0
 var stop_gap := INF
 var waiting := false
+var hold_lane := false # someone is alongside in the lane it wants to move into
+var works_wait := false # held at the line at roadworks while the other direction comes through
 var stopped_for := 0.0
 var passing := false
 var pass_obj: Object
@@ -165,7 +167,8 @@ func _drive(dt: float, near: bool) -> void:
 	if dist > 0.0 and not cursor.advance(dist):
 		traffic.remove(self)
 		return
-	lane = move_toward(lane, lane_target, dt * 1.4 * clampf(speed / 5.0, 0.15, 1.0))
+	if not hold_lane:
+		lane = move_toward(lane, lane_target, dt * 1.4 * clampf(speed / 5.0, 0.15, 1.0))
 	_pose(dist, dt, near)
 
 

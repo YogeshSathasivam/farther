@@ -194,6 +194,26 @@ func _goto(what: String) -> void:
 			var i := maxi(int(pick["i0"]) - 12, 0)
 			var j := int(pick["i0"])
 			xf = world.teleport(pts[i * 2], pts[i * 2 + 1], Vector3(pts[j * 2] - pts[i * 2], 0.0, pts[j * 2 + 1] - pts[i * 2 + 1]))
+	elif what == "works" and world.traffic != null:
+		# The nearest roadworks: start on the closed side, a little before the cones.
+		var best := INF
+		await get_tree().create_timer(2.0).timeout # the traffic needs a moment to find the sites
+		wx = v.global_position.x + world.origin_x
+		wz = v.global_position.z + world.origin_z
+		var sites: Dictionary = world.traffic.get("_works")
+		for key: Vector3i in sites:
+			if sites[key] == null:
+				continue
+			var site: Dictionary = sites[key]
+			var d := Vector2(float(site["x"]) - wx, float(site["z"]) - wz).length()
+			if d < best and d > 200.0:
+				best = d
+				var pts: PackedFloat64Array = world.roads.roads[key]["data"]["points"]
+				var i := int(site["idx"])
+				var j := clampi(i + (-int(Args.number("back", 16.0)) if site["forward"] else int(Args.number("back", 16.0))), 0, pts.size() / 2 - 1)
+				xf = world.teleport(pts[j * 2], pts[j * 2 + 1], Vector3(pts[i * 2] - pts[j * 2], 0.0, pts[i * 2 + 1] - pts[j * 2 + 1]))
+		if is_inf(best):
+			print("goto: no roadworks within reach")
 	elif what.contains(","):
 		var parts := what.split(",")
 		xf = world.teleport(float(parts[0]), float(parts[1]), Vector3.ZERO, float(parts[2]) if parts.size() > 2 else 300.0)
