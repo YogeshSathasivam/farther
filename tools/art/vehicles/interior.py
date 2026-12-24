@@ -426,7 +426,7 @@ def _face(f, x, z, y):
 def steering(c, pieces, gear):
     """The wheel spins about its own y axis; the column leans it towards the driver."""
     o = c.o
-    P = Piece("steering_wheel")
+    P = Piece("steering_rim")
     R = o.get("wheel_r", .182)
     flat = o.get("flat_bottom", True)
     def ring(x, z):

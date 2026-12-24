@@ -105,12 +105,14 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 		(meshes["glass"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if meshes.has("lens"):
 		(meshes["lens"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for n: String in ["interior", "column", "steering_wheel", "cluster", "screen", "wiper_l", "wiper_r"]:
+	if not meshes.has("steering_rim") and meshes.has("steering_wheel"):
+		meshes["steering_rim"] = meshes["steering_wheel"] # its name in older model files
+	for n: String in ["interior", "column", "steering_rim", "cluster", "screen", "wiper_l", "wiper_r"]:
 		if meshes.has(n):
 			(meshes[n] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if n == "interior" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			(meshes[n] as MeshInstance3D).visibility_range_end = 60.0
-	if meshes.has("steering_wheel"):
-		visual.steering_wheel = _on_holder(meshes["steering_wheel"])
+	if meshes.has("steering_rim"):
+		visual.steering_wheel = _on_holder(meshes["steering_rim"])
 	for n: String in ["wiper_l", "wiper_r"]:
 		if meshes.has(n):
 			visual.wipers.append(_on_holder(meshes[n]))

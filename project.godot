@@ -33,6 +33,13 @@ window/vsync/vsync_mode=1
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[importer_defaults]
+
+scene={
+"nodes/use_name_suffixes": false,
+"nodes/use_node_type_suffixes": false
+}
+
 [physics]
 
 3d/physics_engine="Jolt Physics"
