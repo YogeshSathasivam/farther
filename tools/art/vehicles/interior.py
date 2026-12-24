@@ -447,6 +447,15 @@ def build_cabin(b, pieces):
         f = lambda X, Y, Z: box(X, *turn(Y, Z, fy - .10, zc, -28), (px, 0, 0), (hw, .006, hh), .005)
         solid(P, "pedal", f, (px - hw - .01, fy - .19, zc - hh - .02), (px + hw + .01, fy + .0, zc + hh + .02), .007, relax=0)
         tube(P, "in_black", [(px, fy - .09, zc), (px, fy - .04, zc + .10), (px, fy + .02, zc + .24)], .008, 6)
+    if o.get("inner_mirror", True):
+        _inner_mirror(b, P, yv)
+    if "fit" in o:  # furniture of its own, for vehicles that are more than a cabin
+        o["fit"](c, P, pieces)
+    pieces.append(P)
+    steering(c, pieces, gear)
+
+
+def _inner_mirror(b, P, yv):
     y1, z1 = yv - .035, float(b.roof(A(yv - .03))) - .125
     f = lambda X, Y, Z: smax(smax(np.abs(X) - .115 + .10 * np.abs(Z - z1), np.abs(Z - z1) - .034, .03), smax(y1 - .010 - Y, Y - y1 - .028 + 1.2 * (X * X + (Z - z1) ** 2), .008), .008)
     sk = mesh(f, (-.14, y1 - .03, z1 - .06), (.14, y1 + .05, z1 + .06), .007)
@@ -457,10 +466,6 @@ def build_cabin(b, pieces):
     for i, nm in enumerate(sk.names):
         P.add("mirror" if nm == "mirror" else "gloss_black", sk.v, n if nm != "mirror" else np.tile([0, -1.0, 0], (len(sk.v), 1)), sk.t[sk.lab == i])
     tube(P, "in_black", [(0, y1 + .02, z1), (0, y1 + .05, z1 + .05), (0, y1 + .055, z1 + .09)], .009, 8)
-    if "fit" in o:  # furniture of its own, for vehicles that are more than a cabin
-        o["fit"](c, P, pieces)
-    pieces.append(P)
-    steering(c, pieces, gear)
 
 
 def _roof_front(b):

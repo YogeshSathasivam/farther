@@ -13,7 +13,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "tools", "art", "vehicles"))
 import body as bd  # noqa: E402
 import designs  # noqa: E402
-import designs_more  # noqa: E402,F401  (adds its vehicles to designs.ALL)
+import designs_more  # noqa: E402
+import designs_heavy  # noqa: E402,F401  (adds its vehicles to designs.ALL)
 import doors  # noqa: E402
 import interior  # noqa: E402
 import parts  # noqa: E402
