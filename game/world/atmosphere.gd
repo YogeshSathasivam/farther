@@ -47,6 +47,8 @@ var env: Environment
 var sky_material: ShaderMaterial
 var light: DirectionalLight3D
 var attributes: CameraAttributesPractical
+var _ssr_level := 2
+var _road_wet := false
 var rain_particles: GPUParticles3D
 var snow_particles: GPUParticles3D
 var player: Vehicle
@@ -211,14 +213,16 @@ func apply_quality() -> void:
 	var far := float(Settings.v("graphics/draw_distance"))
 	light.directional_shadow_max_distance = [140.0, 220.0, 320.0, 420.0, 520.0][level] * clampf(far, 0.6, 1.5)
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level == 0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 4096, 8192, 8192][level], true)
-	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH, RenderingServer.SHADOW_QUALITY_SOFT_ULTRA][level])
+	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 4096, 8192, 8192][level], true)
+	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][level])
 	env.ssao_enabled = level >= 1
 	env.ssao_radius = 1.6
 	env.ssao_intensity = 1.6
 	env.ssao_power = 1.4
 	env.ssil_enabled = level >= 3
-	env.ssr_enabled = level >= 2
+	# Reflections on the road only show when it is wet, so High saves them for rain.
+	_ssr_level = level
+	env.ssr_enabled = level >= 3 or (level == 2 and _road_wet)
 	env.ssr_max_steps = [32, 32, 48, 80, 128][level]
 	env.ssr_fade_in = 0.1
 	env.ssr_fade_out = 2.5
@@ -251,6 +255,12 @@ func apply_quality() -> void:
 		env.glow_enabled = false
 	if Args.has("no-shadow"):
 		light.shadow_enabled = false
+	if Args.has("soft"):
+		RenderingServer.directional_soft_shadow_filter_set_quality(int(Args.number("soft", 2)))
+	if Args.has("splits2"):
+		light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	if Args.has("atlas"):
+		RenderingServer.directional_shadow_atlas_set_size(int(Args.number("atlas", 4096)), true)
 	if Args.has("shadow-dist"):
 		light.directional_shadow_max_distance = Args.number("shadow-dist", 320.0)
 	if Args.has("sky-inc"):
@@ -402,7 +412,12 @@ func _update(dt: float) -> void:
 		light.light_color = Color(0.62, 0.72, 1.0)
 		light.light_energy = 0.16 * moonlight * (1.0 - smoothstep(0.4, 1.0, cover) * 0.9) * (1.0 - fog * 0.8)
 		light.look_at_from_position(Vector3.ZERO, -moon_dir, Vector3.UP if absf(moon_dir.y) < 0.99 else Vector3.RIGHT)
-	light.shadow_enabled = light.light_energy > 0.02
+	light.shadow_enabled = light.light_energy > 0.02 and not Args.has("no-shadow")
+	var wet_now: bool = float(world.wetness) > 0.08
+	if wet_now != _road_wet:
+		_road_wet = wet_now
+		if not Args.has("no-ssr"):
+			env.ssr_enabled = _ssr_level >= 3 or (_ssr_level == 2 and _road_wet)
 	light.visible = light.light_energy > 0.002
 
 	# Lightning.

@@ -33,6 +33,7 @@ func _ready() -> void:
 	Settings.changed.connect(func(key: String) -> void:
 		if key.begins_with("graphics/"):
 			apply())
+	get_viewport().size_changed.connect(apply)
 	apply()
 
 
@@ -40,8 +41,17 @@ static func level() -> int:
 	return maxi(LEVELS.find(String(Settings.v("graphics/preset"))), 0)
 
 
+## Lines of picture drawn at each quality level when sharpness is automatic; bigger screens are scaled up to.
+const AUTO_HEIGHT := [810.0, 1080.0, 1200.0, 1440.0, 100000.0]
+
+
 func base_scale() -> float:
-	return Args.number("scale3d", clampf(float(Settings.v("graphics/render_scale")), 0.5, 1.0))
+	if Args.has("scale3d"):
+		return Args.number("scale3d", 1.0)
+	if Settings.v("graphics/auto_scale"):
+		var h := float(get_viewport().get_visible_rect().size.y)
+		return clampf(snappedf(float(AUTO_HEIGHT[level()]) / maxf(h, 1.0), 0.05), 0.5, 1.0)
+	return clampf(float(Settings.v("graphics/render_scale")), 0.5, 1.0)
 
 
 ## Sets the scaling method and edge smoothing for the chosen options.
@@ -82,7 +92,7 @@ func apply() -> void:
 	var lv := level()
 	var smooth := String(Settings.v("graphics/smoothing"))
 	if smooth == "auto":
-		smooth = "fast" if lv == 0 else "best"
+		smooth = "fast" if lv <= 1 else "best"
 	if Args.has("no-aa"):
 		smooth = "off"
 	vp.use_taa = smooth == "best" and not temporal
@@ -179,11 +189,11 @@ func _choose_level(dt: float, cost: float) -> void:
 		return
 	var ms := _trial_cost / _trial_n
 	var pick := "low"
-	if ms < 7.5:
+	if ms < 8.5:
 		pick = "ultra"
-	elif ms < 13.0:
+	elif ms < 15.5:
 		pick = "high"
-	elif ms < 28.0:
+	elif ms < 30.0:
 		pick = "medium"
 	Settings.put_base("graphics/chosen", true)
 	Settings.put_base("graphics/preset", pick)

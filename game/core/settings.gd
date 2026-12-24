@@ -12,6 +12,7 @@ const DEFAULTS: Dictionary = {
 	"graphics/vsync": true,
 	"graphics/max_fps": 0,
 	"graphics/render_scale": 1.0,
+	"graphics/auto_scale": true, # choose the sharpness from the size of the screen and the quality level
 	"graphics/upscaler": "auto", # auto, off, fsr1, fsr2, metalfx, metalfx_temporal
 	"graphics/smoothing": "auto", # edges: auto, off, fast, best
 	"graphics/chosen": false, # true once the first drive has picked a quality level

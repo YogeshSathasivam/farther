@@ -56,7 +56,7 @@ func apply_quality() -> void:
 	grass_near = [0.0, 24.0, 34.0, 46.0, 60.0][level]
 	grass_spacing_near = [0.8, 0.62, 0.5, 0.42, 0.36][level]
 	grass_spacing_far = [1.2, 1.0, 0.85, 0.7, 0.6][level]
-	near_range = Args.number("near", [55.0, 80.0, 105.0, 130.0, 160.0][level])
+	near_range = Args.number("near", [55.0, 80.0, 90.0, 130.0, 160.0][level])
 	# Trees already standing change over at the new distance too.
 	for mmi: Node in get_tree().get_nodes_in_group("tree_near"):
 		(mmi as MultiMeshInstance3D).visibility_range_end = near_range
