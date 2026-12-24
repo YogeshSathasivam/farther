@@ -190,7 +190,7 @@ func _draw_record() -> void:
 			_record.draw_rect(Rect2(0, y + UiKit.px(29.0), w, 1.0), Color(1, 1, 1, 0.1))
 			y += UiKit.px(31.0)
 	if not _places.is_empty():
-		_record.draw_multiline_string(UiKit.font("body"), Vector2(0, y + 26.0), "* Not visited yet. Slides score by themselves; purple on the small map is a drift zone. A gravel road driven from end to end counts as a trail.", HORIZONTAL_ALIGNMENT_LEFT, w, UiKit.fs(13), 3, UiKit.DIM)
+		_record.draw_multiline_string(UiKit.font("body"), Vector2(0, y + 26.0), "* Not visited yet. Slides score by themselves; purple on the sat-nav is a drift zone. A gravel road driven from end to end counts as a trail.", HORIZONTAL_ALIGNMENT_LEFT, w, UiKit.fs(13), 3, UiKit.DIM)
 
 
 func _button(event: InputEvent) -> bool:

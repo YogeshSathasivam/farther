@@ -1,312 +1,901 @@
 class_name MapScreen
 extends UiScreen
-## The map: land, roads and places around the player. Point at a place to be guided there.
+## The map over the whole screen: the country as far as one cares to look, places to find in a list, and
+## the way to wherever one picks. Drag it, turn the mouse wheel over it, or move it with keys, a stick or a
+## steering wheel's buttons; what is under the cross in the middle can then be chosen.
 
-const ZOOMS := [8.0, 20.0, 50.0, 120.0] # metres per picture point
-const SIZE := 448
+const CLOSEST := 0.3 # metres in a point
+const WIDEST_VIEW := 60.0
 
 var world: World
 var nav: Navigator
 var acts: Activities
 var vehicle: Vehicle
-var centre := Vector2.ZERO # world x, z in the middle of the view
-var zoom := 1
-var _tex: ImageTexture
-var _tex_centre := Vector2.ZERO
-var _tex_mpp := 1.0
-var _task := -1
-var _bytes := PackedByteArray()
-var _asked_centre := Vector2.ZERO
-var _asked_mpp := 0.0
-var _places: Array = []
+
+var painter := MapPainter.new()
+var names := MapLabels.new()
+var panel := MapPanel.new()
+var centre := Vector2.ZERO # world x, z in the middle of the screen
+var mpp := 6.0
+var selected: Dictionary = {} # what has been picked: see _item
+var route: NavRoute
+var _pic := TextureRect.new()
+var _over := Control.new()
+var _want_mpp := 6.0
+var _about := Vector2.INF # point of the screen that stays where it is while zooming
+var _fly := Vector2.INF # where the middle is going by itself
+var _drift := Vector2.ZERO # points a second it goes on moving after being let go
 var _dragging := false
 var _moved := 0.0
-var _font: Font
-var _route_points: Dictionary = {} # road key -> PackedFloat64Array
+var _pointer := Vector2.INF # where the mouse is, or INF when it is not in use
 var _hover: Dictionary = {}
-var _sites: Array = [] # airfields, quarries and circuits
-const SITE_ICONS := {1: "airfield", 2: "quarry", 3: "track"}
-var _aiming := false # moving about with keys or a stick: the middle of the view is the pointer
+var _aiming := false
+var _task := -1
+var _made: NavRoute
+var _stale := true
+var _fit := false # show the whole way once it is known
+var _whole := false
+var _places: Array = []
+var _sites: Array = []
+var _found: Array = [] # facilities from further off
+var _found_task := -1
+var _found_out: Array = []
+var _key := false # the key to the colours is open
+var _hot: Array = [] # [Rect2, Callable]: what can be clicked on the cards
+var _steps_from := 0.0
+var _kept := [90, 70, 2]
+var _was_3d := false
+
+
+func _backdrop() -> void:
+	_slide = Vector2.ZERO
+	add_child(painter)
+	painter.setup(MapStore.of(world), Vector2i(64, 64), false)
+	_pic.texture = painter.view.get_texture()
+	_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pic.stretch_mode = TextureRect.STRETCH_SCALE
+	names.painter = painter
+	names.store = painter.store
+	names.text_size = float(Settings.v("ui/text_scale"))
+	names.visited = func(label: Dictionary) -> bool: return acts == null or acts.discovered(label.get("cell", Vector2i.ZERO))
+	for c: Control in [_pic, names, _over]:
+		add_child(UiKit.fill(c))
+	_over.draw.connect(_draw_over)
 
 
 func _build() -> void:
-	_slide = Vector2.ZERO
 	content.visible = false
-	_font = UiKit.font("strong")
-	centre = Vector2(vehicle.global_position.x + world.origin_x, vehicle.global_position.z + world.origin_z)
-	nav.places_found.connect(_on_places)
+	var store := painter.store
+	_kept = [store.most_land, store.most_pieces, store.at_once]
+	store.most_land = 420
+	store.most_pieces = 260
+	store.at_once = 6
+	# Nothing of the drive can be seen behind the map, so it need not be drawn.
+	_was_3d = get_viewport().disable_3d
+	if DisplayServer.get_name() != "headless":
+		get_viewport().disable_3d = true
+	add_child(panel)
+	move_child(hints, -1)
+	panel.picked.connect(_from_list)
+	panel.kind_changed.connect(_fill)
+	panel.typed.connect(_fill)
+	centre = _me()
+	_put(centre)
+	nav.places_found.connect(func(list: Array) -> void:
+		_places = list
+		_fill(true))
+	nav.landmarks_found.connect(func(list: Array) -> void:
+		_sites = list
+		_fill(true))
 	nav.find_places(9)
-	nav.landmarks_found.connect(_on_landmarks)
 	nav.find_landmarks(6)
-	nav.route_changed.connect(queue_redraw)
-	hints.show_items([["accept", "GO THERE"], ["arrows", "MOVE"], ["page_left page_right", "ZOOM"], ["y", "WHERE I AM"], ["x", "CLEAR ROUTE"], ["back", "DRIVE ON"]])
+	nav.route_changed.connect(func() -> void:
+		_stale = true
+		if not nav.has_route and not nav.planning:
+			route = null
+			painter.set_route(PackedFloat64Array()))
+	painter.store.cell_ready.connect(func(_c: Vector2i) -> void: _news = true)
 	focus_mode = Control.FOCUS_ALL
 	grab_focus.call_deferred()
-	if UiNav.me != null:
-		UiNav.me.device_changed.connect(queue_redraw)
-	_ask()
+	_find_facilities()
+	_fill()
+	_say_hints()
+
+
+var _news := false
 
 
 func _exit_tree() -> void:
-	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+	for t: int in [_task, _found_task]:
+		if t >= 0:
+			WorkerThreadPool.wait_for_task_completion(t)
+	var store := painter.store
+	if store != null and is_instance_valid(store):
+		store.most_land = _kept[0]
+		store.most_pieces = _kept[1]
+		store.at_once = _kept[2]
 
 
-func _on_landmarks(list: Array) -> void:
-	_sites = list
-	queue_redraw()
+func vanish() -> void:
+	get_viewport().disable_3d = _was_3d
+	super.vanish()
 
 
-## The place, junction or landmark nearest a point of the screen, if any is close enough to mean.
-func _under(at: Vector2, reach: float) -> Dictionary:
-	var best := {}
-	var best_d := reach
-	for s: Dictionary in _sites:
-		var d := _to_screen(s["x"], s["z"]).distance_to(at)
-		if d < best_d:
-			best_d = d
-			best = s
-	var w := _to_world(at)
-	var node := nav.nearest_node(w.x, w.y)
-	if not node.is_empty() and _to_screen(node["x"], node["z"]).distance_to(at) < best_d:
-		best = node
-	return best
-
-
-func _on_places(list: Array) -> void:
-	_places = list
-	queue_redraw()
-
-
-## Metres per screen point at the present zoom.
-func _mpp() -> float:
-	return ZOOMS[zoom] * SIZE / minf(size.x, size.y)
-
-
-func _ask() -> void:
-	if _task >= 0:
+func _place() -> void:
+	if painter.store == null or size.x < 8.0:
 		return
-	_asked_centre = centre
-	_asked_mpp = ZOOMS[zoom]
-	var gen := world.gen
-	var c := centre
-	var mpp := _asked_mpp
-	# Wider than tall screens need more than a square, so draw a square that covers the width.
-	var span := maxf(size.x, size.y) / maxf(minf(size.x, size.y), 1.0)
-	var mpp_wide := mpp * span
-	_task = WorkerThreadPool.add_task(func() -> void: _bytes = PackedByteArray())
-	_asked_mpp = mpp_wide
+	var sharp := get_viewport().get_final_transform().get_scale().x if is_inside_tree() else 1.0
+	painter.resize(Vector2i((size * sharp).max(Vector2(16, 16)).min(Vector2(3840, 2400))), minf(sharp, minf(3840.0 / size.x, 2400.0 / size.y)))
+	var side := maxf(24.0, (size.x - 2300.0) * 0.5)
+	panel.position = Vector2(side, 24.0)
+	panel.size = Vector2(minf(UiKit.px(380.0), size.x * 0.34), size.y - 24.0 - 74.0)
+	names.bounds = Rect2(Vector2.ZERO, size)
+	names.again()
+	_over.queue_redraw()
+
+
+func _say_hints() -> void:
+	if panel.active:
+		hints.show_items([["accept", "SHOW"], ["arrows", "CHOOSE"], ["x", "BACK TO THE MAP"], ["back", "BACK TO THE MAP"]])
+	else:
+		var what := "PICK"
+		if not selected.is_empty():
+			what = "CLEAR ROUTE" if _is_goal(selected) else "SET ROUTE"
+		hints.show_items([["accept", what], ["arrows", "MOVE"], ["page_left page_right", "ZOOM"], ["x", "LIST"], ["y", "WHERE I AM" if not nav.has_route or _whole else "WHOLE ROUTE"], ["back", "CLEAR" if not selected.is_empty() else "DRIVE ON"]])
+
+
+# --- Looking about ---
+
+func _me() -> Vector2:
+	return Vector2(vehicle.global_position.x + world.origin_x, vehicle.global_position.z + world.origin_z)
+
+
+## The part of the screen with nothing over it, and the cross in the middle of it.
+func _open() -> Rect2:
+	var left := panel.position.x + panel.size.x
+	return Rect2(left, 0.0, size.x - left, size.y - 62.0)
+
+
+func _cross() -> Vector2:
+	return _open().get_center()
+
+
+## The middle of the screen when a place stands under the cross.
+func _middle_for(place: Vector2, at_mpp: float) -> Vector2:
+	return place - (_cross() - size * 0.5) * at_mpp
+
+
+func _put(place: Vector2) -> void:
+	centre = _middle_for(place, mpp)
+	_fly = Vector2.INF
+
+
+func _go(place: Vector2, at_mpp: float) -> void:
+	_want_mpp = clampf(at_mpp, CLOSEST, WIDEST_VIEW)
+	_about = Vector2.INF
+	_drift = Vector2.ZERO
+	_fly = place
+
+
+func to_screen(place: Vector2) -> Vector2:
+	return size * 0.5 + (place - centre) / mpp
+
+
+func to_world(at: Vector2) -> Vector2:
+	return centre + (at - size * 0.5) * mpp
+
+
+func zoom_by(factor: float, about: Vector2) -> void:
+	_want_mpp = clampf(_want_mpp * factor, CLOSEST, WIDEST_VIEW)
+	_about = about
+	_fly = Vector2.INF
 
 
 func _process(dt: float) -> void:
-	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
-		WorkerThreadPool.wait_for_task_completion(_task)
-		_task = -1
-		if _bytes.size() == SIZE * SIZE * 3:
-			var img := Image.create_from_data(SIZE, SIZE, false, Image.FORMAT_RGB8, _bytes)
-			_tex = ImageTexture.create_from_image(img)
-			_tex_centre = _asked_centre
-			_tex_mpp = _asked_mpp
-		queue_redraw()
-	var span := maxf(size.x, size.y) / maxf(minf(size.x, size.y), 1.0)
-	if _task < 0 and (_tex == null or _tex_centre.distance_to(centre) > _mpp() * 12.0 or absf(_tex_mpp - ZOOMS[zoom] * span) > 0.01):
-		_ask()
-	var pan := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
-	if pan.length() > 0.1 and not leaving:
-		centre += pan * _mpp() * 840.0 * minf(dt, 0.05)
-		_aiming = true
-		queue_redraw()
-
-
-func _to_screen(wx: float, wz: float) -> Vector2:
-	return size * 0.5 + (Vector2(wx, wz) - centre) / _mpp()
-
-
-func _to_world(p: Vector2) -> Vector2:
-	return centre + (p - size * 0.5) * _mpp()
-
-
-func _set_zoom(z: int, about: Vector2) -> void:
-	z = clampi(z, 0, ZOOMS.size() - 1)
-	if z == zoom:
+	if painter.store == null:
 		return
-	var keep := _to_world(about)
-	zoom = z
-	centre = keep - (about - size * 0.5) * _mpp()
-	queue_redraw()
+	dt = minf(dt, 0.05)
+	_poll()
+	if not leaving:
+		_steer(dt)
+	var before := mpp
+	mpp = _want_mpp if absf(log(_want_mpp / mpp)) < 0.002 else mpp * pow(_want_mpp / mpp, 1.0 - exp(-dt * 11.0))
+	if _fly != Vector2.INF:
+		var now := centre + (_cross() - size * 0.5) * before
+		now = now.lerp(_fly, 1.0 - exp(-dt * 9.0))
+		centre = _middle_for(now, mpp)
+		if now.distance_to(_fly) < mpp * 0.4 and mpp == _want_mpp:
+			_put(_fly)
+	elif mpp != before:
+		var about := _about if _about != Vector2.INF else _cross()
+		centre += (about - size * 0.5) * (before - mpp)
+	if not _dragging and _drift.length() > 4.0:
+		centre -= _drift * dt * mpp
+		_drift *= exp(-dt * 4.2)
+	painter.look(centre.x, centre.y, mpp)
+	painter.set_night(NavFace.night_of(world))
+	painter.step(dt)
+	# Nothing is written under the list, the cards or the player.
+	var at := to_screen(_me())
+	names.kept_clear = [Rect2(panel.position, panel.size).grow(4.0), Rect2(0, size.y - 62.0, size.x, 62.0), Rect2(at - Vector2(19, 19), Vector2(38, 38)), _corner_box]
+	if _card_box.size.x > 0.0:
+		names.kept_clear.append(_card_box.grow(4.0))
+	names.step(dt)
+	if _news and Engine.get_process_frames() % 20 == 0:
+		_news = false
+		_fill(true)
+	_over.queue_redraw()
+
+
+## Held keys, a stick, and the triggers.
+func _steer(dt: float) -> void:
+	if panel.active or panel.typing():
+		return
+	var pan := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
+	var pad := Controls.gamepad
+	var close := Input.get_axis("menu_page_left", "menu_page_right")
+	if pad >= 0:
+		var look := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
+		if absf(look.y) > 0.2:
+			close -= look.y
+		close += Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT)
+	if pan.length() > 0.12:
+		centre += pan.limit_length(1.0) * mpp * 780.0 * dt
+		_drift = Vector2.ZERO
+		_fly = Vector2.INF
+		_take_aim()
+	if absf(close) > 0.12:
+		zoom_by(pow(5.0, -clampf(close, -1.0, 1.0) * dt), _cross())
+		_take_aim()
+	if _aiming:
+		_hover = _under(_cross(), 34.0)
+
+
+func _take_aim() -> void:
+	_aiming = true
+	_pointer = Vector2.INF
 
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
+		var at: Vector2 = event.position
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			_set_zoom(zoom - 1, event.position)
+			if not _scroll_steps(at, -1.0):
+				zoom_by(pow(1.22, -maxf(event.factor, 0.25)), at)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			_set_zoom(zoom + 1, event.position)
+			if not _scroll_steps(at, 1.0):
+				zoom_by(pow(1.22, maxf(event.factor, 0.25)), at)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
+			panel.field.release_focus()
+			_leave_list()
 			if event.pressed:
-				_dragging = true
+				if event.double_click and not selected.is_empty():
+					_accept()
+					return
+				_dragging = not _on_card(at)
 				_moved = 0.0
+				_drift = Vector2.ZERO
+				_fly = Vector2.INF
 			else:
+				var clicked := _moved < 6.0
 				_dragging = false
-				if _moved < 6.0:
-					_pick(event.position)
+				if clicked and not _click(at):
+					_select(_at_pointer(at))
 	elif event is InputEventMouseMotion:
 		_aiming = false
+		_pointer = event.position
 		if _dragging:
 			_moved += event.relative.length()
-			centre -= event.relative * _mpp()
-		_hover = _under(event.position, 40.0)
-		queue_redraw()
-
-
-func _pick(at: Vector2) -> void:
-	var node := _under(at, 60.0)
-	if node.is_empty():
-		return
-	_route_points.clear()
-	if node.has("key"):
-		nav.go_to_landmark(node)
-		queue_redraw()
-		return
-	nav.go_to(node["cell"], node["name"] if Navigator.is_place(int(node["type"])) else "the junction", int(node["type"]))
-	queue_redraw()
+			centre -= event.relative * mpp
+			_drift = _drift.lerp(event.velocity / maxf(get_viewport().get_final_transform().get_scale().x, 0.1), 0.5) if _moved > 6.0 else Vector2.ZERO
+		_hover = _under(event.position, 22.0)
+	elif event is InputEventMagnifyGesture:
+		zoom_by(1.0 / maxf(event.factor, 0.1), event.position)
+	elif event is InputEventPanGesture:
+		centre += event.delta * mpp * 16.0
 
 
 func _button(event: InputEvent) -> bool:
-	if event.is_action_pressed("menu_page_left") or (event is InputEventKey and event.pressed and event.physical_keycode in [KEY_MINUS, KEY_KP_SUBTRACT]):
-		_set_zoom(zoom + 1, size * 0.5)
-	elif event.is_action_pressed("menu_page_right") or (event is InputEventKey and event.pressed and event.physical_keycode in [KEY_EQUAL, KEY_KP_ADD]):
-		_set_zoom(zoom - 1, size * 0.5)
-	elif event.is_action_pressed("menu_x") or (event is InputEventKey and event.pressed and event.physical_keycode == KEY_BACKSPACE):
-		nav.clear_route()
-		if acts != null and acts.current == "delivery":
-			acts.cancel()
-	elif event.is_action_pressed("menu_y") or (event is InputEventKey and event.pressed and event.physical_keycode == KEY_HOME):
-		centre = Vector2(vehicle.global_position.x + world.origin_x, vehicle.global_position.z + world.origin_z)
-	elif event.is_action_pressed("ui_accept"):
-		UiKit.sound("select")
-		_pick(size * 0.5)
-	elif event is InputEventKey and event.pressed and not event.echo and event.is_action("map"):
-		back()
-	elif event.is_action("ui_left") or event.is_action("ui_right") or event.is_action("ui_up") or event.is_action("ui_down"):
-		pass # read every frame in _process
-	else:
+	if panel.typing():
+		if event is InputEventKey and event.pressed:
+			if event.keycode == KEY_ESCAPE:
+				panel.field.release_focus()
+				_leave_list()
+				return true
+			if event.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_DOWN]:
+				panel.field.release_focus()
+				_enter_list()
+				return true
 		return false
-	queue_redraw()
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.is_action("map"):
+			back()
+			return true
+		if event.keycode == KEY_DELETE:
+			nav.clear_route()
+			return true
+		if event.keycode == KEY_SLASH:
+			panel.field.grab_focus.call_deferred()
+			return true
+		if event.keycode == KEY_K:
+			_key = not _key
+			return true
+	if event is InputEventJoypadButton and event.pressed and event.button_index == JOY_BUTTON_RIGHT_STICK:
+		_key = not _key
+		return true
+	if UiNav.hit(event, "menu_x"):
+		if panel.active:
+			_leave_list()
+		else:
+			_enter_list()
+		return true
+	if panel.active:
+		return _list_button(event)
+	if event.is_action_pressed("ui_accept"):
+		if selected.is_empty():
+			_select(_at_pointer(_cross() if _pointer == Vector2.INF else _pointer))
+		else:
+			_accept()
+		return true
+	if event.is_action_pressed("ui_cancel") and not selected.is_empty():
+		_select({})
+		UiKit.sound("back")
+		return true
+	if UiNav.hit(event, "menu_y"):
+		_whole = nav.has_route and not _whole
+		if _whole:
+			_show_route()
+		else:
+			_go(_me(), minf(mpp, 3.0))
+		_say_hints()
+		return true
+	# A wheel's direction pad sends single presses, so each moves the map a step.
+	if event is InputEventAction and event.is_pressed():
+		for pair: Array in [["ui_left", Vector2.LEFT], ["ui_right", Vector2.RIGHT], ["ui_up", Vector2.UP], ["ui_down", Vector2.DOWN]]:
+			if event.is_action(pair[0]):
+				if UiNav.device != "pad":
+					var from: Vector2 = _fly if _fly != Vector2.INF else to_world(_cross())
+					_fly = from + (pair[1] as Vector2) * 110.0 * mpp
+					_take_aim()
+				return true
+		for pair: Array in [["menu_page_left", 1.45], ["menu_page_right", 1.0 / 1.45]]:
+			if event.is_action(pair[0]):
+				zoom_by(float(pair[1]), _cross())
+				return true
+	for way: String in ["ui_left", "ui_right", "ui_up", "ui_down", "ui_focus_next", "ui_focus_prev"]:
+		if event.is_action(way):
+			return true # the map moves by itself while these are held
+	return false
+
+
+func _list_button(event: InputEvent) -> bool:
+	if UiNav.hit(event, "ui_up"):
+		panel.move(-1)
+	elif UiNav.hit(event, "ui_down"):
+		panel.move(1)
+	elif UiNav.hit(event, "ui_left") or UiNav.hit(event, "menu_page_left"):
+		panel.choose_kind(panel.kind - 1)
+	elif UiNav.hit(event, "ui_right") or UiNav.hit(event, "menu_page_right"):
+		panel.choose_kind(panel.kind + 1)
+	elif event.is_action_pressed("ui_accept"):
+		panel.pick()
+	elif event.is_action_pressed("ui_cancel"):
+		UiKit.sound("back")
+		_leave_list()
+	else:
+		return event is InputEventAction
 	return true
 
 
-func _points_of(key: Vector3i) -> PackedFloat64Array:
-	if world.roads.roads.has(key):
-		return world.roads.roads[key]["data"]["points"]
-	if not _route_points.has(key):
-		var r := world.gen.get_road(key.x, key.y, key.z)
-		_route_points[key] = r["points"] if r.get("exists", false) else PackedFloat64Array()
-	return _route_points[key]
+func _enter_list() -> void:
+	panel.active = true
+	_say_hints()
 
 
-func _label(pos: Vector2, text: String, text_size: int, colour: Color) -> void:
-	draw_string_outline(_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, 4, Color(0, 0, 0, 0.7))
-	draw_string(_font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, text_size, colour)
+func _leave_list() -> void:
+	if panel.active:
+		panel.active = false
+		_say_hints()
+	grab_focus()
 
 
-func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.07, 0.09, 0.1))
-	if _tex != null:
-		var side := SIZE * _tex_mpp / _mpp()
-		var top_left := _to_screen(_tex_centre.x, _tex_centre.y) - Vector2(side, side) * 0.5
-		draw_texture_rect(_tex, Rect2(top_left, Vector2(side, side)), false, Color(0.62, 0.66, 0.7))
-	var ts := UiKit.fs(15)
-	# The route.
-	if nav.has_route:
-		for l: Dictionary in nav.route:
-			var pts := _points_of(l["key"])
-			var line := PackedVector2Array()
-			var stride := maxi(1, int(_mpp() / 6.0))
-			for i in range(0, pts.size() / 2, stride):
-				line.append(_to_screen(pts[i * 2], pts[i * 2 + 1]))
-			if pts.size() >= 2:
-				line.append(_to_screen(pts[pts.size() - 2], pts[pts.size() - 1]))
-			if line.size() >= 2:
-				draw_polyline(line, Color(UiKit.INK, 0.8), 9.0, true)
-				draw_polyline(line, UiKit.ACCENT, 5.0, true)
-		var d := _to_screen(nav.dest_x, nav.dest_z)
-		UiIcons.draw(self, "pin", d + Vector2(0, -19), 44.0, UiKit.INK)
-		UiIcons.draw(self, "pin", d + Vector2(0, -18), 40.0, UiKit.ACCENT_HI)
-	# Places.
+# --- What there is to pick ---
+
+## One thing that can be picked: {what, name, line, icon, colour, x, z, dist, data}.
+func _item(what: String, title: String, line: String, icon: String, colour: Color, x: float, z: float, data: Dictionary) -> Dictionary:
+	return {"what": what, "name": title, "line": line, "icon": icon, "colour": colour, "x": x, "z": z, "dist": _me().distance_to(Vector2(x, z)), "data": data}
+
+
+func _place_item(type: int, title: String, x: float, z: float, data: Dictionary) -> Dictionary:
+	var line := String(PlaceNames.KINDS[clampi(type, 0, 4)]).capitalize()
+	if acts != null and Navigator.is_place(type) and not acts.discovered(data["cell"]):
+		line += ", not visited yet"
+	return _item("place", title, line, "pin", Color("c8641c"), x, z, data)
+
+
+func _sign_item(what: String, kind: String, title: String, x: float, z: float, data: Dictionary) -> Dictionary:
+	var sign: Array = MapLabels.SIGNS.get(kind, MapLabels.SIGNS["landmark"])
+	var line: String = {"fuel": "Fuel and charging", "services": "Services", "station": "Station", "hospital": "Hospital", "depot": "Depot", "parking": "Parking", "bus_depot": "Bus depot", "cafe": "Cafe", "taxi_rank": "Taxi rank", "bus_stop": "Bus stop", "airfield": "Airfield", "quarry": "Quarry", "circuit": "Race circuit"}.get(kind, "Landmark")
+	if what == "site" and acts != null and data.has("key") and not acts.discovered_site(data["key"]):
+		line += ", not visited yet"
+	return _item(what, title if title != "" else line, line, sign[0], Color(String(sign[1])), x, z, data)
+
+
+func _from_label(l: Dictionary) -> Dictionary:
+	match String(l.get("what", "")):
+		"place":
+			return _place_item(int(l["type"]), l["text"], float(l["x"]), float(l["z"]), {"cell": l["cell"], "type": l["type"], "name": l["text"]})
+		"facility":
+			return _sign_item("facility", l["kind"], l["text"], float(l["x"]), float(l["z"]), l["data"])
+		"site":
+			return _sign_item("site", MapLabels.SITE_KINDS.get(int(l["kind"]), "landmark"), l["text"], float(l["x"]), float(l["z"]), l["data"])
+		"landmark":
+			return _sign_item("landmark", "landmark", l["text"], float(l["x"]), float(l["z"]), l.get("data", {}))
+	return {}
+
+
+func _under(at: Vector2, reach: float) -> Dictionary:
+	if panel.get_rect().has_point(at) or _on_card(at):
+		return {}
+	return names.under(at, reach)
+
+
+## What a click there means: the sign or place there, or else simply that spot.
+func _at_pointer(at: Vector2) -> Dictionary:
+	var l := _under(at, 30.0)
+	if not l.is_empty() and l.get("what", "") != "peak":
+		return _from_label(l)
+	var w := to_world(at)
+	var title := "This spot"
+	var place := nav.nearest_node(w.x, w.y)
+	if not nav.has_method("go_to_point"):
+		if place.is_empty():
+			return {}
+		return _place_item(int(place["type"]), place["name"] if Navigator.is_place(int(place["type"])) else "Junction", float(place["x"]), float(place["z"]), place)
+	var near := world.gen.nearest_road(w.x, w.y, maxf(40.0, 30.0 * mpp))
+	if near.get("found", false):
+		var key: Vector3i = near["key"]
+		var road := String(world.gen.get_road(key.x, key.y, key.z).get("name", ""))
+		if road != "":
+			title = road
+	var line := "Near %s" % place["name"] if not place.is_empty() and Navigator.is_place(int(place["type"])) else "On the map"
+	return _item("spot", title, line, "target", Color("4a5460"), w.x, w.y, {})
+
+
+func _select(item: Dictionary) -> void:
+	selected = item
+	if not item.is_empty():
+		UiKit.sound("move")
+	_say_hints()
+
+
+func _from_list(item: Dictionary) -> void:
+	_select(item)
+	_leave_list()
+	if item.get("kind_of", "") == "street":
+		_go(Vector2(item["x"], item["z"]), 0.8)
+	else:
+		_go(Vector2(item["x"], item["z"]), clampf(mpp, 1.6, 5.0))
+
+
+func _is_goal(item: Dictionary) -> bool:
+	return nav.has_route and Vector2(nav.dest_x - float(item["x"]), nav.dest_z - float(item["z"])).length() < 60.0
+
+
+## Starts guiding to what is picked, or stops when that is where it is guiding to.
+func _accept() -> void:
+	var it := selected
+	if it.is_empty():
+		return
+	UiKit.sound("select")
+	_select({})
+	if _is_goal(it):
+		nav.clear_route()
+		return
+	_fit = true
+	var data: Dictionary = it["data"]
+	match String(it["what"]):
+		"place":
+			nav.go_to(data["cell"], it["name"], int(data.get("type", 0)))
+		"site":
+			var gate := data
+			if not data.has("along"):
+				gate = Navigator._gate(world.gen, data["key"], data)
+			gate["name"] = it["name"]
+			nav.go_to_landmark(gate)
+		_:
+			var to := {"x": it["x"], "z": it["z"], "name": it["name"], "kind": data.get("kind", it["what"])}
+			for part: String in ["road", "along", "side"]:
+				if data.has(part):
+					to[part] = data[part]
+			if nav.has_method("go_to_point"):
+				nav.call("go_to_point", to)
+			else:
+				var n := nav.nearest_node(float(it["x"]), float(it["z"]))
+				if not n.is_empty():
+					nav.go_to(n["cell"], it["name"], int(n["type"]))
+
+
+# --- The list ---
+
+func _find_facilities() -> void:
+	var places: Object = world.get("places")
+	if places == null or not places.has_method("facilities_near") or _found_task >= 0:
+		return
+	var me := _me()
+	_found_task = WorkerThreadPool.add_task(func() -> void: _found_out = places.call("facilities_near", me.x, me.y, 9000.0, []))
+
+
+## Fills the list again. With keep, the choice in it stays where it was.
+func _fill(keep: bool = false) -> void:
+	var kind := String(MapPanel.KINDS[panel.kind][0])
+	var words := panel.field.text.strip_edges().to_lower()
+	var out: Array[Dictionary] = []
+	names.only = {"depot": "depot", "fuel": "fuel", "parking": "parking", "station": "station", "landmark": "landmark"}.get(kind, "") if words == "" else ""
+	names.again()
+	if words != "":
+		out = _search(words)
+		panel.note = "Nothing of that name is near here."
+	elif kind == "places" or kind == "find":
+		for p: Dictionary in _places:
+			if kind == "places" or not acts.discovered(p["cell"]):
+				out.append(_place_item(int(p["type"]), p["name"], float(p["x"]), float(p["z"]), p))
+		if kind == "find":
+			for s: Dictionary in _sites:
+				if not acts.discovered_site(s["key"]):
+					out.append(_sign_item("site", MapLabels.SITE_KINDS.get(int(s["kind"]), "landmark"), s["name"], float(s["x"]), float(s["z"]), s))
+		panel.note = "Looking for places." if _places.is_empty() else "You have been everywhere near here."
+	elif kind == "jobs":
+		if acts != null and acts.has_method("job_offers"):
+			for j: Dictionary in acts.call("job_offers"):
+				out.append(_item("job", String(j.get("title", "Work")), String(j.get("line", "")), String(j.get("icon", "box")), Color("c8641c"), float(j["x"]), float(j["z"]), j))
+		panel.note = "There is no work waiting near here."
+	elif kind == "landmark":
+		for s: Dictionary in _sites:
+			out.append(_sign_item("site", MapLabels.SITE_KINDS.get(int(s["kind"]), "landmark"), s["name"], float(s["x"]), float(s["z"]), s))
+		out.append_array(_labelled(["landmark"]))
+		panel.note = "None near here. Look further off on the map."
+	else:
+		var want: Array = {"fuel": ["fuel", "services"], "parking": ["parking", "services"], "depot": ["depot"], "station": ["station", "bus_depot", "bus_stop", "taxi_rank"]}[kind]
+		out = _facilities(want)
+		panel.note = "None near here. Look further off on the map."
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["dist"] < b["dist"])
+	panel.show_items(out.slice(0, 60), keep)
+
+
+func _facilities(kinds: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var seen := {}
+	for f: Dictionary in _found:
+		if String(f.get("kind", "")) in kinds:
+			seen["%.0f:%.0f" % [f["x"], f["z"]]] = true
+			out.append(_sign_item("facility", f["kind"], String(f.get("name", "")), float(f["x"]), float(f["z"]), f))
+	for cell: Vector2i in painter.store.labels:
+		for l: Dictionary in painter.store.labels[cell]:
+			if l["what"] == "facility" and String(l["kind"]) in kinds and not seen.has("%.0f:%.0f" % [l["x"], l["z"]]):
+				out.append(_from_label(l))
+	return out
+
+
+func _labelled(whats: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for cell: Vector2i in painter.store.labels:
+		for l: Dictionary in painter.store.labels[cell]:
+			if String(l["what"]) in whats:
+				out.append(_from_label(l))
+	return out
+
+
+## Places, signs and streets whose name has the words in it; those that start with them come first.
+func _search(words: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var streets := {}
 	for p: Dictionary in _places:
-		var at := _to_screen(p["x"], p["z"])
-		if at.x < -50 or at.y < -20 or at.x > size.x + 50 or at.y > size.y + 20:
-			continue
-		var known: bool = acts != null and acts.discovered(p["cell"])
-		var rad := 4.0 + 2.0 * int(p["type"])
-		draw_circle(at, rad + 2.0, Color(0, 0, 0, 0.7))
-		draw_circle(at, rad, Color.WHITE if known else Color(0.75, 0.75, 0.75))
-		if zoom <= 2 or int(p["type"]) >= 2:
-			_label(at + Vector2(rad + 6.0, 5.0), String(p["name"]) + ("" if known else "  (not yet visited)"), ts + int(p["type"]), Color.WHITE if known else Color(0.85, 0.85, 0.85))
-	# Airfields, quarries and circuits, each with its sign.
+		if String(p["name"]).to_lower().contains(words):
+			out.append(_place_item(int(p["type"]), p["name"], float(p["x"]), float(p["z"]), p))
 	for s: Dictionary in _sites:
-		var at := _to_screen(s["x"], s["z"])
-		if at.x < -50 or at.y < -20 or at.x > size.x + 50 or at.y > size.y + 20:
-			continue
-		var known: bool = acts != null and acts.discovered_site(s["key"])
-		draw_circle(at, 15.0, Color(UiKit.INK, 0.9))
-		draw_arc(at, 15.0, 0.0, TAU, 32, UiKit.ACCENT_HI if known else Color(0.75, 0.75, 0.75), 2.0, true)
-		UiIcons.draw(self, SITE_ICONS[int(s["kind"])], at, 19.0, UiKit.ACCENT_HI if known else Color(0.85, 0.85, 0.85))
-		if zoom <= 2:
-			_label(at + Vector2(22.0, 5.0), String(s["name"]) + ("" if known else "  (not yet visited)"), ts, Color.WHITE if known else Color(0.85, 0.85, 0.85))
-	if _aiming:
-		_hover = _under(size * 0.5, 60.0)
-		for a: float in [0.0, PI * 0.5, PI, PI * 1.5]:
-			var v := Vector2(cos(a), sin(a))
-			draw_line(size * 0.5 + v * 8.0, size * 0.5 + v * 22.0, UiKit.PLATE, 2.5)
-	if not _hover.is_empty():
-		var at := _to_screen(_hover["x"], _hover["z"])
-		draw_arc(at, 16.0, 0.0, TAU, 32, UiKit.ACCENT, 3.0, true)
-		_label(at + Vector2(22, -14), "Go to %s" % (_hover["name"] if _hover.has("key") or Navigator.is_place(int(_hover["type"])) else "this junction"), ts, UiKit.ACCENT)
-	# The player.
-	var me := _to_screen(vehicle.global_position.x + world.origin_x, vehicle.global_position.z + world.origin_z)
-	var f := -vehicle.global_transform.basis.z
-	var dir := Vector2(f.x, f.z).normalized() if Vector2(f.x, f.z).length() > 0.01 else Vector2(0, -1)
-	var side_v := Vector2(-dir.y, dir.x)
-	draw_colored_polygon(PackedVector2Array([me + dir * 15.0, me - dir * 9.0 + side_v * 9.0, me - dir * 4.0, me - dir * 9.0 - side_v * 9.0]), UiKit.ACCENT)
-	draw_polyline(PackedVector2Array([me + dir * 15.0, me - dir * 9.0 + side_v * 9.0, me - dir * 4.0, me - dir * 9.0 - side_v * 9.0, me + dir * 15.0]), Color.WHITE, 2.0, true)
-	_draw_frame()
+		if String(s["name"]).to_lower().contains(words):
+			out.append(_sign_item("site", MapLabels.SITE_KINDS.get(int(s["kind"]), "landmark"), s["name"], float(s["x"]), float(s["z"]), s))
+	for f in _facilities(MapLabels.FACILITIES.keys()):
+		if String(f["name"]).to_lower().contains(words) or String(f["line"]).to_lower().contains(words):
+			out.append(f)
+	for cell: Vector2i in painter.store.labels:
+		for l: Dictionary in painter.store.labels[cell]:
+			if l["what"] == "road" and String(l["text"]).to_lower().contains(words):
+				var at := MapLabels._point(l, float(l["length"]) * 0.5)
+				var town := String(nav.nearest_node(at.x, at.y).get("name", ""))
+				var it := _item("spot", l["text"], "Street in %s" % town if town != "" else "Road", "route", Color("5b6673"), at.x, at.y, {})
+				it["kind_of"] = "street"
+				var id := "%s:%s" % [l["text"], town]
+				if not streets.has(id) or float(it["dist"]) < float((streets[id] as Dictionary)["dist"]):
+					streets[id] = it
+	out.append_array(streets.values())
+	for it in out:
+		if not String(it["name"]).to_lower().begins_with(words):
+			it["dist"] = float(it["dist"]) + 0.001
+	return out
 
 
-## The title, the scale and north, over dark edges so they can be read on any land.
-func _draw_frame() -> void:
-	var clear := Color(UiKit.INK, 0.0)
-	var dark := Color(UiKit.INK, 0.92)
-	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x, 190), Vector2(0, 190)]), PackedColorArray([dark, dark, clear, clear]))
-	draw_polygon(PackedVector2Array([Vector2(0, size.y - 150), Vector2(size.x, size.y - 150), size, Vector2(0, size.y)]), PackedColorArray([clear, clear, dark, dark]))
-	var x := edge()
-	var top := "MAP"
-	var line := "Pick a place, a landmark or a junction to be guided there."
-	if nav.planning:
-		line = "Working out the way"
-	elif nav.has_route:
-		top = String(nav.dest_name).to_upper()
-		line = "%s to go. The route is marked." % Activities.distance_text(nav.remaining)
-	elif nav.failed != "":
-		line = nav.failed
-	UiKit.write(self, "wide", Vector2(x - 2.0, 36.0), top, UiKit.fs(40), UiKit.TEXT)
-	UiKit.write(self, "body", Vector2(x, 40.0 + UiKit.px(50.0)), line, UiKit.fs(16), Color(UiKit.TEXT, 0.85))
-	var metres := 100.0
-	for step: float in [100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0, 25000.0]:
-		metres = step
-		if step / _mpp() > 90.0:
-			break
+# --- The way ---
+
+func _poll() -> void:
+	if _found_task >= 0 and WorkerThreadPool.is_task_completed(_found_task):
+		WorkerThreadPool.wait_for_task_completion(_found_task)
+		_found_task = -1
+		_found = _found_out
+		_fill(true)
+	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		route = _made if nav.has_route and _made != null and _made.line.size() >= 4 else null
+		painter.set_route(route.line if route != null else PackedFloat64Array())
+		_steps_from = 0.0
+		if _fit and route != null:
+			_fit = false
+			_whole = true
+			_show_route()
+		_say_hints()
+	if _stale and _task < 0:
+		_stale = false
+		if nav.has_route and not nav.route.is_empty():
+			_task = WorkerThreadPool.add_task(NavFace.build_route(nav, func(r: NavRoute) -> void: _made = r))
+		_say_hints()
+
+
+## Moves and zooms so that the whole way can be seen.
+func _show_route() -> void:
+	if route == null:
+		return
+	var open := _open()
+	var box := route.box
+	_go(box.get_center(), maxf(maxf(box.size.x / (open.size.x - 380.0), box.size.y / (open.size.y - 160.0)), 1.0))
+
+
+# --- Cards and marks over the map ---
+
+func _card_rect() -> Rect2:
+	var w := minf(UiKit.px(350.0), size.x * 0.3)
+	return Rect2(size.x - maxf(24.0, (size.x - 2300.0) * 0.5) - w, 24.0, w, 0.0)
+
+
+func _on_card(at: Vector2) -> bool:
+	return _card_box.has_point(at)
+
+
+var _card_box := Rect2()
+var _corner_box := Rect2()
+
+
+func _click(at: Vector2) -> bool:
+	for h: Array in _hot:
+		if (h[0] as Rect2).has_point(at):
+			(h[1] as Callable).call()
+			return true
+	return _on_card(at) or panel.get_rect().has_point(at)
+
+
+func _scroll_steps(at: Vector2, way: float) -> bool:
+	if not _on_card(at):
+		return false
+	_steps_from = maxf(_steps_from + way * 2.0, 0.0)
+	return true
+
+
+func _draw_over() -> void:
+	_hot.clear()
+	_card_box = Rect2()
+	if nav.has_route:
+		_pin(to_screen(Vector2(nav.dest_x, nav.dest_z)), UiKit.ACCENT)
+	if not selected.is_empty() and not _is_goal(selected):
+		_pin(to_screen(Vector2(selected["x"], selected["z"])), Color("2b333c") if painter.night < 0.5 else UiKit.PLATE)
+	var card := NavFace.job_card(acts)
+	var target: Variant = card.get("target")
+	if target is Dictionary and (target as Dictionary).has("x"):
+		_pin(to_screen(Vector2(target["x"], target["z"])), Color("8a4fb0"))
+	if not _hover.is_empty() and _hover.has("x"):
+		_over.draw_arc(to_screen(Vector2(_hover["x"], _hover["z"])), 17.0, 0.0, TAU, 40, UiKit.ACCENT, 2.5, true)
+	_draw_me()
+	if _aiming and not panel.active:
+		_draw_cross(_cross())
+	# A dark foot for the hints and the scale to stand on.
+	_over.draw_rect(Rect2(0, size.y - 62.0, size.x, 62.0), Color(UiKit.INK, 0.9))
+	_draw_scale(Vector2(panel.position.x, size.y - 30.0))
+	if not selected.is_empty():
+		_draw_card()
+	elif nav.has_route or nav.planning or nav.failed != "":
+		_draw_route_card()
+	_draw_corner()
+	if painter.store.pieces.is_empty():
+		UiKit.write_mid(_over, "bold", _open().position.x, size.y * 0.5, "DRAWING THE MAP", UiKit.fs(16), Color("55606c"), HORIZONTAL_ALIGNMENT_CENTER, _open().size.x)
+
+
+func _pin(at: Vector2, colour: Color) -> void:
+	var r := 13.0
+	var c := at + Vector2(0, -r * 1.9)
+	_over.draw_circle(at, 4.0, Color(0, 0, 0, 0.3), true, -1.0, true)
+	for pass_ in 2:
+		var g := r + (2.5 if pass_ == 0 else 0.0)
+		var col := Color.WHITE if pass_ == 0 else colour
+		_over.draw_circle(c, g, col, true, -1.0, true)
+		_over.draw_colored_polygon(PackedVector2Array([c + Vector2(-g * 0.86, g * 0.52), c + Vector2(g * 0.86, g * 0.52), at + Vector2(0, 2.0 if pass_ == 0 else -1.0)]), col)
+	_over.draw_circle(c, r * 0.4, Color.WHITE, true, -1.0, true)
+
+
+## The player's arrow, or at the edge of the map a small one pointing to where the player is.
+func _draw_me() -> void:
+	var at := to_screen(_me())
+	var open := _open().grow(-30.0)
+	var fwd := -vehicle.global_transform.basis.z
+	if open.has_point(at):
+		_over.draw_set_transform(at, atan2(fwd.x, -fwd.z), Vector2.ONE)
+		NavFace.draw_arrow(_over, 15.0)
+		_over.draw_set_transform(Vector2.ZERO)
+		return
+	var from := open.get_center()
+	var way := at - from
+	var t := minf(open.size.x * 0.5 / maxf(absf(way.x), 0.001), open.size.y * 0.5 / maxf(absf(way.y), 0.001))
+	var edge_at := from + way * t
+	_over.draw_circle(edge_at, 17.0, Color.WHITE, true, -1.0, true)
+	_over.draw_circle(edge_at, 15.0, NavFace.BLUE, true, -1.0, true)
+	var d := way.normalized()
+	var n := d.orthogonal()
+	_over.draw_colored_polygon(PackedVector2Array([edge_at + d * 9.0, edge_at - d * 5.0 + n * 7.0, edge_at - d * 5.0 - n * 7.0]), Color.WHITE)
+	_hot.append([Rect2(edge_at - Vector2(18, 18), Vector2(36, 36)), func() -> void: _go(_me(), minf(mpp, 6.0))])
+
+
+func _draw_cross(c: Vector2) -> void:
+	for pass_ in 2:
+		var col := Color(1, 1, 1, 0.9) if pass_ == 0 else UiKit.INK
+		var w := 5.0 if pass_ == 0 else 2.2
+		for d: Vector2 in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			_over.draw_line(c + d * 8.0, c + d * 22.0, col, w, true)
+
+
+func _draw_scale(at: Vector2) -> void:
 	var mph: bool = Settings.v("drive/units") == "mph"
-	var bar_len := metres / _mpp()
-	var bar_at := Vector2(x, size.y - 40.0)
-	draw_line(bar_at, bar_at + Vector2(bar_len, 0), UiKit.TEXT, 3.0)
-	draw_line(bar_at + Vector2(1, -7), bar_at + Vector2(1, 0), UiKit.TEXT, 2.0)
-	draw_line(bar_at + Vector2(bar_len - 1, -7), bar_at + Vector2(bar_len - 1, 0), UiKit.TEXT, 2.0)
-	var text := ("%.2f mi" % (metres / 1609.344)) if mph else (("%s km" % str(snappedf(metres / 1000.0, 0.1))) if metres >= 1000.0 else "%d m" % int(metres))
-	UiKit.write_mid(self, "strong", bar_at.x + bar_len + 12.0, bar_at.y - 3.0, text, UiKit.fs(14), UiKit.TEXT)
-	var c := Vector2(size.x - x - 14.0, 58.0)
-	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -20), c + Vector2(10, 8), c + Vector2(0, 2), c + Vector2(-10, 8)]), UiKit.ACCENT)
-	UiKit.write_mid(self, "wide", c.x - 20.0, c.y + 24.0, "N", UiKit.fs(17), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, 40.0)
-	if _tex == null:
-		UiKit.write_mid(self, "bold", 0.0, size.y * 0.5 + 60.0, "DRAWING THE MAP", UiKit.fs(16), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+	var metres := 20.0
+	var text := ""
+	for step: Array in ([[30.48, "100 ft"], [91.44, "100 yd"], [182.88, "200 yd"], [402.336, "¼ mi"], [804.67, "½ mi"], [1609.34, "1 mi"], [3218.7, "2 mi"], [8046.7, "5 mi"], [16093.4, "10 mi"]] if mph else [[20.0, "20 m"], [50.0, "50 m"], [100.0, "100 m"], [200.0, "200 m"], [500.0, "500 m"], [1000.0, "1 km"], [2000.0, "2 km"], [5000.0, "5 km"], [10000.0, "10 km"]]):
+		metres = step[0]
+		text = step[1]
+		if metres / mpp > 72.0:
+			break
+	var w := metres / mpp
+	_over.draw_polyline(PackedVector2Array([at + Vector2(0, -7), at, at + Vector2(w, 0), at + Vector2(w, -7)]), UiKit.TEXT, 2.5, true)
+	UiKit.write_mid(_over, "strong", at.x + w + 10.0, at.y - 3.0, text, UiKit.fs(14), UiKit.TEXT)
+
+
+func _box(r: Rect2) -> void:
+	_card_box = r if _card_box.size == Vector2.ZERO else _card_box.merge(r)
+	_over.draw_style_box(NavFace.plate(Color(UiKit.INK, 0.9), 12.0), r)
+
+
+## A plate that does something when it is clicked, with the button for it on it.
+func _press(r: Rect2, text: String, glyph: String, strong: bool, run: Callable) -> void:
+	_over.draw_style_box(NavFace.plate(UiKit.ACCENT if strong else Color(1, 1, 1, 0.14), 8.0), r)
+	var ink := UiKit.INK if strong else UiKit.TEXT
+	var g := r.size.y * 0.5
+	var w := UiKit.text_width("bold", text, UiKit.fs(15)) + (UiNav.glyph_width(glyph, g) + 10.0 if glyph != "" else 0.0)
+	var x := r.get_center().x - w * 0.5
+	if glyph != "":
+		x += UiNav.draw_glyph(_over, x, r.get_center().y, glyph, g, UiKit.PLATE) + 10.0
+	UiKit.write_mid(_over, "bold", x, r.get_center().y, text, UiKit.fs(15), ink)
+	_hot.append([r, run])
+
+
+func _draw_card() -> void:
+	var it := selected
+	var r := _card_rect()
+	var pad := 18.0
+	r.size.y = UiKit.px(176.0)
+	_box(r)
+	var mid := r.position.y + UiKit.px(38.0)
+	MapLabels.draw_sign(_over, Vector2(r.position.x + pad + 16.0, mid), 18.0, it["icon"], it["colour"])
+	var x := r.position.x + pad + 46.0
+	var room := r.end.x - x - pad
+	var px := UiKit.fs(20)
+	while px > 13 and UiKit.text_width("strong", it["name"], px) > room:
+		px -= 1
+	UiKit.write_mid(_over, "strong", x, mid - UiKit.px(9.0), it["name"], px, UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, room)
+	UiKit.write_mid(_over, "body", x, mid + UiKit.px(14.0), it["line"], UiKit.fs(14), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
+	var y := r.position.y + UiKit.px(92.0)
+	var goal := _is_goal(it)
+	var far := nav.remaining if goal else float(it["dist"])
+	var secs := far / 16.0 if goal else far * 1.35 / 16.0
+	UiKit.write_mid(_over, "strong", r.position.x + pad, y, "%s %s" % [Activities.distance_text(far), "to go" if goal else "away"], UiKit.fs(15), UiKit.TEXT)
+	UiKit.write_mid(_over, "body", r.position.x + pad, y, "about %s" % NavFace.time_text(secs), UiKit.fs(15), UiKit.DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - pad * 2.0)
+	var b := Rect2(r.position.x + pad, r.end.y - UiKit.px(60.0), r.size.x - pad * 2.0, UiKit.px(44.0))
+	_press(b, "CLEAR ROUTE" if goal else "SET ROUTE", "accept", not goal, _accept)
+
+
+func _draw_route_card() -> void:
+	var r := _card_rect()
+	var pad := 18.0
+	if not nav.has_route:
+		r.size.y = UiKit.px(56.0)
+		_box(r)
+		UiKit.write_mid(_over, "strong", r.position.x + pad, r.get_center().y, "Working out the way" if nav.planning else nav.failed, UiKit.fs(16), UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - pad * 2.0)
+		return
+	var step := UiKit.px(48.0)
+	var turns: Array[Dictionary] = []
+	var done := 0.0
+	var secs := nav.remaining / 16.0
+	if route != null:
+		var me := _me()
+		done = route.progress(me.x, me.y)
+		secs = route.seconds * (1.0 - done / maxf(route.length, 1.0))
+		for t in route.turns:
+			if float(t["at"]) >= done:
+				turns.append(t)
+	var eta: Variant = nav.get("eta")
+	if eta != null and float(eta) > 0.0:
+		secs = float(eta)
+	var head := UiKit.px(110.0)
+	var foot := UiKit.px(64.0)
+	var most := maxi(int((size.y - 62.0 - 24.0 - 120.0 - head - foot) / step), 1)
+	var shown := mini(turns.size(), most)
+	_steps_from = clampf(_steps_from, 0.0, float(turns.size() - shown))
+	r.size.y = head + shown * step + foot
+	_box(r)
+	var x := r.position.x + pad
+	var w := r.size.x - pad * 2.0
+	UiKit.write_mid(_over, "bold", x, r.position.y + UiKit.px(24.0), "ON THE WAY TO", UiKit.fs(13), UiKit.ACCENT_HI)
+	UiKit.write_mid(_over, "strong", x, r.position.y + UiKit.px(48.0), nav.dest_name, UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, w)
+	var line := r.position.y + UiKit.px(80.0)
+	UiKit.write_units(_over, x, line, Activities.distance_text(nav.remaining), UiKit.fs(22), UiKit.TEXT)
+	UiKit.write_mid(_over, "strong", x, line, NavFace.time_text(secs), UiKit.fs(16), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, w)
+	if world.atmosphere != null:
+		UiKit.write_mid(_over, "strong", x, line, "at %s" % UiKit.clock_text(world.atmosphere.time_hours + secs * world.atmosphere.time_speed / 3600.0), UiKit.fs(16), UiKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT, w)
+	_over.draw_rect(Rect2(x, r.position.y + head - 3.0, w, 1.0), Color(1, 1, 1, 0.16))
+	for i in shown:
+		var t := turns[i + int(_steps_from)]
+		var y := r.position.y + head + (i + 0.5) * step
+		TurnSign.draw(_over, Vector2(x + step * 0.36, y), step * 0.66, t["sign"], UiKit.ACCENT, Color(UiKit.TEXT, 0.3))
+		var far := Activities.distance_text(float(t["at"]) - done)
+		var fw := UiKit.text_width("strong", far, UiKit.fs(14))
+		var tx := x + step * 0.92
+		var room := r.end.x - pad - tx - fw - 10.0
+		var road := String(t.get("road", ""))
+		UiKit.write_mid(_over, "strong", tx, y - (step * 0.17 if road != "" else 0.0), t["text"], UiKit.fs(15), UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, room)
+		if road != "":
+			UiKit.write_mid(_over, "body", tx, y + step * 0.2, road, UiKit.fs(13), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
+		UiKit.write_mid(_over, "strong", r.end.x - pad - fw, y, far, UiKit.fs(14), UiKit.DIM)
+		_hot.append([Rect2(x, y - step * 0.5, w, step), func() -> void: _go(route.at(float(t["at"])), 0.8)])
+	_press(Rect2(x, r.end.y - foot + UiKit.px(8.0), w, UiKit.px(42.0)), "CLEAR ROUTE", "", false, func() -> void: nav.clear_route())
+
+
+## North, the key to the colours, and light or dark, at the foot on the right.
+func _draw_corner() -> void:
+	var side := maxf(24.0, (size.x - 2300.0) * 0.5)
+	var c := Vector2(size.x - side - 20.0, size.y - 62.0 - 34.0)
+	_over.draw_circle(c, 20.0, Color(UiKit.INK, 0.86), true, -1.0, true)
+	_over.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -15), c + Vector2(5, -3), c + Vector2(-5, -3)]), Color("ff4b3a"))
+	UiKit.write_mid(_over, "bold", c.x - 20.0, c.y + 6.0, "N", 14, UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, 40.0)
+	var k := Rect2(c.x - 116.0, c.y - 20.0, 86.0, 40.0)
+	_over.draw_style_box(NavFace.plate(UiKit.PLATE if _key else Color(UiKit.INK, 0.86), 20.0), k)
+	UiKit.write_mid(_over, "bold", k.position.x, k.get_center().y, "KEY", 14, UiKit.INK if _key else UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, k.size.x)
+	_hot.append([k, func() -> void: _key = not _key])
+	_corner_box = Rect2(k.position, Vector2(c.x + 20.0 - k.position.x, 40.0)).grow(4.0)
+	if not _key:
+		return
+	var rows := [["Motorway", 0], ["Main road", 2], ["Road", 3], ["Street", 4], ["Track", 6], ["Railway", 7], ["River", 8], ["Your route", 14], ["Drift zone", 15]]
+	var grounds := [["Buildings", 0], ["Works", 2], ["Park", 3], ["Parking", 7], ["Farm", 11], ["Fuel", 13]]
+	var row := UiKit.px(25.0)
+	var box := Rect2(size.x - side - UiKit.px(300.0), c.y - 32.0 - row * rows.size() - 24.0, UiKit.px(300.0), row * rows.size() + 24.0)
+	_over.draw_style_box(NavFace.plate(Color(UiKit.INK, 0.94), 12.0), box)
+	_corner_box = _corner_box.merge(box)
+	for i in rows.size():
+		var y := box.position.y + 12.0 + row * (i + 0.5)
+		var pair: Array = MapPainter.LINES[rows[i][1]]
+		var fill := Color(String(pair[0][0])).lerp(Color(String(pair[1][0])), painter.night)
+		var rim := Color(String(pair[0][1])).lerp(Color(String(pair[1][1])), painter.night)
+		_over.draw_line(Vector2(box.position.x + 14.0, y), Vector2(box.position.x + 44.0, y), rim, 8.0, true)
+		_over.draw_line(Vector2(box.position.x + 14.0, y), Vector2(box.position.x + 44.0, y), fill, 5.0, true)
+		UiKit.write_mid(_over, "body", box.position.x + 54.0, y, rows[i][0], UiKit.fs(14), UiKit.TEXT)
+	for i in grounds.size():
+		var y := box.position.y + 12.0 + row * (i + 0.5)
+		var pair: Array = MapPainter.GROUNDS[grounds[i][1]]
+		var gx := box.position.x + box.size.x * 0.55
+		_over.draw_rect(Rect2(gx, y - 7.0, 20.0, 14.0), Color(String(pair[0])).lerp(Color(String(pair[1])), painter.night))
+		_over.draw_rect(Rect2(gx, y - 7.0, 20.0, 14.0), Color(1, 1, 1, 0.3), false, 1.0)
+		UiKit.write_mid(_over, "body", gx + 30.0, y, grounds[i][0], UiKit.fs(14), UiKit.TEXT)

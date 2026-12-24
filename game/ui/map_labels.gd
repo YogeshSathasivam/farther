@@ -485,7 +485,7 @@ func _draw() -> void:
 					draw_circle(it.at, it.dot, Color(ink, a), true, -1.0, true)
 					if int(it.data["type"]) >= 2:
 						draw_circle(it.at, it.dot * 0.5, Color(halo, a), true, -1.0, true)
-				_write(it, ink if not visited.is_valid() or visited.call(it.data) else ink.lerp(halo, 0.28), halo, a)
+				_write(it, ink if not visited.is_valid() or visited.call(it.data) else ink.lerp(halo, 0.2), halo, a)
 			"district":
 				_write(it, ink.lerp(halo, 0.3), halo, a)
 			"peak":

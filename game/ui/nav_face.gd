@@ -37,6 +37,7 @@ var _owed := 0.0
 var _says := {}
 var _signature := 0
 var _fresh := true
+var _marked := Vector3i(0, 0, -1)
 var _metres := 0.0 # along the route
 
 
@@ -154,6 +155,7 @@ func step(dt: float) -> void:
 	if _wait <= 0.0:
 		_wait = 0.1
 		_read()
+		_mark_zone()
 	# It turns with the car, a little behind it so that small corrections do not shake it.
 	var want := 0.0 if north_up() else ahead
 	_heading = want if _fresh else _heading + angle_difference(_heading, want) * (1.0 - exp(-dt * 7.0))
@@ -169,6 +171,20 @@ func step(dt: float) -> void:
 	_car.rotation = angle_difference(_heading, ahead)
 	_compass.rotation = -_heading
 	spent = (Time.get_ticks_usec() - from) / 1000.0
+
+
+## The drift zone on this road, if it has one, is purple.
+func _mark_zone() -> void:
+	var key := nav.cursor.key if nav.on_road and nav.cursor.valid() else Vector3i(0, 0, -1)
+	if key == _marked or acts == null:
+		return
+	_marked = key
+	var line := PackedFloat64Array()
+	var zone: Array = acts.zone_of(key) if key.z >= 0 else []
+	if zone.size() >= 2:
+		var pts: PackedFloat64Array = nav.cursor.data()["points"]
+		line = pts.slice(int(zone[0]) * 2, mini(int(zone[1]) + 1, pts.size() / 2) * 2)
+	painter.set_mark(line)
 
 
 ## How dark the map is drawn, 0 day to 1 night. It goes dark in tunnels too.

@@ -24,7 +24,7 @@ const LINES := [
 	[["e7e1d4", "e7e1d4"], ["20272f", "20272f"]], # built-up land beside roads without blocks
 	[["bfc2c4", "9a9da0"], ["4a525b", "20262d"]], # runway, race track
 	[["ff8a1f", "ffffff"], ["ff9430", "2a1504"]], # the route
-	[["ffffff", "ffffff"], ["ffffff", "ffffff"]],
+	[["b06be0", "ffffff"], ["b777e6", "1d1030"]], # something marked along a road: a drift zone, a trial
 ]
 const GROUNDS := [
 	["e9e3d7", "20272f"], ["e4dccd", "242c35"], ["dcdadf", "232935"], ["c3dfab", "1b3023"], ["ece6da", "29313a"], ["ece1c8", "2c2c28"], ["f3dcd9", "35282b"],
@@ -39,8 +39,8 @@ const ZOOMS: Array[float] = [0.3, 1.0, 2.5, 6.0, 14.0, 30.0, 70.0]
 const LEAST := [
 	[5.0, 4.6, 4.0, 3.0, 2.3, 1.9, 1.4], [3.0, 2.8, 2.4, 1.7, 1.1, 0.8, 0.4], [4.5, 4.0, 3.4, 2.5, 1.8, 1.3, 0.9], [4.0, 3.4, 2.7, 1.9, 1.2, 0.8, 0.5], [3.4, 2.6, 1.6, 0.8, 0.4, 0.2, 0.1],
 	[2.4, 1.6, 0.9, 0.4, 0.2, 0.1, 0.1], [2.4, 2.0, 1.5, 1.0, 0.7, 0.4, 0.3], [1.0, 1.0, 1.0, 0.9, 0.7, 0.6, 0.5], [1.0, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5], [0.5, 0.4, 0.3, 0.0, 0.0, 0.0, 0.0],
-	[0.5, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [2.0, 1.6, 1.2, 0.9, 0.6, 0.4, 0.3], [5.5, 5.0, 4.4, 3.8, 3.2, 2.8, 2.6], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]]
-const RIM := [1.5, 1.2, 1.3, 1.1, 1.0, 0.8, 0.9, 0.8, 0.7, 0.0, 0.0, 0.0, 0.0, 1.0, 2.2, 0.0]
+	[0.5, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [2.0, 1.6, 1.2, 0.9, 0.6, 0.4, 0.3], [5.5, 5.0, 4.4, 3.8, 3.2, 2.8, 2.6], [4.0, 3.6, 3.2, 2.8, 2.4, 2.2, 2.0]]
+const RIM := [1.5, 1.2, 1.3, 1.1, 1.0, 0.8, 0.9, 0.8, 0.7, 0.0, 0.0, 0.0, 0.0, 1.0, 2.2, 1.2]
 ## How visible each is at the same zooms.
 const SHOWN := [
 	[1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 0.6, 0], [1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 0.7], [1, 1, 1, 1, 0.5, 0, 0],
@@ -75,6 +75,8 @@ var _route_material: ShaderMaterial
 var _route_rim: ShaderMaterial
 var _route: MeshInstance3D
 var _route_at := Vector2.ZERO
+var _mark: MeshInstance3D
+var _mark_at := Vector2.ZERO
 var _origin := Vector2.ZERO # what the little world calls zero
 var _land: Dictionary = {} # key -> {node, material, shown}
 var _pieces: Dictionary = {} # key -> {node, shown, materials}
@@ -122,9 +124,11 @@ func setup(from: MapStore, size: Vector2i, with_tilt: bool) -> void:
 	_route_rim = _line_pair("route")
 	_route_material = _route_rim.next_pass
 	_route = MeshInstance3D.new()
-	_route.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_route.extra_cull_margin = 16384.0
-	view.add_child(_route)
+	_mark = MeshInstance3D.new()
+	for node: MeshInstance3D in [_route, _mark]:
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.extra_cull_margin = 16384.0
+		view.add_child(node)
 	_recolour()
 
 
@@ -180,20 +184,29 @@ func set_night(amount: float) -> void:
 
 ## The way to draw, as x, z pairs in the world. Empty for none.
 func set_route(line: PackedFloat64Array) -> void:
+	_route_at = _lay_line(_route, line, 3.4, 14, _route_rim)
+
+
+## A stretch of road to pick out in purple. Empty for none.
+func set_mark(line: PackedFloat64Array) -> void:
+	_mark_at = _lay_line(_mark, line, 2.6, 15, _fills["over"])
+
+
+func _lay_line(node: MeshInstance3D, line: PackedFloat64Array, half: float, line_class: int, material: Material) -> Vector2:
 	moved = true
+	node.mesh = null
 	if line.size() < 4:
-		_route.mesh = null
-		return
-	_route_at = Vector2(line[0], line[1])
-	var a := MapMesher.ribbon(line, _route_at.x, _route_at.y, 0.3, 3.4, 14)
+		return Vector2.ZERO
+	var at := Vector2(line[0], line[1])
+	var a := MapMesher.ribbon(line, at.x, at.y, 0.3, half, line_class)
 	if a.is_empty():
-		_route.mesh = null
-		return
+		return at
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-	mesh.surface_set_material(0, _route_rim)
-	_route.mesh = mesh
-	_place(_route, _route_at)
+	mesh.surface_set_material(0, material)
+	node.mesh = mesh
+	_place(node, at)
+	return at
 
 
 ## How much of the route lies behind, in metres.
@@ -220,6 +233,7 @@ func step(dt: float) -> void:
 		for key: Vector4i in _pieces:
 			_place(_pieces[key]["node"], (store.pieces[key] as MapStore.Piece).origin if store.pieces.has(key) else _pieces[key]["origin"])
 		_place(_route, _route_at)
+		_place(_mark, _mark_at)
 	_aim()
 	var box := seen()
 	var wishes: Array = []
