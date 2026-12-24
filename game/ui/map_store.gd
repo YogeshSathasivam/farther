@@ -57,6 +57,7 @@ static func of(world: Node) -> MapStore:
 		s.name = "MapStore"
 		s.source = MapSource.new()
 		s.source.gen = world.get("gen")
+		s.source.places = world.get("places")
 		world.add_child(s)
 	return s
 

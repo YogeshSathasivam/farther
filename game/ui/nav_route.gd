@@ -15,13 +15,15 @@ var _near := 0
 
 
 ## legs as the navigator has them; along is how far into the first road the drive starts.
-static func make(gen: WorldGen, legs: Array, along: float, dest: Vector2, side: float) -> NavRoute:
+static func make(gen: WorldGen, legs: Array, along: float, dest: Vector2, side: float, places: Object = null) -> NavRoute:
 	var r := NavRoute.new()
 	var roads: Array[Dictionary] = []
 	var paths: Array[PackedFloat64Array] = []
 	for l: Dictionary in legs:
 		var key: Vector3i = l["key"]
 		var d := gen.get_road(key.x, key.y, key.z)
+		if places != null and places.has_method("name_of"):
+			d["name"] = places.call("name_of", key, d)
 		var pts: PackedFloat64Array = d.get("points", PackedFloat64Array())
 		if not bool(l["forward"]):
 			pts = MapSource._turned(pts)

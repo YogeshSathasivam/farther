@@ -164,7 +164,7 @@ func _offer_place(l: Dictionary, mpp: float, box: Rect2, found: Array[Item]) -> 
 	# Close in, the streets say where one is.
 	if (mpp < 0.55 and type < 3) or (not near_places and Vector2(painter.centre_x, painter.centre_z).distance_to(at) < 900.0):
 		return
-	var it := _item("p:%s" % l["cell"], l, "place", l["text"], float(PLACES[type][1]) + 500.0 + minf(float(l["size"]) / 1000.0, 90.0))
+	var it := _item("p:%s:%d" % [l["cell"], int(l.get("slot", 0))], l, "place", l["text"], float(PLACES[type][1]) + 500.0 + minf(float(l["size"]) / 1000.0, 90.0))
 	it.font = "strong"
 	it.size = _px([0.0, 13.0, 16.0, 21.0][type] * (0.85 if mpp > 30.0 else 1.0))
 	it.dot = 0.0 if mpp < 3.0 else float([0.0, 2.6, 3.4, 4.4][type]) * text_size

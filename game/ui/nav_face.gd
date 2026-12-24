@@ -235,11 +235,12 @@ func _follow_route() -> void:
 ## The work of making the line of the way the navigator has chosen, for a background thread.
 static func build_route(n: Navigator, done: Callable) -> Callable:
 	var gen := n.world.gen
+	var places: Object = n.world.get("places")
 	var legs := n.route.duplicate()
 	var along := n.cursor.along() if n.cursor.valid() and n.cursor.key == legs[0]["key"] else (0.0 if legs[0]["forward"] else INF)
 	var dest := Vector2(n.dest_x, n.dest_z)
 	var side := RoadCursor.side
-	return func() -> void: done.call(NavRoute.make(gen, legs, along, dest, side))
+	return func() -> void: done.call(NavRoute.make(gen, legs, along, dest, side, places))
 
 
 ## What there is to say, a few times a second; drawn again only when it is something else.
@@ -323,7 +324,9 @@ static func time_text(seconds: float) -> String:
 static func road_name(w: World, n: Navigator) -> String:
 	var out := ""
 	if n.on_road and n.cursor.valid():
-		out = String(n.cursor.data().get("name", ""))
+		var data := n.cursor.data()
+		var places: Object = w.get("places")
+		out = String(places.call("name_of", n.cursor.key, data)) if places != null and places.has_method("name_of") else String(data.get("name", ""))
 		if out == "" and n.cursor.built_up():
 			var near := n.nearest_node(n.vehicle.global_position.x + w.origin_x, n.vehicle.global_position.z + w.origin_z)
 			if Navigator.is_place(int(near.get("type", 0))):

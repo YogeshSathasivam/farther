@@ -57,12 +57,16 @@ const LOTS := {
 	"cafe": [G_PAVED, H_SHOP, 6.0, 0.55], "services": [G_FUEL, H_SPECIAL, 8.0, 0.35],
 }
 ## Grounds of blocks, by what they are used for.
-const BLOCKS := {"park": G_PARK, "green": G_PARK, "garden": G_PARK, "gardens": G_PARK, "square": G_PAVED, "industry": G_INDUSTRY, "yard": G_INDUSTRY, "factory": G_INDUSTRY, "warehouse": G_INDUSTRY,
+const BLOCKS := {"park": G_PARK, "green": G_PARK, "wood": G_PARK, "square": G_PAVED, "industry": G_INDUSTRY, "yard": G_INDUSTRY, "factory": G_INDUSTRY, "warehouse": G_INDUSTRY,
 	"school": G_SCHOOL, "hospital": G_HOSPITAL, "car_park": G_PARKING, "parking": G_PARKING, "stadium": G_SPORT, "sport": G_SPORT, "farm": G_FARM, "water": G_WATER, "centre": G_DENSE, "city": G_DENSE, "office": G_DENSE, "shop": G_DENSE}
 ## And of blocks by their part of town, when they do not say: open, village, town, city, old, flats, suburb, industry, farm.
 const DISTRICT_GROUND: Array[int] = [G_NONE, G_BUILT, G_DENSE, G_DENSE, G_DENSE, G_BUILT, G_BUILT, G_INDUSTRY, G_FARM]
 
+## Uses by number, in the order of LotUse and town::Use.
+const USES: Array[String] = ["house", "terrace", "flats", "shop", "office", "tower", "school", "church", "hospital", "station", "hotel", "hall", "stadium", "factory", "warehouse", "barn", "park", "square", "car_park", "fuel", "bus_stop", "bus_depot", "taxi_rank", "depot", "cafe", "services", "garden", "wood"]
+
 var gen: WorldGen
+var places: Object # world.places, which knows the names; null when there is none
 
 
 ## Everything a cell owns, as the generator gives it.
@@ -70,7 +74,8 @@ func cell(ci: int, cj: int) -> Dictionary:
 	if gen == null:
 		return {}
 	if gen.has_method("get_cell"):
-		var d: Dictionary = gen.call("get_cell", ci, cj)
+		var d: Dictionary = places.call("cell", Vector2i(ci, cj)) if places != null and places.has_method("cell") else gen.call("get_cell", ci, cj)
+		var named := places != null and places.has_method("name_of")
 		var roads: Array = []
 		for n: Variant in d.get("roads", []):
 			if n is Dictionary:
@@ -78,7 +83,10 @@ func cell(ci: int, cj: int) -> Dictionary:
 				continue
 			var r := gen.get_road(ci, cj, int(n))
 			if r.get("exists", false):
-				r["key"] = Vector3i(ci, cj, int(n))
+				var key := Vector3i(ci, cj, int(n))
+				r["key"] = key
+				if named:
+					r["name"] = places.call("name_of", key, r)
 				roads.append(r)
 		var out := d.duplicate()
 		out["roads"] = roads
@@ -172,6 +180,8 @@ static func road_half(r: Dictionary) -> float:
 static func use_name(use: Variant) -> String:
 	if use is String or use is StringName:
 		return String(use)
+	if use is int and int(use) >= 0 and int(use) < USES.size():
+		return USES[int(use)]
 	return ""
 
 
@@ -244,7 +254,9 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 	for lot: Dictionary in raw.get("lots", []):
 		_lot(lot, use_name(lot.get("use", "house")), grounds, boxes)
 	for f: Dictionary in raw.get("facilities", []):
-		var kind := use_name(f.get("kind", ""))
+		var kind := use_name(f.get("kind", f.get("use", "")))
+		if kind == "car_park":
+			kind = "parking"
 		if not bool(f.get("on_lot", false)):
 			_lot(f, kind, grounds, boxes)
 		if kind != "" and f.has("x") and f.has("z"):
@@ -253,8 +265,10 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 		_site(s, grounds, boxes, roads)
 		labels.append({"what": "site", "kind": int(s["kind"]), "text": String(s.get("name", "")), "x": float(s["x"]), "z": float(s["z"]), "key": s.get("key", Vector3i.ZERO), "data": s})
 	var place: Dictionary = raw.get("place", {})
-	if place.has("x") and place.has("z"):
-		labels.append({"what": "place", "type": int(place.get("type", 1)), "text": String(place.get("name", "")), "x": float(place["x"]), "z": float(place["z"]), "cell": place.get("cell", Vector2i.ZERO), "size": float(place.get("population", 0.0)), "data": place})
+	var towns: Array = raw.get("places", [])
+	for p: Dictionary in (towns if not towns.is_empty() else [place]):
+		if p.has("x") and p.has("z"):
+			labels.append({"what": "place", "type": int(p.get("type", 1)), "text": String(p.get("name", "")), "x": float(p["x"]), "z": float(p["z"]), "cell": p.get("cell", Vector2i.ZERO), "slot": int(p.get("slot", 0)), "size": float(p.get("population", 0.0)), "data": p})
 	for d: Dictionary in raw.get("districts", place.get("districts", [])):
 		if d.has("x") and d.has("z") and String(d.get("name", "")) != "":
 			labels.append({"what": "district", "text": String(d["name"]), "x": float(d["x"]), "z": float(d["z"])})
@@ -339,7 +353,7 @@ static func _lot(lot: Dictionary, use: String, grounds: PackedFloat64Array, boxe
 	var what: Array = LOTS.get(use, LOTS["house"])
 	var x := float(lot["x"])
 	var z := float(lot["z"])
-	var yaw := float(lot.get("yaw", 0.0))
+	var yaw := float(lot.get("yaw", 0.0)) + PI # yaw turns +z to the street; here the street is on the side of -z
 	var w := float(lot["w"])
 	var d := float(lot.get("d", w))
 	if int(what[0]) >= 0:
@@ -358,7 +372,6 @@ static func _lot(lot: Dictionary, use: String, grounds: PackedFloat64Array, boxe
 		hd = clampf(hd, 6.0, 12.0)
 		hw = minf(hw, 14.0) if use == "house" else maxf(hw, w - 0.4)
 	var tall := float(lot.get("height", float(what[2]) * (0.75 + 0.6 * c)))
-	# Set towards the street, which lies on the side of -z before turning.
 	var back := -(d - hd) * 0.5 * (0.45 if use == "house" else 0.75)
 	var cx := x + sin(yaw) * back
 	var cz := z + cos(yaw) * back

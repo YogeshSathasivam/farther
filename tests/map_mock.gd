@@ -143,5 +143,5 @@ func _lots(out: Dictionary, p: Vector2, q: Vector2, i: int, j: int, reach: float
 			var h := absi(hash(Vector2i(int(c.x), int(c.y))))
 			var away := side * s
 			if not (big and i in [2, 3] and j in [1, 2]) and h % 11 != 0:
-				(out["lots"] as Array).append({"x": c.x, "z": c.y, "y": 0.0, "yaw": atan2(away.x, away.y), "w": wide, "d": deep, "use": kinds[h % kinds.size()], "seed": h})
+				(out["lots"] as Array).append({"x": c.x, "z": c.y, "y": 0.0, "yaw": atan2(-away.x, -away.y), "w": wide, "d": deep, "use": kinds[h % kinds.size()], "seed": h})
 			gone += wide + (3.0 if kinds[0] == "house" else 0.0)
