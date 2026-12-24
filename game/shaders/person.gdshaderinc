@@ -1,0 +1,125 @@
+// People, near and far: bends the body with the bones of the pose sheet and dresses it in that person's colours.
+// Pose sheet: one row a person, three dots a bone, then (blink, mouth, wet, shown). Look sheet: one row a person.
+render_mode cull_disabled;
+
+uniform sampler2D pose_tex : filter_nearest, repeat_disable;
+uniform sampler2D look_tex : filter_nearest, repeat_disable;
+uniform sampler2DArray cloth_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2DArray surface_tex : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2DArray hair_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2DArray skin_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+#ifdef FAR
+uniform sampler2D far_tex : filter_nearest, repeat_disable;
+#endif
+
+varying flat vec4 kind; // page, sheet, slot, person
+varying vec4 state; // shade, wet, shown, spare
+
+const int POSE_BONES = 32;
+
+void bone(int row, int b, float w, inout vec4 a, inout vec4 c, inout vec4 d) {
+	a += texelFetch(pose_tex, ivec2(b * 3, row), 0) * w;
+	c += texelFetch(pose_tex, ivec2(b * 3 + 1, row), 0) * w;
+	d += texelFetch(pose_tex, ivec2(b * 3 + 2, row), 0) * w;
+}
+
+void vertex() {
+	int who = int(INSTANCE_CUSTOM.x + 0.5);
+	vec4 more = texelFetch(pose_tex, ivec2(POSE_BONES * 3, who), 0);
+	vec4 a = vec4(0.0), c = vec4(0.0), d = vec4(0.0);
+#ifdef FAR
+	int row = int(INSTANCE_CUSTOM.y + 0.5);
+	int at = VERTEX_ID * 5;
+	vec4 t0 = texelFetch(far_tex, ivec2(at, row), 0) * 255.0;
+	vec4 t1 = texelFetch(far_tex, ivec2(at + 1, row), 0) * 255.0;
+	vec4 t2 = texelFetch(far_tex, ivec2(at + 2, row), 0) * 255.0;
+	vec4 code = floor(texelFetch(far_tex, ivec2(at + 3, row), 0) * 255.0 + 0.5);
+	vec4 bw = texelFetch(far_tex, ivec2(at + 4, row), 0) * 255.0;
+	vec3 p = vec3(t0.x + t0.y * 256.0, t0.z + t0.w * 256.0, t1.x + t1.y * 256.0) / 65535.0 * 4.0 - vec3(2.0, 1.0, 2.0);
+	vec2 e = t1.zw / 255.0 * 2.0 - 1.0;
+	vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+	float under = max(-n.z, 0.0);
+	n.xy += vec2(n.x >= 0.0 ? -under : under, n.y >= 0.0 ? -under : under);
+	UV = vec2(t2.x + t2.y * 256.0, t2.z + t2.w * 256.0) / 65535.0;
+	float w0 = bw.z / 255.0;
+	bone(who, int(bw.x + 0.5), w0, a, c, d);
+	bone(who, int(bw.y + 0.5), 1.0 - w0, a, c, d);
+#else
+	vec4 code = floor(COLOR * 255.0 + 0.5);
+	vec3 p = VERTEX, n = NORMAL;
+	p += CUSTOM2.xyz * (CUSTOM2.w > 1.5 ? more.y : (CUSTOM2.w > 0.5 ? more.x : 0.0));
+	ivec4 b = ivec4(CUSTOM0 * 255.0 + 0.5);
+	bone(who, b.x, CUSTOM1.x, a, c, d);
+	bone(who, b.y, CUSTOM1.y, a, c, d);
+	if (CUSTOM1.z > 0.0) {
+		bone(who, b.z, CUSTOM1.z, a, c, d);
+		bone(who, b.w, CUSTOM1.w, a, c, d);
+	}
+	vec3 t = TANGENT;
+	TANGENT = normalize(vec3(dot(a.xyz, t), dot(c.xyz, t), dot(d.xyz, t)));
+#endif
+	VERTEX = vec3(dot(a, vec4(p, 1.0)), dot(c, vec4(p, 1.0)), dot(d, vec4(p, 1.0)));
+	NORMAL = normalize(vec3(dot(a.xyz, n), dot(c.xyz, n), dot(d.xyz, n)));
+#ifndef FAR
+	BINORMAL = normalize(cross(NORMAL, TANGENT) * BINORMAL_SIGN);
+#endif
+	kind = vec4(code.xyz, float(who));
+	state = vec4(code.w / 255.0, more.z, more.w, 0.0);
+}
+
+void fragment() {
+	if (state.z < 0.999) {
+		// Coming or going far away: a fine pattern of holes rather than glass.
+		float grain = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
+		if (grain >= state.z) {
+			discard;
+		}
+	}
+	int who = int(kind.w + 0.5);
+	int slot = int(kind.z + 0.5);
+	vec4 look = texelFetch(look_tex, ivec2(slot == 8 ? 7 : (slot == 7 || slot == 0 ? 0 : slot), who), 0);
+	float shade = state.x, wet = state.y;
+	vec3 albedo;
+	float rough = 0.85, shine = 0.4;
+	if (kind.y < 0.5 || kind.y > 2.5) { // cloth, and the eyes on a page of their own
+		vec4 t = texture(cloth_tex, vec3(UV, kind.x));
+		vec4 s = texture(surface_tex, vec3(UV, kind.x));
+		bool own = slot == 0;
+		albedo = mix(t.rgb, own ? t.rgb : t.rgb * 4.0 * look.rgb, own ? 0.0 : t.a);
+		rough = s.b;
+		shade *= s.a;
+#ifndef FAR
+		NORMAL_MAP = vec3(s.rg, 1.0);
+#endif
+		if (kind.y > 2.5) {
+			rough = 0.06;
+			shine = 0.6;
+			albedo *= 0.55 + 0.45 * state.x; // the lids shade the eye
+		} else {
+			albedo *= 1.0 - 0.45 * wet;
+			rough = mix(rough, 0.42, wet * 0.7);
+		}
+	} else if (kind.y < 1.5) { // skin
+		vec4 tint = texelFetch(look_tex, ivec2(0, who), 0);
+		albedo = texture(skin_tex, vec3(UV, tint.a >= 0.0 ? tint.a : kind.x)).rgb * tint.rgb;
+		rough = mix(0.52, 0.3, wet);
+		shine = 0.35;
+		BACKLIGHT = albedo * vec3(0.32, 0.13, 0.08);
+	} else { // hair, brows and lashes
+		vec4 t = texture(hair_tex, vec3(UV, kind.x));
+#ifndef FAR
+		if (t.a < 0.42) {
+			discard;
+		}
+#endif
+		albedo = t.rgb * 4.0 * look.rgb * (1.0 - 0.5 * wet);
+		rough = mix(0.55, 0.32, wet);
+		shine = 0.3;
+		BACKLIGHT = albedo * 0.25;
+	}
+	ALBEDO = albedo;
+	ROUGHNESS = rough;
+	SPECULAR = shine;
+	AO = shade;
+	AO_LIGHT_AFFECT = 0.25;
+}
