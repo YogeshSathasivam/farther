@@ -226,9 +226,11 @@ func _multimesh(buffer: PackedFloat32Array, mesh: Mesh, custom: bool) -> MultiMe
 	return mmi
 
 
-func _deliver_scatter(result: Dictionary, key: Vector3i, node: Node3D) -> void:
-	if not is_instance_valid(node):
+func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> void:
+	# The ground it was for may have been unloaded (or the game closed) while this was being worked out.
+	if not is_instance_valid(target):
 		return
+	var node: Node3D = target
 	var size := TerrainStreamer.BASE * float(1 << key.x)
 	var cells := 2 if key.x == 0 else 1
 	var cell_size := size / cells

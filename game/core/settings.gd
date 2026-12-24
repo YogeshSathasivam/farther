@@ -130,6 +130,20 @@ func _ready() -> void:
 					_values[key] = value
 
 
+	# For automated runs: --set=traffic/roadworks=1,traffic/density=0.8 (never saved).
+	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
+		if arg.begins_with("--set="):
+			for pair in arg.substr(6).split(",", false):
+				var kv := pair.split("=")
+				if kv.size() == 2 and DEFAULTS.has(kv[0]):
+					var d: Variant = DEFAULTS[kv[0]]
+					match typeof(d):
+						TYPE_BOOL: _values[kv[0]] = kv[1] in ["1", "true", "on", "yes"]
+						TYPE_INT: _values[kv[0]] = int(kv[1])
+						TYPE_FLOAT: _values[kv[0]] = float(kv[1])
+						_: _values[kv[0]] = kv[1]
+
+
 func v(key: String) -> Variant:
 	return _values.get(key, DEFAULTS.get(key))
 

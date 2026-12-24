@@ -99,6 +99,25 @@ func _goto(what: String) -> void:
 					target = Vector2(float(n["x"]), float(n["z"]))
 		var from := target + Vector2(wx - target.x, wz - target.y).normalized() * 55.0
 		xf = world.teleport(from.x, from.y, Vector3(target.x - from.x, 0.0, target.y - from.y))
+	elif what in ["farm", "village", "town", "city"] and world.towns != null:
+		# The nearest settlement of that kind: start on its road, a little before it.
+		var kind: int = {"village": 1, "town": 2, "city": 3, "farm": 4}[what]
+		var best := INF
+		var pick: Dictionary = {}
+		for id: int in world.towns.runs:
+			var r: Dictionary = world.towns.runs[id]
+			if int(r["kind"]) == kind:
+				var d := (r["marks"][1] as Vector2).distance_to(Vector2(wx, wz))
+				if d < best:
+					best = d
+					pick = r
+		if pick.is_empty():
+			print("goto: no %s within reach" % what)
+		else:
+			var pts: PackedFloat64Array = world.roads.roads[pick["key"]]["data"]["points"]
+			var i := maxi(int(pick["i0"]) - 12, 0)
+			var j := int(pick["i0"])
+			xf = world.teleport(pts[i * 2], pts[i * 2 + 1], Vector3(pts[j * 2] - pts[i * 2], 0.0, pts[j * 2 + 1] - pts[i * 2 + 1]))
 	elif what.contains(","):
 		var parts := what.split(",")
 		xf = world.teleport(float(parts[0]), float(parts[1]), Vector3.ZERO, float(parts[2]) if parts.size() > 2 else 300.0)
