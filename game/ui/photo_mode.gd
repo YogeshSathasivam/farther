@@ -160,9 +160,9 @@ func _process(dt: float) -> void:
 	if leaving or not is_instance_valid(camera) or not camera.is_inside_tree():
 		return
 	if session.visual != null and session.visual.driver != null:
-		# Nobody wants a picture of the inside of the driver's helmet.
+		# Nobody wants a picture of the inside of the driver's head.
 		var head := session.visual.global_transform * (session.visual.spec["seat"] as Vector3)
-		session.visual.driver.visible = head.distance_to(camera.global_position) > 0.75
+		session.visual.driver.seen = DriverArms.Seen.WHOLE if head.distance_to(camera.global_position) > 0.75 else DriverArms.Seen.OWN_EYES
 	var move := Vector3.ZERO
 	var look := Vector2.ZERO
 	if not _panel.visible:

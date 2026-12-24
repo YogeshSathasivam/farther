@@ -215,7 +215,8 @@ var enclosed := 0.0 # 0 in the open, 1 inside a tunnel
 ## Indicators that cancel themselves, wipers that follow the rain, and what the centre screen shows.
 func _cabin(dt: float) -> void:
 	if visual != null and visual.driver != null:
-		visual.driver.visible = rig == null or not rig.inside()
+		visual.driver.seen = _driver_seen()
+		visual.driver.by_hand = driver.mode != "auto" and not driver.autodrive_on
 	var way := vehicle.indicator
 	if driver.autodrive_on and nav != null and nav.has_route and way != 2:
 		vehicle.indicator = nav.turn_way if absi(nav.turn_way) == 1 and nav.turn_dist < 70.0 else 0
@@ -249,6 +250,18 @@ func _cabin(dt: float) -> void:
 	tell.info["road"] = nav.dest_name if nav.has_route else (world.describe(vehicle.global_position) if world.has_method("describe") else "")
 	tell.info["next"] = ("%s  %s" % [Activities.distance_text(nav.turn_dist), nav.turn]) if nav.has_route else ""
 	tell.info["roads"] = _roads_near(230.0)
+
+
+## How much of the driver can be seen: all but the head from their own eyes, and nothing from
+## the bonnet or the bumper unless the camera looks back.
+func _driver_seen() -> DriverArms.Seen:
+	if rig == null:
+		return DriverArms.Seen.WHOLE
+	if rig.inside():
+		return DriverArms.Seen.OWN_EYES
+	if (rig.mode == 2 or rig.mode == 4) and rig.camera.global_transform.basis.z.dot(vehicle.global_transform.basis.z) > 0.2:
+		return DriverArms.Seen.NOTHING
+	return DriverArms.Seen.WHOLE
 
 
 ## The roads around the car, seen from above with the car pointing up, in metres.

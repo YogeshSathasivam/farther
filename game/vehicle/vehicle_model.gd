@@ -113,14 +113,21 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 			(meshes[n] as MeshInstance3D).visibility_range_end = 60.0
 	if meshes.has("steering_rim"):
 		visual.steering_wheel = _on_holder(meshes["steering_rim"])
+		visual.steering_wheel.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # turned every frame
 	for n: String in ["wiper_l", "wiper_r"]:
 		if meshes.has(n):
 			visual.wipers.append(_on_holder(meshes[n]))
 	visual.cluster = meshes.get("cluster")
-	visual.driver = meshes.get("driver")
-	if visual.driver != null:
-		visual.driver.visible = false # empty until someone drives it
-		visual.driver.visibility_range_end = 90.0
+	if meshes.has("driver"):
+		(meshes["driver"] as MeshInstance3D).queue_free() # the stiff figure in older model files
+	for n: String in ["driver_legs", "driver_torso", "driver_head"]:
+		if meshes.has(n):
+			(meshes[n] as MeshInstance3D).visibility_range_end = 90.0
+	visual.driver = DriverArms.seat(visual, root, meshes, own) if visual.is_player else null
+	if visual.driver == null:
+		for n: String in ["driver_legs", "driver_torso", "driver_head"]:
+			if meshes.has(n):
+				(meshes[n] as MeshInstance3D).visible = false # nobody in it
 	visual.screen = meshes.get("screen")
 	visual.plate_text = String(get_option.call("drive/plate"))
 	# Rear wing: factory, none, lip, wing.

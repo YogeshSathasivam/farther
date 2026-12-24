@@ -1,0 +1,82 @@
+extends Node3D
+## Studio pictures of the driver at the wheel, joined into sheets: one row for each angle of the wheel.
+##   tools/godot_run.sh 90 --windowed --resolution 800x500 res://tools/art/view_cabin.tscn -- --vehicle=coupe --out=/path/prefix
+##     [--views=eye,right,left,front,out] [--steer=0,45,90,180,360]  degrees at the wheel, reached at --rate=400 a second
+##     [--steer=0,m110,m130]  an m stops there without letting the hands settle   [--gear=2] [--dir=/folder/with/glb] [--night]
+
+## From the driver's eye: offset, what to look at (also from the eye), field of view.
+const LOOKS := {
+	"eye": [Vector3(0.0, 0.03, 0.04), Vector3(0.0, -0.20, -0.75), 66.0],
+	"down": [Vector3(0.0, 0.03, 0.04), Vector3(0.0, -0.42, -0.40), 62.0],
+	"right": [Vector3(0.42, 0.02, -0.05), Vector3(0.0, -0.30, -0.42), 50.0],
+	"left": [Vector3(-0.30, 0.05, -0.05), Vector3(0.05, -0.30, -0.42), 60.0],
+	"front": [Vector3(0.30, -0.08, -0.80), Vector3(0.0, -0.22, -0.10), 62.0],
+	"close": [Vector3(-0.02, -0.10, -0.12), Vector3(0.17, -0.27, -0.44), 40.0],
+	"lever": [Vector3(0.10, -0.02, 0.02), Vector3(0.36, -0.62, -0.30), 50.0],
+	"out": [Vector3(-1.15, 0.10, -0.75), Vector3(0.0, -0.16, -0.06), 42.0],
+	"ahead": [Vector3(0.9, 0.12, -2.6), Vector3(0.0, -0.14, 0.0), 22.0],
+}
+
+var car: VehicleVisual
+var angle := 0.0
+
+
+func _turn_to(goal: float, settle: bool, rate: float) -> void:
+	while absf(goal - angle) > 0.0001:
+		angle = move_toward(angle, goal, rate / 120.0)
+		car.driver.follow(angle, 1.0 / 120.0)
+	if settle:
+		for i in 240:
+			car.driver.follow(angle, 1.0 / 120.0)
+	car.steering_wheel.rotation.z = -angle
+
+
+func _ready() -> void:
+	load("res://tools/art/view_car.gd").studio(self)
+	var id := Args.text("vehicle", "coupe")
+	if Args.has("dir"):
+		VehicleModel.folder = Args.text("dir", "")
+	var spec: Dictionary = VehicleSpecs.SPECS[id]
+	car = VehicleVisual.new()
+	car.is_player = true
+	add_child(car)
+	car.dress(id, spec, spec["paint"], VehicleOptions.DEFAULTS.duplicate())
+	if car.driver == null:
+		print("FAILED: no driver in ", id)
+		get_tree().quit(1)
+		return
+	if Args.has("night"):
+		for node in get_children():
+			if node is WorldEnvironment:
+				(node as WorldEnvironment).environment.background_energy_multiplier = 0.02
+			elif node is DirectionalLight3D:
+				(node as DirectionalLight3D).light_energy = 0.0
+		car.glow.visible = true
+		car.instruments.night = true
+	var eye: Vector3 = spec["seat"]
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.near = 0.03
+	cam.make_current()
+	var views := Args.text("views", "eye,right,front").split(",")
+	var steps := Args.text("steer", "0,45,90,180,360").split(",")
+	var sheet: Image
+	for row in steps.size():
+		var mid := steps[row].begins_with("m")
+		_turn_to(deg_to_rad(float(steps[row].trim_prefix("m"))), not mid, deg_to_rad(Args.number("rate", 400.0)))
+		for col in views.size():
+			var look: Array = LOOKS[views[col]]
+			var flip := Vector3(-1.0 if eye.x > 0.0 else 1.0, 1.0, 1.0)
+			cam.fov = look[2]
+			cam.position = eye + (look[0] as Vector3) * flip
+			cam.look_at(eye + (look[1] as Vector3) * flip)
+			car.driver.seen = DriverArms.Seen.WHOLE if views[col] in ["out", "front", "ahead"] else DriverArms.Seen.OWN_EYES
+			for k in 4:
+				await RenderingServer.frame_post_draw
+			var img := get_viewport().get_texture().get_image()
+			var size := img.get_size()
+			if sheet == null:
+				sheet = Image.create_empty(size.x * views.size(), size.y * steps.size(), false, img.get_format())
+			sheet.blit_rect(img, Rect2i(Vector2i.ZERO, size), Vector2i(col * size.x, row * size.y))
+	sheet.save_png(Args.text("out", "cabin") + ".png")
+	get_tree().quit()

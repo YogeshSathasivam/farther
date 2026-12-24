@@ -90,6 +90,13 @@ static func soft(albedo: Color, rough: float, grain: String, size: float, depth:
 	return m
 
 
+## The same for things that bend: the grain is laid on flat, so it moves with the surface.
+static func worn(albedo: Color, rough: float, grain: String, size: float, depth: float) -> StandardMaterial3D:
+	var m := soft(albedo, rough, grain, size, depth)
+	m.uv1_triplanar = false
+	return m
+
+
 static func grain_texture(kind: String) -> Texture2D:
 	if _textures.has(kind):
 		return _textures[kind]
@@ -201,10 +208,21 @@ static func make(n: String) -> Material:
 		"red": return plain(Color(0.6, 0.02, 0.015), 0.4, 0.0, 1.0)
 		"marker": return plain(Color(0.75, 0.3, 0.03), 0.2, 0.0, 1.0)
 		"ind_glow": return plain(Color(0.3, 0.01, 0.01), 0.4)
-		"suit": return soft(Color(0.030, 0.034, 0.042), 0.9, "cloth", 0.02, 0.7)
-		"glove": return soft(Color(0.018, 0.018, 0.018), 0.7, "leather", 0.03, 0.6)
-		"helmet": return plain(Color(0.80, 0.80, 0.79), 0.16, 0.0, 1.0)
-		"visor": return plain(Color(0.008, 0.010, 0.014), 0.04, 0.0, 1.0)
+		"hand_glove": return worn(Color(0.095, 0.042, 0.018), 0.46, "leather", 0.022, 0.5)
+		"hand_palm": return worn(Color(0.066, 0.029, 0.013), 0.58, "leather", 0.018, 0.6)
+		"hand_seam": return plain(Color(0.018, 0.008, 0.004), 0.9)
+		"hand_stitch": return plain(Color(0.40, 0.29, 0.17), 0.8)
+		"hand_thread": return plain(Color(0.10, 0.11, 0.13), 0.9)
+		"hand_skin": return worn(Color(0.44, 0.275, 0.195), 0.55, "suede", 0.012, 0.25)
+		"hand_sleeve": return worn(Color(0.040, 0.050, 0.068), 0.96, "cloth", 0.011, 1.3)
+		"driver_coat": return soft(Color(0.040, 0.050, 0.068), 0.96, "cloth", 0.011, 1.0)
+		"driver_shirt": return soft(Color(0.42, 0.41, 0.39), 0.95, "cloth", 0.009, 0.6)
+		"driver_jeans": return soft(Color(0.030, 0.042, 0.075), 0.95, "cloth", 0.008, 1.0)
+		"driver_shoe": return soft(Color(0.05, 0.028, 0.016), 0.5, "leather", 0.03, 0.5)
+		"driver_skin": return soft(Color(0.44, 0.275, 0.195), 0.55, "suede", 0.012, 0.2)
+		"driver_lips": return plain(Color(0.34, 0.15, 0.115), 0.45)
+		"driver_hair": return soft(Color(0.028, 0.017, 0.011), 0.62, "cloth", 0.007, 1.8)
+		"driver_glasses": return plain(Color(0.006, 0.006, 0.007), 0.05, 0.0, 1.0)
 		"box": return plain(Color(0.72, 0.72, 0.70), 0.42, 0.0, 0.3)
 		"bed": return soft(Color(0.018, 0.018, 0.019), 0.85, "leather", 0.03, 0.8)
 		"frame": return plain(Color(0.02, 0.02, 0.022), 0.6, 0.3)

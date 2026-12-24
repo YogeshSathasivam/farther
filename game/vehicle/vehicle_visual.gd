@@ -24,7 +24,7 @@ var own := {}
 var lights_on := false
 var headlights: Array[SpotLight3D] = []
 var steering_wheel: Node3D
-var driver: MeshInstance3D # shown while driving, except from their own eyes
+var driver: DriverArms # nobody is seen in the car until `driver.seen` says so
 var wipers: Array[Node3D] = []
 var cluster: MeshInstance3D
 var screen: MeshInstance3D
@@ -44,6 +44,9 @@ var _wipe := 0.0 # 0..2: out and back
 var _wipe_rest := 0.0
 var _dirt := 0.0
 var _wet := 0.0
+var _steer_was := 0.0 # the wheel's angle at the last two physics steps, clockwise in radians
+var _steer_now := 0.0
+var _steer_drawn := 0.0
 
 
 func setup(v: Vehicle, colour: Color = Color(-1, 0, 0)) -> void:
@@ -312,7 +315,19 @@ func set_rain(amount: float) -> void:
 			m.set_shader_parameter("rain", amount)
 
 
+## Turns the steering wheel, and the driver's hands with it, smoothly between physics steps.
+func _turn_wheel(dt: float) -> void:
+	if steering_wheel == null or vehicle == null:
+		return
+	var to := lerpf(_steer_was, _steer_now, Engine.get_physics_interpolation_fraction())
+	_steer_drawn = move_toward(_steer_drawn, to, dt * 45.0) # never faster than anything but a reset
+	steering_wheel.rotation.z = -_steer_drawn
+	if driver != null:
+		driver.follow(_steer_drawn, dt)
+
+
 func _process(dt: float) -> void:
+	_turn_wheel(dt)
 	var indicator := vehicle.indicator if vehicle != null else 0
 	var wiper_speed := vehicle.wipers if vehicle != null else 0
 	# Indicators.
@@ -367,4 +382,5 @@ func _physics_process(_dt: float) -> void:
 	_lamp("taillight", 2.2 if lights_on else 0.35)
 	_lamp("reverse", 5.0 if vehicle.gear < 0 or (vehicle.speed < -0.3 and vehicle.in_throttle > 0.0) else 0.0)
 	if steering_wheel != null:
-		steering_wheel.rotation.z = -vehicle.in_steer * deg_to_rad((PlayerDriver.lock_degrees(spec) if is_player else float(spec["lock_to_lock_deg"])) * 0.5)
+		_steer_was = _steer_now
+		_steer_now = vehicle.in_steer * deg_to_rad((PlayerDriver.lock_degrees(spec) if is_player else float(spec["lock_to_lock_deg"])) * 0.5)
