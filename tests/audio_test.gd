@@ -47,8 +47,12 @@ func _menu_music() -> void:
 	var music := MusicPlayer.new()
 	main.add_child(music)
 	add_child(main)
-	await _wait(5.0)
-	var heard: bool = music._bed.playing and music._bed.volume_db > -60.0
+	var heard := false
+	for i in 120: # a slow computer takes a while to make it
+		await _wait(0.25)
+		heard = music._bed.playing and music._bed.volume_db > -60.0
+		if heard:
+			break
 	main.set("session", main)
 	await _wait(1.6)
 	_check(heard and not music._bed.playing, "music in the menus only")

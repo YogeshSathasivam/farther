@@ -21,6 +21,15 @@ inline float db(float v) { return std::pow(10.0f, v / 20.0f); }
 // How much of a one-pole smoother's gap closes in one step of dt seconds.
 inline float closing(float seconds, float dt) { return 1.0f - std::exp(-dt / std::max(seconds, 1e-6f)); }
 
+// The sine of a number of whole turns, for turns >= 0. Within 0.00001 of the real one, and just as quick
+// everywhere: the maths library on Windows is many times slower than the one on a Mac.
+inline float sine(float turns) {
+	float x = turns - (float)(int32_t)turns; // 0..1
+	x = x > 0.75f ? x - 1.0f : (x > 0.25f ? 0.5f - x : x); // folded to a quarter turn either side of zero
+	float a = x * TAU, b = a * a;
+	return a * (1.0f + b * (-1.66666667e-1f + b * (8.33333333e-3f + b * (-1.98412698e-4f + b * 2.75573192e-6f))));
+}
+
 struct Rng {
 	uint32_t s = 0x9E3779B9u;
 	explicit Rng(uint32_t seed = 1) { s = seed * 2654435761u + 0x9E3779B9u; }

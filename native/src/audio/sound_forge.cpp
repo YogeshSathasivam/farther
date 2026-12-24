@@ -599,14 +599,14 @@ Take ambience() {
 				for (int i = 0; i < n; i++) {
 					float s = i / SR;
 					float env = smooth(0.0f, 5.5f, s) * (1.0f - smooth(bar - 1.0f, bar + 7.0f, s));
-					float open = 0.5f + 0.5f * std::sin(TAU * (breathe * s + off));
+					float open = 0.5f + 0.5f * sine(breathe * s + off);
 					float x = 0.0f;
 					for (int h = 1; h <= 6; h++) {
 						if (h > 1 && f * h > 1800.0f) {
 							break;
 						}
 						float a = 1.0f / (h * h) * (h > 1 ? 0.35f + 0.65f * open : 1.0f);
-						x += std::sin(TAU * std::fmod(f * h * s + ph[h - 1], 1.0f)) * a;
+						x += sine(f * h * s + ph[h - 1]) * a;
 					}
 					t.add(start + i, x * env * level * 0.33f, pan);
 				}
