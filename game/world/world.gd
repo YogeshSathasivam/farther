@@ -17,6 +17,7 @@ var atmosphere: Node
 var scatter: Node
 var traffic: Node
 var towns: Node
+var knock: Knockables
 var origin_x := 0.0
 var origin_z := 0.0
 var wetness := 0.0
@@ -57,6 +58,11 @@ func _ready() -> void:
 	roads.jobs = jobs
 	add_child(roads)
 	_build_water()
+	knock = Knockables.new()
+	knock.name = "Knockables"
+	knock.world = self
+	add_child(knock)
+	shifted.append(knock.shift)
 	for part: Array in [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"]]:
 		if ResourceLoader.exists(part[1]):
 			var node: Node = load(part[1]).new()
@@ -109,6 +115,7 @@ func to_local_pos(wx: float, wy: float, wz: float) -> Vector3:
 
 
 func set_player(v: Vehicle, d: PlayerDriver) -> void:
+	knock.vehicle = v
 	player = v
 	driver = d
 	if d != null:

@@ -11,6 +11,7 @@ var hud: Hud
 var audio: DriveAudio
 var nav: Navigator
 var acts: Activities
+var effects: VehicleEffects
 var options: Dictionary = {}
 var paused := false
 ## Headlights follow the light outside until the driver switches them by hand.
@@ -63,6 +64,12 @@ func start(opts: Dictionary) -> void:
 				audio.play_once("chime", 0.5, 1.0, "Ambient"))
 		hud.nav = nav
 		hud.acts = acts
+	effects = VehicleEffects.new()
+	effects.name = "Effects"
+	effects.world = world
+	add_child(effects)
+	if "shifted" in world:
+		world.shifted.append(effects.shift)
 	driver.message.connect(hud.say)
 	driver.recover_point = world.recover
 	Controls.action.connect(_on_action)
@@ -95,6 +102,7 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 	hud.driver = driver
 	if audio != null:
 		audio.attach(vehicle)
+	effects.attach(vehicle, visual)
 	if nav != null:
 		nav.vehicle = vehicle
 		acts.attach(vehicle)
@@ -128,6 +136,6 @@ func _physics_process(dt: float) -> void:
 		vehicle.snow_cover = world.snow_cover
 	world.update_focus(vehicle.global_position, vehicle.linear_velocity, dt)
 	if auto_lights and visual != null and "atmosphere" in world and world.atmosphere != null:
-		var dark: bool = world.atmosphere.is_dark()
+		var dark: bool = world.atmosphere.is_dark() or float(world.atmosphere.rain) > 0.35 or float(world.atmosphere.fog) > 0.45
 		if dark != visual.lights_on:
 			visual.set_lights(dark)

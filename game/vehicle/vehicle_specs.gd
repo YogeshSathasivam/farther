@@ -146,7 +146,9 @@ const PAINTS: Array = [
 
 ## The paint a vehicle should wear: the player's choice for it, or its factory colour.
 static func paint_colour(id: String) -> Color:
-	var i := int(Settings.for_vehicle(id, "drive/paint"))
+	# Looked up by name so this file still loads in tools that run without the game's settings.
+	var settings: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Settings")
+	var i := int(settings.call("for_vehicle", id, "drive/paint")) if settings != null else -1
 	if i >= 0 and i < PAINTS.size():
 		return PAINTS[i][1]
 	return get_spec(id)["paint"]

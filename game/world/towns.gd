@@ -289,9 +289,15 @@ func _deliver(result: Dictionary, id: int) -> void:
 		col.shape = shape
 		paving.add_child(col)
 		node.add_child(paving)
+	var made: Array = []
 	for s: Array in result["signs"]:
-		node.add_child(_make_sign(s[0], s[1], s[2]))
+		var sign_node := _make_sign(s[0], s[1], s[2])
+		node.add_child(sign_node)
+		made.append(sign_node)
 	add_child(node)
+	if world.knock != null:
+		for sign_node: Node3D in made:
+			world.knock.add_node(sign_node, 0.1, 2.8, 16.0)
 	run["node"] = node
 	run["spots"] = result["spots"]
 

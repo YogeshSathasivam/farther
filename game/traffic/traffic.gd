@@ -511,6 +511,8 @@ func _build_works(key: Vector3i, site: Dictionary) -> void:
 	board.mesh = _board_mesh
 	board.transform = Transform3D(Basis.looking_at(board_dir, Vector3.UP), board_at + Vector3(0.0, 0.85, 0.0) - origin)
 	node.add_child(board)
+	if world.knock != null:
+		world.knock.add_multimesh(mmi, 0.16, 0.55, 3.0)
 	site["node"] = node
 	var truck_at := probe.lane_point(lane)
 	var truck := TrafficCar.new()
@@ -1127,7 +1129,8 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 
 ## Headlights on in the dark; the closest few also light the road.
 func _update_lamps(ppos: Vector3) -> void:
-	var dark: bool = world.atmosphere != null and world.atmosphere.is_dark()
+	# Lights on in the dark, and in rain or fog as careful drivers do.
+	var dark: bool = world.atmosphere != null and (world.atmosphere.is_dark() or float(world.atmosphere.rain) > 0.35 or float(world.atmosphere.fog) > 0.45)
 	if dark != _dark:
 		_dark = dark
 		VehicleModel.light_material("headlight").emission_energy_multiplier = 5.0 if dark else 0.0
