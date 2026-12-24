@@ -8,6 +8,8 @@ Status: plan only. Nothing has been installed or built yet.
 
 **Version 3 changes:** very realistic graphics, as close to Forza as we can get, is now a milestone. Slow Roads stays as the minimum.
 
+**Version 4 changes:** the build no longer needs the G29 plugged in. It uses a simulated wheel, and an early Windows test build is made for a real G29 test.
+
 ## 1. Quality bar: Slow Roads is the minimum, Forza is the goal
 
 - **Minimum (must pass):** match or beat Slow Roads. The game is not finished below this.
@@ -118,12 +120,36 @@ Calculated from the front tyres: weight builds in a corner, then goes light just
 | | Windows | macOS |
 |---|---|---|
 | Route | SDL3 through DirectInput. The wheel maker's driver is needed (G HUB for Logitech) | SDL3's built-in Logitech driver. No extra software |
-| G29 | Main tested wheel | Main tested wheel, switch on **PS3** |
+| G29 | First real test | Switch on **PS3**. Untested until a wheel is connected to a Mac |
 | Other wheels | Any DirectInput force feedback wheel should work, untested | G27, G25, Driving Force GT and Pro are in the driver, untested. Other brands: steering may work, no force feedback |
 
 *Correction to version 1:* I had listed direct USB commands as the Windows fallback. SDL's source notes that Windows can't send the short messages these wheels use, so Windows relies on the maker's driver.
 
 Safety, important for a public release: forces start low, are capped and rate-limited, and drop to zero on pause, focus loss, crash recovery or disconnect.
+
+### Building without the wheel
+
+The G29 is not available on this Mac during the build, so every control level is built and tested like this:
+
+| Case | How it is tested during the build |
+|---|---|
+| Keyboard | Played and tuned directly. This is the main way the driving is tuned |
+| Wheel and pedals | A simulated G29 sends steering and pedal signals, including noise, dead zones and sudden unplugging |
+| Wheel with H-shifter | The simulated wheel also sends clutch and gear signals, including stalls and missed gears |
+| Force feedback | Forces are recorded and checked: they build in a corner, go light when grip is lost, stay under the cap and stop on pause. On Mac, the commands are also compared with the known G29 format |
+| Switching devices | Keyboard, gamepad and simulated wheel are swapped while driving |
+
+**Wheel test screen:** a page in settings shows every input live and has a button for each force, starting gently. It can save a report to send back to me.
+
+**Real G29 test on Windows:**
+
+1. Install Logitech G HUB and check that it sees the wheel
+2. Set the wheel's switch to PS3. If it isn't detected, try PS4
+3. Copy over the Windows test build and open the wheel test screen
+4. Check steering, all three pedals, paddles and every gear, then each force, gentlest first
+5. Drive on the test track, then send me the saved report and what felt wrong
+
+Force feedback is labelled **experimental** in the game and README until this passes. G29 on **Mac** stays experimental until it is tested on a Mac as well, because it uses a different route.
 
 ## 4. Technology
 
@@ -227,7 +253,7 @@ The README will explain both. You can add certificates later without changing th
 Once you say go, I build everything in this plan without stopping for approval between parts. The order below is internal, so problems surface early.
 
 1. Project, native extension, test track, force feedback code
-2. Vehicle physics and all three control levels
+2. Vehicle physics and all three control levels, using the simulated wheel. **A Windows wheel test build is made here**, so the G29 can be tested while the rest is being built
 3. Terrain, road network, streaming
 4. Lighting, sky, weather, vegetation, surfaces
 5. Six vehicles with interiors
@@ -263,6 +289,7 @@ If one part gets stuck, I continue with the rest and return to it. Nothing is dr
 - [ ] Physics tests pass: acceleration, braking and cornering, in dry, wet and snow
 - [ ] Traffic runs for a simulated hour without gridlock on Realistic
 - [ ] The game is fully playable with only a keyboard
+- [ ] All three control levels pass their tests with the simulated wheel
 - [ ] Windows and Mac packages are produced, each under GitHub's 2 GB limit per download
 
 **Milestone, reported separately:**
@@ -274,20 +301,20 @@ If one part gets stuck, I continue with the rest and return to it. Nothing is dr
 
 | Needs you | Why |
 |---|---|
-| Driving with the G29 and shifter | I can test the signals, not how it feels. Expect a tuning round after the build |
+| Driving with the G29 and shifter, on Windows and later on Mac | I can test the signals, not how it feels. Expect a tuning round after your test |
 | Running it on a Windows PC | I can build it here but not play it. GitHub's Windows machines can run tests, but not judge graphics or wheels |
-| Publishing | I prepare everything, then ask before creating the public repository or release |
+| Publishing | I prepare everything, then ask before creating the public repository or release. I recommend waiting for the G29 test on Windows first |
 
 ## 12. Risks
 
 | Risk | Plan |
 |---|---|
 | One run means you see the result late | I send screenshots as major parts come together. You can interrupt at any time |
-| G29 force feedback on Mac is untested here | Plug it in before I start, so I can test it first. Direct USB commands are the Mac fallback |
+| Real G29 problems are found late, because the build uses a simulated wheel | The Windows test build comes early. All wheel code is kept in one place, so fixes don't affect the rest of the game |
+| G29 force feedback on Mac is untested | Labelled experimental. Direct USB commands are the Mac fallback |
 | Godot also opens the wheel, which may conflict | Our extension takes over all wheel input |
 | The Forza look is not fully reached | Slow Roads is the guaranteed minimum. Scores show what is missing, and car files can be upgraded later |
 | Realistic graphics slow the game down | Costly effects are limited to Ultra and Cinematic. High must hold 60 fps on this Mac |
-| Only about 14 GB of disk is free | Realistic art needs up to 4 GB, plus working space of similar size. Please free up 15 GB or more before the build |
 | Endless roads look repetitive | Automatic checks on slope and curves, plus varied landmarks |
 
 ## 13. What gets installed on this Mac
