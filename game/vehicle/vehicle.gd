@@ -23,7 +23,14 @@ const O_GRIND := 17
 const O_FRONT_SLIP := 19
 const O_SHIFTING := 20
 const O_YAW := 21
-const O_WHEELS := 24
+## Sideways slide of the rear tyres; past 1 (either way) they are giving way.
+const O_REAR_SLIDE := 24
+## How fast a steady car would be turning with this much steering.
+const O_REF_YAW := 25
+const O_ESC_WORK := 26
+const O_TC_WORK := 27
+const O_FRONT_SLIDE := 28
+const O_WHEELS := 32
 const W_STRIDE := 10
 
 var spec_id := "hatchback"

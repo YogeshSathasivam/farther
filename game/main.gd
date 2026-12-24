@@ -26,6 +26,11 @@ func _ready() -> void:
 	if Args.has("sim-wheel"):
 		Controls.use_simulated_wheel(true)
 	_apply_display()
+	var pointer := Pointer.new()
+	pointer.name = "Pointer"
+	pointer.driving = func() -> bool:
+		return session != null and overlay == null and pause == null and loading == null and not get_tree().paused
+	add_child(pointer)
 	graphics = GraphicsControl.new()
 	graphics.name = "Graphics"
 	add_child(graphics)

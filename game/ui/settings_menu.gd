@@ -7,7 +7,7 @@ signal open_wheel_test
 
 const PAGES := ["Driving", "This vehicle", "Controls", "Wheel", "World", "Traffic", "Graphics", "Sound", "Interface"]
 const PAGE_ICONS := ["driving", "body", "controls", "wheel", "world", "traffic", "graphics", "sound", "interface"]
-const SECTIONS := {"Driving": ["drive"], "Controls": ["controls", "keys"], "Wheel": ["wheel"], "World": ["world"], "Traffic": ["traffic"], "Graphics": ["graphics"], "Sound": ["audio"], "Interface": ["ui"]}
+const SECTIONS := {"Driving": ["drive"], "Controls": ["controls", "mouse", "keys"], "Wheel": ["wheel"], "World": ["world"], "Traffic": ["traffic"], "Graphics": ["graphics"], "Sound": ["audio"], "Interface": ["ui"]}
 const ACTION_NAMES := {
 	"throttle": "Accelerate", "brake": "Brake and reverse", "steer_left": "Steer left", "steer_right": "Steer right",
 	"handbrake": "Handbrake", "shift_up": "Gear up", "shift_down": "Gear down", "camera": "Change view",
@@ -264,7 +264,11 @@ func _page_vehicle() -> void:
 func _page_controls() -> void:
 	_note = "Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A handbrake, X and B change gear, Y changes view, Start pauses. The direction pad has headlights, map, autodrive and low range."
 	_add(UiRow.setting("Drive with", "controls/level", [["auto", "Last used"], ["keyboard", "Keyboard"], ["gamepad", "Gamepad"], ["wheel", "Steering wheel"]], "Just now: %s." % Controls.level_name()))
-	_add(UiRow.slider("Key steering speed", "controls/key_steer_speed", 0.4, 2.0, 0.05, "How quickly the wheels turn when you hold a key."))
+	_add(UiRow.slider("Key steering speed", "controls/key_steer_speed", 0.4, 2.0, 0.05, "How quickly the wheel is turned when you hold a key or a stick."))
+	_add(UiRow.setting("Look with the mouse", "mouse/look", [["free", "Freely"], ["hold", "While a button is held"]], "Move the mouse to look round, as far as you like in either direction."))
+	_add(UiRow.slider("Mouse speed", "mouse/speed", 0.2, 3.0, 0.05, "How far the view turns when you move the mouse."))
+	_add(UiRow.toggle("Mouse up and down swapped", "mouse/invert", "Push the mouse away from you to look down."))
+	_add(UiRow.toggle("View returns to the road", "mouse/return", "On the move, the view glides back to the road when you leave the mouse alone. Standing still it stays where you left it."))
 	_add(UiRow.toggle("Pretend wheel", "controls/simulated_wheel", "A stand-in steering wheel driven from the keys, to try wheel features without one."))
 	_heading("KEYS")
 	for name: String in Controls.KEYS:

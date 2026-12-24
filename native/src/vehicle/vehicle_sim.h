@@ -19,7 +19,7 @@ class VehicleSim : public RefCounted {
 public:
 	static constexpr int WHEELS = 4; // FL, FR, RL, RR
 	static constexpr int CONTACT_STRIDE = 10; // hit, compression, point xyz, normal xyz, surface, puddle
-	static constexpr int OUT_HEADER = 24;
+	static constexpr int OUT_HEADER = 32;
 	static constexpr int OUT_WHEEL_STRIDE = 10;
 
 	struct Wheel {
@@ -44,7 +44,7 @@ public:
 		double slip_angle = 0.0;
 		double temp = 40.0;
 		double wear = 0.0;
-		double abs_limit = 1e9;
+		double abs_slip = -1.0; // the slip anti-lock holds this wheel at, below 0 when it is not needed
 		double peak_scale = 1.0;
 		double peak_torque = 0.0;
 		double esc_brake = 0.0;
@@ -137,6 +137,11 @@ private:
 	double clutch_lock = 0.0;
 	bool grind = false;
 	double shift_cooldown = 0.0;
+	double arm_f = 1.3, arm_r = 1.3, yaw_inertia = 2000.0; // the car seen from above, for stability control
+	double ref_yaw = 0.0, ref_side = 0.0; // how a steady car would be turning and drifting, left positive
+	double front_slide = 0.0, rear_slide = 0.0; // sideways slip of each end; 1 is the most grip
+	double esc_over = 0.0, esc_under = 0.0, esc_lamp = 0.0, abs_lamp = 0.0, tc_lamp = 0.0;
+	bool esc_over_on = false, esc_under_on = false;
 
 	// Telemetry
 	double out_steer_torque = 0.0, out_engine_torque = 0.0, out_throttle = 0.0;
@@ -147,6 +152,7 @@ private:
 	double total_ratio() const;
 	void tyre_force(double mu, double shape_c, double peak_scale, double fz, double ux, double uy, double &fx, double &fy, double &rho) const;
 	void update_auto_gearbox(double dt);
+	void update_reference(double dt, double delta, double yaw_rate, double v_right, const double *mu);
 };
 
 } // namespace godot

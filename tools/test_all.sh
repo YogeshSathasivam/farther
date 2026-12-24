@@ -32,6 +32,10 @@ for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar"; do
 	set -- $c
 	run "sits still and goes straight, start $1, $2" godot --fixed-fps 60 res://tests/straight_test.tscn -- --start=$1 --vehicle=$2
 done
+for v in $(sed -n 's/^const ORDER.*= \[\(.*\)\]/\1/p' game/vehicle/vehicle_specs.gd | tr -d '",'); do
+	run "smooth turns on keys, $v" godot --fixed-fps 60 res://tests/feel_test.tscn -- --vehicle=$v
+done
+run "looking round with the mouse, and who has it" godot --fixed-fps 60 res://tests/look_test.tscn
 run "simulated steering wheel" godot --fixed-fps 30 res://tests/wheel_sim_test.tscn
 run "wheel set-up steps" godot --fixed-fps 30 res://tests/wheel_setup_test.tscn
 run "open-road drive, hills" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=0

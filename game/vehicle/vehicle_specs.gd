@@ -20,7 +20,7 @@ const SPECS: Dictionary = {
 		"tyre_mu": 1.08, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.1,
 		"ride_freq_front": 1.6, "ride_freq_rear": 1.85, "damping_ratio": 0.62, "travel_up": 0.085, "travel_down": 0.10,
 		"arb_front": 14000.0, "arb_rear": 15000.0,
-		"cda": 0.66, "cda_side": 1.9, "max_steer_deg": 35.0, "steer_ratio": 14.5, "lock_to_lock_deg": 940.0,
+		"cda": 0.66, "cda_side": 1.9, "max_steer_deg": 35.0, "steer_ratio": 14.5, "steer_feel": 0.2, "lock_to_lock_deg": 940.0,
 		"ffb_ref": 9.0, "power_steering": 0.55,
 		"sound": {"layout": "i4", "level": 1.05, "exhaust": 0.9, "intake": 0.8, "mech": 0.4, "pipe": 2.4, "muffle": 0.55, "bright": 0.5, "drive": 0.45, "body": [125.0, 290.0, 680.0], "airbox": 190.0, "roughness": 0.45, "uneven": 0.6, "crackle": 0.15, "cabin": 84.0, "insulation": 0.5},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
@@ -29,7 +29,7 @@ const SPECS: Dictionary = {
 		"lsd_front": 0.22,
 		"lsd_preload": 30.0,
 		"roll_centre": 0.08,
-		"measured": {"top": 238.0, "t100": 6.9, "brake": 42.0, "lat_g": 0.96}, # from tests/physics_test.gd
+		"measured": {"top": 238.0, "t100": 6.9, "brake": 39.8, "lat_g": 0.96}, # from tests/physics_test.gd
 	},
 	"coupe": {
 		"name": "Halden GT-6", "make": "Halden", "model": "GT-6", "kind": "Sports coupe",
@@ -46,14 +46,14 @@ const SPECS: Dictionary = {
 		"tyre_mu": 1.18, "tyre_mu_rear": 1.09, "tyre_peak_slip_angle_deg": 7.5,
 		"ride_freq_front": 1.8, "ride_freq_rear": 2.0, "damping_ratio": 0.68, "travel_up": 0.08, "travel_down": 0.09,
 		"arb_front": 22000.0, "arb_rear": 13000.0,
-		"cda": 0.62, "cda_side": 1.7, "cla_front": 0.10, "cla_rear": 0.18, "max_steer_deg": 36.0, "steer_ratio": 13.0, "lock_to_lock_deg": 900.0,
+		"cda": 0.62, "cda_side": 1.7, "cla_front": 0.10, "cla_rear": 0.18, "max_steer_deg": 36.0, "steer_ratio": 13.0, "steer_feel": 0.1, "lock_to_lock_deg": 900.0,
 		"ffb_ref": 11.0, "power_steering": 0.5,
 		"sound": {"layout": "v6", "level": 1.27, "exhaust": 1.0, "intake": 0.6, "mech": 0.3, "pipe": 2.5, "muffle": 0.42, "bright": 0.6, "drive": 0.55, "body": [105.0, 235.0, 560.0], "airbox": 160.0, "roughness": 0.35, "uneven": 0.8, "crackle": 0.35, "turbo": 0.35, "blowoff": 0.35, "cabin": 78.0, "insulation": 0.5},
 		"assists": {"abs": 1.0, "tc": 0.7, "esc": 0.7},
 		"seat": Vector3(-0.37, 1.06, 0.27), "dial_kmh": 300.0, "paint": Color(0.06, 0.18, 0.42), "bonnet_cam": Vector3(0.0, 1.10, -0.73),
 		"look": {"rim": "rim_fork", "rim_colour": Color(0.2, 0.205, 0.215), "caliper": Color(0.9, 0.62, 0.02), "trim": Color(0.30, 0.13, 0.06), "accent": "aluminium", "gauges": "dials"},
 		"roll_centre": 0.07,
-		"measured": {"top": 284.0, "t100": 5.3, "brake": 37.0, "lat_g": 1.00}, # from tests/physics_test.gd
+		"measured": {"top": 284.0, "t100": 5.3, "brake": 35.2, "lat_g": 1.00}, # from tests/physics_test.gd
 	},
 	"supercar": {
 		"name": "Vireo Falcata", "make": "Vireo", "model": "Falcata", "kind": "Supercar",
@@ -71,14 +71,14 @@ const SPECS: Dictionary = {
 		"tyre_mu": 1.38, "tyre_mu_rear": 1.07, "tyre_peak_slip_angle_deg": 6.5,
 		"ride_freq_front": 2.3, "ride_freq_rear": 2.5, "damping_ratio": 0.72, "travel_up": 0.065, "travel_down": 0.075,
 		"arb_front": 30000.0, "arb_rear": 20000.0,
-		"cda": 0.70, "cda_side": 1.7, "cla_front": 1.1, "cla_rear": 1.7, "max_steer_deg": 33.0, "steer_ratio": 12.0, "lock_to_lock_deg": 820.0,
+		"cda": 0.70, "cda_side": 1.7, "cla_front": 1.1, "cla_rear": 1.7, "max_steer_deg": 33.0, "steer_ratio": 12.0, "steer_feel": 0.0, "lock_to_lock_deg": 820.0,
 		"ffb_ref": 13.0, "power_steering": 0.45,
 		"sound": {"layout": "v8_flat", "level": 1.07, "exhaust": 1.0, "intake": 0.75, "mech": 0.3, "pipe": 1.7, "muffle": 0.2, "bright": 0.85, "drive": 0.7, "body": [150.0, 380.0, 920.0], "airbox": 230.0, "roughness": 0.3, "uneven": 0.65, "crackle": 0.55, "turbo": 0.3, "blowoff": 0.3, "cabin": 92.0, "insulation": 0.3},
 		"assists": {"abs": 1.0, "tc": 0.8, "esc": 0.8},
 		"seat": Vector3(-0.38, 0.955, 0.02), "dial_kmh": 400.0, "paint": Color(0.92, 0.42, 0.02), "bonnet_cam": Vector3(0.0, 0.92, -1.20),
 		"look": {"rim": "rim_mesh", "rim_colour": Color(0.02, 0.02, 0.022), "caliper": Color(0.9, 0.62, 0.02), "sidewall": 0.08, "roof": 3, "finish": 2, "trim": Color(0.03, 0.03, 0.033), "accent": "carbon", "gauges": "digital"},
 		"roll_centre": 0.05,
-		"measured": {"top": 361.0, "t100": 3.1, "brake": 30.5, "lat_g": 1.14}, # from tests/physics_test.gd
+		"measured": {"top": 361.0, "t100": 3.1, "brake": 29.5, "lat_g": 1.14}, # from tests/physics_test.gd
 	},
 	"sedan_ev": {
 		"name": "Ohmara S1", "make": "Ohmara", "model": "S1", "kind": "Electric saloon",
@@ -95,14 +95,14 @@ const SPECS: Dictionary = {
 		"tyre_mu": 1.12, "tyre_mu_rear": 1.03, "tyre_peak_slip_angle_deg": 8.0,
 		"ride_freq_front": 1.4, "ride_freq_rear": 1.55, "damping_ratio": 0.66, "travel_up": 0.09, "travel_down": 0.10,
 		"arb_front": 20000.0, "arb_rear": 14000.0,
-		"cda": 0.55, "cda_side": 2.0, "max_steer_deg": 35.0, "steer_ratio": 14.0, "lock_to_lock_deg": 900.0,
+		"cda": 0.55, "cda_side": 2.0, "max_steer_deg": 35.0, "steer_ratio": 14.0, "steer_feel": 0.35, "lock_to_lock_deg": 900.0,
 		"ffb_ref": 12.0, "power_steering": 0.6,
 		"sound": {"layout": "electric", "level": 1.5, "mesh": 8.0, "whine": 0.5, "hum": 0.6, "cabin": 70.0, "insulation": 0.75},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.38, 1.18, 0.10), "paint": Color(0.82, 0.84, 0.86), "bonnet_cam": Vector3(0.0, 1.08, -1.32),
 		"look": {"rim": "rim_aero", "rim_colour": Color(0.2, 0.205, 0.215), "caliper": Color(0.1, 0.1, 0.11), "sidewall": 0.09, "roof": 1, "finish": 2, "trim": Color(0.55, 0.50, 0.43), "insert_dark": 0.0, "accent": "wood", "gauges": "electric"},
 		"roll_centre": 0.09,
-		"measured": {"top": 234.0, "t100": 3.9, "brake": 38.6, "lat_g": 1.04}, # from tests/physics_test.gd
+		"measured": {"top": 234.0, "t100": 3.9, "brake": 38.1, "lat_g": 1.04}, # from tests/physics_test.gd
 	},
 	"pickup": {
 		"name": "Brannock Ridge 4x4", "make": "Brannock", "model": "Ridge 4x4", "kind": "Pickup",
@@ -120,14 +120,14 @@ const SPECS: Dictionary = {
 		"tyre_mu": 0.98, "tyre_peak_slip_angle_deg": 10.0, "tyre_offroad": 0.85, "tyre_relax_length": 0.5,
 		"ride_freq_front": 1.25, "ride_freq_rear": 1.4, "damping_ratio": 0.58, "travel_up": 0.12, "travel_down": 0.16,
 		"arb_front": 16000.0, "arb_rear": 6000.0,
-		"cda": 1.15, "cda_side": 3.4, "cp_height": 0.25, "max_steer_deg": 36.0, "steer_ratio": 17.0, "lock_to_lock_deg": 1150.0,
+		"cda": 1.15, "cda_side": 3.4, "cp_height": 0.25, "max_steer_deg": 36.0, "steer_ratio": 17.0, "steer_feel": 0.6, "lock_to_lock_deg": 1150.0,
 		"ffb_ref": 14.0, "power_steering": 0.65,
 		"sound": {"layout": "i4", "fuel": "diesel", "level": 1.12, "exhaust": 0.9, "intake": 0.5, "mech": 0.6, "pipe": 3.6, "muffle": 0.6, "bright": 0.3, "drive": 0.4, "body": [88.0, 205.0, 470.0], "airbox": 130.0, "roughness": 0.55, "uneven": 0.35, "clatter": 0.6, "turbo": 0.5, "cabin": 70.0, "insulation": 0.5},
 		"assists": {"abs": 1.0, "tc": 0.8, "esc": 0.8},
 		"seat": Vector3(-0.40, 1.54, -0.15), "dial_kmh": 220.0, "paint": Color(0.50, 0.38, 0.24), "bonnet_cam": Vector3(0.0, 1.38, -1.27),
 		"look": {"rim": "rim_truck6", "rim_colour": Color(0.16, 0.165, 0.18), "sidewall": 0.135, "blocky": 1.0, "grille": 1, "trim": Color(0.13, 0.115, 0.10), "accent": "black", "gauges": "dials"},
 		"roll_centre": 0.16,
-		"measured": {"top": 205.0, "t100": 8.2, "brake": 49.9, "lat_g": 0.80}, # from tests/physics_test.gd
+		"measured": {"top": 205.0, "t100": 8.2, "brake": 47.7, "lat_g": 0.80}, # from tests/physics_test.gd
 	},
 	"truck": {
 		"name": "Karrow Hauler 75", "make": "Karrow", "model": "Hauler 75", "kind": "Box truck",
@@ -144,14 +144,14 @@ const SPECS: Dictionary = {
 		"tyre_mu": 0.88, "tyre_peak_slip_angle_deg": 9.5, "tyre_offroad": 0.3, "tyre_relax_length": 0.7, "tyre_load_sens": 0.08,
 		"ride_freq_front": 1.5, "ride_freq_rear": 1.7, "damping_ratio": 0.6, "travel_up": 0.10, "travel_down": 0.12,
 		"arb_front": 60000.0, "arb_rear": 60000.0,
-		"cda": 3.7, "cda_side": 15.0, "cp_height": 0.55, "cp_forward": -0.6, "max_steer_deg": 40.0, "steer_ratio": 20.0, "lock_to_lock_deg": 1500.0,
+		"cda": 3.7, "cda_side": 15.0, "cp_height": 0.55, "cp_forward": -0.6, "max_steer_deg": 40.0, "steer_ratio": 20.0, "steer_feel": 0.85, "lock_to_lock_deg": 1500.0,
 		"ffb_ref": 20.0, "power_steering": 0.75,
 		"sound": {"layout": "i6", "fuel": "diesel", "level": 1.33, "exhaust": 1.0, "intake": 0.55, "mech": 0.7, "pipe": 4.4, "muffle": 0.55, "bright": 0.25, "drive": 0.4, "body": [70.0, 160.0, 380.0], "airbox": 100.0, "roughness": 0.5, "uneven": 0.4, "clatter": 0.75, "turbo": 0.8, "cabin": 58.0, "insulation": 0.4},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.52, 1.97, -2.12), "dial_kmh": 140.0, "twin_rear": true, "paint": Color(0.88, 0.88, 0.86), "bonnet_cam": Vector3(0.0, 1.79, -3.24), "eye_pitch": -0.13,
 		"look": {"rim": "rim_steel", "rim_colour": Color(0.55, 0.55, 0.56), "sidewall": 0.175, "blocky": 0.6, "grille": 1, "finish": 1, "trim": Color(0.07, 0.08, 0.10), "accent": "rubber", "gauges": "truck"},
 		"roll_centre": 0.25,
-		"measured": {"top": 132.0, "t100": 21.2, "brake": 51.2, "lat_g": 0.80}, # from tests/physics_test.gd
+		"measured": {"top": 132.0, "t100": 21.2, "brake": 48.7, "lat_g": 0.80}, # from tests/physics_test.gd
 	},
 	"muscle": {
 		"name": "Rourke Thunder 440", "make": "Rourke", "model": "Thunder 440", "kind": "Muscle car",
@@ -167,13 +167,13 @@ const SPECS: Dictionary = {
 		"tyre_mu": 1.08, "tyre_mu_rear": 1.16, "tyre_peak_slip_angle_deg": 8.8, "roll_centre": 0.1,
 		"ride_freq_front": 1.4, "ride_freq_rear": 1.5, "damping_ratio": 0.55, "travel_up": 0.095, "travel_down": 0.11,
 		"arb_front": 20000.0, "arb_rear": 9000.0,
-		"cda": 0.78, "cda_side": 1.9, "cla_front": 0.02, "cla_rear": 0.08, "max_steer_deg": 37.0, "steer_ratio": 15.5, "lock_to_lock_deg": 980.0,
+		"cda": 0.78, "cda_side": 1.9, "cla_front": 0.02, "cla_rear": 0.08, "max_steer_deg": 37.0, "steer_ratio": 15.5, "steer_feel": 0.3, "lock_to_lock_deg": 980.0,
 		"ffb_ref": 12.0, "power_steering": 0.55,
 		"sound": {"layout": "v8_cross", "level": 1.55, "exhaust": 1.1, "intake": 0.6, "mech": 0.3, "pipe": 3.3, "muffle": 0.32, "bright": 0.5, "drive": 0.7, "body": [82.0, 175.0, 410.0], "airbox": 120.0, "roughness": 0.55, "uneven": 0.85, "crackle": 0.4, "cabin": 66.0, "insulation": 0.4},
 		"assists": {"abs": 1.0, "tc": 0.55, "esc": 0.55},
 		"seat": Vector3(-0.38, 1.11, 0.30), "dial_kmh": 280.0, "paint": Color(0.92, 0.66, 0.02), "bonnet_cam": Vector3(0.0, 1.16, -0.78),
 		"look": {"rim": "rim_dish", "rim_colour": Color(0.5, 0.51, 0.53), "caliper": Color(0.68, 0.02, 0.015), "sidewall": 0.105, "finish": 1, "stripe": Color(0.012, 0.012, 0.014), "spoiler": 2, "trim": Color(0.03, 0.03, 0.033), "accent": "aluminium", "gauges": "classic"},
-		"measured": {"top": 295.0, "t100": 5.4, "brake": 39.7, "lat_g": 0.92}, # from tests/physics_test.gd
+		"measured": {"top": 295.0, "t100": 5.4, "brake": 37.7, "lat_g": 0.92}, # from tests/physics_test.gd
 	},
 	"suv": {
 		"name": "Brannock Summit", "make": "Brannock", "model": "Summit", "kind": "Performance SUV",
@@ -191,13 +191,13 @@ const SPECS: Dictionary = {
 		"tyre_mu": 1.06, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.4, "tyre_relax_length": 0.42, "roll_centre": 0.17,
 		"ride_freq_front": 1.4, "ride_freq_rear": 1.55, "damping_ratio": 0.68, "travel_up": 0.11, "travel_down": 0.13,
 		"arb_front": 30000.0, "arb_rear": 22000.0,
-		"cda": 0.93, "cda_side": 2.9, "cp_height": 0.18, "max_steer_deg": 36.0, "steer_ratio": 15.0, "lock_to_lock_deg": 960.0,
+		"cda": 0.93, "cda_side": 2.9, "cp_height": 0.18, "max_steer_deg": 36.0, "steer_ratio": 15.0, "steer_feel": 0.45, "lock_to_lock_deg": 960.0,
 		"ffb_ref": 13.0, "power_steering": 0.62,
 		"sound": {"layout": "i6", "level": 0.6, "exhaust": 0.85, "intake": 0.6, "mech": 0.35, "pipe": 3.0, "muffle": 0.68, "bright": 0.45, "drive": 0.35, "body": [98.0, 215.0, 500.0], "airbox": 140.0, "roughness": 0.25, "uneven": 0.5, "crackle": 0.08, "turbo": 0.3, "blowoff": 0.2, "cabin": 64.0, "insulation": 0.72},
 		"assists": {"abs": 1.0, "tc": 0.9, "esc": 0.95},
 		"seat": Vector3(-0.41, 1.41, 0.02), "dial_kmh": 280.0, "paint": Color(0.03, 0.17, 0.07), "bonnet_cam": Vector3(0.0, 1.29, -1.19),
 		"look": {"rim": "rim_split", "rim_colour": Color(0.55, 0.56, 0.58), "sidewall": 0.11, "blocky": 0.3, "trim": Color(0.36, 0.19, 0.09), "accent": "wood", "gauges": "dials"},
-		"measured": {"top": 266.0, "t100": 5.4, "brake": 43.7, "lat_g": 0.90}, # from tests/physics_test.gd
+		"measured": {"top": 266.0, "t100": 5.4, "brake": 42.0, "lat_g": 0.90}, # from tests/physics_test.gd
 	},
 }
 

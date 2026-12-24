@@ -14,6 +14,7 @@ namespace {
 const double PI = 3.14159265358979323846;
 const double GRAVITY = 9.81;
 const int SUBSTEPS = 8;
+const double ABS_RATE = 30.0; // how fast anti-lock brings a wheel to the slip it wants, per second
 const double LONG_RELAX = 0.16; // metres a tyre rolls to build most of its pull
 
 struct SurfaceProps {
@@ -128,6 +129,10 @@ void VehicleSim::configure(const Dictionary &cfg) {
 	track_r = std::fabs((double)wheels[2].pos.x - (double)wheels[3].pos.x);
 	double a = std::fabs((double)wheels[0].pos.z - (double)com.z);
 	double b = std::fabs((double)wheels[2].pos.z - (double)com.z);
+	arm_f = std::max(a, 0.1);
+	arm_r = std::max(b, 0.1);
+	double len = dget(cfg, "length", (a + b) * 1.6), wid = dget(cfg, "width", 1.8);
+	yaw_inertia = mass * (len * len + wid * wid) / 12.0;
 	double front_load = mass * GRAVITY * b / std::max(a + b, 0.1) * 0.5;
 	double rear_load = mass * GRAVITY * a / std::max(a + b, 0.1) * 0.5;
 
@@ -174,7 +179,7 @@ void VehicleSim::reset_state() {
 		w.ux = w.uy = 0.0;
 		w.slip_angle = 0.0;
 		w.temp = air_temp + 20.0;
-		w.abs_limit = 1e9;
+		w.abs_slip = -1.0;
 		w.esc_brake = 0.0;
 		w.had_contact = false;
 	}
@@ -188,6 +193,10 @@ void VehicleSim::reset_state() {
 	tc_mod = 1.0;
 	clutch_lock = 0.0;
 	grind = false;
+	ref_yaw = ref_side = 0.0;
+	front_slide = rear_slide = 0.0;
+	esc_over = esc_under = esc_lamp = abs_lamp = tc_lamp = 0.0;
+	esc_over_on = esc_under_on = false;
 }
 
 void VehicleSim::set_inputs(double p_steer, double p_throttle, double p_brake, double p_clutch, double p_handbrake) {
@@ -417,6 +426,36 @@ void VehicleSim::tyre_force(double mu, double shape_c, double peak_scale, double
 	fy = -f * sy / rho;
 }
 
+// How a steady car of this weight and size would answer the steering: two axles, tyres that give way at the same
+// slip as the real ones, and a rear that always holds. It has the lag, the understeer and the grip limit of the
+// real car, so the two only part company when the real one is truly sliding.
+void VehicleSim::update_reference(double dt, double delta, double yaw_rate, double v_right, const double *mu) {
+	if (speed_fwd < 5.0 || mu[0] <= 0.0 || mu[1] <= 0.0) {
+		ref_yaw = yaw_rate;
+		ref_side = -v_right;
+		return;
+	}
+	double v = speed_fwd;
+	double fzf = mass * GRAVITY * arm_r / (arm_f + arm_r), fzr = mass * GRAVITY * arm_f / (arm_f + arm_r);
+	double shape = 1.4, b = std::tan(PI / (2.0 * shape));
+	double tp = std::tan(peak_slip_angle);
+	const int N = 4;
+	double h = dt / N;
+	for (int k = 0; k < N; k++) {
+		// To the left is positive here.
+		double af = std::tan(-delta) - (ref_side + arm_f * ref_yaw) / v;
+		double ar = -(ref_side - arm_r * ref_yaw) / v;
+		double sf = clampd(af / tp, -1.0, 1.0), sr = clampd(ar / tp, -1.0, 1.0);
+		double ff = 0.94 * mu[0] * fzf * std::sin(shape * std::atan(b * sf));
+		double fr = 1.02 * mu[1] * fzr * std::sin(shape * std::atan(b * sr));
+		if (std::fabs(ar) > tp) {
+			fr *= 1.0 + 0.6 * std::min(std::fabs(ar) / tp - 1.0, 1.0);
+		}
+		ref_side += h * ((ff + fr) / mass - v * ref_yaw);
+		ref_yaw += h * (arm_f * ff - arm_r * fr) / yaw_inertia;
+	}
+}
+
 PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vector3 &com_world, const Vector3 &lin_vel, const Vector3 &ang_vel, const PackedFloat32Array &contacts) {
 	PackedFloat32Array out;
 	out.resize(OUT_HEADER + WHEELS * OUT_WHEEL_STRIDE);
@@ -517,7 +556,8 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		}
 	}
 
-	double esc_target = 0.0;
+	double ws_mu[2] = { 0.0, 0.0 }; // average grip under the front and rear tyres
+	int ws_mu_n[2] = { 0, 0 };
 	for (int i = 0; i < WHEELS; i++) {
 		Wheel &w = wheels[i];
 		WS &s = ws[i];
@@ -576,6 +616,8 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		mu *= clampd(1.0 - 0.10 * tdev * tdev, 0.86, 1.0);
 		mu *= 1.0 - 0.10 * w.wear;
 		s.mu = mu;
+		ws_mu[i / 2] += mu;
+		ws_mu_n[i / 2]++;
 		s.shape = shape;
 		s.peak = peak;
 		s.rolling = rolling;
@@ -583,31 +625,20 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		w.peak_torque = mu * s.fz * w.radius;
 	}
 
+	for (int k = 0; k < 2; k++) {
+		ws_mu[k] = ws_mu_n[k] > 0 ? ws_mu[k] / ws_mu_n[k] : 0.0;
+	}
+
 	// --- Driver assists, evaluated once per tick.
-	abs_active = false;
-	esc_active = false;
+	double abs_work = 0.0;
 	double worst_drive_slip = 0.0;
 	for (int i = 0; i < WHEELS; i++) {
 		Wheel &w = wheels[i];
 		double peak_sr = peak_slip_ratio * w.peak_scale;
-		// Anti-lock brakes: when a wheel passes peak grip, drop its brake torque
-		// to just under what the tyre can take, then let it build again.
-		if (abs_level > 0.0 && brake > 0.05 && ws[i].contact && std::fabs(ws[i].vx) > 1.5) {
-			double asked = w.brake_torque * brake;
-			double applied = std::min(asked, w.abs_limit);
-			// Aim just past the peak of the grip curve and stay there.
-			double over = -w.slip_ratio / peak_sr - (1.05 + 0.9 * (1.0 - abs_level));
-			if (over > 0.0) {
-				w.abs_limit = std::min(applied, w.peak_torque) * (1.0 - std::min(0.25, 0.05 + 0.20 * over));
-			} else {
-				w.abs_limit = std::min(std::max(w.abs_limit, w.peak_torque * 0.6) + w.peak_torque * std::min(0.06, 0.01 - 0.05 * over), asked * 1.01);
-			}
-			if (w.abs_limit < asked) {
-				abs_active = true;
-			}
-		} else {
-			w.abs_limit = 1e9;
-		}
+		// Anti-lock brakes: the slip to hold a wheel at, just past the peak of the grip curve. The brake itself is
+		// metered in the small steps below, so it settles at that slip instead of pumping round it.
+		bool watch = abs_level > 0.0 && brake > 0.05 && ws[i].contact && std::fabs(ws[i].vx) > 1.2;
+		w.abs_slip = watch ? peak_sr * (1.05 + 0.9 * (1.0 - abs_level)) : -1.0;
 		if (w.drive_share > 0.0 && ws[i].contact) {
 			double spin = w.ux / LONG_RELAX * (w.omega != 0.0 ? sgn(w.omega) : sgn(w.ux));
 			worst_drive_slip = std::max(worst_drive_slip, spin / peak_sr);
@@ -636,46 +667,48 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 	if (tc_level > 0.0 && throttle > 0.05) {
 		double over = worst_drive_slip - tc_target;
 		if (over > 0.0) {
-			tc_mod = std::max(tc_floor, tc_mod * (1.0 - std::min(0.10, 0.015 + 0.06 * over)));
+			tc_mod = std::max(tc_floor, tc_mod * (1.0 - std::min(0.10, 0.075 * over)));
 		} else {
-			tc_mod = std::min(1.0, tc_mod + clampd(-0.05 * over, 0.002, 0.02));
+			tc_mod = std::min(1.0, tc_mod + std::min(0.02, -0.05 * over));
 		}
 	} else {
 		tc_mod = std::min(1.0, tc_mod + 0.03);
 	}
-	tc_active = tc_level > 0.0 && tc_mod < 0.97 && throttle > 0.05;
+	tc_lamp = tc_level > 0.0 && tc_mod < 0.95 && throttle > 0.05 ? 0.3 : std::max(0.0, tc_lamp - dt);
+	tc_active = tc_lamp > 0.0;
 	double esc_cut = 1.0;
-	if (esc_level > 0.0 && speed_fwd > 8.0) {
-		// Compare the car's rotation with what the steering asks for.
-		esc_target = -speed_fwd * std::tan(delta) / wheelbase;
-		// Never ask for more turn than this surface can give.
-		double mu_sum = 0.0;
-		int mu_n = 0;
-		for (int i = 0; i < WHEELS; i++) {
-			if (ws[i].contact) {
-				mu_sum += ws[i].mu;
-				mu_n++;
-			}
+	update_reference(dt, delta, yaw_rate, lin_vel.dot(right), ws_mu);
+	{
+		// Stability control compares the car's rotation with that of a well-behaved car given the same steering
+		// (see update_reference), so an ordinary turn never sets it off. It comes in and goes out gradually, and
+		// lets go later than it takes hold, so it cannot chatter.
+		double err = yaw_rate - ref_yaw;
+		double thresh = 0.10 + 0.08 * std::fabs(ref_yaw) + 0.16 * (1.0 - esc_level);
+		double over = std::fabs(err) - thresh;
+		bool can = esc_level > 0.0 && speed_fwd > 7.0;
+		bool turning_in = yaw_rate * err > 0.0; // turning more than asked, or the other way altogether
+		double tail = smooth(0.75, 1.15, std::fabs(rear_slide));
+		double nose = smooth(1.35, 2.0, std::fabs(front_slide));
+		esc_over_on = can && turning_in && tail > 0.0 && (over > 0.0 || (esc_over_on && over > -0.06));
+		esc_under_on = can && !turning_in && nose > 0.0 && (over > 0.04 || (esc_under_on && over > -0.04));
+		double want_over = esc_over_on ? clampd((over + 0.06) * 2.4, 0.0, 1.0) * tail * esc_level : 0.0;
+		double want_under = esc_under_on ? clampd((over + 0.04) * 2.0, 0.0, 1.0) * nose * esc_level : 0.0;
+		esc_over += clampd(want_over - esc_over, -4.0 * dt, 10.0 * dt);
+		esc_under += clampd(want_under - esc_under, -3.0 * dt, 5.0 * dt);
+		if (esc_over > 0.0) {
+			// Brake the outer front wheel to pull the nose back.
+			wheels[yaw_rate > 0.0 ? 1 : 0].esc_brake = esc_over;
 		}
-		double limit = (mu_n > 0 ? mu_sum / mu_n : 1.0) * 1.08 * GRAVITY / speed_fwd;
-		esc_target = clampd(esc_target, -limit, limit);
-		double err = yaw_rate - esc_target;
-		double thresh = 0.10 + 0.16 * (1.0 - esc_level);
-		if (std::fabs(err) > thresh) {
-			esc_active = true;
-			double strength = clampd((std::fabs(err) - thresh) * 2.4, 0.0, 1.0) * esc_level;
-			bool oversteer = std::fabs(yaw_rate) > std::fabs(esc_target) && yaw_rate * err > 0.0;
-			if (oversteer) {
-				// Brake the outer front wheel to pull the nose back.
-				int outer_front = yaw_rate > 0.0 ? 1 : 0;
-				wheels[outer_front].esc_brake = strength;
-			} else {
-				// Understeer: brake the inner rear wheel and ease the throttle.
-				int inner_rear = esc_target > 0.0 ? 2 : 3;
-				wheels[inner_rear].esc_brake = strength * 0.7;
-				esc_cut = 1.0 - 0.7 * strength;
-			}
+		if (esc_under > 0.0) {
+			// Brake the inner rear wheel and ease the throttle.
+			wheels[ref_yaw > 0.0 ? 2 : 3].esc_brake = esc_under * 0.6;
+			esc_cut = 1.0 - 0.7 * esc_under;
 		}
+		if (std::max(esc_over, esc_under) > 0.05) {
+			esc_lamp = 0.35;
+		}
+		esc_lamp = std::max(0.0, esc_lamp - dt);
+		esc_active = esc_lamp > 0.0;
 	}
 
 	// --- Clutch engagement.
@@ -839,7 +872,18 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		for (int i = 0; i < WHEELS; i++) {
 			Wheel &w = wheels[i];
 			double wn = w.omega + h * (td[i] - fx[i] * w.radius) / ieff[i];
-			double tb = std::max(std::min(w.brake_torque * brake, w.abs_limit), w.brake_torque * w.esc_brake) + w.handbrake_torque * handbrake;
+			double asked = w.brake_torque * brake;
+			if (w.abs_slip > 0.0) {
+				// Enough to match what the tyre is giving back, and a little more or less to bring the wheel to its slip.
+				double aim = std::fabs(ws[i].vx) * (1.0 - std::min(w.abs_slip, 0.6)) / w.radius;
+				double cap = std::max(0.0, std::fabs(fx[i]) * w.radius + ieff[i] * ABS_RATE * (std::fabs(w.omega) - aim));
+				cap += (1.0 - smooth(1.2, 3.0, std::fabs(ws[i].vx))) * asked; // let the wheels stop at the very end
+				if (cap < asked) {
+					abs_work += (asked - cap) / (asked * SUBSTEPS);
+					asked = cap;
+				}
+			}
+			double tb = std::max(asked, w.brake_torque * w.esc_brake) + w.handbrake_torque * handbrake;
 			if (tb > 0.0) {
 				double dec = h * tb / ieff[i];
 				wn = std::fabs(wn) <= dec ? 0.0 : wn - sgn(wn) * dec;
@@ -847,6 +891,8 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 			w.omega = wn;
 		}
 	}
+	abs_lamp = abs_work > 0.03 ? 0.15 : std::max(0.0, abs_lamp - dt);
+	abs_active = abs_lamp > 0.0;
 	rpm = get_rpm();
 	if (!electric && !stalled && allow_stall && rpm < stall_rpm && clutch_lock > 0.3 && gear != 0) {
 		stalled = true;
@@ -858,6 +904,7 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 	// --- Sum up forces on the body.
 	Vector3 force, torque;
 	double steer_moment = 0.0, front_rho = 0.0;
+	double slide_sum[2] = { 0.0, 0.0 }, slide_load[2] = { 0.0, 0.0 };
 	for (int i = 0; i < WHEELS; i++) {
 		Wheel &w = wheels[i];
 		WS &s = ws[i];
@@ -893,6 +940,10 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		w.fy = fy;
 		w.slip_ratio = w.ux / LONG_RELAX;
 		w.slip_angle = std::atan(w.uy / relax_length);
+		// Sideways slide as a share of the angle the tyre grips best at.
+		double sy = w.uy / (relax_length * std::tan(peak_slip_angle * s.peak));
+		slide_sum[i / 2] += sy * s.fz;
+		slide_load[i / 2] += s.fz;
 		double slide_x = w.omega * w.radius - s.vx;
 		w.slip_speed = std::sqrt(slide_x * slide_x + s.vy * s.vy) * smooth(0.45, 1.15, rho);
 		if (w.steered) {
@@ -908,6 +959,9 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 			w.wear = std::min(1.0, w.wear + dt * heat * 1.2e-9);
 		}
 	}
+
+	front_slide = slide_load[0] > 1.0 ? slide_sum[0] / slide_load[0] : 0.0;
+	rear_slide = slide_load[1] > 1.0 ? slide_sum[1] / slide_load[1] : 0.0;
 
 	// Aerodynamics: drag, side force from wind, and downforce at each axle.
 	Vector3 air = lin_vel - wind;
@@ -954,6 +1008,11 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 	o[21] = (float)yaw_rate;
 	o[22] = (float)dl;
 	o[23] = (float)dr;
+	o[24] = (float)rear_slide;
+	o[25] = (float)ref_yaw;
+	o[26] = (float)std::max(esc_over, esc_under);
+	o[27] = 1.0f - (float)tc_mod;
+	o[28] = (float)front_slide;
 	grind = false;
 	for (int i = 0; i < WHEELS; i++) {
 		const Wheel &w = wheels[i];

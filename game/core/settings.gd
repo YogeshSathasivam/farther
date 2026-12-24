@@ -51,6 +51,10 @@ const DEFAULTS: Dictionary = {
 	"controls/level": "auto", # auto, keyboard, gamepad, wheel
 	"controls/key_steer_speed": 1.0,
 	"controls/simulated_wheel": false,
+	"mouse/look": "free", # free: moving the mouse looks round; hold: only with a button held down
+	"mouse/speed": 1.0,
+	"mouse/invert": false,
+	"mouse/return": true, # the view glides back to the road when the mouse is left alone on the move
 	"wheel/range": 900,
 	"wheel/ffb_gain": 0.7,
 	"wheel/ffb_invert": false,
