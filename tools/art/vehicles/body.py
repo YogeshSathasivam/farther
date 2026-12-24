@@ -1,0 +1,424 @@
+"""Car bodies as one smooth surface. A design (see designs.py) gives curves and outlines; this file
+turns them into the shell with real shut lines, recessed grilles, lamps with depth, glass with a
+painted border, and the cabin lining behind it."""
+import numpy as np
+from surf import *
+
+UP = A([0, 0, 1.0])
+
+
+class Body:
+    """The outside surface of a car. All the shape functions take y (forward) or z (up)."""
+
+    def __init__(s, spec, D):
+        s.spec, s.D = spec, D
+        s.L, s.W, s.H = D.get("body_length", spec["length"]), D.get("body_width", spec["width"]), D.get("body_height", spec["height"])
+        s.wb, s.R, s.ww = spec["wheelbase"], spec["wheel_radius"], spec["wheel_width"]
+        s.track, s.clear = spec["track"], spec["clearance"]
+        s.y0 = s.wb / 2 + D["front"]  # nose
+        s.y1 = s.y0 - s.L  # tail
+        s.ax = (s.wb / 2, -s.wb / 2)
+        s.arch = [s.R + D.get("arch_gap", 0.045)] * 2 if not isinstance(D.get("arch_gap"), (list, tuple)) else [s.R + g for g in D["arch_gap"]]
+        c = lambda k, d=None: Curve(sorted((p[0], p[1]) for p in D.get(k, d)))
+        # Curves along the car are drawn with distance from the nose, so they read front to back.
+        along = lambda k, d=None: Curve(sorted((s.y0 - p[0], p[1]) for p in D.get(k, d)))
+        s.top = along("top")  # bonnet, scuttle and boot height on the centre line
+        s.crown = along("crown", [(0, .03), (s.L, .03)])  # fall from centre to side of the top surfaces
+        s.hump = along("hump", [(0, 0), (s.L, 0)])  # wing tops standing above the bonnet
+        s.hump_x = D.get("hump_x", s.W / 2 - 0.2)
+        s.hump_w = D.get("hump_w", 0.2)
+        s.plan = along("plan")  # half width at the widest line
+        s.sec = c("section")  # tuck-in by height (z, inset)
+        s.line = along("shoulder")  # height of the crease along the side
+        s.line_d = along("shoulder_depth", [(0, .012), (s.L, .012)])
+        s.waist = along("waist", [(0, 0), (s.L, 0)])  # hollow in the doors
+        s.waist_z = D.get("waist_z", 0.5)
+        s.bottom = along("bottom")
+        s.nose = c("nose")  # (z, distance back from the very front)
+        s.tail = c("tail")
+        s.nose_r = Curve(D["nose_plan"])  # (x, distance back)
+        s.tail_r = Curve(D["tail_plan"])
+        s.roof = along("roof")
+        s.roof_crown = D.get("roof_crown", 0.05)
+        s.belt = along("belt")
+        s.cabin = along("cabin")  # half width of the glasshouse at the belt
+        s.tumble = np.tan(np.radians(D.get("tumble", 24.0)))
+        s.ws_bow = D.get("ws_bow", 0.16)  # how far the screens wrap round in plan
+        s.rw_bow = D.get("rw_bow", 0.10)
+        s.roof_mid = s.y0 - D.get("roof_mid", 2.3)
+        s.flare = D.get("flare", (0.02, 0.02))
+        s.flare_w = D.get("flare_w", 0.26)
+        s.blend = D.get("blend", 0.05)
+        s.carve = D.get("carve")
+        s.add = D.get("add")
+
+    # -- pieces of the surface
+    def side(s, y, z):
+        w = s.plan(y) - s.sec(z)
+        d = s.line(y) - z
+        # A pressed line: the panel falls away under the crease and comes back out below.
+        w = w - s.line_d(y) * step(-0.004, 0.05, d) * (1 - step(0.05, 0.34, d) * 0.75)
+        w = w - s.waist(y) * bump(z - s.waist_z, 0.24)
+        for a, fl, R in zip(s.ax, s.flare, s.arch):
+            r = np.sqrt((y - a) ** 2 + (z - s.R) ** 2)
+            w = w + fl * (1 - step(R - 0.01, R + s.flare_w, r))
+        return w
+
+    def deck(s, x, y):
+        q = np.abs(x) / (s.W / 2)
+        t = s.top(y) - s.crown(y) * q ** 2.4
+        t = t + s.hump(y) * bump(np.abs(x) - s.hump_x, s.hump_w)
+        for xf, yf0, yf1, h, w in s.D.get("ridges", []):  # raised or sunk lines along the bonnet
+            k = step(yf0 - .25, yf0, s.y0 - y) * (1 - step(yf1, yf1 + .25, s.y0 - y))
+            xl = xf(s.y0 - y) if callable(xf) else xf
+            t = t + h * k * step(-w, w, xl - np.abs(x))
+        return t
+
+    def lower(s, x, y, z):
+        ax = np.abs(x)
+        side = (ax - s.side(y, z)) / np.sqrt(1 + s.sec.slope(z) ** 2)
+        top = (z - s.deck(x, y)) / np.sqrt(1 + s.top.slope(y) ** 2)
+        f = (y - (s.y0 - s.nose(z) - s.nose_r(ax))) / np.sqrt(1 + np.minimum(s.nose.slope(z) ** 2, 9) + np.minimum(s.nose_r.slope(ax) ** 2, 9))
+        r = ((s.y1 + s.tail(z) + s.tail_r(ax)) - y) / np.sqrt(1 + np.minimum(s.tail.slope(z) ** 2, 9) + np.minimum(s.tail_r.slope(ax) ** 2, 9))
+        b = s.bottom(y) - z
+        k = s.blend
+        d = smax(side, f, s.D.get("k_front", 0.10))
+        d = smax(d, r, s.D.get("k_rear", 0.09))
+        d = smax(d, top, k)
+        return smax(d, b, s.D.get("k_bottom", 0.05))
+
+    def house(s, x, y, z):
+        """The glasshouse: screens, roof and side glass."""
+        ax = np.abs(x)
+        q = ax / (s.W / 2)
+        bow = np.where(y > s.roof_mid, s.ws_bow, -s.rw_bow) * q ** 2 * step(0, 0.7, np.abs(y - s.roof_mid))
+        yy = y + bow
+        top = (z - s.roof(yy) + s.roof_crown * q ** 2) / np.sqrt(1 + s.roof.slope(yy) ** 2)
+        up = z - s.belt(y)
+        w = s.cabin(y) - up * s.tumble - s.D.get("glass_curve", 0.10) * up * np.abs(up)
+        side = (ax - w) / np.sqrt(1 + s.tumble ** 2)
+        d = smax(side, top, s.D.get("k_roof", 0.09))
+        ends = np.maximum(y - (s.y0 - s.D.get("house_from", 0.5)), (s.y1 + s.tail(z) + s.tail_r(ax) + 0.12) - y)
+        return smax(np.maximum(d, ends), s.belt(y) - 0.22 - z, 0.02)
+
+    def outer(s, x, y, z):
+        d = smin(s.lower(x, y, z), s.house(x, y, z), s.D.get("k_house", 0.035))
+        if s.add is not None:
+            d = s.add(s, d, x, y, z)
+        return d
+
+    def wells(s, x, y, z):
+        """Wheel arches: positive outside them."""
+        ax = np.abs(x)
+        d = np.full(np.shape(x), 9.0)
+        inner = s.track / 2 - s.ww / 2 - s.D.get("well_in", 0.10)
+        for a, R in zip(s.ax, s.arch):
+            r = np.sqrt((y - a) ** 2 + (z - s.R) ** 2) - R
+            d = np.minimum(d, smax(r, inner - ax, 0.05))
+        return d
+
+    def __call__(s, x, y, z):
+        x, y, z = np.broadcast_arrays(x, y, z)
+        d = s.outer(x, y, z)
+        d = smax(d, -s.wells(x, y, z), 0.014)
+        if s.carve is not None:
+            d = s.carve(s, d, x, y, z)
+        return d
+
+
+# ---------------------------------------------------------------- outlines in each view
+
+def side_view(b, poly, y_off=0.0):
+    """poly in (distance from nose, height)."""
+    p = A(poly, float).copy()
+    p[:, 0] = b.y0 - p[:, 0]
+    def fn(v):
+        d = outline_distance(p, v[:, 1], v[:, 2])
+        return np.where(np.abs(v[:, 0]) > 0.35, d, 0.12)
+    return fn
+
+
+def front_view(b, poly, mirrored=False):
+    """poly in (x, height); `mirrored` outlines cross the middle."""
+    p = A(poly, float)
+    def fn(v):
+        d = outline_distance(p, v[:, 0], v[:, 2])
+        return np.where(v[:, 1] > b.ax[0] - 0.1, d, 0.12)
+    return fn
+
+
+def rear_view(b, poly):
+    p = A(poly, float)
+    def fn(v):
+        d = outline_distance(p, v[:, 0], v[:, 2])
+        return np.where(v[:, 1] < b.ax[1] + 0.1, d, 0.12)
+    return fn
+
+
+def top_view(b, poly, above=0.5):
+    p = A(poly, float).copy()
+    p[:, 1] = b.y0 - p[:, 1]
+    def fn(v):
+        d = outline_distance(p, v[:, 0], v[:, 1])
+        return np.where(v[:, 2] > above, d, 0.12)
+    return fn
+
+
+def screen_view(b, poly, front):
+    """Windscreen and rear window outlines in (x, height), kept to their own half of the cabin."""
+    p = A(poly, float)
+    def fn(v):
+        d = outline_distance(p, v[:, 0], v[:, 2])
+        ok = (v[:, 1] > b.roof_mid) if front else (v[:, 1] < b.roof_mid)
+        return np.where(ok & (b.house(*v.T) < .02), d, 0.12)
+    return fn
+
+
+VIEWS = {"ws": lambda b, p: screen_view(b, p, True), "rw": lambda b, p: screen_view(b, p, False), "side": side_view, "front": front_view, "rear": rear_view, "top": top_view}
+
+
+def sym(poly):
+    """Completes an outline given for x >= 0 across the middle."""
+    p = A(poly, float)
+    q = p[::-1] * A([-1.0, 1.0])
+    return np.vstack([p, q])
+
+
+# ---------------------------------------------------------------- the shell
+
+GAP = 0.0017
+
+
+def rolled(piece, mat, v, n, t, uv, ao, depth=0.012, gap=GAP, soft=0.0022, floor="gap", split=None):
+    """A panel whose open edges are pulled back from its neighbour and rolled inwards.
+    `split` = (more materials, which one per triangle, which one per vertex) paints parts differently."""
+    b, w = rim(v, t, n)
+    v = v.copy()
+    k = np.unique(b)
+    k = k[np.abs(v[k, 0]) > 1e-6]  # the middle of the car is not an edge
+    m = np.zeros(len(v), bool)
+    m[k] = True
+    edge = v.copy()
+    v[k] += w[k] * (gap + soft)
+    mid = (np.abs(edge[b[:, 0], 0]) < 1e-6) & (np.abs(edge[b[:, 1], 0]) < 1e-6)
+    b = b[~mid]
+    if len(b):
+        r1 = (v, n)
+        c = 0.7071
+        r2 = (v - w * soft * 0.7 - n * soft * 0.3, unit(n * c - w * c))
+        r3 = (v - w * soft - n * soft, unit(-w + n * 0.05))
+        r4 = (v - w * soft - n * depth, unit(-w))
+        which = np.zeros(len(b), int) if split is None else split[2][b].min(1)
+        for i2, m2 in enumerate([mat] + (split[0] if split else [])):
+            k2 = which == i2
+            if k2.any():
+                strip(piece, m2, b[k2], [r1, r2, r3], [1, .95, .8])
+                strip(piece, m2, b[k2], [r3, r4], [.7, .12])
+        r5 = (edge - n * depth, n)
+        strip(piece, floor, b, [(v - w * soft - n * depth, n), r5], [.1, .1])
+    if split is None:
+        piece.add(mat, v, n, t, uv, ao)
+    else:
+        for i2, m2 in enumerate([mat] + split[0]):
+            piece.add(m2, v, n, t[split[1] == i2], uv, ao)
+
+
+def sunk(piece, mat, v, n, t, uv, ao, push, wall="gap", wall_ao=(.7, .35), lip=0.0):
+    """A patch moved by `push` (a vector per vertex) with walls joining it to where it was."""
+    b, w = rim(v, t, n)
+    mid = (np.abs(v[b[:, 0], 0]) < 1e-6) & (np.abs(v[b[:, 1], 0]) < 1e-6)
+    b = b[~mid]
+    if wall is not None and len(b):
+        strip(piece, wall, b, [(v, w), (v + push, w)], wall_ao)
+    if mat is not None:
+        piece.add(mat, v + push, n, t, uv, ao)
+
+
+def build_shell(b, h=0.017, coarse=1.0):
+    """Meshes and cuts the body. Returns the labelled skin. `coarse` loosens the cuts for distant copies."""
+    D = b.D
+    lo, hi = (-0.1, b.y1 - 0.1, b.clear - 0.12), (b.W / 2 + 0.14, b.y0 + 0.1, b.H + 0.05)
+    sk = mesh(b, lo, hi, h, half=True)
+    # The wheel wells are where the arch cylinder wins over the outside.
+    well = lambda v: b.outer(*v.T) + D.get("arch_lip", .010)
+    sk.cut(lambda v: np.where(np.abs(v[:, 0]) > 0.3, well(v), 0.12), "well", length=0.010 * coarse)
+    if D.get("under", True):
+        lv = D.get("under_z", b.clear + 0.05)
+        sk.cut(lambda v: v[:, 2] - lv, "under", only="body", length=0.02 * coarse)
+    for c in D["cuts"]:
+        if coarse > 1.5 and c[2] == "frit":
+            continue
+        view, poly, name = c[0], c[1], c[2]
+        opt = c[3] if len(c) > 3 else {}
+        s_fn = view if callable(view) else VIEWS[view](b, poly)
+        if "ring" in opt:  # a band just inside the outline
+            base, r0, r1 = s_fn, *opt["ring"]
+            s_fn = lambda v, base=base, r0=r0, r1=r1: np.maximum(base(v) + r0, -(base(v) + r1))
+        if "back" in opt:  # how far round the side it may run: distance from the nose at the road, and lean
+            base2, (at, lean) = s_fn, opt["back"]
+            sign = 1 if view == "front" else -1
+            s_fn = lambda v, f=base2, at=at, lean=lean, sg=sign: np.maximum(f(v), sg * ((b.y0 - v[:, 1]) - at - lean * v[:, 2]))
+        only = opt.get("only", "body")
+        if only == "panels":
+            only = [n for n in sk.names if n.startswith("body")]
+        if "suffix" in opt:
+            sk.cut(s_fn, None, only, opt.get("length", 0.011) * coarse, reline=lambda old, x=opt["suffix"]: None if old in ("well", "under") else old + x)
+        else:
+            sk.cut(s_fn, name, only, opt.get("length", 0.011) * coarse)
+    # The glasshouse can wear its own colour. "@roof" marks a change of paint without a gap.
+    if D.get("two_tone", True) and coarse < 1.5:
+        sk.cut(lambda v: np.maximum(b.house(*v.T) - b.lower(*v.T), b.belt(v[:, 1]) - .035 - v[:, 2]), None, [n for n in sk.names if n.startswith("body") and "@" not in n], .02, reline=lambda old: old + "@roof")
+    return sk
+
+
+def material_of(b, label):
+    """(material, how it is finished, settings) for a label of the shell."""
+    kinds = b.D.get("kinds", {})
+    base = label.split(":")[0]
+    if label in kinds:
+        return kinds[label]
+    if base in kinds:
+        return kinds[base]
+    return {"well": ("well", "flat", {}), "under": ("under", "flat", {}), "ws": ("glass", "glass", {}), "rw": ("glass", "glass", {}), "sw": ("glass", "glass", {}),
+            "frit": ("frit", "glass", {}), "seal": ("seal", "sink", {"depth": 0.004})}.get(base, ("paint", "panel", {}))
+
+
+def finish_shell(b, sk, pieces):
+    """Turns the labelled skin into the body, glass and lamp pieces."""
+    f = b
+    around = lambda x, y, z: np.minimum(b(x, y, z), z + 0.0)
+    sk.simplify(around)
+    n = unit(gradient(f, sk.v))
+    # Shut lines on the middle plane must stay on it.
+    n[sk.v[:, 0] == 0, 0] = 0
+    n = unit(n)
+    ao = shade(around, sk.v, n)
+    out = {k: Piece(k) for k in ("body", "glass", "lens")}
+    groups = {}
+    for i, name in enumerate(sk.names):
+        if (sk.lab == i).any():
+            name = name.split("@")[0]
+            mat, how, opt = material_of(b, name)
+            groups.setdefault((mat, how, name if how not in ("flat",) else "", ), [opt, []])[1].append(i)
+    glass_ids = [i for i, nm in enumerate(sk.names) if nm.split(":")[0] in ("ws", "rw", "sw", "frit")]
+    for (mat, how, name), (opt, ids) in groups.items():
+        t = sk.t[np.isin(sk.lab, ids)]
+        if len(t) == 0:
+            continue
+        v = sk.v
+        uv = None
+        if how == "panel":
+            extra = sorted({sk.names[i].split("@")[1] for i in ids if "@" in sk.names[i]})
+            split = None
+            if extra:
+                of = np.zeros(len(sk.names) + 1, int)
+                for i in ids:
+                    if "@" in sk.names[i]:
+                        of[i] = 1 + extra.index(sk.names[i].split("@")[1])
+                tri = of[sk.lab[np.isin(sk.lab, ids)]]
+                vert = np.zeros(len(v), int)
+                for k in range(3):
+                    np.maximum.at(vert, t[:, k], tri)
+                split = (["paint_" + e for e in extra], tri, vert)
+            rolled(out["body"], mat, v, n, t, uv, ao, floor="gap", gap=opt.get("gap", GAP), split=split)
+        elif how == "flat":
+            out["body"].add(mat, v, n, t, uv, ao)
+        elif how == "sink":
+            sunk(out["body"], mat, v, n, t, uv, ao, -n * opt.get("depth", 0.006), opt.get("wall", "gap"))
+        elif how == "glass":
+            continue
+        elif how == "grille":
+            push = np.tile(A(opt.get("push", (0, -0.035, 0)), float), (len(v), 1))
+            uv = np.stack([v[:, 0], v[:, 2]], 1)
+            sunk(out["body"], mat, v, n, t, uv, ao * 0.8, push, opt.get("wall", "trim"), (.8, .35))
+        elif how == "lamp":
+            lamp(b, out, name, v, n, t, opt)
+    # Glass and its painted border are one sheet, set in a hair below the panels.
+    for ids_mat, piece, mat in ((("frit",), "body", "frit"), (("ws",), "glass", "glass_ws"), (("rw", "sw"), "glass", "glass")):
+        ids = [i for i in glass_ids if sk.names[i].split(":")[0] in ids_mat]
+        t = sk.t[np.isin(sk.lab, ids)]
+        if len(t):
+            out[piece].add(mat, sk.v - n * 0.003, n, t, None, ao if mat == "frit" else None)
+    t = sk.t[np.isin(sk.lab, glass_ids)]
+    if len(t):
+        e, w = rim(sk.v, t, n)
+        mid = (sk.v[e[:, 0], 0] == 0) & (sk.v[e[:, 1], 0] == 0)
+        strip(out["body"], "seal", e[~mid], [(sk.v, unit(w + n)), (sk.v - n * 0.0045 + w * 0.002, unit(w + n * 0.4))], [.9, .4])
+    # From the inside the edge of every opening is wrapped in dark trim.
+    clear = sk.t[np.isin(sk.lab, [i for i in glass_ids if sk.names[i].split(":")[0] != "frit"])]
+    if len(clear):
+        frit = sk.t[np.isin(sk.lab, [i for i in glass_ids if sk.names[i].split(":")[0] == "frit"])]
+        if len(frit):
+            out["body"].add("frit", sk.v - n * 0.005, -n, frit[:, ::-1], None, None)
+    for p in out.values():
+        mirror(p)
+    for p in out.values():
+        if p.parts:
+            pieces.append(p)
+    return n, ao
+
+
+def lamp(b, out, name, v, n, t, opt):
+    """A clear lens flush with the body over a dark box with reflectors and light bars inside."""
+    push = np.tile(A(opt.get("push", (0, -0.06, 0)), float), (len(v), 1))
+    lens = opt.get("lens", "lens")
+    out["lens"].add(lens, v - n * 0.001, n, t, None, None)
+    e, w = rim(v, t, n)
+    strip(out["body"], "gap", e, [(v, unit(w + n)), (v - n * 0.004 + w * 0.0012, w)], [.6, .3])
+    sunk(out["body"], opt.get("back", "lamp_dark"), v, n, t, None, np.full(len(v), .6), push, opt.get("wall", "lamp_dark"), (.8, .5))
+
+
+def build_light(b, pieces):
+    """The copy used for traffic and parked cars: the same shape with far fewer triangles."""
+    # Netted finely enough to follow creases and arches, then thinned out. The ledge under the cabin is rounder here.
+    sharp = b.D.get("k_house")
+    b.D["k_house"] = max(sharp or .035, .06)
+    sk = build_shell(b, b.D.get("light_h", 0.030), 2.4)
+    sk.simplify(None, .0030, .45, 24.0, .30, times=45)
+    n = unit(gradient(b, sk.v, .014)) # the slope over a few centimetres: far fewer points cannot show less
+    n[sk.v[:, 0] == 0, 0] = 0
+    ao = shade(lambda x, y, z: np.minimum(b(x, y, z), z), sk.v, unit(n))
+    if sharp is None:
+        del b.D["k_house"]
+    else:
+        b.D["k_house"] = sharp
+    p = Piece("lod_body")
+    for i, nm in enumerate(sk.names):
+        t = sk.t[sk.lab == i]
+        base = nm.split("@")[0]
+        mat, how, _ = material_of(b, base)
+        if "@" in nm:
+            mat = "paint_" + nm.split("@")[1]
+        if how == "glass":
+            mat = "glass_dark"
+        elif how == "lamp":
+            mat = "taillight" if mat.endswith("red") or base.startswith("tail") else "headlight"
+        elif mat in ("grille", "well", "under"):
+            mat = "gap" if mat == "grille" else mat
+        p.add(mat, sk.v, n, t, None, ao)
+    # The gaps between doors, bonnet and wings are narrow dark ribbons laid along the edges.
+    for i, nm in enumerate(sk.names):
+        t = sk.t[sk.lab == i]
+        if len(t) and material_of(b, nm.split("@")[0])[1] == "panel":
+            e, w = rim(sk.v, t, n)
+            e = e[~((sk.v[e[:, 0], 0] == 0) & (sk.v[e[:, 1], 0] == 0))]
+            strip(p, "gap", e, [(sk.v + n * .002, n), (sk.v + n * .002 - w * .0045, n)], [1.0, 1.0])
+    # Indicators: a small patch at each corner, a hair in front of the lamp.
+    from parts import on_front
+    for front, items in ((True, b.D.get("head_in", [])), (False, b.D.get("tail_in", []))):
+        for it in items:
+            if "ind_r" not in it[:2]:
+                continue
+            q = A(it[2]) if it[0] == "bar" else A([(it[2], it[4]), (it[3], it[5])])
+            x, z = q.mean(0)
+            s = 1.0 if front else -1.0
+            hx, hz = .055, .018
+            at = [(x - hx, z - hz), (x + hx, z - hz), (x + hx, z + hz), (x - hx, z + hz)]
+            v = A([[px, on_front(b, px, pz, front)[0] + s * .008, pz] for px, pz in at])
+            if np.ptp(v[:, 1]) > .16: # too far round the corner to lie flat
+                v[:, 0] = np.minimum(v[:, 0], x)
+                v[:, 1] = [on_front(b, px, pz, front)[0] + s * .008 for px, pz in v[:, [0, 2]]]
+            t = A([[0, 1, 2], [0, 2, 3]])
+            p.add("ind_r", v, np.tile([0, s, 0.0], (4, 1)), t)
+    mirror(p)
+    pieces.append(p)

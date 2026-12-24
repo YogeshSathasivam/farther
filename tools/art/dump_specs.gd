@@ -1,7 +1,7 @@
 extends SceneTree
 ## Writes the vehicle specifications to a file the Blender model builder reads,
 ## so the models always match the physics.
-##     tools/godot_run.sh 60 --headless -s tools/dump_specs.gd
+##     tools/godot_run.sh 60 --headless -s tools/art/dump_specs.gd
 
 
 func _initialize() -> void:
@@ -15,8 +15,8 @@ func _initialize() -> void:
 		d["seat"] = [seat.x, seat.y, seat.z]
 		d["electric"] = bool(spec.get("electric", false))
 		out[id] = d
-	var f := FileAccess.open("res://tools/vehicles/specs.json", FileAccess.WRITE)
+	var f := FileAccess.open("res://tools/art/vehicles/specs.json", FileAccess.WRITE)
 	f.store_string(JSON.stringify(out, "\t"))
 	f.close()
-	print("wrote tools/vehicles/specs.json")
+	print("wrote tools/art/vehicles/specs.json")
 	quit(0)

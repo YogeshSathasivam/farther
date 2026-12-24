@@ -2,10 +2,10 @@
 """Downloads the free (CC0) Poly Haven originals the game's textures are built from.
 
 Originals go to assets/_downloads/, which is not stored in git. Run
-tools/build_assets.py afterwards to turn them into the files the game loads.
+tools/art/build_assets.py afterwards to turn them into the files the game loads.
 
-    python3 tools/fetch_assets.py            # fetch everything missing
-    python3 tools/fetch_assets.py --list     # show what would be fetched
+    python3 tools/art/fetch_assets.py            # fetch everything missing
+    python3 tools/art/fetch_assets.py --list     # show what would be fetched
 """
 import concurrent.futures
 import json
@@ -13,7 +13,7 @@ import os
 import subprocess
 import sys
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEST = os.path.join(ROOT, "assets", "_downloads")
 AGENT = "FartherAssetFetch/1.0"
 API = "https://api.polyhaven.com/files/"

@@ -1,4 +1,4 @@
-"""Joins pictures into one contact sheet: tools/sheet.py out.png cols a.png b.png ..."""
+"""Joins pictures into one contact sheet: tools/art/sheet.py out.png cols a.png b.png ..."""
 import sys
 from PIL import Image
 

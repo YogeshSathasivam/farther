@@ -1,5 +1,5 @@
 """Wall, roof and paving textures for buildings, packed into sheets the
-building shader reads as layers. Called by tools/build_assets.py.
+building shader reads as layers. Called by tools/art/build_assets.py.
 
 The order of the layers matters: game/world/town_builder.gd refers to them by number.
 """

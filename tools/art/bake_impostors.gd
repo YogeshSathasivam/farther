@@ -1,7 +1,7 @@
 extends Node
 ## Makes the far-away pictures of each tree: renders the real tree mesh from
 ## the side, once for colour and once for surface direction.
-##   tools/godot_run.sh 120 --windowed res://tools/bake_impostors.tscn
+##   tools/godot_run.sh 120 --windowed res://tools/art/bake_impostors.tscn
 
 const CELL := 512
 

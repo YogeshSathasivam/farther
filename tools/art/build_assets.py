@@ -2,8 +2,8 @@
 """Turns the Poly Haven originals in assets/_downloads/ into the texture files
 the game loads, and writes Godot import settings beside them.
 
-    python3 tools/fetch_assets.py
-    python3 tools/build_assets.py [terrain] [road] [foliage] [buildings]
+    python3 tools/art/fetch_assets.py
+    python3 tools/art/build_assets.py [terrain] [road] [foliage] [buildings]
 """
 import os
 import sys
@@ -12,7 +12,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "assets", "_downloads", "maps")
 Image.MAX_IMAGE_PIXELS = None
 
@@ -74,7 +74,7 @@ def src(asset, name):
         p = os.path.join(SRC, "%s__%s.%s" % (asset, name, ext))
         if os.path.exists(p):
             return Image.open(p)
-    raise FileNotFoundError("%s %s: run tools/fetch_assets.py first" % (asset, name))
+    raise FileNotFoundError("%s %s: run tools/art/fetch_assets.py first" % (asset, name))
 
 
 def out_path(rel):

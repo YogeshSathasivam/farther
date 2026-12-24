@@ -2,13 +2,13 @@
 triangles each (their fine detail stays in the textures) and saves them as
 single .glb files the game loads.
 
-    Blender -b --factory-startup --python tools/process_rocks.py
+    Blender -b --factory-startup --python tools/art/process_rocks.py
 """
 import os
 
 import bpy
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SRC = os.path.join(ROOT, "assets", "_downloads", "models")
 OUT = os.path.join(ROOT, "assets", "rocks")
 TARGET_TRIS = 2200

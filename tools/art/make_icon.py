@@ -5,7 +5,7 @@ import os
 from PIL import Image, ImageDraw, ImageFilter
 
 S = 1024
-ROOT = os.path.join(os.path.dirname(__file__), "..")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 
 
 def lerp(a, b, t):
