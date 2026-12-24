@@ -3,6 +3,7 @@ shader_type spatial;
 // snow, bare earth, farmland, moisture and road each point has. Scanned
 // ground textures give the detail; colours are steered per area so the same
 // textures serve every region.
+#include "res://game/shaders/turf.gdshaderinc"
 global uniform vec3 world_origin;
 global uniform float wetness;
 global uniform float snow_cover;
@@ -11,7 +12,6 @@ global uniform vec3 season_tint;
 uniform bool use_textures = false;
 uniform sampler2DArray tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray tex_normal : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2DArray tex_arm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 layer_mean[8];
 uniform float detail_distance = 70.0;
 // The middles of nearby towns and cities (world x, world z, radius): open asphalt squares where the streets meet.
@@ -62,12 +62,12 @@ void fragment() {
 	// How much of each layer, and the colour each should have here.
 	float w[8];
 	vec3 tint[8];
-	float lush = smoothstep(0.22, 0.5, moist_trees.x + (n_big - 0.5) * 0.3 + (n_mid - 0.5) * 0.12);
+	float lush;
+	vec3 turf = turf_color(wp, moist_trees.x, n_big, season_tint, lush);
 	float farm = smoothstep(0.02, 0.2, road_farm.y);
 	float crop = clamp((road_farm.y - 0.25) / 0.75, 0.0, 1.0);
-	vec3 season = season_tint;
-	tint[0] = mix(vec3(0.105, 0.165, 0.04), vec3(0.06, 0.135, 0.03), n_big) * season;
-	tint[1] = mix(vec3(0.27, 0.235, 0.105), vec3(0.2, 0.2, 0.075), n_big) * mix(vec3(1.0), season, 0.5);
+	tint[0] = turf;
+	tint[1] = turf;
 	// Each field has its own crop.
 	vec3 crop_col = mix(vec3(0.11, 0.2, 0.045), vec3(0.42, 0.34, 0.12), smoothstep(0.35, 0.75, crop));
 	float rows = 0.9 + 0.1 * sin(wp.x * 2.2 + wp.z * 1.3) * near;
@@ -80,7 +80,7 @@ void fragment() {
 	tint[4] = mix(vec3(0.5, 0.42, 0.29), vec3(0.6, 0.5, 0.33), n_big);
 	tint[5] = vec3(0.82, 0.85, 0.9);
 	tint[6] = vec3(0.16, 0.12, 0.08) * (0.8 + 0.4 * n_mid);
-	tint[7] = vec3(0.27, 0.245, 0.21);
+	tint[7] = vec3(0.205, 0.188, 0.162) * (0.8 + 0.4 * n_mid);
 
 	w[0] = lush;
 	w[1] = 1.0 - lush;
@@ -93,8 +93,14 @@ void fragment() {
 	cover[2] = splat.g; // sand
 	cover[1] = splat.r; // rock
 	float road = road_farm.x;
-	cover[5] = smoothstep(0.55, 0.85, road + (n_fine - 0.5) * 0.3) * 0.9; // gravel shoulder, about a metre and a half wide
-	float snow = max(splat.b, snow_cover * smoothstep(0.5, 0.8, n.y + (n_fine - 0.5) * 0.2) * (1.0 - splat.g * 0.5));
+	// Gravel beside the road, about a metre wide, giving way raggedly to the verge.
+	cover[5] = smoothstep(0.74, 0.98, road + (n_fine - 0.5) * 0.3 + (n_mid - 0.5) * 0.2) * 0.95;
+	// Mountain snow lies in the hollows and slides off what is steep, with a crisp edge.
+	float lying = smoothstep(0.36, 0.6, splat.b * 1.15 + (n_mid - 0.5) * 0.55 + (n_fine - 0.5) * 0.25 - smoothstep(0.12, 0.38, 1.0 - n.y) * 0.75);
+	float snow = max(lying, snow_cover * smoothstep(0.5, 0.8, n.y + (n_fine - 0.5) * 0.2) * (1.0 - splat.g * 0.5));
+	// Rock breaks through in ragged shapes rather than as an even mist.
+	float moor = smoothstep(190.0, 480.0, wp.y);
+	cover[1] = smoothstep(0.25, 0.62, splat.r + (n_mid - 0.5) * 0.5 + (n_fine - 0.5) * 0.25 + moor * smoothstep(0.03, 0.22, 1.0 - n.y) * (noise(wp.xz * 0.05 + 3.0) * 0.75 - 0.12));
 	cover[3] = snow;
 	// Applied in this order, each over the ones before.
 	const int ORDER[6] = int[6](2, 6, 4, 3, 7, 5);
@@ -108,7 +114,7 @@ void fragment() {
 	}
 
 	vec3 col = vec3(0.0);
-	vec3 nrm = vec3(0.0, 0.0, 1.0);
+	vec3 nrm = vec3(0.0); // how the fine relief tilts the surface, in world directions
 	float rough = 0.0;
 	float ao = 1.0;
 	if (use_textures) {
@@ -117,45 +123,71 @@ void fragment() {
 		vec2 uv = wp.xz;
 		vec2 dx = dFdx(uv);
 		vec2 dy = dFdy(uv);
-		// Rock on steep ground is textured from the side so it does not stretch.
+		// Steep ground is textured from the side so it does not stretch.
 		vec3 an = abs(n);
-		float side = smoothstep(0.45, 0.75, max(an.x, an.z));
+		float side = smoothstep(0.45, 0.7, max(an.x, an.z));
 		vec2 uv_side = an.x > an.z ? wp.zy : wp.xy;
 		vec2 sdx = dFdx(uv_side);
 		vec2 sdy = dFdy(uv_side);
+		vec3 lc[8];
+		vec3 ln[8];
+		vec2 lm[8]; // roughness, shade
+		float top = 0.0;
 		for (int i = 0; i < 8; i++) {
-			if (w[i] < 0.004) {
+			if (w[i] < 0.02) {
+				w[i] = 0.0;
 				continue;
 			}
 			float layer = float(i);
 			float s = 1.0 / TILE[i];
-			vec3 a_far = textureGrad(tex_albedo, vec3(uv * s * 0.09, layer), dx * s * 0.09, dy * s * 0.09).rgb;
-			vec3 a = a_far;
+			bool upright = i == 3 && side > 0.5;
+			vec2 u = (upright ? uv_side : uv) * s;
+			vec2 gx = (upright ? sdx : dx) * s;
+			vec2 gy = (upright ? sdy : dy) * s;
+			vec3 mean = max(layer_mean[i], vec3(0.01));
+			// The same picture very large breaks up the repeats and carries on into the distance.
+			vec3 a = textureGrad(tex_albedo, vec3(u * 0.13 + 0.31, layer), gx * 0.13, gy * 0.13).rgb / mean;
+			a = mix(vec3(1.0), a, i == 3 ? 1.0 : 0.75);
 			vec3 nm = vec3(0.5, 0.5, 1.0);
-			vec3 arm = vec3(1.0, 0.9, 0.0);
-			if (near > 0.0) {
-				vec2 u = uv * s;
-				vec2 gx = dx * s;
-				vec2 gy = dy * s;
-				if (i == 3 && side > 0.0) {
-					vec3 a_s = textureGrad(tex_albedo, vec3(uv_side * s, layer), sdx * s, sdy * s).rgb;
-					vec3 a_t = textureGrad(tex_albedo, vec3(u, layer), gx, gy).rgb;
-					a = mix(a_far, mix(a_t, a_s, side), near);
-				} else {
-					a = mix(a_far, textureGrad(tex_albedo, vec3(u, layer), gx, gy).rgb, near);
-				}
-				nm = textureGrad(tex_normal, vec3(u, layer), gx, gy).rgb;
-				arm = textureGrad(tex_arm, vec3(u, layer), gx, gy).rgb;
+			if (i == 3) {
+				nm = textureGrad(tex_normal, vec3(u * 0.13 + 0.31, layer), gx * 0.13, gy * 0.13).rgb;
+				nm.xy = (nm.xy - 0.5) * 1.8 + 0.5;
 			}
-			vec3 detail = clamp(a / max(layer_mean[i], vec3(0.01)), 0.0, 3.0);
-			float lum = dot(detail, vec3(0.3333));
-			detail = mix(vec3(lum), detail, 0.55);
-			col += tint[i] * detail * w[i];
-			nrm += mix(vec3(0.0, 0.0, 1.0), nm * 2.0 - 1.0, near) * w[i];
-			rough += mix(0.9, arm.g, near) * w[i];
-			ao += mix(1.0, arm.r, near * 0.8) * w[i];
+			if (near > 0.0) {
+				vec3 fine = textureGrad(tex_albedo, vec3(u, layer), gx, gy).rgb / mean;
+				a = mix(a, fine * mix(vec3(1.0), a, 0.55), near);
+				nm.xy = nm.xy * (i == 3 ? 1.0 : 1.0 - near) + (textureGrad(tex_normal, vec3(u, layer), gx, gy).xy - (i == 3 ? 0.5 : 0.0)) * near;
+			}
+			a = clamp(a, 0.0, 3.0);
+			float lum = dot(a, vec3(0.3333));
+			lc[i] = tint[i] * mix(vec3(lum), a, 0.55);
+			vec2 slope = nm.xy * 2.0 - 1.0;
+			ln[i] = upright ? (an.x > an.z ? vec3(0.0, slope.y, slope.x) : vec3(slope.x, slope.y, 0.0)) : vec3(slope.x, 0.0, -slope.y);
+			// Hollows between stones and blades are darker and rougher.
+			lm[i] = vec2(mix(0.95, 0.8, clamp(lum * 0.5, 0.0, 1.0)), mix(1.0, smoothstep(0.1, 0.95, lum), near * 0.6));
+			// Where two grounds meet, the stones of one stand up through the hollows of the other.
+			w[i] *= mix(1.0, 0.35 + lum * 0.75, near);
+			top = max(top, w[i]);
 		}
-		col *= 0.9 + 0.2 * n_mid;
+		float total = 0.0;
+		float bite = mix(0.15, 0.6, near) * top;
+		vec3 bump = vec3(0.0);
+		for (int i = 0; i < 8; i++) {
+			float k = max(w[i] - bite, 0.0);
+			if (k <= 0.0) {
+				continue;
+			}
+			col += lc[i] * k;
+			bump += ln[i] * k;
+			rough += lm[i].x * k;
+			ao += lm[i].y * k;
+			total += k;
+		}
+		col /= total;
+		rough /= total;
+		ao /= total;
+		nrm = bump / total;
+		col *= 0.84 + 0.32 * n_mid;
 	} else {
 		for (int i = 0; i < 8; i++) {
 			col += tint[i] * w[i];
@@ -182,7 +214,7 @@ void fragment() {
 		col = mix(col, tar, square);
 		rough = mix(rough, 0.86, square);
 		ao = mix(ao, 0.85, square);
-		nrm = mix(nrm, vec3(0.0, 0.0, 1.0), square * 0.8);
+		nrm *= 1.0 - square * 0.8;
 	}
 
 	// The road itself, where no road mesh is drawn far away.
@@ -196,6 +228,6 @@ void fragment() {
 	AO = ao;
 	AO_LIGHT_AFFECT = 0.3;
 	// Fine surface relief from the textures, laid over the shape of the land.
-	vec3 nw = normalize(vec3(n.x + nrm.x * 0.9, n.y * max(nrm.z, 0.3), n.z - nrm.y * 0.9));
+	vec3 nw = normalize(n + nrm * 0.95);
 	NORMAL = normalize((VIEW_MATRIX * vec4(nw, 0.0)).xyz);
 }

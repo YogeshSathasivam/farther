@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bu8tq5yjenrx0"
+path="res://.godot/imported/car_env.glsl-73e7cd0d7fb1f4d0ea4f1fd2de030f71.res"
+
+[deps]
+
+source_file="res://game/shaders/car_env.glsl"
+dest_files=["res://.godot/imported/car_env.glsl-73e7cd0d7fb1f4d0ea4f1fd2de030f71.res"]
+
+[params]
+
