@@ -6,6 +6,8 @@ global uniform vec3 world_origin;
 global uniform float wetness;
 global uniform float snow_cover;
 uniform bool junction = false;
+// The middles of nearby towns and cities (world x, world z, radius): the verge is sealed there.
+uniform vec4 town_squares[6];
 uniform bool use_textures = false;
 uniform sampler2D asphalt_a_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D asphalt_a_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -128,6 +130,14 @@ void fragment() {
 	float on_road = 1.0 - smoothstep(hw - 0.05, hw + 0.05, a + edge_noise);
 	float out_t = clamp((a - hw) / 1.6, 0.0, 1.0);
 	vec3 shoulder = mix(vec3(0.24, 0.215, 0.18), vec3(0.16, 0.135, 0.1), out_t) * (0.75 + 0.5 * nf);
+	float square = 0.0;
+	for (int i = 0; i < 6; i++) {
+		vec4 t = town_squares[i];
+		if (t.z > 0.5) {
+			square = max(square, 1.0 - smoothstep(t.z - 1.5, t.z, length(wp.xz - t.xy)));
+		}
+	}
+	shoulder = mix(shoulder, asphalt, square);
 	vec3 col = mix(shoulder, surface, on_road);
 
 	float snow = snow_cover * (1.0 - 0.75 * track * on_road) * smoothstep(0.2, 0.5, snow_cover + n * 0.4 - (on_road * 0.25));

@@ -121,6 +121,11 @@ void fragment() {
 			rough = mix(rough, 0.45, max(door, (open - pane)));
 			ao = mix(ao, 1.0, open);
 			flat_n = open;
+			// A darker plinth at the foot and a pale band at each floor line break up tall walls.
+			float plinth = (1.0 - clamp((p.y - 0.5) / px.y + 0.5, 0.0, 1.0)) * step(level, 0.5) * (1.0 - surround);
+			albedo = mix(albedo, albedo * 0.68, plinth * 0.85);
+			float band = (1.0 - clamp((p.y - 0.14) / px.y + 0.5, 0.0, 1.0)) * step(0.5, level) * clamp(1.0 - px.y * 4.0, 0.0, 1.0);
+			albedo = mix(albedo, albedo * 1.16 + vec3(0.025), band * 0.8);
 			float lit_share = level < 0.5 && shop_fronts > 0.5 ? 0.75 : 0.36;
 			float lit = step(r, lit_share) * night;
 			vec3 lamp = mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.9, 1.0), step(0.86, fract(r * 31.0)));

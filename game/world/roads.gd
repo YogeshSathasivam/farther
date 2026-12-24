@@ -201,7 +201,14 @@ func _accept_section(result: Dictionary, key: Vector3i, s: int, lod: int) -> voi
 		body.collision_layer = 1
 		body.collision_mask = 0
 		body.set_meta("road", true)
-		body.set_meta("surface", 1 if int(roads[key]["data"]["cls"]) == 2 else 0)
+		# Gravel roads are sealed where they run through a town or city, as they are drawn.
+		var gravel: bool = int(roads[key]["data"]["cls"]) == 2
+		if gravel:
+			var built: PackedByteArray = roads[key]["data"]["built"]
+			var mid := clampi(s * SECTION + SECTION / 2, 0, built.size() - 1)
+			if built[mid] >= 2 and built[mid] <= 3:
+				gravel = false
+		body.set_meta("surface", 1 if gravel else 0)
 		var col := CollisionShape3D.new()
 		col.shape = result["shape"]
 		body.add_child(col)
@@ -212,6 +219,7 @@ func _accept_section(result: Dictionary, key: Vector3i, s: int, lod: int) -> voi
 
 
 func _update_junctions(fx: float, fz: float) -> void:
+	_update_squares(fx, fz)
 	for cell: Vector2i in nodes:
 		var info: Dictionary = nodes[cell]
 		if not info.get("exists", false):
@@ -223,6 +231,27 @@ func _update_junctions(fx: float, fz: float) -> void:
 		elif d > 2500.0 and has:
 			_junction_nodes[cell].queue_free()
 			_junction_nodes.erase(cell)
+
+
+## Tells the land where the nearest town and city middles are, so it can lay asphalt there.
+func _update_squares(fx: float, fz: float) -> void:
+	if world.terrain == null or world.terrain.material == null:
+		return
+	var found: Array = []
+	for cell: Vector2i in nodes:
+		var info: Dictionary = nodes[cell]
+		if not info.get("exists", false) or int(info["type"]) < 2 or int(info["type"]) > 3:
+			continue
+		var d := Vector2(float(info["x"]) - fx, float(info["z"]) - fz).length()
+		if d < 3500.0:
+			found.append([d, Vector4(float(info["x"]), float(info["z"]), float(info["radius"]) + 16.0, 0.0)])
+	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var list: Array = []
+	for i in 6:
+		list.append(found[i][1] if i < found.size() else Vector4.ZERO)
+	world.terrain.material.set_shader_parameter("town_squares", list)
+	material.set_shader_parameter("town_squares", list)
+	junction_material.set_shader_parameter("town_squares", list)
 
 
 func _make_junction(info: Dictionary) -> Node3D:

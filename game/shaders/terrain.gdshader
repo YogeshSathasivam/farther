@@ -14,6 +14,8 @@ uniform sampler2DArray tex_normal : filter_linear_mipmap_anisotropic, repeat_ena
 uniform sampler2DArray tex_arm : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform vec3 layer_mean[8];
 uniform float detail_distance = 70.0;
+// The middles of nearby towns and cities (world x, world z, radius): open asphalt squares where the streets meet.
+uniform vec4 town_squares[6];
 
 // Layers: 0 grass, 1 dry grass, 2 forest floor, 3 rock, 4 sand, 5 snow, 6 earth, 7 gravel
 const float TILE[8] = float[8](2.6, 2.4, 3.2, 7.0, 3.4, 4.5, 3.0, 2.6);
@@ -160,6 +162,27 @@ void fragment() {
 			rough += (i == 3 ? 0.8 : 0.95) * w[i];
 		}
 		col *= (0.75 + 0.5 * n_mid) * (0.8 + 0.4 * n_fine);
+	}
+
+	// Town squares: asphalt between the pavements where streets meet, rather than a gravel apron.
+	float square = 0.0;
+	for (int i = 0; i < 6; i++) {
+		vec4 t = town_squares[i];
+		if (t.z > 0.5) {
+			float d = length(wp.xz - t.xy);
+			square = max(square, 1.0 - smoothstep(t.z - 1.5, t.z + (n_fine - 0.5) * 1.2, d));
+		}
+	}
+	if (square > 0.001) {
+		float blot = fbm(wp.xz * 0.35 + 9.0);
+		float seam = smoothstep(0.492, 0.5, noise(wp.xz * 0.8 + 31.0)) * (1.0 - smoothstep(0.5, 0.508, noise(wp.xz * 0.8 + 31.0)));
+		vec3 tar = vec3(0.05, 0.05, 0.052) * (0.8 + 0.35 * n_fine) * (0.85 + 0.3 * blot);
+		tar = mix(tar, vec3(0.02), seam * 0.7 * near);
+		tar = mix(tar, vec3(0.86, 0.88, 0.92), snow * 0.9);
+		col = mix(col, tar, square);
+		rough = mix(rough, 0.86, square);
+		ao = mix(ao, 0.85, square);
+		nrm = mix(nrm, vec3(0.0, 0.0, 1.0), square * 0.8);
 	}
 
 	// The road itself, where no road mesh is drawn far away.

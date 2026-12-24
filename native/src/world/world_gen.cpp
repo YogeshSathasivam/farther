@@ -1408,7 +1408,9 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 			double ny = 1.0 / std::sqrt(nx * nx + nz * nz + 1.0);
 			float rock, sand, snow, dirt;
 			splat(x, z, h, ny, f, rock, sand, snow, dirt);
-			double cover = (1.0 - rock) * (1.0 - sand * 0.92) * (1.0 - snow) * (1.0 - dirt * 0.5);
+			// Rock carries no grass once it is mostly rock, rather than a thin scatter of tufts.
+			double rock_free = 1.0 - clamp01(((double)rock - 0.22) / 0.33);
+			double cover = rock_free * (1.0 - sand * 0.92) * (1.0 - snow) * (1.0 - dirt * 0.5);
 			if (r2 > cover) {
 				continue;
 			}

@@ -163,9 +163,24 @@ func get_spawn() -> Transform3D:
 			var bridge: PackedByteArray = road["bridge"]
 			var n := pts.size() / 2
 			var i := int(n * float(options.get("along", 0.45)))
+			# Asked for a village, town or city: start on its edge, facing in.
+			var place_type: int = {6: 2, 7: 3, 8: 1}.get(want, 0)
+			var facing := Vector3.ZERO
+			if place_type > 0 and not options.has("along") and n > 8:
+				var at_b := int(road.get("b_type", 0)) == place_type and int(road.get("a_type", 0)) != place_type
+				var end := n - 1 if at_b else 0
+				var step := -1 if at_b else 1
+				var gone := 0.0
+				i = end
+				while gone < 170.0 and i + step > 0 and i + step < n - 1:
+					gone += Vector2(pts[(i + step) * 2] - pts[i * 2], pts[(i + step) * 2 + 1] - pts[i * 2 + 1]).length()
+					i += step
+				facing = Vector3(pts[end * 2] - pts[i * 2], 0.0, pts[end * 2 + 1] - pts[i * 2 + 1])
 			while i < n - 2 and bridge[i] == 1:
 				i += 1
 			hit = gen.nearest_road(pts[i * 2], pts[i * 2 + 1], 50.0)
+			if hit.get("found", false) and facing != Vector3.ZERO:
+				return _road_transform(hit, facing)
 	if hit.is_empty() or not hit.get("found", false):
 		hit = gen.nearest_road(near_x, near_z, 4000.0)
 	if not hit.get("found", false):
