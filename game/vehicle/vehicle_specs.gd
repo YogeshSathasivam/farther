@@ -1,34 +1,39 @@
 class_name VehicleSpecs
 extends RefCounted
-## The six vehicles. Each entry describes the car in real-world units; the
+## The vehicles. Each entry describes the car in real-world units; the
 ## physics, cameras, force feedback and sound all read from here.
 
-const ORDER: Array[String] = ["hatchback", "coupe", "supercar", "sedan_ev", "pickup", "truck"]
+const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "truck"]
 
 const SPECS: Dictionary = {
 	"hatchback": {
-		"name": "Hatchback",
-		"blurb": "Light, front-wheel drive and forgiving. A good place to start.",
-		"mass": 1180.0, "wheelbase": 2.55, "track": 1.50, "com_height": 0.52, "front_weight": 0.61,
+		"name": "Tavi Sprint", "make": "Tavi", "model": "Sprint", "kind": "Hot hatch",
+		"blurb": "Light, eager front-wheel drive. Tucks its nose in when you lift.",
+		"mass": 1210.0, "wheelbase": 2.55, "track": 1.50, "com_height": 0.52, "front_weight": 0.61,
 		"length": 4.05, "width": 1.74, "height": 1.46, "clearance": 0.15,
 		"drive": "FWD", "wheel_radius": 0.305, "wheel_width": 0.20, "wheel_inertia": 1.1,
-		"torque_curve": [1000, 110, 2000, 138, 3000, 150, 4200, 156, 5500, 148, 6300, 135, 6800, 118],
-		"idle_rpm": 850.0, "redline_rpm": 6800.0, "engine_inertia": 0.14,
-		"gears": [3.55, 1.96, 1.32, 1.03, 0.83, 0.69], "final_drive": 4.06, "reverse_ratio": 3.4, "shift_time": 0.28,
-		"clutch_capacity": 240.0,
-		"brake_torque": 5000.0, "brake_bias_front": 0.68, "handbrake_torque": 2400.0,
-		"tyre_mu": 1.03, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.1,
-		"ride_freq_front": 1.45, "ride_freq_rear": 1.65, "damping_ratio": 0.62, "travel_up": 0.09, "travel_down": 0.10,
-		"arb_front": 14000.0, "arb_rear": 9000.0,
+		"torque_curve": [1000, 150, 1800, 235, 2500, 262, 4500, 262, 5600, 236, 6400, 196, 6800, 165],
+		"idle_rpm": 850.0, "redline_rpm": 6800.0, "engine_inertia": 0.12,
+		"gears": [3.55, 1.96, 1.32, 1.03, 0.83, 0.69], "final_drive": 4.06, "reverse_ratio": 3.4, "shift_time": 0.18,
+		"clutch_capacity": 420.0,
+		"brake_torque": 5600.0, "brake_bias_front": 0.68, "handbrake_torque": 2400.0,
+		"tyre_mu": 1.08, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.1,
+		"ride_freq_front": 1.6, "ride_freq_rear": 1.85, "damping_ratio": 0.62, "travel_up": 0.085, "travel_down": 0.10,
+		"arb_front": 14000.0, "arb_rear": 15000.0,
 		"cda": 0.66, "cda_side": 1.9, "max_steer_deg": 35.0, "steer_ratio": 14.5, "lock_to_lock_deg": 940.0,
 		"ffb_ref": 9.0, "power_steering": 0.55,
-		"sound": {"cylinders": 4, "roughness": 0.5, "pitch": 1.0},
+		"sound": {"layout": "i4", "level": 1.05, "exhaust": 0.9, "intake": 0.8, "mech": 0.4, "pipe": 2.4, "muffle": 0.55, "bright": 0.5, "drive": 0.45, "body": [125.0, 290.0, 680.0], "airbox": 190.0, "roughness": 0.45, "uneven": 0.6, "crackle": 0.15, "cabin": 84.0, "insulation": 0.5},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
-		"seat": Vector3(-0.36, 1.08, 0.05), "dial_kmh": 240.0, "paint": Color(0.75, 0.08, 0.06),
+		"seat": Vector3(-0.36, 1.21, 0.06), "dial_kmh": 240.0, "paint": Color(0.75, 0.08, 0.06), "bonnet_cam": Vector3(0.0, 1.12, -1.12),
+		"look": {"rim": "rim_ten", "rim_colour": Color(0.16, 0.165, 0.18), "caliper": Color(0.68, 0.02, 0.015), "sidewall": 0.085, "roof": 1, "finish": 1, "trim": Color(0.03, 0.03, 0.033), "accent": "aluminium", "gauges": "dials", "spoiler": 2},
+		"lsd_front": 0.22,
+		"lsd_preload": 30.0,
+		"roll_centre": 0.08,
+		"measured": {"top": 238.0, "t100": 6.9, "brake": 42.0, "lat_g": 0.96}, # from tests/physics_test.gd
 	},
 	"coupe": {
-		"name": "Sports coupe",
-		"blurb": "Rear-wheel drive and well balanced. Will slide if you ask it to.",
+		"name": "Halden GT-6", "make": "Halden", "model": "GT-6", "kind": "Sports coupe",
+		"blurb": "Rear-wheel drive and beautifully balanced. Will slide if you ask it to.",
 		"mass": 1420.0, "wheelbase": 2.60, "track": 1.56, "com_height": 0.47, "front_weight": 0.53,
 		"length": 4.38, "width": 1.84, "height": 1.30, "clearance": 0.12,
 		"drive": "RWD", "wheel_radius": 0.335, "wheel_width": 0.26, "wheel_inertia": 1.5,
@@ -36,19 +41,22 @@ const SPECS: Dictionary = {
 		"turbo_gain": 0.3, "turbo_spool_lo": 1500.0, "turbo_spool_hi": 3000.0,
 		"idle_rpm": 800.0, "redline_rpm": 7200.0, "engine_inertia": 0.17,
 		"gears": [4.11, 2.32, 1.54, 1.18, 1.0, 0.85], "final_drive": 3.15, "reverse_ratio": 3.7, "shift_time": 0.20,
-		"clutch_capacity": 640.0, "lsd_rear": 0.45, "lsd_preload": 60.0,
-		"brake_torque": 7200.0, "brake_bias_front": 0.63, "handbrake_torque": 3200.0,
-		"tyre_mu": 1.16, "tyre_peak_slip_angle_deg": 7.5,
+		"clutch_capacity": 640.0, "lsd_rear": 0.4, "lsd_preload": 50.0,
+		"brake_torque": 7600.0, "brake_bias_front": 0.63, "handbrake_torque": 3200.0,
+		"tyre_mu": 1.18, "tyre_mu_rear": 1.09, "tyre_peak_slip_angle_deg": 7.5,
 		"ride_freq_front": 1.8, "ride_freq_rear": 2.0, "damping_ratio": 0.68, "travel_up": 0.08, "travel_down": 0.09,
 		"arb_front": 22000.0, "arb_rear": 13000.0,
 		"cda": 0.62, "cda_side": 1.7, "cla_front": 0.10, "cla_rear": 0.18, "max_steer_deg": 36.0, "steer_ratio": 13.0, "lock_to_lock_deg": 900.0,
 		"ffb_ref": 11.0, "power_steering": 0.5,
-		"sound": {"cylinders": 6, "roughness": 0.35, "pitch": 1.0},
+		"sound": {"layout": "v6", "level": 1.27, "exhaust": 1.0, "intake": 0.6, "mech": 0.3, "pipe": 2.5, "muffle": 0.42, "bright": 0.6, "drive": 0.55, "body": [105.0, 235.0, 560.0], "airbox": 160.0, "roughness": 0.35, "uneven": 0.8, "crackle": 0.35, "turbo": 0.35, "blowoff": 0.35, "cabin": 78.0, "insulation": 0.5},
 		"assists": {"abs": 1.0, "tc": 0.7, "esc": 0.7},
-		"seat": Vector3(-0.37, 0.98, 0.25), "dial_kmh": 300.0, "paint": Color(0.06, 0.18, 0.42),
+		"seat": Vector3(-0.37, 1.06, 0.27), "dial_kmh": 300.0, "paint": Color(0.06, 0.18, 0.42), "bonnet_cam": Vector3(0.0, 1.10, -0.73),
+		"look": {"rim": "rim_fork", "rim_colour": Color(0.2, 0.205, 0.215), "caliper": Color(0.9, 0.62, 0.02), "trim": Color(0.30, 0.13, 0.06), "accent": "aluminium", "gauges": "dials"},
+		"roll_centre": 0.07,
+		"measured": {"top": 284.0, "t100": 5.3, "brake": 37.0, "lat_g": 1.00}, # from tests/physics_test.gd
 	},
 	"supercar": {
-		"name": "Supercar",
+		"name": "Vireo Falcata", "make": "Vireo", "model": "Falcata", "kind": "Supercar",
 		"blurb": "Mid-engined, all-wheel drive, and very fast. Downforce builds with speed.",
 		"mass": 1550.0, "wheelbase": 2.65, "track": 1.66, "com_height": 0.43, "front_weight": 0.42,
 		"length": 4.55, "width": 1.96, "height": 1.19, "clearance": 0.105,
@@ -59,18 +67,21 @@ const SPECS: Dictionary = {
 		"idle_rpm": 950.0, "redline_rpm": 8500.0, "engine_inertia": 0.13,
 		"gears": [3.40, 2.20, 1.60, 1.25, 1.02, 0.85, 0.72], "final_drive": 3.6, "reverse_ratio": 3.2, "shift_time": 0.09,
 		"clutch_capacity": 1000.0, "lsd_rear": 0.5, "lsd_front": 0.2, "lsd_preload": 80.0,
-		"brake_torque": 9800.0, "brake_bias_front": 0.60, "handbrake_torque": 3600.0,
-		"tyre_mu": 1.34, "tyre_peak_slip_angle_deg": 6.5,
+		"brake_torque": 11000.0, "brake_bias_front": 0.60, "handbrake_torque": 3600.0,
+		"tyre_mu": 1.38, "tyre_mu_rear": 1.07, "tyre_peak_slip_angle_deg": 6.5,
 		"ride_freq_front": 2.3, "ride_freq_rear": 2.5, "damping_ratio": 0.72, "travel_up": 0.065, "travel_down": 0.075,
 		"arb_front": 30000.0, "arb_rear": 20000.0,
 		"cda": 0.70, "cda_side": 1.7, "cla_front": 1.1, "cla_rear": 1.7, "max_steer_deg": 33.0, "steer_ratio": 12.0, "lock_to_lock_deg": 820.0,
 		"ffb_ref": 13.0, "power_steering": 0.45,
-		"sound": {"cylinders": 8, "roughness": 0.3, "pitch": 1.15},
+		"sound": {"layout": "v8_flat", "level": 1.07, "exhaust": 1.0, "intake": 0.75, "mech": 0.3, "pipe": 1.7, "muffle": 0.2, "bright": 0.85, "drive": 0.7, "body": [150.0, 380.0, 920.0], "airbox": 230.0, "roughness": 0.3, "uneven": 0.65, "crackle": 0.55, "turbo": 0.3, "blowoff": 0.3, "cabin": 92.0, "insulation": 0.3},
 		"assists": {"abs": 1.0, "tc": 0.8, "esc": 0.8},
-		"seat": Vector3(-0.38, 0.99, 0.05), "dial_kmh": 400.0, "paint": Color(0.92, 0.42, 0.02),
+		"seat": Vector3(-0.38, 0.955, 0.02), "dial_kmh": 400.0, "paint": Color(0.92, 0.42, 0.02), "bonnet_cam": Vector3(0.0, 0.92, -1.20),
+		"look": {"rim": "rim_mesh", "rim_colour": Color(0.02, 0.02, 0.022), "caliper": Color(0.9, 0.62, 0.02), "sidewall": 0.08, "roof": 3, "finish": 2, "trim": Color(0.03, 0.03, 0.033), "accent": "carbon", "gauges": "digital"},
+		"roll_centre": 0.05,
+		"measured": {"top": 361.0, "t100": 3.1, "brake": 30.5, "lat_g": 1.14}, # from tests/physics_test.gd
 	},
 	"sedan_ev": {
-		"name": "Electric sedan",
+		"name": "Ohmara S1", "make": "Ohmara", "model": "S1", "kind": "Electric saloon",
 		"blurb": "Silent, heavy and instantly quick. Slows itself when you lift off.",
 		"mass": 2050.0, "wheelbase": 2.92, "track": 1.62, "com_height": 0.42, "front_weight": 0.49,
 		"length": 4.85, "width": 1.90, "height": 1.44, "clearance": 0.14,
@@ -80,18 +91,21 @@ const SPECS: Dictionary = {
 		"idle_rpm": 0.0, "redline_rpm": 16000.0, "engine_inertia": 0.06, "engine_friction": 4.0, "regen_torque": 110.0,
 		"gears": [1.0], "final_drive": 9.0, "shift_time": 0.0,
 		"clutch_capacity": 5000.0,
-		"brake_torque": 9800.0, "brake_bias_front": 0.60, "handbrake_torque": 4000.0,
-		"tyre_mu": 1.1, "tyre_peak_slip_angle_deg": 8.0,
+		"brake_torque": 10400.0, "brake_bias_front": 0.60, "handbrake_torque": 4000.0,
+		"tyre_mu": 1.12, "tyre_mu_rear": 1.03, "tyre_peak_slip_angle_deg": 8.0,
 		"ride_freq_front": 1.4, "ride_freq_rear": 1.55, "damping_ratio": 0.66, "travel_up": 0.09, "travel_down": 0.10,
 		"arb_front": 20000.0, "arb_rear": 14000.0,
 		"cda": 0.55, "cda_side": 2.0, "max_steer_deg": 35.0, "steer_ratio": 14.0, "lock_to_lock_deg": 900.0,
 		"ffb_ref": 12.0, "power_steering": 0.6,
-		"sound": {"cylinders": 1, "roughness": 0.0, "pitch": 1.0},
+		"sound": {"layout": "electric", "level": 1.5, "mesh": 8.0, "whine": 0.5, "hum": 0.6, "cabin": 70.0, "insulation": 0.75},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
-		"seat": Vector3(-0.38, 1.10, 0.10), "paint": Color(0.82, 0.84, 0.86),
+		"seat": Vector3(-0.38, 1.18, 0.10), "paint": Color(0.82, 0.84, 0.86), "bonnet_cam": Vector3(0.0, 1.08, -1.32),
+		"look": {"rim": "rim_aero", "rim_colour": Color(0.2, 0.205, 0.215), "caliper": Color(0.1, 0.1, 0.11), "sidewall": 0.09, "roof": 1, "finish": 2, "trim": Color(0.55, 0.50, 0.43), "insert_dark": 0.0, "accent": "wood", "gauges": "electric"},
+		"roll_centre": 0.09,
+		"measured": {"top": 234.0, "t100": 3.9, "brake": 38.6, "lat_g": 1.04}, # from tests/physics_test.gd
 	},
 	"pickup": {
-		"name": "4x4 pickup",
+		"name": "Brannock Ridge 4x4", "make": "Brannock", "model": "Ridge 4x4", "kind": "Pickup",
 		"blurb": "Tall, soft and happy off the road. Low range for the steep bits.",
 		"mass": 2250.0, "wheelbase": 3.22, "track": 1.64, "com_height": 0.74, "front_weight": 0.56,
 		"length": 5.35, "width": 1.92, "height": 1.84, "clearance": 0.26,
@@ -102,18 +116,21 @@ const SPECS: Dictionary = {
 		"idle_rpm": 750.0, "redline_rpm": 4400.0, "engine_inertia": 0.28, "engine_friction": 30.0, "engine_friction_per_krpm": 16.0,
 		"gears": [4.20, 2.40, 1.50, 1.0, 0.80, 0.65], "final_drive": 3.9, "reverse_ratio": 3.9, "shift_time": 0.32,
 		"clutch_capacity": 760.0, "lsd_rear": 0.5, "lsd_preload": 100.0,
-		"brake_torque": 11500.0, "brake_bias_front": 0.66, "handbrake_torque": 5000.0,
-		"tyre_mu": 0.95, "tyre_peak_slip_angle_deg": 10.0, "tyre_offroad": 0.85, "tyre_relax_length": 0.5,
+		"brake_torque": 12500.0, "brake_bias_front": 0.66, "handbrake_torque": 5000.0,
+		"tyre_mu": 0.98, "tyre_peak_slip_angle_deg": 10.0, "tyre_offroad": 0.85, "tyre_relax_length": 0.5,
 		"ride_freq_front": 1.25, "ride_freq_rear": 1.4, "damping_ratio": 0.58, "travel_up": 0.12, "travel_down": 0.16,
 		"arb_front": 16000.0, "arb_rear": 6000.0,
 		"cda": 1.15, "cda_side": 3.4, "cp_height": 0.25, "max_steer_deg": 36.0, "steer_ratio": 17.0, "lock_to_lock_deg": 1150.0,
 		"ffb_ref": 14.0, "power_steering": 0.65,
-		"sound": {"cylinders": 4, "roughness": 0.8, "pitch": 0.9},
+		"sound": {"layout": "i4", "fuel": "diesel", "level": 1.12, "exhaust": 0.9, "intake": 0.5, "mech": 0.6, "pipe": 3.6, "muffle": 0.6, "bright": 0.3, "drive": 0.4, "body": [88.0, 205.0, 470.0], "airbox": 130.0, "roughness": 0.55, "uneven": 0.35, "clatter": 0.6, "turbo": 0.5, "cabin": 70.0, "insulation": 0.5},
 		"assists": {"abs": 1.0, "tc": 0.8, "esc": 0.8},
-		"seat": Vector3(-0.40, 1.52, -0.15), "dial_kmh": 220.0, "paint": Color(0.16, 0.24, 0.18),
+		"seat": Vector3(-0.40, 1.54, -0.15), "dial_kmh": 220.0, "paint": Color(0.50, 0.38, 0.24), "bonnet_cam": Vector3(0.0, 1.38, -1.27),
+		"look": {"rim": "rim_truck6", "rim_colour": Color(0.16, 0.165, 0.18), "sidewall": 0.135, "blocky": 1.0, "grille": 1, "trim": Color(0.13, 0.115, 0.10), "accent": "black", "gauges": "dials"},
+		"roll_centre": 0.16,
+		"measured": {"top": 205.0, "t100": 8.2, "brake": 49.9, "lat_g": 0.80}, # from tests/physics_test.gd
 	},
 	"truck": {
-		"name": "Box truck",
+		"name": "Karrow Hauler 75", "make": "Karrow", "model": "Hauler 75", "kind": "Box truck",
 		"blurb": "Slow, heavy and tall. Brake early and mind the wind.",
 		"mass": 5500.0, "wheelbase": 4.20, "track": 1.86, "com_height": 1.18, "front_weight": 0.40,
 		"length": 7.2, "width": 2.30, "height": 3.25, "clearance": 0.28,
@@ -124,34 +141,101 @@ const SPECS: Dictionary = {
 		"gears": [6.0, 3.5, 2.1, 1.4, 1.0, 0.78], "final_drive": 4.9, "reverse_ratio": 5.6, "shift_time": 0.5,
 		"clutch_capacity": 1100.0,
 		"brake_torque": 27000.0, "brake_bias_front": 0.52, "handbrake_torque": 14000.0,
-		"tyre_mu": 0.85, "tyre_peak_slip_angle_deg": 9.5, "tyre_offroad": 0.3, "tyre_relax_length": 0.7, "tyre_load_sens": 0.08,
+		"tyre_mu": 0.88, "tyre_peak_slip_angle_deg": 9.5, "tyre_offroad": 0.3, "tyre_relax_length": 0.7, "tyre_load_sens": 0.08,
 		"ride_freq_front": 1.5, "ride_freq_rear": 1.7, "damping_ratio": 0.6, "travel_up": 0.10, "travel_down": 0.12,
 		"arb_front": 60000.0, "arb_rear": 60000.0,
 		"cda": 3.7, "cda_side": 15.0, "cp_height": 0.55, "cp_forward": -0.6, "max_steer_deg": 40.0, "steer_ratio": 20.0, "lock_to_lock_deg": 1500.0,
 		"ffb_ref": 20.0, "power_steering": 0.75,
-		"sound": {"cylinders": 6, "roughness": 0.9, "pitch": 0.75},
+		"sound": {"layout": "i6", "fuel": "diesel", "level": 1.33, "exhaust": 1.0, "intake": 0.55, "mech": 0.7, "pipe": 4.4, "muffle": 0.55, "bright": 0.25, "drive": 0.4, "body": [70.0, 160.0, 380.0], "airbox": 100.0, "roughness": 0.5, "uneven": 0.4, "clatter": 0.75, "turbo": 0.8, "cabin": 58.0, "insulation": 0.4},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
-		"seat": Vector3(-0.52, 2.05, -2.15), "dial_kmh": 140.0, "twin_rear": true, "paint": Color(0.88, 0.88, 0.86),
+		"seat": Vector3(-0.52, 1.97, -2.12), "dial_kmh": 140.0, "twin_rear": true, "paint": Color(0.88, 0.88, 0.86), "bonnet_cam": Vector3(0.0, 1.79, -3.24), "eye_pitch": -0.13,
+		"look": {"rim": "rim_steel", "rim_colour": Color(0.55, 0.55, 0.56), "sidewall": 0.175, "blocky": 0.6, "grille": 1, "finish": 1, "trim": Color(0.07, 0.08, 0.10), "accent": "rubber", "gauges": "truck"},
+		"roll_centre": 0.25,
+		"measured": {"top": 132.0, "t100": 21.2, "brake": 51.2, "lat_g": 0.80}, # from tests/physics_test.gd
+	},
+	"muscle": {
+		"name": "Rourke Thunder 440", "make": "Rourke", "model": "Thunder 440", "kind": "Muscle car",
+		"blurb": "A big V8 and not quite enough tyre. Leans, squats and lights up its rears.",
+		"mass": 1740.0, "wheelbase": 2.76, "track": 1.62, "com_height": 0.52, "front_weight": 0.55,
+		"length": 4.82, "width": 1.93, "height": 1.36, "clearance": 0.14,
+		"drive": "RWD", "wheel_radius": 0.35, "wheel_width": 0.275, "wheel_inertia": 1.8,
+		"torque_curve": [800, 420, 1600, 520, 2600, 590, 4000, 620, 5200, 585, 6000, 520, 6500, 440],
+		"idle_rpm": 680.0, "redline_rpm": 6500.0, "engine_inertia": 0.26, "engine_friction": 30.0, "engine_friction_per_krpm": 13.0,
+		"gears": [2.97, 1.98, 1.43, 1.06, 0.82, 0.63], "final_drive": 3.4, "reverse_ratio": 3.2, "shift_time": 0.24,
+		"clutch_capacity": 1000.0, "lsd_rear": 0.5, "lsd_preload": 90.0,
+		"brake_torque": 9200.0, "brake_bias_front": 0.65, "handbrake_torque": 4200.0,
+		"tyre_mu": 1.08, "tyre_mu_rear": 1.16, "tyre_peak_slip_angle_deg": 8.8, "roll_centre": 0.1,
+		"ride_freq_front": 1.4, "ride_freq_rear": 1.5, "damping_ratio": 0.55, "travel_up": 0.095, "travel_down": 0.11,
+		"arb_front": 20000.0, "arb_rear": 9000.0,
+		"cda": 0.78, "cda_side": 1.9, "cla_front": 0.02, "cla_rear": 0.08, "max_steer_deg": 37.0, "steer_ratio": 15.5, "lock_to_lock_deg": 980.0,
+		"ffb_ref": 12.0, "power_steering": 0.55,
+		"sound": {"layout": "v8_cross", "level": 1.55, "exhaust": 1.1, "intake": 0.6, "mech": 0.3, "pipe": 3.3, "muffle": 0.32, "bright": 0.5, "drive": 0.7, "body": [82.0, 175.0, 410.0], "airbox": 120.0, "roughness": 0.55, "uneven": 0.85, "crackle": 0.4, "cabin": 66.0, "insulation": 0.4},
+		"assists": {"abs": 1.0, "tc": 0.55, "esc": 0.55},
+		"seat": Vector3(-0.38, 1.11, 0.30), "dial_kmh": 280.0, "paint": Color(0.92, 0.66, 0.02), "bonnet_cam": Vector3(0.0, 1.16, -0.78),
+		"look": {"rim": "rim_dish", "rim_colour": Color(0.5, 0.51, 0.53), "caliper": Color(0.68, 0.02, 0.015), "sidewall": 0.105, "finish": 1, "stripe": Color(0.012, 0.012, 0.014), "spoiler": 2, "trim": Color(0.03, 0.03, 0.033), "accent": "aluminium", "gauges": "classic"},
+		"measured": {"top": 295.0, "t100": 5.4, "brake": 39.7, "lat_g": 0.92}, # from tests/physics_test.gd
+	},
+	"suv": {
+		"name": "Brannock Summit", "make": "Brannock", "model": "Summit", "kind": "Performance SUV",
+		"blurb": "Tall, plush and quicker than it has any right to be. At home on gravel too.",
+		"mass": 2140.0, "wheelbase": 2.94, "track": 1.68, "com_height": 0.66, "front_weight": 0.53,
+		"length": 4.88, "width": 1.98, "height": 1.70, "clearance": 0.21,
+		"drive": "AWD", "awd_front_share": 0.42, "centre_lock": 500.0,
+		"wheel_radius": 0.385, "wheel_width": 0.275, "wheel_inertia": 2.3,
+		"torque_curve": [1000, 260, 1600, 370, 2200, 385, 4800, 385, 5800, 345, 6500, 290],
+		"turbo_gain": 0.35, "turbo_spool_lo": 1300.0, "turbo_spool_hi": 2400.0,
+		"idle_rpm": 720.0, "redline_rpm": 6500.0, "engine_inertia": 0.2, "engine_friction": 24.0,
+		"gears": [4.70, 3.13, 2.10, 1.67, 1.28, 1.0, 0.84, 0.67], "final_drive": 3.3, "reverse_ratio": 3.6, "shift_time": 0.18,
+		"clutch_capacity": 1000.0, "lsd_rear": 0.3, "lsd_preload": 60.0,
+		"brake_torque": 12500.0, "brake_bias_front": 0.62, "handbrake_torque": 4800.0,
+		"tyre_mu": 1.06, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.4, "tyre_relax_length": 0.42, "roll_centre": 0.17,
+		"ride_freq_front": 1.4, "ride_freq_rear": 1.55, "damping_ratio": 0.68, "travel_up": 0.11, "travel_down": 0.13,
+		"arb_front": 30000.0, "arb_rear": 22000.0,
+		"cda": 0.93, "cda_side": 2.9, "cp_height": 0.18, "max_steer_deg": 36.0, "steer_ratio": 15.0, "lock_to_lock_deg": 960.0,
+		"ffb_ref": 13.0, "power_steering": 0.62,
+		"sound": {"layout": "i6", "level": 0.6, "exhaust": 0.85, "intake": 0.6, "mech": 0.35, "pipe": 3.0, "muffle": 0.68, "bright": 0.45, "drive": 0.35, "body": [98.0, 215.0, 500.0], "airbox": 140.0, "roughness": 0.25, "uneven": 0.5, "crackle": 0.08, "turbo": 0.3, "blowoff": 0.2, "cabin": 64.0, "insulation": 0.72},
+		"assists": {"abs": 1.0, "tc": 0.9, "esc": 0.95},
+		"seat": Vector3(-0.41, 1.41, 0.02), "dial_kmh": 280.0, "paint": Color(0.03, 0.17, 0.07), "bonnet_cam": Vector3(0.0, 1.29, -1.19),
+		"look": {"rim": "rim_split", "rim_colour": Color(0.55, 0.56, 0.58), "sidewall": 0.11, "blocky": 0.3, "trim": Color(0.36, 0.19, 0.09), "accent": "wood", "gauges": "dials"},
+		"measured": {"top": 266.0, "t100": 5.4, "brake": 43.7, "lat_g": 0.90}, # from tests/physics_test.gd
 	},
 }
 
 
-## Colours a vehicle can be painted. The setting drive/paint is an index here, or -1 for the factory colour.
-const PAINTS: Array = [
-	["White", Color(0.86, 0.86, 0.84)], ["Silver", Color(0.55, 0.57, 0.6)], ["Graphite", Color(0.12, 0.13, 0.14)], ["Black", Color(0.02, 0.02, 0.025)],
-	["Red", Color(0.62, 0.03, 0.03)], ["Orange", Color(0.92, 0.36, 0.02)], ["Yellow", Color(0.9, 0.7, 0.04)], ["Green", Color(0.05, 0.25, 0.1)],
-	["Teal", Color(0.02, 0.3, 0.32)], ["Blue", Color(0.03, 0.12, 0.45)], ["Sky", Color(0.3, 0.52, 0.75)], ["Plum", Color(0.25, 0.04, 0.2)],
-]
-
-
 ## The paint a vehicle should wear: the player's choice for it, or its factory colour.
 static func paint_colour(id: String) -> Color:
-	# Looked up by name so this file still loads in tools that run without the game's settings.
-	var settings: Node = (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Settings")
-	var i := int(settings.call("for_vehicle", id, "drive/paint")) if settings != null else -1
-	if i >= 0 and i < PAINTS.size():
-		return PAINTS[i][1]
-	return get_spec(id)["paint"]
+	return VehicleOptions.colour(id, "drive/paint", VehicleOptions.PAINTS, get_spec(id)["paint"])
+
+
+## The facts menus show about a vehicle. Bars are 0..1; "class" is a letter and "rating" a number up to 999.
+static func card(id: String) -> Dictionary:
+	var s := get_spec(id)
+	var curve: Array = s["torque_curve"]
+	var gain := 1.0 + float(s.get("turbo_gain", 0.0))
+	var kw := 0.0
+	var nm := 0.0
+	for i in range(0, curve.size(), 2):
+		nm = maxf(nm, float(curve[i + 1]) * gain)
+		kw = maxf(kw, float(curve[i]) * TAU / 60.0 * float(curve[i + 1]) * gain / 1000.0)
+	var measured: Dictionary = s.get("measured", {})
+	var top := float(measured.get("top", 200.0))
+	var t100 := float(measured.get("t100", 8.0))
+	var brake := float(measured.get("brake", 40.0))
+	var grip := float(measured.get("lat_g", 0.9))
+	var speed_bar := clampf((top - 90.0) / 260.0, 0.05, 1.0)
+	var accel_bar := clampf(1.0 - (t100 - 2.6) / 14.0, 0.05, 1.0)
+	var brake_bar := clampf(1.0 - (brake - 28.0) / 32.0, 0.05, 1.0)
+	var grip_bar := clampf((grip - 0.55) / 0.75, 0.05, 1.0)
+	var rating := int(clampf(100.0 + 899.0 * (speed_bar * 0.3 + accel_bar * 0.3 + brake_bar * 0.15 + grip_bar * 0.25), 100.0, 999.0))
+	var letter := "S" if rating >= 850 else ("A" if rating >= 680 else ("B" if rating >= 520 else ("C" if rating >= 360 else "D")))
+	return {
+		"id": id, "make": s["make"], "model": s["model"], "kind": s["kind"], "blurb": s["blurb"],
+		"hp": int(round(kw * 1.341)), "kw": int(round(kw)), "nm": int(round(nm)), "kg": int(s["mass"]),
+		"drive": s["drive"], "gears": 1 if s.get("electric", false) else (s["gears"] as Array).size(), "electric": s.get("electric", false),
+		"top_kmh": int(top), "t100": t100, "brake_m": brake, "lat_g": grip,
+		"speed": speed_bar, "accel": accel_bar, "braking": brake_bar, "handling": grip_bar, "offroad": clampf(float(s.get("tyre_offroad", 0.0)) + 0.08, 0.0, 1.0),
+		"rating": rating, "class": letter,
+	}
 
 
 static func get_spec(id: String) -> Dictionary:

@@ -21,6 +21,10 @@ var _auto_reverse := false
 var _flipped_time := 0.0
 var _last_shifter := 0
 var _stall_told := false
+var _holding := false # keeping to a straight line with nothing pressed
+var _hold_yaw := 0.0
+var _soft_throttle := 0.0
+var _soft_brake := 0.0
 
 
 func _ready() -> void:
@@ -46,6 +50,7 @@ func attach(v: Vehicle) -> void:
 	reversing = false
 	low_range = false
 	steer = 0.0
+	_holding = false
 	v.impact.connect(func(strength: float) -> void: ffb.kick(strength))
 	v.gear_ground.connect(func() -> void: message.emit("Gears grinding: press the clutch to change gear"))
 	apply_settings()
@@ -177,6 +182,8 @@ func recover() -> void:
 		xf = Transform3D(Basis.looking_at(fwd, Vector3.UP), xf.origin + Vector3.UP * 1.0)
 	vehicle.place(xf)
 	reversing = false
+	_holding = false
+	steer = 0.0
 	if mode == "auto":
 		vehicle.sim.set_drive_mode(1)
 	_flipped_time = 0.0
@@ -224,6 +231,13 @@ func _physics_process(dt: float) -> void:
 			_auto_reverse = bool(cmd.get("reverse", false))
 		else:
 			_auto_reverse = false
+
+	if level == Controls.Level.KEYBOARD:
+		# A key is all or nothing; a foot is not.
+		_soft_throttle = move_toward(_soft_throttle, t, dt * (5.0 if t > _soft_throttle else 9.0))
+		_soft_brake = move_toward(_soft_brake, b, dt * (6.0 if b > _soft_brake else 12.0))
+		t = _soft_throttle
+		b = _soft_brake
 
 	# --- Gearbox ---
 	if auto == "" or auto == "lane":
@@ -303,24 +317,52 @@ func _physics_process(dt: float) -> void:
 		Controls.wheel.set_rev_leds(int(round(shift_light * 5.0)))
 
 
-## Keys and sticks cannot hold a precise angle, so shape the request: less
-## lock at speed, a smooth rate of turn, and some help catching a slide.
+## Keys and sticks cannot hold a precise angle, so shape the request: the most lock offered is what
+## the front tyres can use at this speed, the wheel moves like a hand would move it, slides are
+## caught with some opposite lock, and with nothing pressed the car keeps to the line it is on.
 func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 	var spec := vehicle.spec
 	var v := absf(vehicle.speed)
+	var helped: bool = Settings.v("drive/steer_assist")
 	var max_steer := deg_to_rad(float(spec["max_steer_deg"]))
 	var peak := deg_to_rad(float(spec.get("tyre_peak_slip_angle_deg", 8.0)))
-	var grip := 9.81 * float(spec.get("tyre_mu", 1.0))
-	var limit := clampf((peak * 1.25 + float(spec["wheelbase"]) * grip / maxf(v * v, 1.0)) / max_steer, 0.05, 1.0)
+	var slick := clampf(maxf(vehicle.wetness * 0.28, vehicle.snow_cover * 0.55), 0.0, 0.6)
+	var grip := 9.81 * float(spec.get("tyre_mu", 1.0)) * (1.0 - slick)
+	var limit := clampf((peak * 1.05 + atan(float(spec["wheelbase"]) * grip / maxf(v * v, 1.0))) / max_steer, 0.04, 1.0)
 	var target := request * limit
-	if Settings.v("drive/steer_assist") and v > 4.0:
-		var local_v := vehicle.global_transform.basis.inverse() * vehicle.linear_velocity
+	var basis := vehicle.global_transform.basis
+	var yaw := atan2(basis.z.x, basis.z.z) # grows to the left
+	var turning := vehicle.angular_velocity.dot(basis.y)
+	if helped and vehicle.speed > 1.0:
+		var local_v := basis.inverse() * vehicle.linear_velocity
 		var slide := atan2(local_v.x, maxf(absf(local_v.z), 1.0))
-		if absf(slide) > 0.035 and vehicle.speed > 0.0:
-			target += clampf((slide - signf(slide) * 0.035) / max_steer, -1.0, 1.0) * 0.85
+		if v > 4.0 and absf(slide) > 0.04:
+			# The tail is out: steer where the car is going, and ease off as the swing dies.
+			target += clampf((slide - signf(slide) * 0.04) * 0.9 / max_steer, -0.9, 0.9) * (0.55 if request * slide < 0.0 else 1.0)
+		if absf(request) < 0.02 and vehicle.wheels_on_ground() >= 2:
+			if not _holding and absf(turning) < 0.06 and absf(slide) < 0.06:
+				_holding = true
+				_hold_yaw = yaw
+			if _holding:
+				var off := angle_difference(_hold_yaw, yaw)
+				if absf(off) > 0.12:
+					_holding = false # knocked off line: do not fight it
+				else:
+					target += clampf((off * 1.1 + turning * 0.10) / max_steer, -0.22, 0.22)
+			else:
+				target += clampf(turning * 0.10 / max_steer, -0.2, 0.2)
+		else:
+			_holding = false
+	else:
+		_holding = false
 	target = clampf(target, -1.0, 1.0)
 	var quick: float = Settings.v("controls/key_steer_speed")
-	var rate := (6.0 if analogue else lerpf(3.2, 1.6, clampf(v / 50.0, 0.0, 1.0))) * quick
-	if absf(target) < absf(steer) or signf(target) != signf(steer):
-		rate = (8.0 if analogue else 4.5) * quick
-	return move_toward(steer, target, rate * dt)
+	var back := absf(target) < absf(steer) or signf(target) != signf(steer)
+	var pace := (11.0 if analogue else lerpf(6.0, 4.2, clampf(v / 45.0, 0.0, 1.0))) * quick
+	if back:
+		pace *= 1.6
+	if _holding:
+		pace = 14.0
+	var next := lerpf(steer, target, 1.0 - exp(-pace * dt))
+	var most := (7.0 if analogue else 3.6) * quick * dt
+	return move_toward(steer, next, most)

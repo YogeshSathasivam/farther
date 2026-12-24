@@ -26,8 +26,6 @@ var _last_a := [0.0, 0.0, 0.0, 0.0]
 var _laying := [false, false, false, false]
 var _emitters: Array[GPUParticles3D] = []
 var _puff_mat: Array[ParticleProcessMaterial] = []
-var _base_paint := Color.WHITE
-var _dirt_shown := -1.0
 static var _puff_draw: QuadMesh
 
 
@@ -89,8 +87,6 @@ func attach(v: Vehicle, vis: VehicleVisual) -> void:
 	_laying = [false, false, false, false]
 	_emitters.clear()
 	_puff_mat.clear()
-	_base_paint = vis.paint.albedo_color if vis.paint != null else Color.WHITE
-	_dirt_shown = -1.0
 	dirt = 0.0
 	var fade := Gradient.new()
 	fade.set_color(0, Color(1, 1, 1, 0.0))
@@ -251,12 +247,9 @@ func _physics_process(dt: float) -> void:
 	if "atmosphere" in world and world.atmosphere != null:
 		rain = float(world.atmosphere.rain)
 	dirt = clampf(dirt + loose_share * speed * dt * 0.0011 * (1.0 + wet) - rain * dt * 0.02, 0.0, 1.0)
-	if absf(dirt - _dirt_shown) > 0.02 and visual != null and is_instance_valid(visual) and visual.paint != null:
-		_dirt_shown = dirt
-		visual.paint.albedo_color = _base_paint.lerp(Color(0.3, 0.25, 0.18), dirt * 0.6)
-		visual.paint.roughness = lerpf(0.34, 0.85, dirt)
-		visual.paint.clearcoat = 1.0 - dirt * 0.9
-		visual.paint.metallic = lerpf(0.72, 0.2, dirt)
+	if visual != null and is_instance_valid(visual):
+		visual.set_grime(dirt, wet)
+		visual.set_rain(rain * (1.0 - float(world.space_at(visual.global_position))) if world.has_method("space_at") else rain)
 
 
 func _process(dt: float) -> void:

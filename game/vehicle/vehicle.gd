@@ -42,10 +42,17 @@ var in_throttle := 0.0
 var in_brake := 0.0
 var in_clutch := 0.0
 var in_handbrake := 0.0
+## -1 left, 1 right, 2 both, 0 off.
+var indicator := 0
+## True while the indicator lamps are lit, so everything that shows them flashes together.
+var indicator_lit := false
+## 0 off, 1 slow, 2 fast.
+var wipers := 0
 
 # Callables the world can provide: surface id and standing water at a point.
 var surface_lookup: Callable
 var puddle_lookup: Callable
+var ground_lookup: Callable # height of the ground at a point, for before its collision has loaded
 
 var speed := 0.0 # forward speed, m/s
 var rpm := 0.0
@@ -122,11 +129,41 @@ func apply_settings(abs_level: float, tc_level: float, esc_level: float, auto_ge
 
 
 func place(xform: Transform3D) -> void:
-	global_transform = xform
+	global_transform = _resting(xform)
 	linear_velocity = Vector3.ZERO
 	angular_velocity = Vector3.ZERO
 	sim.reset_state()
 	reset_physics_interpolation()
+
+
+## Sets the vehicle down on its wheels: finds the ground under all four, tilts to match it
+## and rests at ride height, so a car never drops, bounces or slides into the world.
+func _resting(xform: Transform3D) -> Transform3D:
+	if not is_inside_tree():
+		return xform
+	var space := get_world_3d().direct_space_state
+	var points: Array[Vector3] = []
+	var flat_up := xform.basis.y
+	for i in 4:
+		var b := i * 6
+		var foot := xform * Vector3(ray_setup[b], 0.0, ray_setup[b + 2])
+		_query.from = foot + flat_up * 2.5
+		_query.to = foot - flat_up * 4.0
+		var hit := space.intersect_ray(_query)
+		if not hit.is_empty():
+			points.append(hit["position"])
+		elif ground_lookup.is_valid():
+			points.append(Vector3(foot.x, float(ground_lookup.call(foot)), foot.z))
+		else:
+			return xform
+	var front := (points[0] + points[1]) * 0.5
+	var rear := (points[2] + points[3]) * 0.5
+	var ahead := (front - rear).normalized()
+	var right := ((points[1] + points[3]) - (points[0] + points[2])).normalized()
+	var up := right.cross(ahead).normalized()
+	if up.dot(Vector3.UP) < 0.5:
+		return xform # far too steep to be the ground
+	return Transform3D(Basis(ahead.cross(up).normalized(), up, -ahead).orthonormalized(), (front + rear) * 0.5)
 
 
 func _physics_process(dt: float) -> void:
@@ -134,6 +171,7 @@ func _physics_process(dt: float) -> void:
 		return
 	var xf := global_transform
 	var up := xf.basis.y
+	var fwd := -xf.basis.z
 	var space := get_world_3d().direct_space_state
 	for i in 4:
 		var b := i * 6
@@ -141,23 +179,42 @@ func _physics_process(dt: float) -> void:
 		var t_up := ray_setup[b + 3]
 		var t_down := ray_setup[b + 4]
 		var radius := ray_setup[b + 5]
-		# Start at the top of the tyre at full compression so the ray never begins underground.
-		var from := xf * (centre + Vector3.UP * (t_up + radius))
-		var length := t_up + t_down + radius * 2.0
-		_query.from = from
-		_query.to = from - up * length
-		var hit := space.intersect_ray(_query)
+		# Three rays along the tyre's footprint, so an edge is climbed like a round wheel
+		# would climb it. They start at the top of the tyre at full travel, never underground.
+		var top := xf * (centre + Vector3.UP * (t_up + radius))
+		var length := t_up + t_down + radius * 2.0 + 0.05
+		var along := fwd if i >= 2 else fwd.rotated(up, -out[22 + i])
 		var c := i * 10
-		if hit.is_empty():
+		var best := -INF
+		var pos := Vector3.ZERO
+		var normal := Vector3.ZERO
+		var collider: Object = null
+		for k in 3:
+			var ahead := (k - 1) * radius * 0.42
+			var from := top + along * ahead
+			_query.from = from
+			_query.to = from - up * length
+			var hit := space.intersect_ray(_query)
+			if hit.is_empty():
+				continue
+			var at: Vector3 = hit["position"]
+			var n: Vector3 = hit["normal"]
+			if n.dot(up) < 0.25:
+				continue # a wall, not something to drive on
+			# The tyre is round: its underside is higher ahead of and behind the middle.
+			var drop := radius * 0.0925 if k != 1 else 0.0
+			var compression := length - 0.05 - radius * 2.0 - (from.distance_to(at) - radius * 2.0) - drop
+			normal += n * (1.0 if k == 1 else 0.5)
+			if compression > best:
+				best = compression
+				pos = at - along * ahead
+				collider = hit["collider"]
+		if best < -0.045:
 			contacts[c] = 0.0
-			wheel_contact_pos[i] = from - up * length
+			wheel_contact_pos[i] = top - up * length
 			continue
-		var pos: Vector3 = hit["position"]
-		var normal: Vector3 = hit["normal"]
-		var d := from.distance_to(pos)
-		var compression := (t_up + t_down) - (d - radius * 2.0)
+		normal = normal.normalized()
 		var surface := 0
-		var collider: Object = hit["collider"]
 		if collider != null and collider.has_meta("surface"):
 			surface = collider.get_meta("surface")
 		elif surface_lookup.is_valid():
@@ -166,7 +223,7 @@ func _physics_process(dt: float) -> void:
 		if wetness > 0.3 and puddle_lookup.is_valid():
 			puddle = puddle_lookup.call(pos)
 		contacts[c] = 1.0
-		contacts[c + 1] = maxf(compression, 0.0)
+		contacts[c + 1] = best
 		contacts[c + 2] = pos.x
 		contacts[c + 3] = pos.y
 		contacts[c + 4] = pos.z
@@ -194,11 +251,6 @@ func _physics_process(dt: float) -> void:
 	if out[O_GRIND] > 0.5:
 		gear_ground.emit()
 
-	# Hold the car still when it is stopped with the brakes on, so it cannot creep on a slope.
-	var braking := in_brake > 0.2 or in_handbrake > 0.5 or frozen_input
-	if braking and in_throttle < 0.05 and linear_velocity.length() < 0.35 and wheels_on_ground() >= 3:
-		linear_velocity *= 0.8
-		angular_velocity *= 0.8
 	for i in 4:
 		wheel_spin[i] = fmod(wheel_spin[i] + out[O_WHEELS + i * W_STRIDE] * dt, TAU)
 	_last_velocity = linear_velocity

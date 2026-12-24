@@ -1,149 +1,354 @@
 class_name VehicleVisual
 extends Node3D
-## What a vehicle looks like: body, wheels that follow the suspension, lights.
-## Uses the modelled body from assets/vehicles when there is one, and a simple
-## stand-in shape otherwise.
+## What a vehicle looks like: body, wheels that follow the suspension, lamps, wipers and live
+## instruments. The shapes come from assets/vehicles; the player's choices come from VehicleOptions.
+
+const WIPER_SWEEP := 1.62 # radians
+const BLINK := 0.36 # seconds on, then the same off
+
+signal blinked(on: bool)
+signal wiped
 
 var vehicle: Vehicle
 var spec: Dictionary
+var options := {}
 var wheel_nodes: Array[Node3D] = []
 var spin_nodes: Array[Node3D] = []
 var body: Node3D
-var paint: StandardMaterial3D
+var paint: ShaderMaterial
+var roof_paint: ShaderMaterial
+var tyre: ShaderMaterial
+var glass: Array[ShaderMaterial] = []
+var lamps := {}
+var own := {}
 var lights_on := false
 var headlights: Array[SpotLight3D] = []
-var tail_material: StandardMaterial3D
-var head_material: StandardMaterial3D
-var reverse_material: StandardMaterial3D
 var steering_wheel: Node3D
-var needle_rpm: Node3D
-var needle_speed: Node3D
+var driver: MeshInstance3D # shown while driving, except from their own eyes
+var wipers: Array[Node3D] = []
+var cluster: MeshInstance3D
+var screen: MeshInstance3D
+var plate_text := ""
+var ride := 0.0
 var is_player := false
+var mirror: ShaderMaterial
+var glow: OmniLight3D
+var plate_lamp: OmniLight3D
+var rear_glow: Array[OmniLight3D] = [] # left indicator, tail and brake, right indicator
+var instruments: Instruments
+var rain := 0.0
+
+var _blink_time := 0.0
+var _blink_on := false
+var _wipe := 0.0 # 0..2: out and back
+var _wipe_rest := 0.0
+var _dirt := 0.0
+var _wet := 0.0
 
 
 func setup(v: Vehicle, colour: Color = Color(-1, 0, 0)) -> void:
 	vehicle = v
 	spec = v.spec
+	var chosen := {}
+	for key: String in VehicleOptions.DEFAULTS:
+		chosen[key] = VehicleOptions.get_value(v.spec_id, key)
+	dress(v.spec_id, v.spec, colour, chosen)
+
+
+## Shows the player's latest choices on the vehicle already standing there.
+func apply_options() -> void:
+	setup(vehicle, VehicleSpecs.paint_colour(vehicle.spec_id))
+
+
+## Builds the vehicle without needing a driving one, for showrooms and pictures.
+func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) -> void:
+	spec = its_spec
+	options = chosen
 	for c in get_children():
+		remove_child(c)
 		c.queue_free()
 	wheel_nodes.clear()
 	spin_nodes.clear()
 	headlights.clear()
-	var path := "res://assets/vehicles/%s.glb" % v.spec_id
-	if ResourceLoader.exists(path):
-		VehicleModel.build(self, path, colour if colour.r >= 0.0 else spec["paint"])
-	else:
-		_build_stand_in(colour if colour.r >= 0.0 else spec["paint"])
+	wipers.clear()
+	glass.clear()
+	steering_wheel = null
+	driver = null
+	cluster = null
+	screen = null
+	instruments = null
+	if not VehicleModel.build(self, id, colour if colour.r >= 0.0 else spec["paint"]):
+		push_error("No model for vehicle '%s'" % id)
+		return
 	_build_lights()
+	glow = null
+	rear_glow = []
+	plate_lamp = null
+	if is_player:
+		_build_glow()
+		_build_rear_glow()
+	_plates()
+	_set_wiper_glass()
+	if is_player and cluster != null:
+		instruments = Instruments.new()
+		add_child(instruments)
+		instruments.setup(self)
+	if is_player and vehicle != null and not vehicle.freeze:
+		var mirrors := Mirrors.new()
+		add_child(mirrors)
+		mirrors.setup(self, mirror)
+	set_lights(lights_on)
 
 
-func _build_stand_in(colour: Color) -> void:
-	var length: float = spec["length"]
-	var width: float = spec["width"]
-	var height: float = spec["height"]
-	var clearance: float = spec["clearance"]
-	body = Node3D.new()
-	add_child(body)
-	paint = StandardMaterial3D.new()
-	paint.albedo_color = colour
-	paint.metallic = 0.6
-	paint.roughness = 0.35
-	paint.clearcoat_enabled = true
-	paint.clearcoat = 1.0
-	paint.clearcoat_roughness = 0.08
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.03, 0.04, 0.05)
-	glass.roughness = 0.05
-	glass.metallic = 0.8
-	var lower_h := (height - clearance) * 0.52
-	_box(body, Vector3(width, lower_h, length), Vector3(0.0, clearance + lower_h * 0.5, 0.0), paint)
-	var cabin_h := (height - clearance) * 0.48
-	var cabin_len := length * (0.5 if spec_id() != "truck" else 0.2)
-	var cabin_z := length * (0.06 if spec_id() != "truck" else -0.36)
-	_box(body, Vector3(width * 0.86, cabin_h, cabin_len), Vector3(0.0, clearance + lower_h + cabin_h * 0.5, cabin_z), glass)
-	_box(body, Vector3(width * 0.88, 0.04, cabin_len * 0.9), Vector3(0.0, height - 0.02, cabin_z), paint)
-	if spec_id() == "truck":
-		_box(body, Vector3(width, height - clearance - 0.5, length * 0.68), Vector3(0.0, clearance + 0.5 + (height - clearance - 0.5) * 0.5, length * 0.14), paint)
-	var tyre := StandardMaterial3D.new()
-	tyre.albedo_color = Color(0.035, 0.035, 0.04)
-	tyre.roughness = 0.9
-	var rim := StandardMaterial3D.new()
-	rim.albedo_color = Color(0.7, 0.72, 0.75)
-	rim.metallic = 1.0
-	rim.roughness = 0.3
-	for i in 4:
-		var pivot := Node3D.new()
-		add_child(pivot)
-		var spin := Node3D.new()
-		pivot.add_child(spin)
-		var radius := vehicle.ray_setup[i * 6 + 5]
-		var mesh := MeshInstance3D.new()
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = radius
-		cyl.bottom_radius = radius
-		cyl.height = spec["wheel_width"]
-		cyl.radial_segments = 24
-		mesh.mesh = cyl
-		mesh.material_override = tyre
-		mesh.rotation.z = PI * 0.5
-		spin.add_child(mesh)
-		var hub := MeshInstance3D.new()
-		var hub_mesh := CylinderMesh.new()
-		hub_mesh.top_radius = radius * 0.62
-		hub_mesh.bottom_radius = radius * 0.62
-		hub_mesh.height = float(spec["wheel_width"]) + 0.012
-		hub_mesh.radial_segments = 5
-		hub.mesh = hub_mesh
-		hub.material_override = rim
-		hub.rotation.z = PI * 0.5
-		spin.add_child(hub)
-		wheel_nodes.append(pivot)
-		spin_nodes.append(spin)
+## The faint glow of the instruments on the dash and the wheel, for driving in the dark.
+func _build_glow() -> void:
+	glow = OmniLight3D.new()
+	var seat: Vector3 = spec["seat"]
+	glow.position = seat + Vector3(0.0, -0.10, -0.34)
+	glow.omni_range = 1.5
+	glow.omni_attenuation = 1.4
+	glow.light_energy = 0.22
+	glow.light_color = Color(0.82, 0.90, 1.0)
+	glow.light_specular = 0.3
+	glow.visible = false
+	add_child(glow)
 
 
-func spec_id() -> String:
-	return vehicle.spec_id
+static var _beam: ImageTexture
 
 
-func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	var b := BoxMesh.new()
-	b.size = size
-	m.mesh = b
-	m.position = pos
-	m.material_override = mat
-	parent.add_child(m)
-	return m
+## The shape of a dipped beam: bright just under the horizon, spread wide to the sides,
+## cut off softly above, with a little stray light that still catches signs and walls.
+static func beam() -> ImageTexture:
+	if _beam != null:
+		return _beam
+	const N := 256
+	var img := Image.create_empty(N, N, true, Image.FORMAT_RGB8)
+	for y in N:
+		for x in N:
+			var h := rad_to_deg(atan((x + 0.5) / N * 2.0 - 1.0))
+			var v := rad_to_deg(atan(1.0 - (y + 0.5) / N * 2.0))
+			var e := exp(-pow(h / 9.0, 2.0) - pow((v + 1.6) / 1.9, 2.0))
+			e += 0.50 * exp(-pow(h / 23.0, 2.0) - pow((v + 4.5) / 5.0, 2.0))
+			e += 0.16 * exp(-pow(h / 32.0, 2.0) - pow((v + 13.0) / 9.0, 2.0))
+			e *= 1.0 - smoothstep(-0.8, 1.4, v)
+			e += 0.035 * exp(-pow(h / 26.0, 2.0) - pow(v / 13.0, 2.0))
+			e = clampf(e * smoothstep(44.0, 34.0, sqrt(h * h + v * v)), 0.0, 1.0)
+			var c := Color(e, e, e).linear_to_srgb()
+			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	_beam = ImageTexture.create_from_image(img)
+	return _beam
+
+
+## What the lamps at the back throw on the road and the plate. Only the player's own car has these.
+func _build_rear_glow() -> void:
+	var back: float = float(spec["length"]) * 0.5
+	var up: float = float(spec["clearance"]) + minf(float(spec["height"]), 1.9) * 0.40
+	rear_glow = []
+	for side: float in [-1.0, 0.0, 1.0]:
+		var l := OmniLight3D.new()
+		l.position = Vector3(side * float(spec["width"]) * 0.46, up, back + (0.45 if side == 0.0 else 0.25))
+		l.omni_range = 4.5 if side == 0.0 else 3.0
+		l.omni_attenuation = 1.6
+		l.light_color = Color(1.0, 0.07, 0.03) if side == 0.0 else Color(1.0, 0.45, 0.06)
+		l.light_specular = 0.2
+		l.light_cull_mask = 0xFFFFF & ~(1 << (CarProbe.CAR_LAYER - 1)) # lights the road, not the car itself
+		l.light_energy = 0.0
+		l.visible = false
+		add_child(l)
+		rear_glow.append(l)
+
+
+func _glow(i: int, energy: float) -> void:
+	if vehicle != null:
+		energy = snappedf(energy * (1.0 - 0.85 * vehicle.snow_cover), 0.002) # snow throws back many times what asphalt does
+	if i < rear_glow.size() and rear_glow[i].light_energy != energy:
+		rear_glow[i].light_energy = energy
+		rear_glow[i].visible = energy > 0.0
 
 
 func _build_lights() -> void:
 	var length: float = spec["length"]
 	var width: float = spec["width"]
-	var y: float = float(spec["clearance"]) + (float(spec["height"]) - float(spec["clearance"])) * 0.36
+	var y: float = float(spec["clearance"]) + (float(spec["height"]) - float(spec["clearance"])) * (0.4 if float(spec["height"]) < 2.2 else 0.18)
 	for side: float in [-1.0, 1.0]:
-		var lamp := SpotLight3D.new()
-		lamp.position = Vector3(side * width * 0.36, y, -length * 0.5 + 0.05)
-		lamp.rotation_degrees = Vector3(-5.0, 0.0, 0.0)
-		lamp.spot_range = 90.0
-		lamp.spot_angle = 34.0
-		lamp.spot_angle_attenuation = 0.7
-		lamp.spot_attenuation = 0.9
-		lamp.light_energy = 22.0
-		lamp.light_color = Color(1.0, 0.96, 0.9)
-		lamp.shadow_enabled = false
-		lamp.visible = false
-		add_child(lamp)
-		headlights.append(lamp)
+		var l := SpotLight3D.new()
+		l.position = Vector3(side * width * 0.36, y, -length * 0.5 + 0.12)
+		l.rotation_degrees = Vector3(-0.6, -side * 1.5, 0.0)
+		l.spot_range = 110.0
+		l.spot_angle = 45.0
+		l.spot_angle_attenuation = 0.4
+		l.light_projector = beam()
+		l.spot_attenuation = 0.85
+		l.light_energy = 150.0
+		l.light_volumetric_fog_energy = 0.008 # the fog knows nothing of the beam pattern, which holds most of the light back
+		l.light_color = Color(1.0, 0.965, 0.91)
+		l.light_specular = 0.6
+		l.visible = false
+		l.shadow_blur = 1.5
+		add_child(l)
+		headlights.append(l)
+
+
+func _plates() -> void:
+	var text := plate_text.strip_edges().to_upper()
+	if text == "":
+		text = String(spec.get("make", "FAR")).left(3).to_upper() + " " + str(100 + absi(String(spec.get("model", "")).hash()) % 900)
+	for node: Node in body.find_children("extras", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		for s in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(s)
+			if src == null or src.resource_name != "plate":
+				continue
+			var a := mi.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var n: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+			for sheet: float in [-1.0, 1.0]:
+				var mid := Vector3.ZERO
+				var face := Vector3.ZERO
+				var k := 0
+				for i in v.size():
+					if signf(v[i].z) == sheet:
+						mid += v[i]
+						face += n[i]
+						k += 1
+				if k == 0:
+					continue
+				var label := Label3D.new()
+				label.text = text
+				label.font_size = 96
+				label.pixel_size = 0.00088
+				label.outline_size = 0
+				label.modulate = Color(0.015, 0.02, 0.05)
+				label.shaded = true
+				label.double_sided = false
+				label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+				label.visibility_range_end = 45.0
+				label.width = 520.0
+				body.add_child(label)
+				var out := (mi.basis * face).normalized()
+				var up := (Vector3.UP - out * out.y).normalized()
+				label.transform = Transform3D(Basis(up.cross(out), up, out), mi.transform * (mid / k) + out * 0.0015)
+				if is_player and sheet > 0.0:
+					plate_lamp = OmniLight3D.new()
+					plate_lamp.position = label.position + out * 0.10 + up * 0.10
+					plate_lamp.omni_range = 0.55
+					plate_lamp.light_energy = 0.12
+					plate_lamp.light_color = Color(1.0, 0.97, 0.9)
+					plate_lamp.light_specular = 0.0
+					plate_lamp.visible = lights_on
+					body.add_child(plate_lamp)
+
+
+## Tells the windscreen where its wipers are, so they really clear the rain.
+func _set_wiper_glass() -> void:
+	if glass.is_empty() or wipers.is_empty():
+		return
+	var at: Array[Vector3] = []
+	var xs: Array[Vector3] = []
+	var ys: Array[Vector3] = []
+	var lens: Array[float] = []
+	for w: Node3D in wipers:
+		var t := (w.get_parent() as Node3D).transform
+		at.append(t.origin)
+		# The wiper's frame: x to the car's left, y up the glass, z out of it.
+		var x := -t.basis.x
+		var up := t.basis.y
+		xs.append(x)
+		ys.append(up)
+		lens.append((w as MeshInstance3D).mesh.get_aabb().size.length() * 0.98)
+	while at.size() < 2:
+		at.append(at[0]); xs.append(xs[0]); ys.append(ys[0]); lens.append(lens[0])
+	var g := glass[0]
+	g.set_shader_parameter("wiped", true)
+	g.set_shader_parameter("wiper_at", at)
+	g.set_shader_parameter("wiper_x", xs)
+	g.set_shader_parameter("wiper_y", ys)
+	g.set_shader_parameter("wiper_len", lens)
+	g.set_shader_parameter("wiper_max", WIPER_SWEEP)
 
 
 func set_lights(on: bool) -> void:
 	lights_on = on
+	if glow != null:
+		glow.visible = on and vehicle != null and not vehicle.freeze
+	if plate_lamp != null:
+		plate_lamp.visible = on
 	for i in headlights.size():
 		headlights[i].visible = on
 		# One shadow-casting lamp is enough and costs half as much.
 		headlights[i].shadow_enabled = on and is_player and i == 0
-	if head_material != null:
-		head_material.emission_energy_multiplier = 6.0 if on else 0.0
+	_lamp("headlight", 9.0 if on else 0.0)
+	_lamp("drl", 3.0 if on else 1.6)
+
+
+func _lamp(n: String, energy: float) -> void:
+	var m: StandardMaterial3D = lamps.get(n)
+	if m != null and m.emission_energy_multiplier != energy:
+		m.emission_energy_multiplier = energy
+
+
+## How dirty and how wet the car is, 0 to 1.
+func set_grime(dirt: float, wet: float) -> void:
+	if absf(dirt - _dirt) < 0.01 and absf(wet - _wet) < 0.02:
+		return
+	_dirt = dirt
+	_wet = wet
+	for m: ShaderMaterial in [paint, roof_paint, tyre]:
+		if m != null:
+			m.set_shader_parameter("dirt", dirt)
+			m.set_shader_parameter("wet", wet)
+	for m: ShaderMaterial in glass:
+		m.set_shader_parameter("dirt", dirt * 0.5)
+
+
+func set_rain(amount: float) -> void:
+	if absf(amount - rain) < 0.01 and not (amount == 0.0 and rain != 0.0):
+		return
+	rain = amount
+	for m: ShaderMaterial in [paint, roof_paint] + glass:
+		if m != null:
+			m.set_shader_parameter("rain", amount)
+
+
+func _process(dt: float) -> void:
+	var indicator := vehicle.indicator if vehicle != null else 0
+	var wiper_speed := vehicle.wipers if vehicle != null else 0
+	# Indicators.
+	if indicator != 0:
+		_blink_time += dt
+		var on := fmod(_blink_time, BLINK * 2.0) < BLINK
+		if on != _blink_on:
+			_blink_on = on
+			blinked.emit(on)
+	elif _blink_on or _blink_time > 0.0:
+		_blink_on = false
+		_blink_time = 0.0
+	if vehicle != null:
+		vehicle.indicator_lit = _blink_on
+	_lamp("ind_l", 16.0 if _blink_on and (indicator == -1 or indicator == 2) else 0.0)
+	_lamp("ind_r", 16.0 if _blink_on and (indicator == 1 or indicator == 2) else 0.0)
+	# Wipers: one sweep out and back, then a rest that depends on the setting.
+	if wiper_speed > 0 or _wipe > 0.0:
+		if _wipe_rest > 0.0:
+			_wipe_rest -= dt
+		else:
+			if _wipe == 0.0:
+				wiped.emit()
+			_wipe += dt * (1.9 if wiper_speed >= 2 else 1.35)
+			if _wipe >= 2.0:
+				_wipe = 0.0
+				_wipe_rest = 0.0 if wiper_speed >= 2 else 1.1
+	var out := _wipe if _wipe <= 1.0 else 2.0 - _wipe
+	var a := (0.5 - 0.5 * cos(out * PI)) * WIPER_SWEEP
+	for w: Node3D in wipers:
+		w.rotation.z = -a
+	if rain > 0.0 and not glass.is_empty():
+		glass[0].set_shader_parameter("wiper_angle", a)
+		glass[0].set_shader_parameter("wiper_going", 1.0 if _wipe <= 1.0 else -1.0)
+		for m: ShaderMaterial in glass:
+			m.set_shader_parameter("speed", absf(vehicle.speed) if vehicle != null else 0.0)
 
 
 func _physics_process(_dt: float) -> void:
@@ -154,15 +359,12 @@ func _physics_process(_dt: float) -> void:
 		pivot.position = vehicle.wheel_local_position(i)
 		pivot.rotation.y = -vehicle.wheel_steer_angle(i)
 		spin_nodes[i].rotation.x = -vehicle.wheel_spin[i]
-	if tail_material != null:
-		var braking := vehicle.in_brake > 0.05
-		tail_material.emission_energy_multiplier = 5.0 if braking else (1.2 if lights_on else 0.0)
-	if reverse_material != null:
-		reverse_material.emission_energy_multiplier = 3.0 if vehicle.gear < 0 or (vehicle.speed < -0.3 and vehicle.in_throttle > 0.0) else 0.0
+	var braking := vehicle.in_brake > 0.04
+	_lamp("brake", 8.0 if braking else 0.0)
+	_glow(0, 0.9 if _blink_on and (vehicle.indicator == -1 or vehicle.indicator == 2) else 0.0)
+	_glow(1, 1.5 if braking else (0.25 if lights_on else 0.0))
+	_glow(2, 0.9 if _blink_on and (vehicle.indicator == 1 or vehicle.indicator == 2) else 0.0)
+	_lamp("taillight", 2.2 if lights_on else 0.35)
+	_lamp("reverse", 5.0 if vehicle.gear < 0 or (vehicle.speed < -0.3 and vehicle.in_throttle > 0.0) else 0.0)
 	if steering_wheel != null:
 		steering_wheel.rotation.z = -vehicle.in_steer * deg_to_rad((PlayerDriver.lock_degrees(spec) if is_player else float(spec["lock_to_lock_deg"])) * 0.5)
-	# Dials sweep 240 degrees; the red part of the rev counter starts at 82 %.
-	if needle_rpm != null:
-		needle_rpm.rotation.z = deg_to_rad(120.0 - 240.0 * clampf(vehicle.rpm / (float(spec["redline_rpm"]) / 0.85), 0.0, 1.0))
-	if needle_speed != null:
-		needle_speed.rotation.z = deg_to_rad(120.0 - 240.0 * clampf(vehicle.speed_kmh() / float(spec.get("dial_kmh", 260.0)), 0.0, 1.0))
