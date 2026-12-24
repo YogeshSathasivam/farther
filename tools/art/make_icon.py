@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Draws the game's icon from the symbol in make_logo.py: the F whose arm is the horizon, with the sun on it,
-over the last light of an evening. Every size is drawn by itself, with less detail and thicker shapes when small.
+"""Draws the game's icon from the symbol in make_logo.py: the A of the name, which is a road, with the sun
+coming up behind it. Every size is drawn by itself, with less detail and thicker shapes when small.
 Writes icon.png (1024), icon.ico (Windows) and, on a Mac, icon.icns."""
 import os
 import shutil
@@ -26,46 +26,48 @@ def draw(size, margin):
     inset = margin * S
     B = S - 2 * inset  # the plate
     small = size <= 48
-    # The symbol's place on the plate.
-    m = B * (0.72 if small else 0.62)
-    ox, oy = inset + (B - m) / 2 - m * 0.015, inset + (B - m) / 2 - m * (0.055 if not small else 0.05)
+    # The symbol's place on the plate: the road runs in from the bottom edge.
+    m = B * (0.86 if small else 0.80)
+    ox, oy = inset + (B - m) / 2, S - inset - m
     at = lambda x, y: (ox + x * m / 100, oy + y * m / 100)
-    horizon = at(0, 41)[1]
+    parts, _w, _h = logo.mark_a_road(small)
+    disc, road = parts[0][0], parts[1][0]
+    horizon = at(0, 62)[1]
     # Sky from night down to a warm line; the ground dark and still.
     column = Image.new("RGB", (1, S))
     for y in range(S):
         if y < horizon:
             t = max(0.0, (y - inset) / (horizon - inset))
-            c = mix((13, 20, 44), (46, 38, 74), t / 0.6) if t < 0.6 else mix((46, 38, 74), (158, 62, 48), (t - 0.6) / 0.4)
+            c = mix((14, 22, 50), (52, 42, 84), t / 0.6) if t < 0.6 else mix((52, 42, 84), (170, 66, 50), (t - 0.6) / 0.4)
         else:
-            c = mix((20, 22, 32), (9, 11, 17), (y - horizon) / (S - inset - horizon))
+            c = mix((22, 24, 36), (9, 11, 17), (y - horizon) / (S - inset - horizon))
         column.putpixel((0, y), c)
     img = column.resize((S, S)).convert("RGBA")
-    # Light round the sun.
-    sun = at(63, 34)
-    if not small:
+    ground = img.crop((0, int(horizon), S, S))
+    sun, r = at(50, 36), m * 0.36
+    if not small:  # light round the sun
         glow = Image.new("RGBA", (S, S), (255, 130, 50, 0))
         a = Image.new("L", (S, S), 0)
         g = ImageDraw.Draw(a)
-        for r, v in ((0.62, 40), (0.46, 70), (0.36, 120)):
-            g.ellipse((sun[0] - r * m, sun[1] - r * m, sun[0] + r * m, sun[1] + r * m), fill=v)
-        a = a.filter(ImageFilter.GaussianBlur(m * 0.09))
-        sky = Image.new("L", (S, S), 0)
-        ImageDraw.Draw(sky).rectangle((0, 0, S, horizon), fill=255)
-        glow.putalpha(ImageChops.multiply(a, sky))
+        for k2, v in ((1.55, 45), (1.25, 90), (1.05, 130)):
+            g.ellipse((sun[0] - r * k2, sun[1] - r * k2, sun[0] + r * k2, sun[1] + r * k2), fill=v)
+        glow.putalpha(a.filter(ImageFilter.GaussianBlur(m * 0.08)))
         img.alpha_composite(glow)
-    d = ImageDraw.Draw(img)
-    parts, _w, _h = logo.mark_f()
-    letter, disc = parts[0][0], parts[1][0]
     # The sun is lighter at its top.
     face = Image.new("RGB", (1, S))
     for y in range(S):
-        face.putpixel((0, y), mix(logo.SUN_HI, logo.SUN, (y - at(0, 7)[1]) / (m * 0.27)))
+        face.putpixel((0, y), mix(logo.SUN_HI, logo.SUN, (y - sun[1] + r) / (r * 1.5)))
     mask = Image.new("L", (S, S), 0)
     ImageDraw.Draw(mask).polygon([at(*p) for p in disc[0]], fill=255)
     img.paste(face.resize((S, S)), (0, 0), mask)
-    for p in letter:
-        d.polygon([at(*q) for q in p], fill=logo.CREAM + (255,))
+    img.paste(ground, (0, int(horizon)))  # it is still coming up
+    before = img.copy()
+    d = ImageDraw.Draw(img)
+    d.polygon([at(*q) for q in road[0]], fill=logo.CREAM + (255,))
+    mask = Image.new("L", (S, S), 0)
+    for cut in road[1:]:
+        ImageDraw.Draw(mask).polygon([at(*q) for q in cut], fill=255)
+    img.paste(before, (0, 0), mask)
     plate = Image.new("L", (S, S), 0)
     ImageDraw.Draw(plate).rounded_rectangle((inset, inset, S - inset - 1, S - inset - 1), radius=B * (0.225 if margin > 0 else 0.17), fill=255)
     out = Image.new("RGBA", (S, S), (0, 0, 0, 0))

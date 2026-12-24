@@ -38,7 +38,6 @@ func _build() -> void:
 	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
 	_logo.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_logo.modulate = UiKit.TEXT
 	add_child(_logo)
 	add_child(_line)
 	var list := [
@@ -120,8 +119,8 @@ func _place() -> void:
 
 func _apply_open() -> void:
 	var e := smoothstep(0.0, 1.0, _open)
-	var aspect := 712.0 / 2539.0
-	var big := minf(size.x * 0.47, 860.0)
+	var aspect := _logo.texture.get_size().y / _logo.texture.get_size().x
+	var big := minf(size.x * 0.40, 760.0)
 	var w := lerpf(big, 330.0, e)
 	_logo.size = Vector2(w, w * aspect)
 	_logo.position = Vector2(edge() - w * 0.002, lerpf(size.y * 0.36 - w * aspect * 0.5, 46.0, e))

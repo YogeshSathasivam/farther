@@ -2,7 +2,8 @@
 """Draws the name of the game and its symbol, from nothing but numbers.
 
 Every letter is an outline worked out here, not a font. Several designs are kept, so they can be compared:
-    python3 tools/art/make_logo.py            writes assets/ui/logo.svg, logo_dark.svg, mark.svg and splash.png
+    python3 tools/art/make_logo.py            writes logo.svg, logo_dark.svg, logo_small.svg, mark.svg
+                                              and splash.png in assets/ui
     python3 tools/art/make_logo.py --sheet    writes docs/history/logo-options.png as well
 Needs Pillow for the sheet.
 """
@@ -174,56 +175,115 @@ def one(letters):
     return [p for shape, _a, _b in letters for p in shape]
 
 
-def word_road_a():
-    """The A is a road to the horizon."""
-    k = Letters(25, 21, 1.0, 12, 0.0)
+SLOPE = 0.40 # every slanted edge in the name leans as much as the side of the road does
 
-    def a():
-        shape, w = k.A(False)
-        for y0, y1 in ((40, 48), (57, 70), (82, 100)):
-            f0, f1 = 1.4 + y0 * 0.052, 1.4 + y1 * 0.052
-            shape = shape + [solid([(w / 2 - f0, y0), (w / 2 + f0, y0), (w / 2 + f1, y1), (w / 2 - f1, y1)])]
+
+class RoadLetters(Letters):
+    """The letters of the name: one weight, square corners, and ends cut at the angle of the road."""
+
+    def __init__(self, s=22.0, b=19.0, wide=1.0):
+        super().__init__(s, b, wide, 0.0, SLOPE)
+
+    def F(self):
+        w = 78 * self.w
+        return [box(0, 0, self.s, 100), self.bar(0, w, 0), self.bar(0, w * 0.86, 41)], w
+
+    def E(self):
+        w = 80 * self.w
+        c = self.cut * self.b
+        return [box(0, 0, self.s, 100), self.bar(0, w, 0), self.bar(0, w * 0.88, 39.5), solid([(0, 100 - self.b), (w - c, 100 - self.b), (w, 100), (0, 100)])], w
+
+    def T(self):
+        w = 88 * self.w
+        c = self.cut * self.b
+        return [solid([(0, 0), (w, 0), (w - c, self.b), (c, self.b)]), box(w / 2 - self.s / 2, 0, w / 2 + self.s / 2, 100)], w
+
+    def H(self):
+        w = 88 * self.w
+        return [box(0, 0, self.s, 100), box(w - self.s, 0, w, 100), box(0, 39.5, w, 39.5 + self.b)], w
+
+    def R(self):
+        shape, w = super().R()
+        leg, foot = self.s * 1.16, 60.0
+        x = w - leg - SLOPE * (100 - foot) - 1
+        return shape[:3] + [solid([(x, foot), (x + leg, foot), (w - 1, 100), (w - 1 - leg, 100)])], w - 1
+
+    def A(self, marks=3, share=0.44, small=False):
+        """The whole letter is a road going away, and the light through it is the paint down its middle.
+        Sides and paint all point at one place above the letter, as they do on a real road."""
+        w = 104.0 * self.w
+        top = w - 200 * SLOPE
+        side = lambda y: top / 2 + SLOPE * y  # half the width of the road at a height
+        shape = [solid([(w / 2 - top / 2, 0), (w / 2 + top / 2, 0), (w, 100), (0, 100)])]
+        cuts = ((29, 50), (68, 100)) if marks == 2 else ((15, 23), (33, 50), (69, 100))
+        if small:  # nothing finer than the eye can catch
+            cuts, share = ((27, 49), (68, 100)), share + 0.04
+        for a, b in cuts:
+            shape.append(hole([(w / 2 - side(a) * share, a), (w / 2 + side(a) * share, a), (w / 2 + side(b) * share, b), (w / 2 - side(b) * share, b)]))
         return shape, w
-    letters, w = word(k, special={"A": a})
-    return [(one(letters), CREAM)], w, 100
 
 
-def long_line(s=19.0, b=15.0, small=0.69, wide=1.12, gap=15.0, sun=True):
-    """The top of the F runs on over the next letters and becomes the top of the T: one long horizon,
-    with a low sun on it."""
-    k = Letters(s, b, wide, gap, 0.0)
-    f, wf = k.F()
-    out = [f[0], box(0, 43, wf * 0.80, 43 + b)]
-    x = wf * 0.80 + gap - 9
-    # The two letters under the line are smaller but drawn just as heavy.
-    q = Letters(s / small, b / small, wide * 0.98, gap)
-    a, wa = q.A(False)
-    out += move(a, x, 100 - 100 * small, small)
-    x += wa * small + gap - 6
-    r, wr = q.R()
-    out += move(r, x, 100 - 100 * small, small)
-    x += wr * small + gap - 2
-    t, wt = k.T()
-    out += move([t[1]], x - (wt - s) / 2 + 3)
-    line_end = x + s + 3 + (wt - s) * 0.42
-    out.append(box(0, 0, line_end, b))
-    x = line_end + gap
-    for ch in "HER":
-        shape, w = getattr(k, ch)()
-        out += move(shape, x)
-        x += w + gap
-    parts = [(out, CREAM)]
-    if sun:
-        cx, r = wf + 74 * wide, 25.0
-        parts.append(([solid(arc(cx, -5.0, r, r, 2, 4, 64))], SUN))
-    return parts, x - gap, 100
+def edges(shape, right, n=50):
+    """How far a letter reaches to one side at each height."""
+    out = []
+    for i in range(n):
+        y = (i + 0.5) * 100 / n
+        xs = []
+        for p in shape:
+            for a, b in zip(p, p[1:] + p[:1]):
+                if (a[1] <= y) != (b[1] <= y):
+                    xs.append(a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]))
+        out.append(max(xs) if right else min(xs))
+    return out
 
 
-def word_long_line():
-    return lift(long_line())
+def spaced(letters, air=12.5, deep=21.0, near=11.0):
+    """Sets letters so that the same amount of light stands between every two of them.
+    letters: (shape, width). Light further in than deep does not count, as the eye does not count it,
+    and no two letters come nearer than near, measured any way, so no pair looks tied together."""
+    out, x, before = [], 0.0, None
+    for shape, w in letters:
+        if before is not None:
+            r, l = edges(before[0], True), edges(shape, False)
+            n, step = len(r), 100.0 / len(r)
+            reach = int(near / step)
+            least = max(near_at(near, (j - i) * step) - (before[1] - r[i]) - l[j] for i in range(n) for j in range(max(0, i - reach), min(n, i + reach + 1)))
+            light = lambda gap: sum(min(max(gap + (before[1] - p) + q, 0.0), deep) for p, q in zip(r, l)) / n
+            lo, hi = -60.0, 40.0
+            for _ in range(40):
+                mid = (lo + hi) / 2
+                if light(mid) < air:
+                    lo = mid
+                else:
+                    hi = mid
+            x += before[1] + max(hi, least)
+        out.append((move(shape, x), x, x + w))
+        before = (shape, w)
+    return out, x + before[1]
 
 
-def lift(design, room=31.0):
+def near_at(near, up):
+    """How far apart two points must be sideways when one is this much higher, to be near apart."""
+    return math.sqrt(max(near * near - up * up, 0.0))
+
+
+def road_a(small=False, sun=False, marks=3, share=0.44, **weight):
+    k = RoadLetters(**weight)
+    letters, w = spaced([k.A(marks, share, small) if ch == "A" else getattr(k, ch)() for ch in "FARTHER"])
+    parts = [(one(letters), CREAM)]
+    if sun:  # tried, and left out: it takes the A away from its neighbours
+        a = letters[1]
+        parts.insert(0, ([disc((a[1] + a[2]) / 2, 14, 27)], SUN))
+        return lift((parts, w, 100), 13.0)
+    return parts, w, 100
+
+
+def word_road_a(small=False):
+    """The A is a road to the horizon."""
+    return road_a(small=small)
+
+
+def lift(design, room):
     """Moves a design down, for what stands above the letters."""
     parts, w, h = design
     return [(move(shape, 0, room), c) for shape, c in parts], w, h + room
@@ -293,18 +353,17 @@ def mark_horizon():
     return [([up], SUN), (out + [hole(d) for d in dash], CREAM), ([box(0, 49, 100, 53)], CREAM)], 100, 100
 
 
-def mark_a_road():
-    """A road that is also the peak of an A, with the sun behind its top."""
-    legs = [solid([(4, 100), (44, 12), (56, 12), (96, 100)])]
-    dash = []
-    for a, b in ((30, 38), (48, 61), (74, 100.5)):
-        f = lambda y: (y - 12) * 0.075 + 0.8
-        dash.append(solid([(50 - f(a), a), (50 + f(a), a), (50 + f(b), b), (50 - f(b), b)]))
-    return [([disc(50, 34, 33)], SUN), ([[(x, y) for x, y in legs[0]]] + [hole(d) for d in dash], CREAM)], 100, 100
+def mark_a_road(small=False):
+    """The A of the name, with the sun coming up behind it. Small, it has fewer marks and a bigger sun."""
+    k = RoadLetters()
+    shape, w = k.A(share=0.40 if small else 0.33, small=small)
+    size = 0.90
+    sun = disc(50, 36, 36 if not small else 38)
+    return [([sun], SUN), (move(shape, 50 - w * size / 2, 100 - 100 * size, size), CREAM)], 100, 100
 
 
-WORDS = [("A  the long line", word_long_line), ("B  the road A", word_road_a), ("C  the road through", word_cut), ("D  the horizon", word_horizon), ("E  the slant", word_slant), ("F  into the distance (1.0)", word_recede)]
-MARKS = [("1  F and sun", mark_f), ("2  sun road", mark_sun_road), ("3  horizon", mark_horizon), ("4  A road", mark_a_road)]
+WORDS = [("B  the road A (chosen)", word_road_a), ("C  the road through", word_cut), ("D  the horizon", word_horizon), ("E  the slant", word_slant), ("F  into the distance (1.0)", word_recede)]
+MARKS = [("1  F and sun", mark_f), ("2  sun road", mark_sun_road), ("3  horizon", mark_horizon), ("4  A road (chosen)", mark_a_road)]
 
 
 # ---------------------------------------------------------------- pictures
@@ -353,7 +412,7 @@ def sheet(path):
             big = paint(make(), 74, ink)
             img.paste(big, (side + 40, y + 6), big)
             for h, x in ((22, 640), (11, 640)):
-                s = paint(make(), h, ink)
+                s = paint(make(small=True) if make == word_road_a else make(), h, ink)
                 img.paste(s, (side + x, y + 6 + (0 if h == 22 else 46)), s)
         y = 60 + row * len(WORDS)
         for i, (name, make) in enumerate(MARKS):
@@ -362,7 +421,7 @@ def sheet(path):
             m = paint(make(), 130, ink)
             img.paste(m, (x, y + 4), m)
             for h, dx in ((64, 0), (32, 80), (16, 126)):
-                s = paint(make(), h, ink)
+                s = paint(make(small=h < 40) if make == mark_a_road else make(), h, ink)
                 img.paste(s, (x + dx, y + 160), s)
     img.save(path, optimize=True)
     print("wrote", path)
@@ -387,7 +446,7 @@ def splash(path):
     (game/ui/warm_up.gd), so nothing jumps when one takes over from the other."""
     from PIL import Image
     img = Image.new("RGB", (3200, 1800), INK)
-    logo = paint(word_long_line(), 262, over=3)
+    logo = paint(word_road_a(), 200, over=3)
     logo = logo.crop(logo.getbbox())
     img.paste(logo, ((3200 - logo.width) // 2, 900 - 60 - logo.height // 2), logo)
     img.save(path, optimize=True)
@@ -398,7 +457,8 @@ if __name__ == "__main__":
     if "--sheet" in sys.argv:
         sheet(os.environ.get("LOGO_OUT", os.path.join(ROOT, "docs", "history", "logo-options.png")))
     ui = os.path.join(ROOT, "assets", "ui")
-    svg(word_long_line(), os.path.join(ui, "logo.svg"), 4.0)
-    svg(word_long_line(), os.path.join(ui, "logo_dark.svg"), 4.0, INK)
-    svg(mark_f(), os.path.join(ui, "mark.svg"), 5.12)
+    svg(word_road_a(), os.path.join(ui, "logo.svg"), 4.0)
+    svg(word_road_a(), os.path.join(ui, "logo_dark.svg"), 4.0, INK)
+    svg(word_road_a(small=True), os.path.join(ui, "logo_small.svg"), 1.0)  # for under 40 pixels high
+    svg(mark_a_road(), os.path.join(ui, "mark.svg"), 5.12)
     splash(os.path.join(ui, "splash.png"))

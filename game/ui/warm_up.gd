@@ -32,7 +32,7 @@ func _ready() -> void:
 	_logo.texture = load("res://assets/ui/logo.svg")
 	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_logo.modulate = Color(UiKit.TEXT, 0.0)
+	_logo.modulate = Color(1.0, 1.0, 1.0, 0.0)
 	add_child(_logo)
 	_line.spread = 1.6
 	_line.modulate.a = 0.0
@@ -158,8 +158,9 @@ func vanish() -> void:
 
 func _process(_dt: float) -> void:
 	var u := minf(size.x / 1600.0, size.y / 900.0)
-	_logo.size = Vector2(620.0, 120.0) * u
-	_logo.position = Vector2((size.x - _logo.size.x) * 0.5, size.y * 0.36)
+	# Exactly where the picture shown while the game starts has it (tools/art/make_logo.py, splash).
+	_logo.size = Vector2(635.0, 100.0) * u
+	_logo.position = Vector2((size.x - _logo.size.x) * 0.5, size.y * 0.5 - 80.0 * u)
 	_line.position = Vector2(size.x * 0.25, size.y * 0.56)
 	_line.size = Vector2(size.x * 0.5, 40.0)
 	_line.go(_line.size.x * lerpf(0.03, 0.97, float(_done) / maxf(_count, 1.0)), true)
@@ -169,7 +170,7 @@ func _process(_dt: float) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.06, 0.07))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.022, 0.027, 0.035))
 	if _seen:
 		var y := size.y * 0.56 + 70.0
 		UiKit.write_mid(self, "strong", 0.0, y, "Getting the graphics ready for this computer", UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
