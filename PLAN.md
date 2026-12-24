@@ -1,0 +1,344 @@
+# Farther 2.0.0: the final plan
+
+Everything below ships together as version **2.0.0**, the release after 1.0.0. Nothing here has been built yet.
+
+Version 1.0.0 is being finished separately, in another chat. Nothing in this plan goes into it.
+
+## Contents
+
+1. [How the work will be done](#1-how-the-work-will-be-done)
+2. [What is wrong today](#2-what-is-wrong-today)
+3. [Fixes and polish](#3-fixes-and-polish): mouse, steering, hands, nav, map, loading, speed, landing screen
+4. [A realistic, endless world](#4-a-realistic-endless-world): cities, towns, countryside, people, trains, animals, skies
+5. [New vehicles](#5-new-vehicles): lorry and trailers, city bus, taxi, camper van, classic car
+6. [Career](#6-career): taxi, truck, bus, fuel, parking
+7. [Order of work](#7-order-of-work)
+8. [Testing, and when it is handed over](#8-testing-and-when-it-is-handed-over)
+9. [Limits worth knowing](#9-limits-worth-knowing)
+10. [Checklist of everything you asked for](#10-checklist-of-everything-you-asked-for)
+
+---
+
+## 1. How the work will be done
+
+- **One branch:** `release-2.0`. No other branches will be made for this work.
+- **Local commits only**, small and often. Nothing is pushed, tagged or released. You test it, then you push it.
+- **Its own folder:** `driving-game-2.0`, next to `driving-game`. The original folder stays on `main` for 1.0.0, so the two
+  versions cannot mix. You test 2.0.0 from the new folder.
+- **1.0.0 is left alone.** I do not change `main`, the 1.0.0 fix branch, its tags or its release files.
+- **1.0.0 fixes are kept.** Whenever fixes reach `main`, I bring them into `release-2.0` and test again. I do this once more
+  before handover, so 2.0.0 has everything 1.0.0 has. The first known one is the freeze when quitting.
+- **Taking turns on the computer.** Speed is only measured when the other chat is not running the game or a build, so
+  neither gets false results.
+- **Several agents at once** for parts that do not depend on each other. Each works in its own copy, and I check and add
+  its work to the one branch.
+- **No questions along the way.** Where something is open, I decide, and list the decisions that matter at the end.
+- **Art:** made by the project's own scripts, or free CC0 material. I will download CC0 textures from Poly Haven and
+  ambientCG, and CC0 human base models from MakeHuman, up to about 5 GB in all. Originals stay out of git, and
+  everything used is listed in `CREDITS.md`. No real brands, badges or copies of real vehicles.
+
+---
+
+## 2. What is wrong today
+
+Measured by running the game with scripted steering, before changing anything.
+
+| You noticed | Cause |
+|---|---|
+| Mouse arrow in the game | Nothing in the game ever hides it. |
+| Mouse look stops part way round | Two causes. The view is limited to half a turn each way, and the arrow itself runs into the edge of the screen. |
+| Shake when turning | On keys, the wheel is turned at 1,000 to 1,600° a second, far faster than a person could. Stability control then fights it, switching on and off up to 7.5 times a second. The driver's seat view passes on much more of that jolt than the chase view. |
+| Steering wheel does not turn | A real bug. Godot renames the `steering_wheel` part on import because its name ends in "_wheel", so the game never finds it. |
+| No hands | The driver is one rigid shape, so it is hidden in the driver's seat view. |
+| Rough map | A 448-pixel picture stretched over the screen, with roads painted in, so they look like stair-steps. Names overlap. |
+| Jerks, and graphics building | Loading freezes for about 0.7 s, the world can still be settling when you get control, and the first drive changes picture quality while you are driving. |
+| Performance | Forest on High averages 61 fps, but the slowest 1% of frames drop to 29. |
+| Cities do not feel real | A city is one junction with buildings only along its main roads. There are no side streets, and forest starts right behind the houses. There are no people. |
+
+---
+
+## 3. Fixes and polish
+
+### 3.1 Mouse
+- The arrow is hidden, and kept inside the game, whenever you are driving.
+- A custom arrow in the game's own style for the menus, pause screen, map and photo mode, with a second shape for things
+  you can click. It disappears when you use keys, a gamepad or a wheel, and returns when you move the mouse.
+- **Free 360° look.** Move the mouse to look round, as many full turns as you like in either direction, in every view.
+  No button has to be held and nothing stops you half way.
+- When you stop moving the mouse while driving, the view glides back to the road the short way round. Standing still, it
+  stays where you left it. Settings: look freely or only while a button is held, speed, invert, and return on or off.
+
+### 3.2 Steering and driving feel, in the style of Euro Truck Simulator 2
+- The wheel turns at a human speed, with a soft start and stop. It is quicker when parking and finer at high speed, and it
+  centres gently when you let go.
+- Stability control blends in and out, and normal turns no longer set it off.
+- Body roll, pitch and braking feel heavier and settle smoothly.
+- The driver's seat view gets a soft head and cabin sway. The chase camera eases round walls and trees instead of jumping.
+- Every vehicle gets the calmer steering. Lorry and bus feel heaviest, and sports cars stay quickest. The steering speed
+  setting stays for anyone who wants it sharper.
+- A physical steering wheel still maps directly to your hands, with no smoothing.
+
+### 3.3 Steering wheel and hands
+- The wheel turns in every vehicle, by the right amount for that vehicle.
+- Gloved hands and forearms hold it, follow it, and change grip hand over hand on big turns. One hand goes to the gear
+  lever for manual changes.
+- They are lit and shadowed like the rest of the cabin, and never pass through the wheel or dash.
+
+### 3.4 Nav widget
+- A sat-nav style widget: tilted view with the car near the bottom, land and water colours, buildings in towns, and road
+  widths that show motorway, main road, street and track.
+- Your route is drawn clearly, with the next turn, distance to it, lane advice at big junctions, arrival time, distance
+  left and the speed limit.
+- During a job it shows the pickup, drop-off or next bus stop, and the time left.
+- It turns and zooms smoothly: closer in town and before a turn, wider at speed.
+- In the driver's seat, the dash screen becomes the nav, so the same map is not shown twice. A setting keeps both.
+
+### 3.5 Full map
+- Roads, streets, railways, rivers and buildings are drawn as sharp lines and shapes at every zoom.
+- Land has shaded hills, forest, fields, water, snow and contour lines, and fills in from quick to detailed.
+- Smooth zoom from one street out to the whole region, and smooth dragging without an edge.
+- Place, road and district names never overlap. The important ones show first.
+- Filters for jobs, fuel, parking, depots, stations, places to find and landmarks. Choosing one shows a card with its
+  distance, time and a button to set a route.
+
+### 3.6 No visible loading
+- The loading screen stays until the land, roads, buildings, trees, traffic, people, mirrors and shadows are ready, every
+  camera view has been drawn once, and the frame rate has been steady.
+- Picture quality for the first drive is chosen behind the loading screen, never while driving.
+- The 0.7 s freeze is split up, so progress keeps moving and shows what is really happening.
+- Distant land, trees and buildings fade in instead of popping.
+- A short fade covers resetting, changing vehicle or jumping to a place.
+
+### 3.7 Performance
+- Per-wheel road checks and other heavy per-step work move from script to C++.
+- Fewer separate draws per frame (about 3,000 today), simpler shapes far away, and world building spread over many frames.
+- No visible jumps in sharpness or frame rate.
+
+| Target on your M3 Pro, High, 1080p | Average | Slowest 1% |
+|---|---|---|
+| Forest | 60 fps or more | above 50 |
+| City centre with traffic and people | 60 fps or more | above 45 |
+| Any frame while driving, after loading | | none over 50 ms |
+
+### 3.8 Logo, landing and loading screens
+- **Logo:** I will design several, compare them at large and icon size, and use the best for the title, icon and loading.
+- **Landing screen:** your chosen vehicle driving through the real game world at sunrise, with slow film-style cameras.
+  The logo has clear space and never runs into the vehicle.
+- **Loading screen:** full-screen pictures of the place you are going to, smooth and honest progress, and useful tips.
+- **Other menus** keep their look. They get a consistency pass and new pages for career, jobs and vehicles.
+
+---
+
+## 4. A realistic, endless world
+
+The world stays endless and is made as you drive, and the same world number always gives the same world. It will follow
+how real places are laid out. It will not copy real cities such as London or Chennai, because an endless offline world
+cannot be built from real map data.
+
+### 4.1 Cities, towns and villages
+- **Cities:** a real street network with avenues, side streets, blocks and roundabouts. A centre with tall offices and
+  shops, older quarters, apartment districts, suburbs with gardens, and an industrial edge with depots.
+- **City details:** squares, parks, a railway station, a hospital, a stadium, car parks, bus lanes and stops, billboards,
+  roadworks, bins, benches, kiosks and parked cars.
+- **Towns:** a high street and market square, side streets, a church, a school, terraces and detached houses.
+- **Villages:** a green, a pub or cafe, cottages, farms and lanes, fitted to the hills they stand on.
+- Many more building types, with real depth in windows, doors, roofs, balconies and shop fronts, and lit rooms at night.
+- Regions have their own building styles, so places differ from each other.
+
+### 4.2 Roads
+- Motorways with several lanes, barriers, slip roads, bridges, signs and service areas.
+- Main roads, country lanes, mountain hairpins and gravel tracks, with better junctions, markings and direction signs
+  naming real places in the world.
+- Traffic uses lanes, roundabouts, slip roads and side streets properly.
+
+### 4.3 Countryside
+- **Mountains:** worn ridges, cliffs, scree, snow lines and high passes.
+- **Forests:** separate pine, broadleaf and mixed woods, with undergrowth, clearings and fallen trees.
+- **Water:** rivers that run downhill to lakes and the sea, with bridges and banks.
+- **Farmland, desert and coast:** hedges and crops by season, dunes and rock, beaches, cliffs and harbours.
+
+### 4.4 People
+- People of varied age, build, skin, hair and clothing on pavements, at crossings, bus stops, squares, shops and stations.
+- They walk, wait, talk, sit, use phones and cross properly. They carry umbrellas in rain and wear coats in winter. Streets
+  are busy in the day and quiet at night.
+- Drivers and traffic give way to them at crossings. If you drive at them, they step or jump clear, and nobody is ever hurt.
+- Passengers walk to your taxi or bus, get in, sit down and get out.
+
+### 4.5 Trains and level crossings
+- Railway lines across the country with cuttings, bridges and stations.
+- Passenger and freight trains that run through the day.
+- Level crossings with lights, bells and barriers. Traffic stops and waits.
+
+### 4.6 Wildlife and farm animals
+- Cows, sheep and horses in fields, deer near woods at dusk, and birds that take off as you pass.
+- Animals always get clear of the car. Nothing is hurt.
+
+### 4.7 Special skies
+- Northern lights on clear winter nights, shooting stars, and a rainbow when the sun comes out after rain.
+
+### 4.8 Places to find
+- Lighthouses, wind farms, castle ruins, viewpoints and roadside cafes, as well as today's airfields, quarries and circuits.
+- An album page for each place you visit, filled with your own photo.
+
+---
+
+## 5. New vehicles
+
+Five new vehicles make thirteen in all. Each has a full interior, working dials, mirrors, lights, its own sound, its own
+handling, and driver's hands.
+
+| Vehicle | What is special |
+|---|---|
+| Articulated lorry | High cab with sleeper, air brakes, many gears, and a hitch for trailers |
+| City bus | Opening doors, seats and standing room, route display, and stop bell |
+| Taxi | Roof light, fare meter, and room for passengers |
+| Camper van | Tall, soft and slow, made for touring |
+| Small classic car | Light, simple and lively |
+
+**Trailers:** box, flatbed with loads, tanker and container. They hitch and unhitch, swing, push under braking, lean in
+bends, catch the wind and can jackknife. Reversing works as in real life, with an optional steering help for beginners.
+
+---
+
+## 6. Career
+
+### 6.1 How it works
+- A **Career** choice beside Free drive. Free drive keeps every vehicle unlocked and has no money.
+- One driver profile with money, experience and a rating in each trade: taxi, truck and bus.
+- You start with a small car and enough for the first taxi licence. Better pay, longer jobs and new vehicles open up as you
+  progress.
+- Buy, sell and upgrade vehicles in the garage: engine, brakes, tyres, tank size and comfort.
+- Income, fuel, repairs and fines are shown in a simple record. You can never get stuck: with no money left, there is always
+  a job with a lent vehicle.
+- Autodrive is allowed on jobs, for half the pay. Progress saves by itself.
+- Today's deliveries join the career as small van and car jobs.
+
+### 6.2 Taxi
+1. Go on duty. Requests appear in the nav widget and on the map, with fare, distance and passenger rating.
+2. Accept one, or stop for someone waving at the roadside.
+3. The route to the **pickup** shows in both the widget and the map.
+4. Stop beside them. They walk over and get in, and the meter starts.
+5. The route changes to the **drop-off**. Passengers may ask you to hurry, slow down or take the scenic way.
+6. They pay and may tip. Smooth, legal and quick driving earns more and raises your rating.
+- Job kinds: short city trips, station and airfield runs, night fares, and long trips between towns.
+
+### 6.3 Truck
+1. Choose a load at a depot or from the job list: cargo, weight, trailer, distance, deadline and pay.
+2. Back up to the trailer and hitch it.
+3. Follow a route that suits a lorry, avoiding narrow lanes.
+4. Mind the weight, speed limits, fuel and the condition of the load.
+5. Reverse into the marked loading bay, unhitch and get paid.
+- Job kinds: normal, fragile, heavy, urgent and long distance. Fragile and heavy loads pay more.
+
+### 6.4 Bus
+1. Choose a line at the bus depot. Each has a number, stops and a timetable.
+2. Follow the line in the widget and on the map, with the next stop and whether you are early or late.
+3. Pull in close to the stop, open the doors, and let people off and on.
+4. Close up and leave on time. Passengers react to hard braking and sharp turns.
+5. Finish at the last stop for your pay and rating.
+- Line kinds: city, suburban, and country lines between villages.
+
+### 6.5 Fuel and charging
+- Petrol stations with chargers in towns, on main roads and at motorway services.
+- Use depends on the vehicle, load, speed and driving style. The dash and nav warn you and show the nearest station.
+- Pull up at a pump, hold a key to fill, and pay. If you run out, help comes for a fee.
+- On in career, off in free drive unless you switch it on.
+
+### 6.6 Parking challenges
+- Parallel, bay, reverse bay, and loading dock with a trailer.
+- Marked in towns, services and depots. Scored on accuracy, time and touches, with bronze, silver and gold.
+- Helpful camera and guide lines, which you can switch off for a better score.
+
+---
+
+## 7. Order of work
+
+| Stage | What is built |
+|---|---|
+| 1 | Baseline tests. Mouse, steering, wheel fix, cameras, performance base |
+| 2 | Hands, new vehicles and trailers. Map and nav. Landing, loading and logo |
+| 3 | Cities, streets, motorways and countryside, then people, trains, animals, skies and places |
+| 4 | Career, taxi, truck, bus, fuel and parking |
+| 5 | Everything together: balance, polish and speed |
+| 6 | Test, fix and repeat (section 8) |
+| 7 | README, player guide, architecture, performance, art and credits, with new screenshots, and a 2.0.0 section in the changelog above 1.0.0 |
+
+If something will not reach the standard, I rework it. Nothing is dropped silently.
+
+---
+
+## 8. Testing, and when it is handed over
+
+After every stage, and again on the finished game:
+- The full existing test suite, plus new tests for steering smoothness, the wheel and hands in every vehicle, 360° look,
+  mouse hiding, trailers, street networks, traffic, people, trains, map, fuel, parking, and complete taxi, truck and bus jobs.
+- Long unattended drives in every kind of country, weather and time of day, in all thirteen vehicles.
+- Frame timing measured with nothing else running.
+- Screenshots of every screen and place, looked at one by one and corrected.
+- A fresh code review of the changes.
+
+**It is handed over only when all of these are true:**
+- [ ] Every test passes, with no script errors.
+- [ ] Every fix that has reached `main` for 1.0.0 is in this branch and still works.
+- [ ] The shake measurements show smooth turns in every vehicle and view.
+- [ ] The performance targets in 3.7 are met, or I show you the exact figure and the reason.
+- [ ] Nothing visibly builds, pops or freezes after the loading screen.
+- [ ] A taxi trip, a truck load and a bus line can each be done from start to finish.
+- [ ] Every line in section 10 is done and checked.
+- [ ] The game shows version 2.0.0. The Mac game is packaged and starts, and the Windows version is built.
+- [ ] The documents are up to date and everything is committed on `release-2.0`, with nothing pushed.
+
+With it you get a short list of what to try first, the decisions I made, and anything that is not perfect.
+
+---
+
+## 9. Limits worth knowing
+
+- **Your steering wheel and Windows.** I cannot feel your Logitech G29 or play on a Windows PC, so both still need you.
+- **Realism.** The aim is the most realistic look this engine and script-made art can give. It will not match a studio
+  with scanned cities, cars and actors.
+- **Coming from 1.0.0.** Settings, controls and garage choices carry over. The new roads and cities change every world, so
+  best times from 1.0.0 do not.
+- **1.0.0 still being fixed.** If its fixes are not finished when 2.0.0 is ready, I say which ones are missing.
+- **Older computers.** People, traffic and city detail scale down on Low and Medium to keep the minimum requirements.
+
+**Left out of this release:** scratches and car wash, working cabin controls, ghost races, drive of the day, rally stages,
+races against computer drivers, smooth driver score, speed cameras, sharing codes, real time and season, replay and cinema
+mode, in-car radio, and online multiplayer. Taxi, truck and bus jobs still score how smoothly you drive.
+
+---
+
+## 10. Checklist of everything you asked for
+
+| | Request | Section |
+|---|---|---|
+| [ ] | Hide the device mouse arrow in the game | 3.1 |
+| [ ] | Custom mouse arrow in the menus | 3.1 |
+| [ ] | Free 360° mouse look | 3.1 |
+| [ ] | No shake when turning, smooth like Euro Truck Simulator 2 | 3.2 |
+| [ ] | Driver's hands on the wheel | 3.3 |
+| [ ] | Steering wheel turns with the car | 3.3 |
+| [ ] | Realistic nav widget | 3.4 |
+| [ ] | Better, high quality map | 3.5 |
+| [ ] | No jitters, jerks or graphics building; hidden by loading | 3.6 |
+| [ ] | Better performance | 3.7 |
+| [ ] | New logo, landing screen and loading screen | 3.8 |
+| [ ] | Other screens made perfect | 3.8 |
+| [ ] | Realistic, endless cities, towns, villages, forests and mountains | 4.1 to 4.3 |
+| [ ] | Realistic people and lively places | 4.4 |
+| [ ] | Trains and level crossings (18) | 4.5 |
+| [ ] | Wildlife and farm animals (17) | 4.6 |
+| [ ] | Special skies (15) | 4.7 |
+| [ ] | More places to find, with an album (19) | 4.8 |
+| [ ] | Trailers and heavy haulage (1) | 5, 6.3 |
+| [ ] | New vehicles: bus, camper van, classic car (6) | 5 |
+| [ ] | Career mode (2) | 6.1 |
+| [ ] | Taxi with jobs, pickup, drop-off and route in widget and map | 6.2 |
+| [ ] | Truck simulator with its jobs | 6.3 |
+| [ ] | Bus with its jobs | 6.4 |
+| [ ] | Fuel and charging stops (3) | 6.5 |
+| [ ] | Parking challenges (13) | 6.6 |
+| [ ] | Released as 2.0.0, kept apart from the 1.0.0 fixes | 1 |
+| [ ] | One branch, frequent local commits, no push | 1 |
+| [ ] | Tested and fixed in a loop before handover | 8 |
+| [ ] | Documents updated and committed locally | 7 |
