@@ -11,6 +11,8 @@ var night := false
 var info := {"clock": "12:00", "outside": 18, "road": "", "limit": 0.0, "next": "", "heading": 0.0}
 var _views: Array[SubViewport] = []
 var _wait := 0.0
+var _since := 0.0
+var nav_face: NavFace # the sat-nav on the centre screen, once the drive has one to show
 
 
 func setup(v: VehicleVisual) -> void:
@@ -53,7 +55,39 @@ func _screen(mesh: MeshInstance3D, face: Face) -> void:
 	face.screen_material = m
 
 
+## Puts the drive's sat-nav on the centre screen, if there is one.
+func navigate(world: World, nav: Navigator, acts: Activities) -> void:
+	if nav_face != null or visual.screen == null:
+		return
+	nav_face = NavFace.new()
+	nav_face.corner = 0.0
+	nav_face.show_clock = true
+	nav_face.u = minf(centre.size.x / 370.0, centre.size.y / 250.0)
+	nav_face.size = centre.size
+	centre.get_parent().add_child(nav_face)
+	centre.hide()
+	nav_face.setup(world, nav, acts)
+	nav_face.arrange()
+
+
+## Whether the driver can read the centre screen from where the camera is. Some dashboards hide it.
+func in_sight(cam: Camera3D) -> bool:
+	if nav_face == null or cam == null:
+		return false
+	var box := visual.screen.get_aabb()
+	var room := cam.get_viewport().get_visible_rect()
+	var seen := Rect2()
+	for i in 8:
+		var p := visual.screen.global_transform * box.get_endpoint(i)
+		if cam.is_position_behind(p):
+			return false
+		var at := cam.unproject_position(p)
+		seen = Rect2(at, Vector2.ZERO) if i == 0 else seen.expand(at)
+	return room.grow(-4.0).encloses(seen) and seen.size.x > room.size.x * 0.1
+
+
 func _process(dt: float) -> void:
+	_since += dt
 	_wait -= dt
 	if _wait > 0.0 or visual == null:
 		return
@@ -62,8 +96,12 @@ func _process(dt: float) -> void:
 	_wait = 0.033 if near else 0.5
 	for f: Face in [gauges, centre]:
 		if f.screen_material != null:
-			f.screen_material.emission_energy_multiplier = 0.35 if night else 1.1
+			f.screen_material.emission_energy_multiplier = (0.35 if night else 1.1) if f == gauges or nav_face == null else 0.5
 		f.queue_redraw()
+	if nav_face != null and near:
+		nav_face.vehicle = visual.vehicle
+		nav_face.step(_since)
+	_since = 0.0
 	for v in _views:
 		v.render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -245,16 +283,10 @@ class Face extends Control:
 		var bar := h * 0.06 if not tall else h * 0.03
 		words(Vector2(w * 0.06, bar), String(info["clock"]), bar * 1.1, INK, HORIZONTAL_ALIGNMENT_LEFT)
 		words(Vector2(w * 0.94, bar), ("%d°F" % roundi(float(info["outside"]) * 1.8 + 32.0)) if _mph() else "%d°C" % int(info["outside"]), bar * 1.1, INK, HORIZONTAL_ALIGNMENT_RIGHT)
-		# The road ahead, turning with the car, like a simple navigation display.
+		# Without a sat-nav, as in the garage: a compass.
 		var c := Vector2(w * (0.36 if not tall else 0.5), h * (0.60 if not tall else 0.42))
 		var r := minf(w, h) * 0.36
 		draw_circle(c, r, Color(0.018, 0.03, 0.036), true, -1.0, true)
-		for line: PackedVector2Array in info.get("roads", []):
-			var pts := PackedVector2Array()
-			for p in line:
-				pts.append(c + p * r / 235.0)
-			draw_polyline(pts, Color(0.30, 0.36, 0.41), r * 0.085, true)
-			draw_polyline(pts, Color(0.62, 0.70, 0.76), r * 0.045, true)
 		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 0.12), c + Vector2(r * 0.085, r * 0.10), c + Vector2(0, r * 0.05), c + Vector2(-r * 0.085, r * 0.10)]), INK)
 		var n := Vector2(sin(-float(info["heading"])), -cos(float(info["heading"])))
 		words(c + n * r * 0.88, "N", r * 0.15, RED)

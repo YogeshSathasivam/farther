@@ -132,6 +132,10 @@ const DEFAULTS: Dictionary = {
 	# Interface
 	"ui/hud": true,
 	"ui/minimap": true,
+	"ui/nav_size": 1.0, # of the sat-nav in the corner
+	"ui/nav_north_up": false,
+	"ui/nav_inside": false, # keep it in the driver's seat too, where the car's own screen shows the way
+	"ui/map_colours": "auto", # auto, day, night
 	"ui/input_display": false,
 	"ui/first_run": true,
 	"ui/hud_auto_hide": false,

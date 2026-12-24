@@ -1,8 +1,9 @@
 class_name Hud
 extends Control
 ## The driving display. Each part is its own layer, drawn again only when what it shows
-## has changed: the dial, the small map, directions, messages, the activity going on,
-## the name of the country being entered and the tips of a first drive.
+## has changed: the dial, the sat-nav, directions, messages, the activity or job going on,
+## the name of the country being entered and the tips of a first drive. Where each part stands is worked
+## out in one place, places(), so that nothing ever lies over anything else.
 
 const TIPS := [
 	[["key:throttle", "key:brake"], ["key:RT", "key:LT"], "Accelerate and brake"],
@@ -23,6 +24,7 @@ var acts: Activities
 var show_inputs := false
 var show_fps := false
 var info_lines: PackedStringArray = []
+var nav_in_car := false # the car's own screen shows the way, and the driver can see it
 var hidden_for_photo := false: # at once, because the display does not run while the game is paused
 	set(value):
 		hidden_for_photo = value
@@ -50,7 +52,8 @@ var _numbers := Control.new()
 var _speed := Control.new()
 var _lamps := Control.new()
 var _limit := Control.new()
-var _map: HudMap
+var _map: NavFace
+var _at := {} # where each part stands: name -> Rect2
 var _status := Control.new()
 var _route := Control.new()
 var _toast := Control.new()
@@ -69,6 +72,11 @@ var _status_wait := 0.0
 var _route_text := ""
 var _toast_drawn := false
 var _act_drawn := false
+var _cards := 0
+var _seated := false
+var _job := {}
+var _job_text := ""
+var _job_age := 0.0
 var _place_name := ""
 var _place_next := ""
 var _place_hold := 0.0
@@ -105,7 +113,7 @@ func _ready() -> void:
 
 
 func _read_settings() -> void:
-	for key: String in ["hud", "minimap", "input_display", "hud_auto_hide", "speed_limit", "clock", "route_hints", "colour_safe"]:
+	for key: String in ["hud", "minimap", "input_display", "hud_auto_hide", "speed_limit", "clock", "route_hints", "colour_safe", "nav_size", "nav_inside"]:
 		_set[key] = Settings.v("ui/" + key)
 	_set["mph"] = Settings.v("drive/units") == "mph"
 	_u = 0.3 + 0.7 * float(Settings.v("ui/text_scale"))
@@ -120,29 +128,115 @@ func say(text: String, seconds: float = 3.5) -> void:
 	_calm = 0.0
 
 
-## Everything in its corner; the sides come in on very wide screens.
+## Where every part goes, for a display of this size. unit is the size of words and signs, wide_nav the size of
+## the sat-nav; with says which parts are there: nav, banner, cards (how many). The sides come in on very wide screens.
+static func places(room: Vector2, unit: float, nav_size: float, with: Dictionary) -> Dictionary:
+	var out := {}
+	var side := maxf(36.0, (room.x - 2300.0) * 0.5)
+	var foot := room.y - 34.0
+	# In the driver's seat the car has dials of its own, and its sat-nav has to be seen past this one.
+	var d := (296.0 if not with.get("seat", false) else 186.0) * unit
+	out["dial"] = Rect2(room.x - side - d + 8.0, room.y - d * 0.93 - 14.0, d, d)
+	var left := side
+	if with.get("nav", false):
+		var k := unit * nav_size
+		var box := Vector2(minf(390.0 * k, room.x * 0.36), minf(306.0 * k, room.y * 0.46))
+		out["nav"] = Rect2(Vector2(side, foot - box.y), box)
+		left += box.x + 22.0 * unit
+	elif not with.get("seat", false):
+		out["limit"] = Rect2((out["dial"] as Rect2).position + Vector2(-67.0, d / unit * 0.73 - 33.0) * unit, Vector2(66.0, 66.0) * unit)
+	var right: float = (out["limit"] as Rect2).position.x if out.has("limit") else (out["dial"] as Rect2).position.x
+	out["status"] = Rect2(left, foot - 45.0 * unit, 190.0 * unit, 50.0 * unit)
+	# The pedals stand in the middle when there is room, otherwise between the clock and the dial, or over the clock.
+	var pedals := Vector2(400.0, 92.0) * unit
+	var gap := 18.0 * unit
+	var after := left + 190.0 * unit + gap
+	var x := clampf(room.x * 0.5 - pedals.x * 0.5, after, maxf(after, right - gap - pedals.x))
+	var y := foot - pedals.y
+	if x + pedals.x > right - gap:
+		var most := right - gap - left
+		pedals *= minf(1.0, most / pedals.x)
+		x = clampf(room.x * 0.5 - pedals.x * 0.5, left, right - gap - pedals.x)
+		y = foot - 45.0 * unit - gap - pedals.y
+	out["inputs"] = Rect2(x, y, pedals.x, pedals.y)
+	var top := 26.0
+	if with.get("banner", false):
+		out["route"] = Rect2(room.x * 0.5 - 300.0 * unit, top, 600.0 * unit, 74.0 * unit)
+		top += 86.0 * unit
+	var cards := int(with.get("cards", 0))
+	var beside := side
+	if cards > 0:
+		out["activity"] = Rect2(room.x - side - 380.0 * unit, 34.0, 380.0 * unit, 92.0 * unit * cards - 8.0 * unit)
+		beside += 380.0 * unit + gap
+		if out.has("route"):
+			var most := maxf(room.x - 2.0 * beside, 400.0 * unit)
+			if most < 600.0 * unit:
+				# Not enough beside the cards for both: the banner moves over to the left.
+				most = minf(600.0 * unit, room.x - side - beside)
+				out["route"] = Rect2(side, 26.0, most, 74.0 * unit)
+	var wide := minf(room.x * 0.8, room.x - 2.0 * beside)
+	out["toast"] = Rect2(room.x * 0.5 - wide * 0.5, top, wide, 66.0 * unit)
+	out["place"] = Rect2(maxf(side, 60.0), top + 76.0 * unit, 460.0 * unit, 110.0 * unit)
+	# Tips stand over whatever is lowest in the middle.
+	var tip := Vector2(minf(720.0 * unit, room.x - 2.0 * side), 56.0 * unit)
+	var low: float = (out["inputs"] as Rect2).position.y - gap
+	for name: String in ["nav", "dial"]:
+		if out.has(name) and Rect2(room.x * 0.5 - tip.x * 0.5, 0, tip.x, room.y).intersects(out[name]):
+			low = minf(low, (out[name] as Rect2).position.y - gap)
+	out["tip"] = Rect2(room.x * 0.5 - tip.x * 0.5, low - tip.y, tip.x, tip.y)
+	out["corner"] = Rect2(side, 30.0, 200.0 * unit, 24.0 * unit)
+	return out
+
+
+func _nav_shown() -> bool:
+	return _set["minimap"] and _set["hud"] and world is World and nav != null and (not nav_in_car or _set["nav_inside"])
+
+
+## Directions across the top, when no sat-nav is there to give them.
+func _banner_shown() -> bool:
+	return _set["route_hints"] and nav != null and (nav.has_route or nav.planning) and not _nav_shown() and not nav_in_car
+
+
 func _lay_out() -> void:
-	var side := maxf(36.0, (size.x - 2300.0) * 0.5)
-	var d := 296.0 * _u
-	_dial.size = Vector2(d, d)
-	_dial.position = Vector2(size.x - side - d + 8.0, size.y - d * 0.93 - 14.0)
+	var with := {"nav": _nav_shown(), "banner": _banner_shown(), "cards": _cards, "seat": nav_in_car}
+	_at = places(size, _u, float(_set["nav_size"]), with)
+	var dial: Rect2 = _at["dial"]
+	_dial.size = dial.size
+	_dial.position = dial.position
 	for c: Control in [_numbers, _speed, _lamps]:
-		c.position = _dial.position + _dial.size * 0.5
-	_limit.position = _dial.position + Vector2(-34.0 * _u, d * 0.73)
-	var r := 112.0 * _u
-	if _map != null:
-		_map.lay_out(Vector2(side + r, size.y - 34.0 - r), r, _u)
-	var beside := side + (r * 2.0 + 22.0 * _u if _map != null and _set["minimap"] else 0.0)
-	_status.position = Vector2(beside, size.y - 34.0)
-	_route.position = Vector2(size.x * 0.5, 26.0)
-	_toast.position = Vector2(size.x * 0.5, 126.0 * _u)
-	_activity.position = Vector2(size.x - side, 34.0)
-	_place.position = Vector2(maxf(side, 60.0), 150.0 * _u)
-	_inputs.position = Vector2(size.x * 0.5, size.y - 40.0)
-	_tip.position = Vector2(size.x * 0.5, size.y - 170.0 * _u)
-	_corner.position = Vector2(side, 30.0)
+		c.position = dial.get_center()
+		c.scale = Vector2.ONE * dial.size.x / (296.0 * _u)
+	if _at.has("limit"):
+		_limit.position = (_at["limit"] as Rect2).get_center()
+	if _map != null and _at.has("nav"):
+		var box: Rect2 = _at["nav"]
+		_map.u = _u * float(_set["nav_size"])
+		_map.warn = _alert()
+		_map.show_turns = _set["route_hints"]
+		_map.show_limit = _set["speed_limit"]
+		_map.position = box.position
+		if _map.size != box.size:
+			_map.size = box.size
+		_map.arrange()
+	var status: Rect2 = _at["status"]
+	_status.position = Vector2(status.position.x, size.y - 34.0)
+	_route.position = (_at["route"] as Rect2).position + Vector2((_at["route"] as Rect2).size.x * 0.5, 0.0) if _at.has("route") else Vector2(size.x * 0.5, 26.0)
+	_toast.position = Vector2(size.x * 0.5, (_at["toast"] as Rect2).position.y)
+	_activity.position = Vector2(size.x - maxf(36.0, (size.x - 2300.0) * 0.5), 34.0)
+	_place.position = (_at["place"] as Rect2).position + Vector2(0.0, 72.0 * _u)
+	var pedals: Rect2 = _at["inputs"]
+	_inputs.position = Vector2(pedals.get_center().x, pedals.end.y)
+	_inputs.scale = Vector2.ONE * (pedals.size.x / (400.0 * _u))
+	var tip: Rect2 = _at["tip"]
+	_tip.position = tip.get_center()
+	_corner.position = (_at["corner"] as Rect2).position
 	for c: Control in [_numbers, _speed, _lamps, _limit, _status, _route, _toast, _activity, _place, _inputs, _tip, _corner]:
 		c.queue_redraw()
+
+
+## A dark plate with soft corners, as everything on the display stands on.
+func _plate(c: Control, r: Rect2, strength: float = 0.8) -> void:
+	c.draw_style_box(NavFace.plate(Color(UiKit.INK, snappedf(strength, 0.02)), 9.0 * _u), r)
 
 
 func _warn() -> Color:
@@ -184,7 +278,7 @@ func _process(dt: float) -> void:
 	_step_map(dt, on)
 	_step_status(dt, on)
 	_step_route()
-	_step_activity()
+	_step_activity(dt)
 	_step_place(dt)
 	_step_tips(dt)
 	_inputs.visible = show_inputs
@@ -340,7 +434,7 @@ func _draw_lamps() -> void:
 ## The speed limit, as the sign at the roadside shows it. Over it, a ring appears round the sign.
 func _step_limit(on: bool) -> void:
 	var state := 0
-	if on and _set["speed_limit"] and nav != null and nav.on_road and nav.cursor.valid():
+	if on and _at.has("limit") and _set["speed_limit"] and nav != null and nav.on_road and nav.cursor.valid():
 		var limit := nav.cursor.speed_limit()
 		state = int(round(limit * 0.621371 / 5.0)) * 5 if _set["mph"] else int(round(limit / 10.0)) * 10
 		if vehicle.speed_kmh() > limit * 1.1 + 3.0:
@@ -351,31 +445,31 @@ func _step_limit(on: bool) -> void:
 
 
 func _draw_limit() -> void:
-	if _limit_state <= 0:
-		return
-	var over := _limit_state >= 1000
-	var r := 25.0 * _u
-	if over:
-		_limit.draw_arc(Vector2.ZERO, r + 6.0 * _u, 0.0, TAU, 48, _warn(), 3.5 * _u, true)
-	_limit.draw_circle(Vector2.ZERO, r, Color(0.8, 0.08, 0.08), true, -1.0, true)
-	_limit.draw_circle(Vector2.ZERO, r - 5.0 * _u, Color(0.97, 0.97, 0.96), true, -1.0, true)
-	UiKit.write_mid(_limit, "bold", -r, 0.0, str(_limit_state % 1000), int(20.0 * _u), UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0)
+	if _limit_state > 0:
+		NavFace.draw_limit(_limit, Vector2.ZERO, 24.0 * _u, _limit_state % 1000, _limit_state >= 1000, _alert())
 
 
 # --- Map, place and time ---
 
 func _step_map(dt: float, on: bool) -> void:
-	if _map == null:
-		if not (world is World) or nav == null:
-			return
-		_map = HudMap.new()
-		_map.hud = self
+	var there := _nav_shown() and on
+	if there and _map == null:
+		_map = NavFace.new()
 		add_child(_map)
 		move_child(_map, 0)
+		_map.setup(world, nav, acts)
 		_lay_out()
-	_map.visible = _set["minimap"] and on
-	if _map.visible:
-		_map.modulate.a = maxf(_fade, 0.5)
+	if nav_in_car != _seated:
+		_seated = nav_in_car
+		_lay_out()
+	if there != _at.has("nav") or _banner_shown() != _at.has("route"):
+		_lay_out()
+	if _map == null:
+		return
+	_map.visible = there
+	if there:
+		_map.vehicle = vehicle
+		_map.modulate.a = maxf(_fade, 0.55)
 		_map.step(dt)
 
 
@@ -440,11 +534,11 @@ func _draw_place() -> void:
 
 func _step_route() -> void:
 	var text := ""
-	if nav != null and _set["route_hints"]:
+	if _banner_shown():
 		if nav.has_route:
 			var how_far := Activities.distance_text(nav.turn_dist) if nav.turn_dist > 15.0 and nav.turn_way != 3 else ""
 			text = "%d|%s|%s|%s" % [nav.turn_way, how_far, nav.turn, ("%s to %s" % [Activities.distance_text(nav.remaining), nav.dest_name]) if nav.turn_way != 2 else ""]
-		elif nav.planning:
+		else:
 			text = "9||Working out the way|"
 	if text != _route_text:
 		_route_text = text
@@ -456,40 +550,24 @@ func _draw_route() -> void:
 		return
 	var p := _route_text.split("|")
 	var h := 74.0 * _u
+	var most := (_at["route"] as Rect2).size.x if _at.has("route") else 600.0 * _u
 	var far_w := UiKit.write_units(_route, 0.0, 0.0, p[1], int(30.0 * _u), UiKit.TEXT, true) + 20.0 * _u if p[1] != "" else 0.0
 	var fit := maxf(far_w + UiKit.text_width("strong", p[2], int(20.0 * _u)), UiKit.text_width("body", p[3], int(15.0 * _u)))
-	var w := h + 18.0 * _u + fit + 26.0 * _u
+	var w := minf(h + fit + 34.0 * _u, most)
 	var x := -w * 0.5
-	_route.draw_rect(Rect2(x, 0, w, h), Color(UiKit.INK, 0.8))
-	_route.draw_rect(Rect2(x, 0, h, h), UiKit.ACCENT)
-	_draw_turn(Vector2(x + h * 0.5, h * 0.5), int(p[0]))
-	var tx := x + h + 18.0 * _u
+	var room := w - h - 24.0 * _u
+	_plate(_route, Rect2(x, 0, w, h), 0.86)
+	var c := Vector2(x + h * 0.54, h * 0.5)
+	if p[0] == "9":
+		UiIcons.draw(_route, "route", c, h * 0.5, UiKit.ACCENT_HI)
+	else:
+		var way := int(p[0])
+		TurnSign.draw(_route, c, h * 0.74, {"way": way, "out": way * PI * 0.5 if absi(way) == 1 else 0.0, "side": RoadCursor.side}, UiKit.ACCENT, Color(UiKit.TEXT, 0.3))
+	var tx := x + h + 8.0 * _u
 	var line_y := (27.0 if p[3] != "" else 37.0) * _u
 	UiKit.write_units(_route, tx, line_y, p[1], int(30.0 * _u), UiKit.TEXT)
-	UiKit.write_mid(_route, "strong", tx + far_w, line_y, p[2], int(20.0 * _u), UiKit.TEXT)
-	UiKit.write_mid(_route, "body", tx, 56.0 * _u, p[3], int(15.0 * _u), UiKit.DIM)
-
-
-func _draw_turn(c: Vector2, way: int) -> void:
-	var u := 17.0 * _u
-	var w := 6.0 * _u
-	var ink := UiKit.INK
-	match way:
-		-1, 1:
-			var f := float(way)
-			_route.draw_polyline(PackedVector2Array([c + Vector2(-f * u * 0.6, u * 1.1), c + Vector2(-f * u * 0.6, -u * 0.3), c + Vector2(f * u * 0.5, -u * 0.3)]), ink, w, true)
-			_route.draw_colored_polygon(PackedVector2Array([c + Vector2(f * u * 1.35, -u * 0.3), c + Vector2(f * u * 0.4, -u * 1.1), c + Vector2(f * u * 0.4, u * 0.5)]), ink)
-		2:
-			UiIcons.draw(_route, "pin", c, u * 2.5, ink)
-		3:
-			_route.draw_arc(c + Vector2(0, -u * 0.25), u * 0.65, PI, TAU, 20, ink, w, true)
-			_route.draw_line(c + Vector2(u * 0.65, -u * 0.25), c + Vector2(u * 0.65, u * 1.1), ink, w, true)
-			_route.draw_colored_polygon(PackedVector2Array([c + Vector2(-u * 0.65, u * 0.9), c + Vector2(-u * 1.4, -u * 0.1), c + Vector2(u * 0.1, -u * 0.1)]), ink)
-		9:
-			UiIcons.draw(_route, "route", c, u * 2.3, ink)
-		_:
-			_route.draw_line(c + Vector2(0, u * 1.2), c + Vector2(0, -u * 0.4), ink, w, true)
-			_route.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -u * 1.35), c + Vector2(-u * 0.8, -u * 0.35), c + Vector2(u * 0.8, -u * 0.35)]), ink)
+	UiKit.write_mid(_route, "strong", tx + far_w, line_y, p[2], int(20.0 * _u), UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, room - far_w)
+	UiKit.write_mid(_route, "body", tx, 56.0 * _u, p[3], int(15.0 * _u), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
 
 
 # --- Messages ---
@@ -511,36 +589,71 @@ func _draw_toast() -> void:
 	var a := clampf(_message_time / 0.35, 0.0, 1.0)
 	var open := 1.0 - pow(1.0 - clampf(_message_age / 0.28, 0.0, 1.0), 3.0)
 	var px := int(19.0 * _u)
-	var tw := UiKit.text_width("strong", _message, px)
-	while tw > size.x * 0.8 and px > 11:
-		px -= 1
-		tw = UiKit.text_width("strong", _message, px)
+	var room := (_at["toast"] as Rect2).size.x - 48.0 * _u
+	var lines := _two_lines(_message, px, room)
+	var tw := 0.0
+	for l in lines:
+		tw = maxf(tw, UiKit.text_width("strong", l, px))
+	if tw > room:
+		px = maxi(int(px * room / tw), 9)
+		tw = room
 	var w := (tw + 48.0 * _u) * open
-	var h := 40.0 * _u
-	_toast.draw_rect(Rect2(-w * 0.5, 0, w, h), Color(UiKit.INK, 0.82 * a))
-	_toast.draw_rect(Rect2(-w * 0.5, h - 2.5 * _u, w, 2.5 * _u), Color(UiKit.ACCENT, a))
+	var h := (40.0 if lines.size() < 2 else 66.0) * _u
+	_plate(_toast, Rect2(-w * 0.5, 0, w, h), 0.84 * a)
+	_toast.draw_rect(Rect2(-w * 0.5 + 16.0 * _u * open, h - 3.0 * _u, w - 32.0 * _u * open, 2.0 * _u), Color(UiKit.ACCENT, a))
 	if open > 0.75:
-		UiKit.write_mid(_toast, "strong", -tw * 0.5, h * 0.5 - 1.0, _message, px, Color(UiKit.TEXT, a * (open - 0.75) * 4.0))
+		for i in lines.size():
+			UiKit.write_mid(_toast, "strong", -room * 0.5, h * 0.5 - 1.0 + (i - (lines.size() - 1) * 0.5) * 25.0 * _u, lines[i], px, Color(UiKit.TEXT, a * (open - 0.75) * 4.0), HORIZONTAL_ALIGNMENT_CENTER, room)
+
+
+## Broken at the space nearest the middle when it is too long for one line.
+static func _two_lines(text: String, px: int, room: float) -> PackedStringArray:
+	if UiKit.text_width("strong", text, px) <= room:
+		return PackedStringArray([text])
+	var best := -1
+	for i in text.length():
+		if text[i] == " " and (best < 0 or absi(i * 2 - text.length()) < absi(best * 2 - text.length())):
+			best = i
+	return PackedStringArray([text]) if best < 0 else PackedStringArray([text.left(best), text.substr(best + 1)])
 
 
 # --- Activities ---
 
-func _step_activity() -> void:
-	var on := acts != null and (acts.current != "" or acts.drift_score > 60.0 or acts.drift_show > 0.0 or not acts.zone.is_empty() or not acts.lap.is_empty())
+func _step_activity(dt: float) -> void:
+	_job = NavFace.job_card(acts)
+	var text := "%s|%s" % [_job.get("title", ""), _job.get("line", "")]
+	_job_age = 0.0 if text != _job_text else _job_age + dt
+	_job_text = text
+	var on := acts != null and (acts.current != "" or acts.drift_score > 60.0 or acts.drift_show > 0.0 or not acts.zone.is_empty() or not acts.lap.is_empty() or _job_shown())
 	if on or _act_drawn:
 		_activity.queue_redraw()
 	_act_drawn = on
+	var cards := 0
+	if on:
+		cards = int(_job_shown()) + int(acts.current == "delivery" or (acts.current == "trial" and float(acts.trial.get("countdown", 0.0)) <= 0.5)) + int(not acts.lap.is_empty()) + int(not acts.zone.is_empty())
+	if cards != _cards:
+		_cards = cards
+		_lay_out()
+
+
+## The whole job card stands there when something about it has changed; after that the sat-nav's line is enough.
+func _job_shown() -> bool:
+	return not _job.is_empty() and (_job_age < 12.0 or not _at.has("nav"))
 
 
 func _draw_activity() -> void:
 	if acts == null:
 		return
 	var y := 0.0
+	if _job_shown():
+		var left: Variant = _job.get("time_left")
+		var figure := String(left) if left is String else (Activities.clock(float(left)) if left != null else "")
+		y = _card(y, String(_job.get("icon", "box")), String(_job.get("title", "JOB")).to_upper(), String(_job.get("line", "")), String(_job.get("pay_text", _job.get("sub", ""))), figure, float(_job.get("share", -1.0)))
 	if acts.current == "trial":
 		if float(acts.trial["countdown"]) > 0.5:
 			_draw_countdown(float(acts.trial["countdown"]) - 0.5)
 		else:
-			y = _draw_trial()
+			y = _draw_trial(y)
 	elif acts.current == "delivery":
 		var d := acts.delivery
 		y = _card(y, "box", "DELIVERY", String(d.get("name", "")), String(d["cargo"]).left(1).to_upper() + String(d["cargo"]).substr(1), Activities.clock(float(d["time"])) if d["state"] != "planning" else "...", -1.0)
@@ -569,8 +682,7 @@ func _card(y: float, icon: String, head: String, line: String, sub: String, figu
 	var w := 380.0 * _u
 	var h := 84.0 * _u
 	var x := -w
-	_activity.draw_rect(Rect2(x, y, w, h), Color(UiKit.INK, 0.78))
-	_activity.draw_rect(Rect2(x, y, 4.0 * _u, h), UiKit.ACCENT)
+	_plate(_activity, Rect2(x, y, w, h))
 	UiIcons.draw(_activity, icon, Vector2(x + 34.0 * _u, y + h * 0.5), 34.0 * _u, UiKit.ACCENT_HI)
 	var tx := x + 66.0 * _u
 	var fw := UiKit.text_width("num", figure, int(34.0 * _u))
@@ -581,16 +693,17 @@ func _card(y: float, icon: String, head: String, line: String, sub: String, figu
 		UiKit.write_mid(_activity, "body", tx, y + 64.0 * _u, sub, int(14.0 * _u), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
 	UiKit.write_mid(_activity, "num", -fw - 18.0 * _u, y + h * 0.5, figure, int(34.0 * _u), UiKit.TEXT)
 	if share >= 0.0:
-		_activity.draw_rect(Rect2(x, y + h - 4.0 * _u, w, 4.0 * _u), Color(1, 1, 1, 0.15))
-		_activity.draw_rect(Rect2(x, y + h - 4.0 * _u, w * share, 4.0 * _u), UiKit.ACCENT)
+		var bar := Rect2(x + 66.0 * _u, y + h - 9.0 * _u, w - 84.0 * _u, 3.0 * _u)
+		_activity.draw_rect(bar, Color(1, 1, 1, 0.15))
+		_activity.draw_rect(Rect2(bar.position, Vector2(bar.size.x * share, bar.size.y)), UiKit.ACCENT)
 	return y + h + 8.0 * _u
 
 
-func _draw_trial() -> float:
+func _draw_trial(y: float) -> float:
 	var t := acts.trial
 	var done := 1.0 - clampf(float(t["left"]) / maxf(float(t["length"]), 1.0), 0.0, 1.0)
 	var best := float(t["best"])
-	return _card(0.0, "stopwatch", "TIME TRIAL", "%s to go" % Activities.distance_text(float(t["left"])), "Best %s" % Activities.clock(best) if best > 0.0 else "First run", Activities.clock(float(t["time"])), done)
+	return _card(y, "stopwatch", "TIME TRIAL", "%s to go" % Activities.distance_text(float(t["left"])), "Best %s" % Activities.clock(best) if best > 0.0 else "First run", Activities.clock(float(t["time"])), done)
 
 
 func _draw_countdown(left: float) -> void:
@@ -633,7 +746,7 @@ func _draw_tip() -> void:
 		labels.append(name)
 		total += maxf(UiKit.text_width("bold", name.substr(4).to_upper(), int(g * 0.56)) + g * 0.5, g) + 6.0 * _u
 	_tip.modulate.a = a
-	_tip.draw_rect(Rect2(-total * 0.5 - 22.0 * _u, -28.0 * _u, total + 44.0 * _u, 56.0 * _u), Color(UiKit.INK, 0.78))
+	_plate(_tip, Rect2(-total * 0.5 - 22.0 * _u, -28.0 * _u, total + 44.0 * _u, 56.0 * _u))
 	var x := -total * 0.5
 	for name: String in labels:
 		x += UiNav.draw_glyph(_tip, x, 0.0, name, g) + 6.0 * _u
@@ -665,7 +778,7 @@ func _draw_inputs() -> void:
 	var h := 92.0 * _u
 	var x := -w * 0.5
 	var y := -h
-	_inputs.draw_rect(Rect2(x, y, w, h), Color(UiKit.INK, 0.72))
+	_plate(_inputs, Rect2(x, y, w, h), 0.74)
 	var safe: bool = _set["colour_safe"]
 	var pedals := [["T", vehicle.in_throttle, Color(0.35, 0.65, 1.0) if safe else UiKit.GOOD], ["B", vehicle.in_brake, Color(1.0, 0.6, 0.1) if safe else UiKit.BAD], ["C", vehicle.in_clutch, Color(0.8, 0.8, 0.85)]]
 	for i in 3:

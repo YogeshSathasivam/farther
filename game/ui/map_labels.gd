@@ -21,6 +21,7 @@ var text_size := 1.0
 var show_roads := true
 var show_kinds := {} # kinds of sign to show; empty for all
 var only := "" # one kind asked for: shown at every zoom, before anything else
+var near_places := true # false leaves out the name of the place one is in, close in
 var names := true # false writes only roads and places
 var visited: Callable # label -> whether the player has been there
 var kept_clear: Array[Rect2] = [] # where nothing may be written
@@ -161,7 +162,7 @@ func _offer_place(l: Dictionary, mpp: float, box: Rect2, found: Array[Item]) -> 
 	if mpp > float(PLACES[type][0]) or not box.has_point(at) or String(l["text"]) == "":
 		return
 	# Close in, the streets say where one is.
-	if mpp < 0.55 and type < 3:
+	if (mpp < 0.55 and type < 3) or (not near_places and Vector2(painter.centre_x, painter.centre_z).distance_to(at) < 900.0):
 		return
 	var it := _item("p:%s" % l["cell"], l, "place", l["text"], float(PLACES[type][1]) + 500.0 + minf(float(l["size"]) / 1000.0, 90.0))
 	it.font = "strong"

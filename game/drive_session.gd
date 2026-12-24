@@ -20,6 +20,7 @@ var auto_lights := true
 var wiper_mode := -1
 var _turned_in := false
 var _tell_wait := 0.0
+var _seated := 0.0 # seconds in the driver's seat
 
 
 ## Builds the drive at once. The menus use start_slowly() instead.
@@ -217,6 +218,7 @@ func _cabin(dt: float) -> void:
 	if visual != null and visual.driver != null:
 		visual.driver.seen = _driver_seen()
 		visual.driver.by_hand = driver.mode != "auto" and not driver.autodrive_on
+	_look_for_screen(dt)
 	var way := vehicle.indicator
 	if driver.autodrive_on and nav != null and nav.has_route and way != 2:
 		vehicle.indicator = nav.turn_way if absi(nav.turn_way) == 1 and nav.turn_dist < 70.0 else 0
@@ -249,7 +251,7 @@ func _cabin(dt: float) -> void:
 	tell.info["limit"] = nav.cursor.speed_limit() if nav.on_road and nav.cursor.valid() else 0.0
 	tell.info["road"] = nav.dest_name if nav.has_route else (world.describe(vehicle.global_position) if world.has_method("describe") else "")
 	tell.info["next"] = ("%s  %s" % [Activities.distance_text(nav.turn_dist), nav.turn]) if nav.has_route else ""
-	tell.info["roads"] = _roads_near(230.0)
+	tell.navigate(world, nav, acts)
 
 
 ## How much of the driver can be seen: all but the head from their own eyes, and nothing from
@@ -264,28 +266,17 @@ func _driver_seen() -> DriverArms.Seen:
 	return DriverArms.Seen.WHOLE
 
 
-## The roads around the car, seen from above with the car pointing up, in metres.
-func _roads_near(reach: float) -> Array[PackedVector2Array]:
-	var out: Array[PackedVector2Array] = []
-	var xf := vehicle.global_transform
-	var fwd := Vector2(-xf.basis.z.x, -xf.basis.z.z).normalized()
-	var right := Vector2(-fwd.y, fwd.x)
-	var here := Vector2(xf.origin.x + world.origin_x, xf.origin.z + world.origin_z)
-	for key: Vector3i in world.roads.roads:
-		var pts: PackedFloat64Array = world.roads.roads[key]["data"]["points"]
-		var line := PackedVector2Array()
-		for i in range(0, int(world.roads.roads[key]["n"]), 3):
-			var rel := Vector2(pts[i * 2] - here.x, pts[i * 2 + 1] - here.y)
-			if rel.length_squared() < reach * reach:
-				line.append(Vector2(rel.dot(right), -rel.dot(fwd)))
-			elif line.size() > 1:
-				out.append(line)
-				line = PackedVector2Array()
-			else:
-				line.clear()
-		if line.size() > 1:
-			out.append(line)
-	return out
+## In the driver's seat the car's own sat-nav takes over from the one in the corner, if it can be seen from there.
+## Looked at once, a moment after sitting down, so that turning the head changes nothing.
+func _look_for_screen(dt: float) -> void:
+	if rig == null or not rig.inside() or visual == null or visual.instruments == null:
+		_seated = 0.0
+		hud.nav_in_car = false
+		return
+	var before := _seated
+	_seated += dt
+	if before < 0.4 and _seated >= 0.4:
+		hud.nav_in_car = visual.instruments.in_sight(get_viewport().get_camera_3d())
 
 
 func _physics_process(dt: float) -> void:

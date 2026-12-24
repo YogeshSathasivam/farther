@@ -83,6 +83,13 @@ func cell(ci: int, cj: int) -> Dictionary:
 		var out := d.duplicate()
 		out["roads"] = roads
 		out["sites"] = _sites(ci, cj, roads)
+		var place: Dictionary = d.get("place", {})
+		if roads.is_empty() and ((d.get("nodes", []) as Array).is_empty() or ((d["nodes"][0] as Dictionary).get("arms", []) as Array).is_empty()):
+			out.erase("place") # no road leads there
+		elif not place.is_empty() and String(place.get("name", "")) == "":
+			place = place.duplicate()
+			place["name"] = PlaceNames.name_for(world_seed(), Vector2i(ci, cj))
+			out["place"] = place
 		return out
 	return _old_cell(ci, cj)
 

@@ -398,7 +398,8 @@ func _choose_pieces(box: Rect2, dt: float, wishes: Array) -> void:
 	elif _tier != MapStore.COARSE and mpp > 16.0 or _tier == MapStore.DETAIL and mpp > 4.0:
 		_tier = MapStore.COARSE if mpp > 16.0 else MapStore.PLAIN
 	var size := MapSource.CELL * (MapStore.REGION if _tier == MapStore.COARSE else 1)
-	var reach := box.grow(MapSource.CELL * 0.25)
+	# A road belongs to one cell but may run through the next.
+	var reach := box.grow(MapSource.CELL)
 	var needed := {}
 	var all_there := true
 	for j in range(floori(reach.position.y / size), floori(reach.end.y / size) + 1):
@@ -412,7 +413,8 @@ func _choose_pieces(box: Rect2, dt: float, wishes: Array) -> void:
 			else:
 				all_there = false
 				var far := Vector2((i + 0.5) * size - centre_x, (j + 0.5) * size - centre_z).length() / (mpp * 1000.0)
-				wishes.append([0.4 + far, 1, key])
+				var beside := not box.intersects(Rect2(i * size, j * size, size, size))
+				wishes.append([0.4 + far + (0.5 if beside else 0.0), 1, key])
 	for key: Vector4i in _pieces.keys():
 		var p: Dictionary = _pieces[key]
 		var leaving := not needed.has(key) and (all_there or key.x == _tier)
