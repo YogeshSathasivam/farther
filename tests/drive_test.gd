@@ -1,0 +1,82 @@
+extends Node
+## A long unattended drive through the open world on autodrive, faster than
+## real time, checking that the car stays on the road and the world keeps up.
+##   godot --headless --fixed-fps 30 --path . res://tests/drive_test.tscn -- --minutes=10 --vehicle=coupe
+
+var failures := 0
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func check(ok: bool, what: String) -> void:
+	print("  %s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failures += 1
+
+
+func _run() -> void:
+	await get_tree().process_frame
+	var minutes := Args.number("minutes", 5.0)
+	var session := DriveSession.new()
+	get_tree().root.add_child(session)
+	session.start({"scene": "world", "vehicle": Args.text("vehicle", "coupe"), "seed": int(Args.number("seed", 20261224)), "start": int(Args.number("start", -1))})
+	var world: World = session.world
+	world.sync_loading = true
+	session.driver.autodrive_on = true
+	if Args.has("wet"):
+		world.wetness = 1.0
+	if Args.has("snow"):
+		world.snow_cover = 1.0
+	var v := session.vehicle
+	var total := 0.0
+	var stuck := 0.0
+	var worst_stuck := 0.0
+	var off_road := 0.0
+	var top := 0.0
+	var flips := 0
+	var recoveries := 0
+	var max_lat := 0.0
+	var ticks := int(minutes * 60.0 * 120.0)
+	var last_report := 0
+	var t0 := Time.get_ticks_msec()
+	for i in ticks:
+		await get_tree().physics_frame
+		if not is_instance_valid(session.vehicle):
+			break
+		v = session.vehicle
+		var dt := 1.0 / 120.0
+		total += absf(v.speed) * dt
+		top = maxf(top, v.speed_kmh())
+		if absf(v.speed) < 1.0:
+			stuck += dt
+			worst_stuck = maxf(worst_stuck, stuck)
+			if stuck > 12.0:
+				recoveries += 1
+				session.driver.recover()
+				stuck = 0.0
+		else:
+			stuck = 0.0
+		if v.global_transform.basis.y.y < 0.3:
+			flips += 1
+			session.driver.recover()
+		if i % 12 == 0:
+			var s := world.gen.surface_at(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
+			if s[1] >= 0.0:
+				max_lat = maxf(max_lat, absf(s[2]) - s[3])
+			if int(s[0]) > 1:
+				off_road += dt * 12.0
+		if i - last_report >= 120 * 60:
+			last_report = i
+			print("    %2d min: %.1f km, %.0f km/h, %s, origin shifts %d, cells %d" % [i / 7200, total / 1000.0, v.speed_kmh(), world.describe(v.global_position), world.shifts, world.gen.get_cached_cell_count()])
+	var real := (Time.get_ticks_msec() - t0) / 1000.0
+	print("Drove %.1f km in %.0f simulated minutes (%.0f s real). Average %.0f km/h, top %.0f km/h." % [total / 1000.0, minutes, real, total / 1000.0 / (minutes / 60.0), top])
+	check(total / 1000.0 > minutes * 0.6, "covers ground (more than %.1f km)" % (minutes * 0.6))
+	check(world.falls == 0, "never fell through the world (%d)" % world.falls)
+	check(flips == 0, "never rolled over (%d)" % flips)
+	check(recoveries == 0, "never got stuck (%d times, longest stop %.0f s)" % [recoveries, worst_stuck])
+	check(off_road < minutes * 60.0 * 0.02, "stayed on the road (%.0f s off it, furthest %.1f m past the edge)" % [off_road, max_lat])
+	check(world.shifts > 0 or total < 1500.0, "origin moved with the car (%d times)" % world.shifts)
+	print("DRIVE TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
+	get_tree().quit(1 if failures > 0 else 0)

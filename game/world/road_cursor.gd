@@ -1,0 +1,222 @@
+class_name RoadCursor
+extends RefCounted
+## A position on the road network that can be moved along it, choosing a way
+## through each junction. Used by autodrive, traffic and route guidance.
+
+const STEP := 6.0 # metres between road points
+
+var roads: RoadStreamer
+var key := Vector3i.ZERO
+var forward := true
+var idx := 0.0
+var choices: Dictionary = {} # junction cell -> [key, forward]; shared with look-ahead copies
+var wander := 0.0 # 0 always takes the straightest way on, 1 picks freely
+var seed_value := 0
+var turned_back := false
+
+
+func valid() -> bool:
+	return roads != null and roads.roads.has(key)
+
+
+func copy() -> RoadCursor:
+	var c := RoadCursor.new()
+	c.roads = roads
+	c.key = key
+	c.forward = forward
+	c.idx = idx
+	c.choices = choices
+	c.wander = wander
+	c.seed_value = seed_value
+	return c
+
+
+func data() -> Dictionary:
+	return roads.roads[key]["data"]
+
+
+func count() -> int:
+	return int(roads.roads[key]["n"])
+
+
+func half_width() -> float:
+	return float(data()["half_width"])
+
+
+func speed_limit() -> float:
+	return float(data()["speed_limit"])
+
+
+func road_class() -> int:
+	return int(data()["cls"])
+
+
+## Position in scene coordinates, on the centre line.
+func point() -> Vector3:
+	var d := data()
+	var pts: PackedFloat64Array = d["points"]
+	var ys: PackedFloat32Array = d["y"]
+	var n := ys.size()
+	var i := clampi(int(floor(idx)), 0, n - 2)
+	var t := clampf(idx - i, 0.0, 1.0)
+	var x: float = lerpf(pts[i * 2], pts[i * 2 + 2], t)
+	var z: float = lerpf(pts[i * 2 + 1], pts[i * 2 + 3], t)
+	return Vector3(x - roads.world.origin_x, lerpf(ys[i], ys[i + 1], t), z - roads.world.origin_z)
+
+
+## Direction of travel, level with the ground (not following the slope).
+func tangent() -> Vector3:
+	var d := data()
+	var pts: PackedFloat64Array = d["points"]
+	var n := pts.size() / 2
+	var i := clampi(int(floor(idx)), 0, n - 2)
+	var v := Vector3(pts[i * 2 + 2] - pts[i * 2], 0.0, pts[i * 2 + 3] - pts[i * 2 + 1]).normalized()
+	return v if forward else -v
+
+
+func grade() -> float:
+	var ys: PackedFloat32Array = data()["y"]
+	var i := clampi(int(floor(idx)), 0, ys.size() - 2)
+	var g := (ys[i + 1] - ys[i]) / STEP
+	return g if forward else -g
+
+
+func bank() -> float:
+	var b: PackedFloat32Array = data()["bank"]
+	var i := clampi(int(round(idx)), 0, b.size() - 1)
+	return b[i] if forward else -b[i]
+
+
+func on_bridge() -> bool:
+	var b: PackedByteArray = data()["bridge"]
+	return b[clampi(int(round(idx)), 0, b.size() - 1)] == 1
+
+
+## Point in the lane: offset to the right of the direction of travel.
+func lane_point(offset: float) -> Vector3:
+	var t := tangent()
+	var p := point()
+	var right := Vector3(-t.z, 0.0, t.x)
+	p += right * offset
+	p.y += bank() * offset
+	return p
+
+
+## Distance to the junction ahead, in metres.
+func to_junction() -> float:
+	return ((count() - 1 - idx) if forward else idx) * STEP
+
+
+func junction_ahead() -> Vector2i:
+	return roads.end_cell(key) if forward else Vector2i(key.x, key.y)
+
+
+## Moves along the road. Returns false if the road data ran out.
+func advance(metres: float) -> bool:
+	var guard := 0
+	while metres > 0.0 and guard < 8:
+		guard += 1
+		if not valid():
+			return false
+		var n := count()
+		var room := ((n - 1 - idx) if forward else idx) * STEP
+		if metres <= room:
+			idx += (metres / STEP) * (1.0 if forward else -1.0)
+			return true
+		metres -= room
+		if not _take_junction():
+			return false
+	return true
+
+
+func _take_junction() -> bool:
+	var cell := junction_ahead()
+	var pick: Array = choices.get(cell, [])
+	if pick.is_empty() or pick[0] == key or not roads.roads.has(pick[0]):
+		var dir_in := tangent()
+		var options := roads.roads_at(cell)
+		var best_score := -9.0
+		pick = []
+		var h := hash(Vector3i(cell.x, cell.y, seed_value))
+		for o: Array in options:
+			var k: Vector3i = o[0]
+			if k == key:
+				continue
+			var probe := RoadCursor.new()
+			probe.roads = roads
+			probe.key = k
+			probe.forward = o[1]
+			probe.idx = 3.0 if o[1] else float(roads.roads[k]["n"]) - 4.0
+			var straight := probe.tangent().dot(dir_in)
+			var score := straight
+			if wander > 0.0:
+				score = lerpf(straight, float(hash(Vector2i(h, k.x * 7 + k.y * 13 + k.z)) % 1000) / 500.0 - 1.0, wander)
+			# Prefer not to leave a main road for a track.
+			score -= 0.25 * maxf(0.0, float(int(roads.roads[k]["data"]["cls"]) - road_class()))
+			if score > best_score:
+				best_score = score
+				pick = [k, o[1]]
+		if pick.is_empty():
+			# Dead end: turn round.
+			forward = not forward
+			turned_back = true
+			return true
+		choices[cell] = pick
+	key = pick[0]
+	forward = pick[1]
+	idx = 0.0 if forward else float(count() - 1)
+	return true
+
+
+## Pulls the cursor to the point on its road nearest a scene position.
+## Returns the sideways distance (positive to the right of travel), or INF when lost.
+func follow(pos: Vector3) -> float:
+	if not valid():
+		return INF
+	var d := data()
+	var pts: PackedFloat64Array = d["points"]
+	var n := pts.size() / 2
+	var wx := pos.x + roads.world.origin_x
+	var wz := pos.z + roads.world.origin_z
+	var i0 := clampi(int(floor(idx)) - 3, 0, n - 2)
+	var i1 := clampi(int(floor(idx)) + 8, 0, n - 2)
+	var best := INF
+	var best_idx := idx
+	var best_lat := 0.0
+	for i in range(i0, i1 + 1):
+		var ax := pts[i * 2]
+		var az := pts[i * 2 + 1]
+		var dx := pts[i * 2 + 2] - ax
+		var dz := pts[i * 2 + 3] - az
+		var t := clampf(((wx - ax) * dx + (wz - az) * dz) / (dx * dx + dz * dz + 0.000001), 0.0, 1.0)
+		var px := ax + dx * t - wx
+		var pz := az + dz * t - wz
+		var d2 := px * px + pz * pz
+		if d2 < best:
+			best = d2
+			best_idx = i + t
+			var l := sqrt(dx * dx + dz * dz) + 0.000001
+			best_lat = (-px) * (-dz / l) + (-pz) * (dx / l)
+	idx = best_idx
+	# Passed the end of this road: carry on into the next.
+	if (forward and idx >= n - 1.001) or (not forward and idx <= 0.001):
+		if best > 9.0:
+			_take_junction()
+			return follow(pos) if valid() and best < 2500.0 and not turned_back else 0.0
+	return best_lat if forward else -best_lat
+
+
+## Places the cursor on the road nearest a scene position, facing the given way.
+func seat(pos: Vector3, facing: Vector3, max_dist: float = 80.0) -> bool:
+	var hit := roads.gen.nearest_road(pos.x + roads.world.origin_x, pos.z + roads.world.origin_z, max_dist)
+	if not hit.get("found", false):
+		return false
+	var k := Vector3i(int(hit["ci"]), int(hit["cj"]), int(hit["dir"]))
+	if not roads.roads.has(k):
+		return false
+	key = k
+	idx = float(hit["index"]) + float(hit["t"])
+	forward = facing.dot(Vector3(float(hit["tx"]), 0.0, float(hit["tz"]))) >= 0.0
+	choices.clear()
+	turned_back = false
+	return true

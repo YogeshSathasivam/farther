@@ -25,12 +25,16 @@ func begin(m: Node) -> void:
 	quit_at = Args.number("quit", -1.0)
 	drive = Args.text("drive", "")
 	label = Args.text("label", "shot")
+	if drive == "auto":
+		main.session.driver.autodrive_on = true
+		drive = ""
+		set_meta("auto", true)
 	if Args.has("camera"):
 		main.session.rig.set_mode(int(Args.number("camera")))
 	if Args.has("inputs"):
 		main.session.hud.show_inputs = true
 		main.session.hud.show_fps = true
-	if shots.is_empty() and quit_at < 0.0 and drive == "":
+	if shots.is_empty() and quit_at < 0.0 and drive == "" and not has_meta("auto"):
 		set_physics_process(false)
 		set_process(false)
 

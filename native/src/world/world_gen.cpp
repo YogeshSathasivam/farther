@@ -901,12 +901,13 @@ Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int
 	for (int64_t row = 0; row + 1 < rows; row++) {
 		for (int c = 0; c + 1 < COLS; c++) {
 			int32_t a0 = (int32_t)(row * COLS + c), a1 = a0 + 1, b0 = a0 + COLS, b1 = b0 + 1;
+			// Clockwise seen from above, which is the side that faces up.
 			inds.push_back(a0);
-			inds.push_back(a1);
 			inds.push_back(b0);
 			inds.push_back(a1);
+			inds.push_back(a1);
+			inds.push_back(b0);
 			inds.push_back(b1);
-			inds.push_back(b0);
 		}
 	}
 	out["origin_x"] = ox;
@@ -1317,7 +1318,173 @@ Dictionary WorldGen::find_spawn(double near_x, double near_z, int64_t want_biome
 	return best;
 }
 
+// The closest point on any road within max_dist, with the road's direction there.
+Dictionary WorldGen::nearest_road(double x, double z, double max_dist) {
+	Dictionary d;
+	d["found"] = false;
+	max_dist = std::min(std::max(max_dist, 1.0), 4000.0);
+	ensure_region(x - max_dist, z - max_dist, x + max_dist, z + max_dist);
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	double extra = std::max(0.0, max_dist - 100.0);
+	int64_t bx0 = ifloor((x - extra) / BUCKET), bx1 = ifloor((x + extra) / BUCKET);
+	int64_t bz0 = ifloor((z - extra) / BUCKET), bz1 = ifloor((z + extra) / BUCKET);
+	double best = max_dist * max_dist;
+	const Road *br = nullptr;
+	int bi = 0;
+	double bt = 0.0;
+	for (int64_t bz = bz0; bz <= bz1; bz++) {
+		for (int64_t bx = bx0; bx <= bx1; bx++) {
+			auto it = buckets.find(key(bx, bz));
+			if (it == buckets.end()) {
+				continue;
+			}
+			for (const SegRef &sr : it->second) {
+				const Road *r = sr.road;
+				int i = sr.idx;
+				double ax = r->x[i], az = r->z[i];
+				double dx = r->x[i + 1] - ax, dz = r->z[i + 1] - az;
+				double len2 = dx * dx + dz * dz + 1e-12;
+				double t = clamp01(((x - ax) * dx + (z - az) * dz) / len2);
+				double px = ax + dx * t - x, pz = az + dz * t - z;
+				double d2 = px * px + pz * pz;
+				if (d2 < best) {
+					best = d2;
+					br = r;
+					bi = i;
+					bt = t;
+				}
+			}
+		}
+	}
+	if (!br) {
+		return d;
+	}
+	double ax = br->x[bi], az = br->z[bi];
+	double dx = br->x[bi + 1] - ax, dz = br->z[bi + 1] - az;
+	double len = std::sqrt(dx * dx + dz * dz) + 1e-9;
+	double tx = dx / len, tz = dz / len;
+	double px = ax + dx * bt, pz = az + dz * bt;
+	d["found"] = true;
+	d["ci"] = br->ci;
+	d["cj"] = br->cj;
+	d["dir"] = br->dir;
+	d["index"] = bi;
+	d["t"] = bt;
+	d["x"] = px;
+	d["z"] = pz;
+	d["y"] = lerp((double)br->y[bi], (double)br->y[bi + 1], bt);
+	d["bank"] = lerp((double)br->bank[bi], (double)br->bank[bi + 1], bt);
+	d["tx"] = tx;
+	d["tz"] = tz;
+	// Positive to the right of the road's own direction of travel.
+	d["lateral"] = (x - px) * -tz + (z - pz) * tx;
+	d["dist"] = std::sqrt(best);
+	d["cls"] = br->cls;
+	d["half_width"] = br->half_width;
+	d["speed_limit"] = br->speed_limit;
+	d["count"] = (int64_t)br->x.size();
+	return d;
+}
+
+// A top-down picture of the land: RGB bytes, row by row, north at the top.
+PackedByteArray WorldGen::build_map(double centre_x, double centre_z, double mpp, int64_t size, bool with_roads) {
+	PackedByteArray out;
+	if (size < 2 || size > 4096) {
+		return out;
+	}
+	double half = mpp * size * 0.5;
+	if (with_roads) {
+		ensure_region(centre_x - half, centre_z - half, centre_x + half, centre_z + half);
+	}
+	out.resize(size * size * 3);
+	uint8_t *px = out.ptrw();
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	for (int64_t j = 0; j < size; j++) {
+		for (int64_t i = 0; i < size; i++) {
+			double x = centre_x - half + (i + 0.5) * mpp;
+			double z = centre_z - half + (j + 0.5) * mpp;
+			Fields f;
+			fields(x, z, f);
+			double h = height_from_fields(x, z, f);
+			double e = std::max(mpp * 0.5, 4.0);
+			double hx = base_height(x + e, z), hz = base_height(x, z + e);
+			double nx = (h - hx) / e, nz = (h - hz) / e;
+			double ny = 1.0 / std::sqrt(nx * nx + nz * nz + 1.0);
+			double shade = std::min(1.25, std::max(0.35, 0.72 + (nx * -0.6 + nz * -0.5) * ny * 1.1));
+			double r, g, b;
+			if (h < -0.15) {
+				double d = clamp01(-h / 60.0);
+				r = lerp(0.20, 0.05, d);
+				g = lerp(0.42, 0.16, d);
+				b = lerp(0.52, 0.30, d);
+				shade = 1.0;
+			} else {
+				float rock, sand, snow, dirt;
+				splat(x, z, h, ny, f, rock, sand, snow, dirt);
+				double farm, hedge, tint;
+				double trees = tree_density(seed, x, z, h, ny, f, farm, hedge, tint);
+				double dry = clamp01(-f.moist * 2.0 + 0.3);
+				r = lerp(0.30, 0.50, dry);
+				g = lerp(0.46, 0.47, dry);
+				b = lerp(0.20, 0.26, dry);
+				if (farm > 0.0) {
+					r = lerp(r, 0.52 + 0.20 * tint, farm);
+					g = lerp(g, 0.54 + 0.08 * tint, farm);
+					b = lerp(b, 0.24, farm);
+				}
+				double t = clamp01(trees * 1.2);
+				r = lerp(r, 0.13, t);
+				g = lerp(g, 0.27, t);
+				b = lerp(b, 0.12, t);
+				r = lerp(r, 0.78, sand);
+				g = lerp(g, 0.70, sand);
+				b = lerp(b, 0.50, sand);
+				r = lerp(r, 0.47, rock);
+				g = lerp(g, 0.45, rock);
+				b = lerp(b, 0.43, rock);
+				r = lerp(r, 0.95, snow);
+				g = lerp(g, 0.96, snow);
+				b = lerp(b, 0.98, snow);
+			}
+			r *= shade;
+			g *= shade;
+			b *= shade;
+			if (with_roads) {
+				RoadHit hit;
+				road_query(x, z, h, 0.0, hit);
+				double reach = std::max(mpp * 0.75, 3.0);
+				if (hit.junction) {
+					r = 0.98;
+					g = 0.95;
+					b = 0.85;
+				} else if (hit.road && hit.dist < std::max(hit.road->half_width, reach * (hit.road->cls == 0 ? 1.5 : 1.0))) {
+					if (hit.road->cls == 0) {
+						r = 1.0;
+						g = 0.86;
+						b = 0.42;
+					} else if (hit.road->cls == 1) {
+						r = 0.97;
+						g = 0.96;
+						b = 0.93;
+					} else {
+						r = 0.72;
+						g = 0.62;
+						b = 0.48;
+					}
+				}
+			}
+			uint8_t *o = px + (j * size + i) * 3;
+			o[0] = (uint8_t)(clamp01(r) * 255.0);
+			o[1] = (uint8_t)(clamp01(g) * 255.0);
+			o[2] = (uint8_t)(clamp01(b) * 255.0);
+		}
+	}
+	return out;
+}
+
 void WorldGen::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("nearest_road", "x", "z", "max_dist"), &WorldGen::nearest_road);
+	ClassDB::bind_method(D_METHOD("build_map", "centre_x", "centre_z", "metres_per_pixel", "size", "with_roads"), &WorldGen::build_map);
 	ClassDB::bind_method(D_METHOD("set_seed", "seed"), &WorldGen::set_seed);
 	ClassDB::bind_method(D_METHOD("get_seed"), &WorldGen::get_seed);
 	ClassDB::bind_method(D_METHOD("set_hilliness", "value"), &WorldGen::set_hilliness);

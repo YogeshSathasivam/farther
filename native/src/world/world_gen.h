@@ -5,6 +5,7 @@
 
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
 
@@ -102,6 +103,8 @@ public:
 	Dictionary build_scatter(int64_t lod, int64_t ix, int64_t iz);
 	PackedFloat32Array build_grass(int64_t gx, int64_t gz, double cell_size, double spacing);
 	Dictionary find_spawn(double near_x, double near_z, int64_t want_biome);
+	Dictionary nearest_road(double x, double z, double max_dist);
+	PackedByteArray build_map(double centre_x, double centre_z, double metres_per_pixel, int64_t size, bool with_roads);
 	void ensure_region(double minx, double minz, double maxx, double maxz);
 	int64_t get_cached_cell_count() const;
 	void clear_cache();

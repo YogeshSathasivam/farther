@@ -50,3 +50,26 @@ lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 lights_and_shadows/directional_shadow/size=4096
 environment/defaults/default_clear_color=Color(0.05, 0.06, 0.07, 1)
 textures/vram_compression/import_etc2_astc=false
+
+[shader_globals]
+
+world_origin={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+wetness={
+"type": "float",
+"value": 0.0
+}
+snow_cover={
+"type": "float",
+"value": 0.0
+}
+wind_vector={
+"type": "vec3",
+"value": Vector3(1, 0, 0)
+}
+season_tint={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}
