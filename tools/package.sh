@@ -11,7 +11,9 @@ cd "$ROOT"
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 WHAT="${1:-all}"
 VERSION="$(sed -n 's/^config\/version="\(.*\)"/\1/p' project.godot)"
-mkdir -p dist
+mkdir -p dist build
+# Keep Godot from scanning packaged output as if it were part of the project.
+touch dist/.gdignore build/.gdignore
 "$GODOT" --headless --path . --import > /dev/null 2>&1 || true
 
 if [ "$WHAT" = "windows" ] || [ "$WHAT" = "all" ]; then
@@ -31,7 +33,8 @@ if [ "$WHAT" = "windows" ] || [ "$WHAT" = "all" ]; then
 	(cd build/windows-package && zip -q -r -9 "$ROOT/dist/Farther-$VERSION-windows-x64.zip" Farther)
 	echo "made dist/Farther-$VERSION-windows-x64.zip"
 	if command -v makensis > /dev/null 2>&1; then
-		makensis -V2 -DVERSION="$VERSION" -DSRC="$ROOT/$STAGE" -DICON="$ROOT/icon.ico" -DOUT="$ROOT/dist/Farther-$VERSION-windows-x64-setup.exe" tools/packaging/installer.nsi
+		# makensis needs a UTF-8 locale to build a Unicode installer; without one it aborts.
+		LC_ALL="${LC_ALL:-en_US.UTF-8}" LANG="${LANG:-en_US.UTF-8}" makensis -V2 -DVERSION="$VERSION" -DSRC="$ROOT/$STAGE" -DICON="$ROOT/icon.ico" -DOUT="$ROOT/dist/Farther-$VERSION-windows-x64-setup.exe" tools/packaging/installer.nsi
 		echo "made dist/Farther-$VERSION-windows-x64-setup.exe"
 	else
 		echo "makensis not found: skipped the Windows installer"
@@ -50,6 +53,7 @@ if [ "$WHAT" = "macos" ] || [ "$WHAT" = "all" ]; then
 	ln -s /Applications build/macos-package/Applications
 	rm -f "dist/Farther-$VERSION-macos-arm64.dmg"
 	hdiutil create -quiet -volname "Farther" -srcfolder build/macos-package -fs HFS+ -format UDZO -imagekey zlib-level=9 "dist/Farther-$VERSION-macos-arm64.dmg"
+	rm -rf build/macos-package
 	echo "made dist/Farther-$VERSION-macos-arm64.dmg"
 fi
-(cd dist && shasum -a 256 Farther-"$VERSION"-* > "SHA256SUMS-$VERSION.txt" && cat "SHA256SUMS-$VERSION.txt")
+(cd dist && shasum -a 256 Farther-"$VERSION"-*.* > "SHA256SUMS-$VERSION.txt" && cat "SHA256SUMS-$VERSION.txt")

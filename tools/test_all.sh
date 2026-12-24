@@ -28,6 +28,7 @@ run "town drive" --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTE
 run "traffic, realistic" --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=realistic
 run "traffic, rush hour in a city" --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=rush_hour --start=7
 run "traffic, roadworks on most roads" --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$((MINUTES * 2)) --preset=realistic --roadworks=1 --density=0.8
+run "autodrive lane keeping and cruise" --fixed-fps 30 res://tests/modes_test.tscn
 run "routes, deliveries and time trials" --fixed-fps 30 res://tests/activities_test.tscn -- --minutes=12
 run "knock-over signs and skid marks" --fixed-fps 30 res://tests/knock_test.tscn
 if [ "$FAILED" -eq 0 ]; then echo "ALL TESTS PASSED"; else echo "$FAILED TEST(S) FAILED"; exit 1; fi

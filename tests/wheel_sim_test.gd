@@ -79,7 +79,8 @@ func _run() -> void:
 	var w: SimWheel = controls.sim_wheel
 	v = await fresh("coupe")
 	check(controls.level == 2, "switches to wheel controls when a wheel appears")
-	check(absf(v.in_throttle) < 0.01 and absf(v.in_brake) < 0.01, "pedals at rest read as released")
+	# The car may hold itself on the brake at a standstill (hill hold), so the pedal itself is read.
+	check(absf(v.in_throttle) < 0.01 and controls.brake < 0.01, "pedals at rest read as released")
 	w.throttle = 1.0
 	w.hands_grip = 1.0
 	await wait(6.0)

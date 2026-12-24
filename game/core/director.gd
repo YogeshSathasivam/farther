@@ -71,7 +71,7 @@ func _physics_process(dt: float) -> void:
 var _did: Dictionary = {}
 
 
-## --route=village|town|city@3   --do=delivery|trial@4   --open=map|activities|photo@6
+## --route=village|town|city@3   --do=delivery|trial|snap@4   --open=map|activities|photo@6
 func _scripted() -> void:
 	if main.session == null or main.session.nav == null:
 		return
@@ -87,6 +87,9 @@ func _scripted() -> void:
 		var nav: Navigator = main.session.nav
 		if opt == "open":
 			main.open_drive_screen(what)
+		elif opt == "do" and what == "snap":
+			if main.overlay is PhotoMode:
+				(main.overlay as PhotoMode).take()
 		elif opt == "do" and what == "trial":
 			main.session.acts.start_trial()
 		else:
