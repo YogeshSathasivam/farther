@@ -19,15 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
--------------------------------------------------------------------------------
-
-The licence above covers the game's own code (everything under game/, native/src/,
-tests/ and tools/).
-
-The game's own art (vehicle, building, tree and sign models, the generated
-sounds, and the shaders) is made by the project's scripts and code and is
-released under CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
-
-Textures and rock models from Poly Haven are CC0 1.0 Universal.
-Third-party software keeps its own licence. See CREDITS.md for the full list.

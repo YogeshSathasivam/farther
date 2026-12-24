@@ -2,6 +2,15 @@
 
 Farther is built on free and open work by other people. Thank you.
 
+## What is under which licence
+
+| What | Licence |
+|---|---|
+| The game's code: `game/`, `native/src/`, `tests/` and `tools/` | [MIT](LICENSE) |
+| The game's own art: vehicle, building, tree and sign models, generated sounds and shaders | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Textures and rock models from Poly Haven | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Third-party software and the Inter typeface | Their own, listed below |
+
 ## Engine and libraries
 
 | What | Used for | Licence |
