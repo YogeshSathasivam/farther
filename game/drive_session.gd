@@ -16,6 +16,10 @@ var options: Dictionary = {}
 var paused := false
 ## Headlights follow the light outside until the driver switches them by hand.
 var auto_lights := true
+## The wipers follow the rain until the driver sets them: -1 by themselves, 0 off, 1 slow, 2 fast.
+var wiper_mode := -1
+var _turned_in := false
+var _tell_wait := 0.0
 
 
 func start(opts: Dictionary) -> void:
@@ -89,10 +93,14 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 	visual.is_player = true
 	vehicle.add_child(visual)
 	visual.setup(vehicle, VehicleSpecs.paint_colour(id))
+	visual.blinked.connect(func(on: bool) -> void: _sound("tick" if on else "tock"))
+	visual.wiped.connect(func() -> void: _sound("wiper"))
 	if world.has_method("surface_at"):
 		vehicle.surface_lookup = world.surface_at
 	if world.has_method("puddle_at"):
 		vehicle.puddle_lookup = world.puddle_at
+	if world.has_method("ground_at"):
+		vehicle.ground_lookup = world.ground_at
 	vehicle.place(xf)
 	vehicle.linear_velocity = carry_speed
 	Settings.set_vehicle(id)
@@ -123,9 +131,94 @@ func _on_action(name: String) -> void:
 		"lights":
 			auto_lights = false
 			visual.set_lights(not visual.lights_on)
+		"indicator_left":
+			_indicate(-1)
+		"indicator_right":
+			_indicate(1)
+		"hazards":
+			_indicate(2)
+		"wipers":
+			wiper_mode = wiper_mode + 1 if wiper_mode < 2 else -1
+			hud.say("Wipers: " + ["automatic", "off", "slow", "fast"][wiper_mode + 1])
 		"hud":
 			hud.show_inputs = not hud.show_inputs
 			hud.show_fps = hud.show_inputs
+
+
+func _indicate(way: int) -> void:
+	vehicle.indicator = 0 if vehicle.indicator == way else way
+	_turned_in = false
+
+
+func _sound(what: String) -> void:
+	if audio != null and rig != null and rig.inside():
+		audio.play_once(what)
+
+
+var enclosed := 0.0 # 0 in the open, 1 inside a tunnel
+
+
+## Indicators that cancel themselves, wipers that follow the rain, and what the centre screen shows.
+func _cabin(dt: float) -> void:
+	if visual != null and visual.driver != null:
+		visual.driver.visible = rig == null or not rig.inside()
+	var way := vehicle.indicator
+	if driver.autodrive_on and nav != null and nav.has_route and way != 2:
+		vehicle.indicator = nav.turn_way if absi(nav.turn_way) == 1 and nav.turn_dist < 70.0 else 0
+	elif absi(way) == 1:
+		if vehicle.in_steer * way > 0.22:
+			_turned_in = true
+		elif _turned_in and vehicle.in_steer * way < 0.05:
+			_indicate(way)
+	var wet := float(world.atmosphere.rain) * (1.0 - enclosed) if "atmosphere" in world and world.atmosphere != null else 0.0
+	vehicle.wipers = wiper_mode if wiper_mode >= 0 else (2 if wet > 0.6 else (1 if wet > 0.04 else 0))
+	_tell_wait -= dt
+	if _tell_wait > 0.0:
+		return
+	_tell_wait = 0.25
+	if world.has_method("space_at"):
+		enclosed = world.space_at(vehicle.global_position)
+		if audio != null:
+			audio.set_space(enclosed)
+	if visual.instruments == null:
+		return
+	var tell := visual.instruments
+	tell.night = visual.lights_on
+	if "atmosphere" in world and world.atmosphere != null:
+		tell.info["clock"] = world.atmosphere.clock()
+		tell.info["outside"] = roundi(world.atmosphere.temperature)
+	if nav == null:
+		return
+	var fwd := -vehicle.global_transform.basis.z
+	tell.info["heading"] = atan2(fwd.x, -fwd.z)
+	tell.info["limit"] = nav.cursor.speed_limit() if nav.on_road and nav.cursor.valid() else 0.0
+	tell.info["road"] = nav.dest_name if nav.has_route else (world.describe(vehicle.global_position) if world.has_method("describe") else "")
+	tell.info["next"] = ("%s  %s" % [Activities.distance_text(nav.turn_dist), nav.turn]) if nav.has_route else ""
+	tell.info["roads"] = _roads_near(230.0)
+
+
+## The roads around the car, seen from above with the car pointing up, in metres.
+func _roads_near(reach: float) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	var xf := vehicle.global_transform
+	var fwd := Vector2(-xf.basis.z.x, -xf.basis.z.z).normalized()
+	var right := Vector2(-fwd.y, fwd.x)
+	var here := Vector2(xf.origin.x + world.origin_x, xf.origin.z + world.origin_z)
+	for key: Vector3i in world.roads.roads:
+		var pts: PackedFloat64Array = world.roads.roads[key]["data"]["points"]
+		var line := PackedVector2Array()
+		for i in range(0, int(world.roads.roads[key]["n"]), 3):
+			var rel := Vector2(pts[i * 2] - here.x, pts[i * 2 + 1] - here.y)
+			if rel.length_squared() < reach * reach:
+				line.append(Vector2(rel.dot(right), -rel.dot(fwd)))
+			elif line.size() > 1:
+				out.append(line)
+				line = PackedVector2Array()
+			else:
+				line.clear()
+		if line.size() > 1:
+			out.append(line)
+	return out
 
 
 func _physics_process(dt: float) -> void:
@@ -134,8 +227,9 @@ func _physics_process(dt: float) -> void:
 	if "wetness" in world:
 		vehicle.wetness = world.wetness
 		vehicle.snow_cover = world.snow_cover
+	_cabin(dt)
 	world.update_focus(vehicle.global_position, vehicle.linear_velocity, dt)
 	if auto_lights and visual != null and "atmosphere" in world and world.atmosphere != null:
-		var dark: bool = world.atmosphere.is_dark() or float(world.atmosphere.rain) > 0.35 or float(world.atmosphere.fog) > 0.45
+		var dark: bool = world.atmosphere.is_dark() or float(world.atmosphere.rain) > 0.35 or float(world.atmosphere.fog) > 0.45 or enclosed > 0.7
 		if dark != visual.lights_on:
 			visual.set_lights(dark)
