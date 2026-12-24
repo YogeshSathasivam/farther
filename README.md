@@ -1,6 +1,6 @@
 # Farther
 
-[![Build and test](https://github.com/YogeshSathasivam/farther/actions/workflows/build.yml/badge.svg)](https://github.com/YogeshSathasivam/farther/actions/workflows/build.yml)
+[![Build and release](https://github.com/YogeshSathasivam/farther/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/YogeshSathasivam/farther/actions/workflows/build.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Godot 4.8](https://img.shields.io/badge/Godot-4.8-478cbf.svg)](https://godotengine.org/)
 
@@ -41,13 +41,14 @@ is generated as you go, so the road never runs out. Free, open source, no accoun
 
 ## Get the game
 
-| | Download |
-|---|---|
-| Windows 10 or 11 | [Installer](https://github.com/YogeshSathasivam/farther/releases/download/v1.0.0/Farther-1.0.0-windows-x64-setup.exe) or [zip](https://github.com/YogeshSathasivam/farther/releases/download/v1.0.0/Farther-1.0.0-windows-x64.zip) |
-| Mac, Apple silicon or Intel | [Disk image](https://github.com/YogeshSathasivam/farther/releases/download/v1.0.0/Farther-1.0.0-macos-universal.dmg) |
+**[Download the newest version](https://github.com/YogeshSathasivam/farther/releases/latest)** and pick the file for your computer:
 
-Checksums and older versions are on the [Releases](https://github.com/YogeshSathasivam/farther/releases) page. You can also
-[build it from source](#build-from-source).
+| | File ending in |
+|---|---|
+| Windows 10 or 11 | `windows-x64-setup.exe` (installer) or `windows-x64.zip` |
+| Mac, Apple silicon or Intel | `macos-universal.dmg` |
+
+You can also [build it from source](#build-from-source).
 
 <details>
 <summary>Installing, and the warnings you will see</summary>

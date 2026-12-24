@@ -69,8 +69,23 @@ The files go to `dist/`. The version comes from `config/version` in `project.god
 
 ## Releasing
 
-1. Update the version in `project.godot`, `export_presets.cfg` and `tools/packaging/READ-ME-FIRST.txt`, and
-   move the "Unreleased" notes in `CHANGELOG.md` under it.
-2. Run `tools/test_all.sh`.
-3. Push a tag such as `v1.0.0`. GitHub builds both versions, tests them and puts them in a **draft** release.
-4. Try the draft's downloads, then publish it by hand.
+Every commit that reaches `main` is released, so work on a branch and merge it with a pull request.
+
+| What you do | What GitHub does |
+|---|---|
+| Push to any other branch | Nothing |
+| Open a pull request into `main`, or push to it | Builds the game for Mac and Windows and runs the tests on both. Releases nothing |
+| Merge it, or push straight to `main` | Builds and tests again, then publishes a new [release](https://github.com/YogeshSathasivam/farther/releases). If anything fails, nothing is published |
+
+**Version numbers** take care of themselves: after 1.0.0 comes 1.0.1, then 1.0.2. For a bigger step, run this in the
+pull request, and in `CHANGELOG.md` move the "Unreleased" notes under the new number. They then appear on the release page:
+
+```bash
+tools/version.sh set 1.1.0
+```
+
+The number in the project files therefore only changes for bigger steps. GitHub writes the exact one into each build.
+
+If several commits land on `main` while a release is being built, that release is finished first and then the newest
+commit is released, with everything before it. If a build fails because GitHub had no free machine, choose
+**Re-run failed jobs** on its page.

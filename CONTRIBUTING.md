@@ -23,7 +23,7 @@ game fits together. For anything large, open an issue first so we can agree on t
 2. Make the change in small commits. Say what changed in plain words, starting with a verb: "Add wipers to the truck".
 3. Run `tools/test_all.sh quick`. It must end with `ALL TESTS PASSED`.
 4. If players will notice, add a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
-5. Open a pull request. Add before and after pictures if it looks different, and `tools/bench.sh` figures from
+5. Open a pull request into `main`. GitHub builds and tests it; merging it publishes a new release. Add before and after pictures if it looks different, and `tools/bench.sh` figures from
    before and after if it could change the frame rate.
 
 Never commit build output, downloads or anything under `.godot/`, `build/`, `dist/` or `assets/_downloads/`.
