@@ -131,8 +131,58 @@ func _connect_up() -> void:
 		world.shifted.append(effects.shift)
 	driver.message.connect(hud.say)
 	driver.recover_point = world.recover
+	fader = Fader.new()
+	add_child(fader)
+	if world is World and smooth():
+		driver.reset_by = func() -> void: take(world.find_spot.bind("recover", vehicle.global_transform))
+		if acts != null:
+			acts.jump = take
 	Controls.action.connect(_on_action)
 	Controls.level_changed.connect(func(_l: int) -> void: hud.say("Controls: " + Controls.level_name()))
+
+
+## Whether jumps are hidden and take a moment. Checks without a picture want them done at once.
+static func smooth() -> bool:
+	return DisplayServer.get_name() != "headless" or Args.has("slowly")
+
+
+var fader: Fader # black for a moment, over the drive and its display
+var moving := false # being taken somewhere behind the dark
+
+
+## Takes the player somewhere else, or puts them in another vehicle, or both, behind a moment of black.
+## find gives the place as World.find_spot() does and may take its time; it runs on a thread.
+func take(find: Callable, id: String = "") -> void:
+	if moving or vehicle == null:
+		return
+	moving = true
+	await fader.close()
+	if not is_inside_tree():
+		return
+	var from := vehicle.global_position + Vector3(world.origin_x, 0.0, world.origin_z)
+	var spot: Dictionary = await Slices.on_thread(get_tree(), find)
+	if not is_inside_tree():
+		return
+	var xf: Transform3D = await world.arrive(spot)
+	if not is_inside_tree():
+		return
+	if id != "" and id != vehicle.spec_id:
+		spawn_vehicle(id, xf)
+		hud.say(vehicle.spec["name"])
+	else:
+		driver.put(xf)
+	rig.snap()
+	moving = false
+	# A new part of the country has to be finished before it is seen; close by, it is there already.
+	var began := Time.get_ticks_msec()
+	var far := from.distance_to(vehicle.global_position + Vector3(world.origin_x, 0.0, world.origin_z)) > 250.0
+	var quiet := 0
+	while quiet < (20 if far else 5) and Time.get_ticks_msec() - began < (12000 if far else 1200):
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+		quiet = quiet + 1 if not far or world.is_ready() else 0
+	fader.open()
 
 
 func spawn_vehicle(id: String, xf: Transform3D) -> void:
@@ -181,8 +231,11 @@ func _on_action(name: String) -> void:
 			var next: String = VehicleSpecs.ORDER[(i + 1) % VehicleSpecs.ORDER.size()]
 			var xf := vehicle.global_transform
 			xf.origin += Vector3.UP * 0.6
-			spawn_vehicle(next, world.recover(xf))
-			hud.say(vehicle.spec["name"])
+			if world is World and smooth():
+				take(world.find_spot.bind("recover", xf), next)
+			else:
+				spawn_vehicle(next, world.recover(xf))
+				hud.say(vehicle.spec["name"])
 		"lights":
 			auto_lights = false
 			visual.set_lights(not visual.lights_on)
@@ -286,7 +339,8 @@ func _physics_process(dt: float) -> void:
 		vehicle.wetness = world.wetness
 		vehicle.snow_cover = world.snow_cover
 	_cabin(dt)
-	world.update_focus(vehicle.global_position, vehicle.linear_velocity, dt)
+	if not moving:
+		world.update_focus(vehicle.global_position, vehicle.linear_velocity, dt)
 	if auto_lights and visual != null and "atmosphere" in world and world.atmosphere != null:
 		var dark: bool = world.atmosphere.is_dark() or float(world.atmosphere.rain) > 0.35 or float(world.atmosphere.fog) > 0.45 or enclosed > 0.7
 		if dark != visual.lights_on:

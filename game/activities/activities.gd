@@ -12,6 +12,7 @@ const CARGO := ["garden furniture", "a crate of apples", "bicycle parts", "bags 
 var world: World
 var vehicle: Vehicle
 var driver: PlayerDriver
+var jump: Callable # takes the player to a place with the jump hidden (DriveSession.take)
 var nav: Navigator
 
 # The trip so far.
@@ -493,8 +494,11 @@ func start_trial() -> bool:
 		return false
 	c.idx = 5.0 if c.forward else float(c.count()) - 6.0
 	var p := c.point()
-	var xf := world.teleport(p.x + world.origin_x, p.z + world.origin_z, c.tangent(), 40.0)
-	vehicle.place(xf)
+	var at := Vector3(p.x + world.origin_x, 0.0, p.z + world.origin_z)
+	if jump.is_valid():
+		jump.call(world.find_spot.bind("teleport", Transform3D(Basis.IDENTITY, at), c.tangent(), 40.0))
+	else:
+		vehicle.place(world.teleport(at.x, at.z, c.tangent(), 40.0))
 	driver.set_autodrive(false)
 	var id := "%d:%d:%d:%d:%d:%s" % [_seed, c.key.x, c.key.y, c.key.z, int(c.forward), vehicle.spec_id]
 	trial = {"key": c.key, "forward": c.forward, "id": id, "countdown": 3.5, "time": 0.0, "length": c.length(), "best": float(_profile.get_value("trials", id, -1.0)), "left": c.length(), "off": 0.0}

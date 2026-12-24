@@ -15,6 +15,7 @@ var steer := 0.0
 var low_range := false
 var mode := "auto" # gearbox mode in effect
 var recover_point: Callable # world can supply a safe transform near a position
+var reset_by: Callable # does a reset with the jump hidden; without it the jump is seen
 
 var _reverse_hold := 0.0
 var _auto_reverse := false
@@ -145,7 +146,10 @@ func _on_action(name: String) -> void:
 			elif Controls.level != Controls.Level.WHEEL_SHIFTER:
 				vehicle.sim.shift_down()
 		"reset":
-			recover()
+			if reset_by.is_valid():
+				reset_by.call()
+			else:
+				recover()
 		"low_range":
 			if vehicle.spec.has("low_range_ratio"):
 				if absf(vehicle.speed) < 3.0:
@@ -182,6 +186,11 @@ func recover() -> void:
 		fwd.y = 0.0
 		fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
 		xf = Transform3D(Basis.looking_at(fwd, Vector3.UP), xf.origin + Vector3.UP * 1.0)
+	put(xf)
+
+
+## Stands the vehicle somewhere, stopped and in first gear.
+func put(xf: Transform3D) -> void:
 	vehicle.place(xf)
 	reversing = false
 	_holding = false

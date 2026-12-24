@@ -1,0 +1,105 @@
+extends Node
+## Begins a drive the way a player does, with the loading screen, and checks that it is never stuck, that
+## no frame on the way is long, that everything is there when the screen lifts, and that jumps are hidden.
+##   godot --headless --path . res://tests/load_test.tscn -- --slowly
+
+const LONG := 50.0 # ms
+const FEW := 4 # frames that may be longer: other programs share the computer
+const NEVER := 160.0
+
+var failures := 0
+var main: Node
+var _last := 0
+var _gaps: Array = [] # [ms, what was being done]
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_priority = -1000
+	set_process(false)
+	_run.call_deferred()
+
+
+func check(ok: bool, what: String) -> void:
+	print("  %s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failures += 1
+
+
+func _process(_dt: float) -> void:
+	var now := Time.get_ticks_usec()
+	var ms := (now - _last) / 1000.0
+	_last = now
+	if ms > LONG:
+		_gaps.append([snappedf(ms, 1.0), main.loading.stage if main.loading != null else "on the road"])
+
+
+func _watch(on: bool) -> void:
+	_last = Time.get_ticks_usec()
+	set_process(on)
+
+
+func _even(what: String) -> void:
+	_watch(false)
+	var worst := 0.0
+	for g: Array in _gaps:
+		worst = maxf(worst, g[0])
+	check(_gaps.size() <= FEW and worst < NEVER, "%s: %d frames over %d ms, the longest %d %s" % [what, _gaps.size(), LONG, worst, _gaps])
+	_gaps.clear()
+
+
+func _run() -> void:
+	main = load("res://game/main.tscn").instantiate()
+	add_child(main)
+	while main.menu == null:
+		await get_tree().process_frame
+	for i in 30:
+		await get_tree().process_frame
+	Settings.put_base("world/start", 0)
+	_watch(true)
+	main.begin_drive({"scene": "world", "vehicle": "coupe"})
+	var began := Time.get_ticks_msec()
+	var shown := 0.0
+	var back := false
+	while main.loading != null and Time.get_ticks_msec() - began < 60000:
+		await get_tree().process_frame
+		if main.loading != null:
+			back = back or main.loading._shown < shown - 0.0001
+			shown = main.loading._shown
+	check(main.loading == null, "the loading screen lifted after %.1f s" % ((Time.get_ticks_msec() - began) / 1000.0))
+	_even("loading")
+	check(not back and shown > 0.95, "the bar only went forward, to the end")
+	var s: DriveSession = main.session
+	check(s != null and Controls.enabled, "the drive has begun")
+	var report: Dictionary = s.world.ready_report()
+	check(s.world.is_ready(), "all is there: %s" % report)
+	# A part of the world that says it is not finished holds the gate back.
+	var waiting := [0.0]
+	s.world.add_ready("test", func() -> float: return waiting[0])
+	check(not s.world.is_ready(), "a part that is not ready holds the drive back")
+	waiting[0] = 1.0
+	check(s.world.is_ready(), "until it is")
+	# A reset and a jump of some kilometres, both in the dark.
+	for i in 60:
+		await get_tree().physics_frame
+	_watch(true)
+	var was: Vector3 = s.vehicle.global_position
+	s.driver.reset_by.call()
+	check(s.moving, "a reset goes dark first")
+	while s.moving or s.fader.dark():
+		await get_tree().process_frame
+	check(s.vehicle.global_position.distance_to(was) < 60.0, "a reset ends near by")
+	var there := Vector3(s.world.origin_x + 4000.0, 0.0, s.world.origin_z)
+	await s.take(s.world.find_spot.bind("teleport", Transform3D(Basis.IDENTITY, there), Vector3.FORWARD, 3000.0), "bus" if VehicleSpecs.ORDER.has("bus") else "truck")
+	while s.fader.dark():
+		await get_tree().process_frame
+	check(s.world.is_ready() and s.vehicle.spec_id != "coupe", "another vehicle, kilometres away, with the country finished before it is seen")
+	for i in 60:
+		await get_tree().physics_frame
+	var g: float = s.world.ground_at(s.vehicle.global_position)
+	check(absf(s.vehicle.global_position.y - g) < 2.5, "standing on the ground there")
+	_even("jumping")
+	print("load test: %s" % ("PASSED" if failures == 0 else "%d FAILED" % failures))
+	main.queue_free()
+	await get_tree().process_frame
+	get_tree().quit(1 if failures > 0 else 0)

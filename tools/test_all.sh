@@ -29,6 +29,8 @@ run "sound" godot res://tests/audio_test.tscn
 run "closes while still loading" tools/godot_run.sh 90 --headless res://tests/quit_test.tscn
 run "maps, names on them and the display" godot --fixed-fps 60 res://tests/map_test.tscn
 run "every menu screen" godot --fixed-fps 60 res://tests/ui_test.tscn
+run "picture suited to the computer" godot --fixed-fps 60 res://tests/graphics_test.tscn
+run "loading a drive without a hitch" godot res://tests/load_test.tscn -- --slowly
 for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar"; do
 	set -- $c
 	run "sits still and goes straight, start $1, $2" godot --fixed-fps 60 res://tests/straight_test.tscn -- --start=$1 --vehicle=$2
