@@ -13,6 +13,7 @@ const SHOW_AFTER := 0.9 # seconds before it is worth telling anyone
 var only_cover := false
 ## The menu draws the name itself from here on.
 var name_taken := false
+var saying := "" # a line of words while something out of the ordinary is done
 var progress := -1.0 # of what comes after the shaders
 var _shown := 0.0
 
@@ -188,7 +189,9 @@ func _process(dt: float) -> void:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.022, 0.027, 0.035))
-	if _seen and progress < 0.0 and not only_cover:
+	if saying != "":
+		UiKit.write_mid(self, "strong", 0.0, size.y * 0.5 + 130.0, saying, UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+	elif _seen and progress < 0.0 and not only_cover:
 		var y := size.y * 0.5 + 130.0
 		UiKit.write_mid(self, "strong", 0.0, y, "Getting the graphics ready for this computer", UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 		UiKit.write_mid(self, "body", 0.0, y + UiKit.px(30.0), "This happens once, and can take a couple of minutes.", UiKit.fs(16), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, size.x)

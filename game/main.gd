@@ -153,6 +153,7 @@ func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 	_make_landing()
 	while not landing.ready_to_show:
 		cover.progress = landing.share
+		cover.saying = "Finding the best picture quality for this computer" if landing.measuring else ""
 		await get_tree().process_frame
 	cover.vanish(1.4)
 	menu.reveal()
@@ -178,6 +179,7 @@ func _make_menu(at_title: bool, intro: float = 0.0) -> void:
 func _make_landing() -> void:
 	if landing == null and DisplayServer.get_name() != "headless":
 		landing = Landing.new()
+		landing.graphics = graphics
 		_behind.add_child(landing)
 		get_viewport().disable_3d = true # the landing has a view of its own
 	if menu != null:
@@ -257,6 +259,7 @@ func begin_drive(opts: Dictionary) -> void:
 	session.hud.hidden_for_photo = true
 	graphics.drive_started()
 	var gate := ReadyGate.new()
+	gate.graphics = graphics
 	await gate.wait(session, func(share: float, what: String) -> void:
 		here.progress = lerpf(0.34, 1.0, share)
 		here.stage = what)
@@ -270,7 +273,6 @@ func begin_drive(opts: Dictionary) -> void:
 	session.driver.active = true
 	Controls.enabled = true
 	graphics.active = true
-	graphics.message = session.hud.say
 
 
 ## Puts away what was on the screen before a drive, without holding up a frame.
@@ -329,7 +331,6 @@ func start_drive(opts: Dictionary) -> void:
 	Controls.enabled = true
 	get_tree().paused = false
 	graphics.active = true
-	graphics.message = session.hud.say
 	graphics.drive_started()
 
 

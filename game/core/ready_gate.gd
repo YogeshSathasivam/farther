@@ -14,6 +14,7 @@ const PARTS := {
 const VIEWS_WORTH := 1.4
 const EVEN_WORTH := 0.9
 
+var graphics: GraphicsControl # fits the sharpness to what a frame costs here, while nobody can see it
 var share := 0.0
 var saying := ""
 var missing: Array[String] = [] # what had not finished when time ran out
@@ -77,6 +78,17 @@ func wait(session: DriveSession, told: Callable) -> void:
 		told.call(share, "Trying every view"))
 	if not is_instance_valid(session) or not session.is_inside_tree():
 		return
+	if graphics != null:
+		var view := session.get_viewport().get_viewport_rid()
+		var costs: Array[float] = []
+		for i in 40:
+			await tree.process_frame
+			if not is_instance_valid(session) or not session.is_inside_tree():
+				return
+			if i >= 10:
+				costs.append(graphics.cost_of(view))
+		costs.sort()
+		graphics.fit(costs[costs.size() / 2])
 	# Even frames: none much longer than usual for a while.
 	from = share
 	var times: Array[float] = []

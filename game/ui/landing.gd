@@ -11,6 +11,8 @@ const SUN_HEIGHT := 0.115 # how high the sun stands: a hand above the horizon
 ## Kinds of country that look their best at sunrise.
 const STARTS := [0, 2, 4, 5]
 
+var graphics: GraphicsControl # measures the computer on this scene, the first time
+var measuring := false
 var ready_to_show := false
 var share := 0.0 # of the preparing
 var world: World
@@ -144,6 +146,25 @@ func _prepare() -> void:
 			done += part
 		share = maxf(share, 0.55 + 0.4 * done / maxf(report.size(), 1.0))
 		quiet = quiet + 1 if world.is_ready() else 0
+	if graphics != null and graphics.unmeasured():
+		measuring = true
+		shot = FilmShots.Shot.new()
+		shot.rides = true
+		shot.from = Vector3(2.0, 3.0, 11.0)
+		shot.to = shot.from
+		shot.seconds = 60.0
+		await graphics.measure(view_rid())
+		# The level decides what grows where, so the country is finished once more.
+		began = Time.get_ticks_msec()
+		quiet = 0
+		while quiet < 30 and Time.get_ticks_msec() - began < 15000:
+			await tree.process_frame
+			if not is_inside_tree():
+				return
+			quiet = quiet + 1 if world.is_ready() else 0
+		shot = null
+		measuring = false
+		began = Time.get_ticks_msec()
 	# The first shot, from the road that is there now; a few tries are made in every frame.
 	while _best == null or _best.score < 0.9:
 		_consider(4)
