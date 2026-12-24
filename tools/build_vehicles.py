@@ -34,7 +34,7 @@ PREVIEW = {
     "dial": (0.012, 0.012, 0.014), "tick": (0.9, 0.9, 0.9), "tick_red": (0.9, 0.1, 0.05), "needle": (0.95, 0.25, 0.05),
     "wheel_leather": (0.03, 0.03, 0.03), "metal": (0.5, 0.5, 0.52), "mirror": (0.7, 0.75, 0.8), "lamp_dark": (0.05, 0.05, 0.055),
     "box": (0.82, 0.82, 0.8), "frame": (0.04, 0.04, 0.045), "bed": (0.05, 0.05, 0.055), "lamp_chrome": (0.7, 0.72, 0.75),
-    "drl": (1.0, 1.0, 1.0), "rim_dark": (0.06, 0.06, 0.065),
+    "drl": (1.0, 1.0, 1.0), "rim_dark": (0.06, 0.06, 0.065), "dark": (0.02, 0.02, 0.02), "glass_dark": (0.03, 0.04, 0.05),
 }
 _materials = {}
 
@@ -300,6 +300,57 @@ def build_details(spec, D, body, bvh):
     return part.finish(material, 60.0, 1e-5)
 
 
+LOD_MATS = {
+    "paint": "paint", "glass": "glass_dark", "lamp_chrome": "headlight", "headlight": "headlight", "drl": "headlight",
+    "taillight": "taillight", "box": "box", "chrome": "metal", "metal": "metal", "mirror": "metal", "plate": "box",
+}
+
+
+def build_lod(name, spec, D):
+    """A light copy for traffic and parked cars: one mesh, a handful of materials, no interior."""
+    body = cl.Body(D, spec, D.get("y_nose"), D.get("body_length"), coarse=True)
+    part, glass, liner, bvh, skin = cl.build_shell(body)
+    lod = cl.Part("lod_body")
+    lod.take(part, LOD_MATS)
+    lod.take(glass, LOD_MATS)
+    details = cl.Part("d")
+    for entry in D.get("decals", []):
+        view, poly, mat, both = entry[:4]
+        if (len(entry) > 4 and entry[4] > 0) or mat in ("indicator", "reverse", "chrome"):
+            continue
+        views = [(view, poly)]
+        if both:
+            views.append((view, cl.mirror_x(poly)) if view in ("front", "rear", "top") else ("left", poly))
+        for vw, pl in views:
+            cl.decal(details, bvh, vw, pl, mat, 0.012, 0.07)
+    lod.take(details, LOD_MATS)
+    extras = cl.Part("e")
+    md = D.get("mirror_d", D["ws0"] + 0.16)
+    loc, normal = cl.surface_point(bvh, "right", body.y(md), body.shape(md)[1] + 0.03)
+    if loc is not None:
+        for s in (1, -1):
+            extras.absorb(cl.prim_sphere(0.075, (1.25, 0.6, 0.85), 6, 4), "paint", cl.place((s * (loc.x + 0.13), loc.y, loc.z + 0.05)))
+    for fn in D.get("extras", []):
+        fn(extras, spec, D, body, bvh)
+    lod.take(extras, LOD_MATS)
+    skin.free()
+    for p in (part, glass, liner, details, extras):
+        p.bm.free()
+    # Wheel: tyre and a plain rim face.
+    R, w = spec["wheel_radius"], spec["wheel_width"]
+    h = w * 0.5
+    Rr = R - D.get("wheel", {}).get("sidewall", 0.09)
+    wheel = cl.Part("lod_tyre")
+    wheel.absorb(cl.prim_lathe([(Rr, -h), (R - 0.02, -h), (R, -h * 0.75), (R, h * 0.75), (R - 0.02, h), (Rr, h)], 16), "dark")
+    wheel.absorb(cl.prim_lathe([(Rr, -h * 0.9), (0.0, -h * 0.9)], 16), "dark")
+    wheel.absorb(cl.prim_lathe([(0.0, h * 0.55), (Rr * 0.55, h * 0.5), (Rr, h * 0.85), (Rr, h * 0.99)], 16), "metal" if D.get("wheel", {}).get("rim", "rim") == "rim" else "dark")
+    return [lod.finish(material, 40.0, 1e-4), wheel.finish(material, 40.0, 1e-5)]
+
+
+def export(path):
+    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=False, export_apply=True, export_yup=True, export_materials="EXPORT", export_cameras=False, export_lights=False)
+
+
 def build(name, spec):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     _materials.clear()
@@ -314,8 +365,15 @@ def build(name, spec):
     skin.free()
     tris = sum(len(p.vertices) - 2 for o in objs for p in o.data.polygons)
     path = os.path.join(OUT, name + ".glb")
-    bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=False, export_apply=True, export_yup=True, export_materials="EXPORT", export_cameras=False, export_lights=False)
+    export(path)
     print("VEHICLE %s: %d objects, %d triangles (one wheel counted once), %.0f kB" % (name, len(objs), tris, os.path.getsize(path) / 1024.0))
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    _materials.clear()
+    objs = build_lod(name, spec, D)
+    tris = sum(len(p.vertices) - 2 for o in objs for p in o.data.polygons)
+    path = os.path.join(OUT, name + "_lod.glb")
+    export(path)
+    print("  light copy: %d triangles, %.0f kB" % (tris, os.path.getsize(path) / 1024.0))
 
 
 def main():

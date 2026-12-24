@@ -42,9 +42,9 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	var a_dec := 3.2 * grip
 
 	# Steering: aim for a point ahead in the right-hand lane.
-	var lane := cursor.half_width() * 0.5
+	var lane := cursor.half_width() * 0.5 * RoadCursor.side
 	if cursor.road_class() == 2:
-		lane = cursor.half_width() * 0.32
+		lane = cursor.half_width() * 0.32 * RoadCursor.side
 	var ahead := cursor.copy()
 	var reach := clampf(speed * 0.85, 7.0, 55.0)
 	ahead.advance(reach)

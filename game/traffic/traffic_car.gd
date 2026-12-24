@@ -1,0 +1,287 @@
+class_name TrafficCar
+extends RigidBody3D
+## One vehicle of the traffic. It is moved along its lane rather than fully
+## simulated, until something hits it: then it becomes a loose body that
+## slides, stops, and later pulls itself together and drives on.
+
+enum State { DRIVING, PARKED, WRECKED, RECOVERING }
+
+const JUNCTION_R := 13.0 # how far either side of a junction the turn is smoothed over
+
+var traffic: Node
+var spec_id := "hatchback"
+var spec: Dictionary
+var cursor: RoadCursor
+var state := State.DRIVING
+var speed := 0.0
+var accel := 0.0
+var lane := 0.0 # sideways from the centre line, to the right of travel
+var lane_home := 0.0
+var lane_target := 0.0
+var cruise := 1.0 # share of the speed limit this driver likes
+var headway := 1.4 # seconds kept to the vehicle in front
+var push := 1.6 # acceleration when the road is clear
+var ease := 2.6 # braking the driver finds comfortable
+var bold := 0.3
+var lawful := true
+var length := 4.4
+var allowed := 10.0
+var lead: Object
+var lead_gap := INF
+var lead_speed := 0.0
+var stop_gap := INF
+var waiting := false
+var stopped_for := 0.0
+var passing := false
+var pass_obj: Object
+var aside := 0.0
+var has_lock := false
+var lock_cell := Vector2i.ZERO
+var conn := {}
+var conn_cell := Vector2i(1 << 30, 0)
+var wreck_time := 0.0
+var rest_time := 0.0
+var hazard := false
+var temporary := true # removed when far away; parked cars that belong to a town are not
+var world_pos := Vector3.ZERO # for standing cars: where they are in the world
+var heading := Vector3.FORWARD
+var visual: Dictionary
+var lamp: SpotLight3D
+var _spin := 0.0
+var _brake_shown := false
+var _blend := 1.0
+var _from := Transform3D()
+var _key := Vector3i(1 << 30, 0, 0)
+var _steer := 0.0
+
+
+func setup(owner_traffic: Node, id: String, colour: Color, solid: bool) -> void:
+	traffic = owner_traffic
+	spec_id = id
+	spec = VehicleSpecs.SPECS[id]
+	length = spec["length"]
+	visual = VehicleModel.light(id, colour)
+	add_child(visual["root"])
+	var col := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	var h := float(spec["height"]) - 0.25
+	box.size = Vector3(float(spec["width"]) * 0.94, h, length * 0.96)
+	col.shape = box
+	col.position.y = 0.25 + h * 0.5
+	add_child(col)
+	mass = spec["mass"]
+	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
+	center_of_mass = Vector3(0.0, 0.45, 0.0)
+	var mat := PhysicsMaterial.new()
+	mat.friction = 0.75
+	mat.bounce = 0.05
+	physics_material_override = mat
+	linear_damp = 0.35
+	angular_damp = 1.4
+	freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+	freeze = true
+	collision_layer = 2 if solid else 0
+	collision_mask = 1 | 2 | 4
+	set_meta("traffic", true)
+
+
+func is_moving_traffic() -> bool:
+	return state == State.DRIVING or state == State.RECOVERING
+
+
+func tick(dt: float, near: bool) -> void:
+	match state:
+		State.DRIVING, State.RECOVERING:
+			_drive(dt, near)
+		State.WRECKED:
+			wreck_time += dt
+			speed = linear_velocity.length()
+			heading = -global_transform.basis.z
+			rest_time = rest_time + dt if speed < 0.4 else 0.0
+		State.PARKED:
+			speed = 0.0
+	if hazard and near:
+		_show_brake(fmod(traffic.clock, 0.9) < 0.45)
+
+
+func _drive(dt: float, near: bool) -> void:
+	if cursor.key != _key:
+		_key = cursor.key
+		lane_home = cursor.lane_offset()
+		if not passing:
+			lane_target = lane_home + (RoadCursor.side * 1.1 if aside > 0.0 else 0.0)
+	if not is_inf(lead_gap):
+		lead_gap -= (speed - lead_speed) * dt
+	if not is_inf(stop_gap):
+		stop_gap -= speed * dt
+	var v0 := maxf(allowed * (0.75 if aside > 0.0 else 1.0), 0.1)
+	var a := push * (1.0 - pow(speed / v0, 4.0))
+	if speed > v0:
+		a = maxf(a, -ease)
+	var closing := speed - lead_speed
+	var s_lead := 2.4 + maxf(0.0, speed * headway + speed * closing / (2.0 * sqrt(push * ease)))
+	var s_stop := 0.9 + maxf(0.0, speed * 0.25 + speed * speed / (2.0 * sqrt(push * ease)))
+	var hold := 0.0
+	if not is_inf(lead_gap):
+		hold = maxf(hold, pow(s_lead / maxf(lead_gap, 0.3), 2.0))
+	if not is_inf(stop_gap):
+		hold = maxf(hold, pow(s_stop / maxf(stop_gap, 0.3), 2.0))
+	a = maxf(a - push * hold, -8.5)
+	accel = a
+	speed = maxf(speed + a * dt, 0.0)
+	if speed < 0.06 and a <= 0.0:
+		speed = 0.0
+	stopped_for = stopped_for + dt if speed < 0.3 else 0.0
+	if aside > 0.0:
+		aside -= dt
+		if aside <= 0.0 and not passing:
+			lane_target = lane_home
+	var dist := speed * dt
+	if dist > 0.0 and not cursor.advance(dist):
+		traffic.remove(self)
+		return
+	lane = move_toward(lane, lane_target, dt * 1.4 * clampf(speed / 5.0, 0.15, 1.0))
+	_pose(dist, dt, near)
+
+
+func _pose(dist: float, dt: float, near: bool) -> void:
+	var jd := cursor.to_junction()
+	if conn.is_empty() and jd < JUNCTION_R and cursor.junction_ahead() != conn_cell:
+		_begin_turn(jd)
+	var p: Vector3
+	var fwd: Vector3
+	if not conn.is_empty():
+		conn["s"] = float(conn["s"]) + dist
+		var u := clampf(float(conn["s"]) / float(conn["len"]), 0.0, 1.0)
+		var p0: Vector3 = conn["p0"]
+		var p1: Vector3 = conn["p1"]
+		var p2: Vector3 = conn["p2"]
+		var w := 1.0 - u
+		p = p0 * (w * w) + p1 * (2.0 * w * u) + p2 * (u * u)
+		fwd = (p1 - p0) * w + (p2 - p1) * u
+		if u >= 1.0:
+			conn = {}
+			lane_home = cursor.lane_offset()
+			lane = lane_home
+			lane_target = lane_home
+			passing = false
+	else:
+		p = cursor.lane_point(lane)
+		fwd = cursor.tangent()
+		fwd.y = cursor.grade()
+	if fwd.length_squared() < 0.0001:
+		fwd = heading
+	fwd = fwd.normalized()
+	var flat := Vector3(fwd.x, 0.0, fwd.z).normalized()
+	if dist > 0.001:
+		var turn := Vector3(heading.x, 0.0, heading.z).normalized().signed_angle_to(flat, Vector3.UP)
+		_steer = lerpf(_steer, clampf(atan(float(spec["wheelbase"]) * turn / dist), -0.6, 0.6), minf(dt * 8.0, 1.0))
+	heading = fwd
+	var xf := Transform3D(Basis.looking_at(fwd, Vector3.UP), p)
+	if state == State.RECOVERING:
+		_blend += dt / 2.5
+		if _blend >= 1.0:
+			state = State.DRIVING
+		else:
+			xf = _from.interpolate_with(xf, smoothstep(0.0, 1.0, _blend))
+	global_transform = xf
+	if near:
+		_spin += dist / float(spec["wheel_radius"])
+		var wheels: Array[Node3D] = visual["wheels"]
+		for i in 4:
+			wheels[i].rotation = Vector3(-_spin, _steer if i < 2 else 0.0, 0.0)
+		_show_brake(accel < -0.9 or speed < 0.2)
+
+
+func _begin_turn(jd: float) -> void:
+	conn_cell = cursor.junction_ahead()
+	var ahead := cursor.copy()
+	if not ahead.advance(jd + JUNCTION_R):
+		return
+	var p0 := cursor.lane_point(lane)
+	var t0 := cursor.tangent()
+	var p2 := ahead.lane_point(ahead.lane_offset())
+	var t2 := ahead.tangent()
+	# The corner of the turn: where the way in and the way out would meet.
+	var p1 := (p0 + p2) * 0.5
+	var cross := t0.x * t2.z - t0.z * t2.x
+	if absf(cross) > 0.12:
+		var dx := p2.x - p0.x
+		var dz := p2.z - p0.z
+		var a := (dx * t2.z - dz * t2.x) / cross
+		if a > 1.0 and a < 60.0:
+			p1 = p0 + t0 * a
+	elif t0.dot(t2) < 0.0:
+		p1 += t0 * 9.0 # turning back at a dead end
+	p1.y = (p0.y + p2.y) * 0.5
+	conn = {"p0": p0, "p1": p1, "p2": p2, "len": jd + JUNCTION_R, "s": 0.0}
+
+
+func _show_brake(on: bool) -> void:
+	if on == _brake_shown or int(visual["tail"]) < 0:
+		return
+	_brake_shown = on
+	(visual["body"] as MeshInstance3D).set_surface_override_material(int(visual["tail"]), VehicleModel.light_material("brake" if on else "taillight"))
+
+
+## Puts the car where its cursor says, with no easing from where it was.
+func snap() -> void:
+	if state == State.DRIVING:
+		conn = {}
+		_pose(0.0, 0.01, true)
+	reset_physics_interpolation()
+
+
+## Leaves it standing still at a place in the world.
+func park(world_position: Vector3, basis: Basis, origin: Vector3) -> void:
+	state = State.PARKED
+	world_pos = world_position
+	freeze = true
+	global_transform = Transform3D(basis, world_position - origin)
+	heading = -basis.z
+	speed = 0.0
+	reset_physics_interpolation()
+
+
+## Something hit it: let the physics take over.
+func wreck() -> void:
+	if state == State.WRECKED:
+		return
+	var vel := heading * speed
+	traffic.release(self)
+	state = State.WRECKED
+	wreck_time = 0.0
+	rest_time = 0.0
+	hazard = true
+	passing = false
+	freeze = false
+	sleeping = false
+	linear_velocity = vel
+	angular_velocity = Vector3.ZERO
+	speed = vel.length()
+
+
+## Back onto the road after a knock, if it is still on its wheels near one.
+func try_recover() -> bool:
+	if global_transform.basis.y.y < 0.85 or cursor == null:
+		return false
+	if not cursor.seat(global_position, -global_transform.basis.z, 9.0):
+		return false
+	cursor.choices = {}
+	_key = Vector3i(1 << 30, 0, 0)
+	lane_home = cursor.lane_offset()
+	lane = lane_home
+	lane_target = lane_home
+	conn = {}
+	conn_cell = Vector2i(1 << 30, 0)
+	_from = global_transform
+	_blend = 0.0
+	freeze = true
+	state = State.RECOVERING
+	hazard = false
+	speed = 0.0
+	lead_gap = INF
+	stop_gap = INF
+	allowed = 3.0
+	_show_brake(false)
+	return true

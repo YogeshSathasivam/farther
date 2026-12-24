@@ -214,3 +214,89 @@ static func shared(mat_name: String) -> StandardMaterial3D:
 			m = _plain(Color(0.5, 0.5, 0.5), 0.6)
 	_shared[mat_name] = m
 	return m
+
+
+# --- Light copies for traffic and parked cars ---
+
+static var _light := {}
+static var _light_meshes := {}
+
+
+static func light_material(mat_name: String, colour: Color = Color.WHITE) -> StandardMaterial3D:
+	var id := mat_name if mat_name != "paint" else "paint_%s" % colour.to_html(false)
+	if _light.has(id):
+		return _light[id]
+	var m: StandardMaterial3D
+	match mat_name:
+		"paint":
+			m = _plain(colour, 0.36, 0.6)
+			m.clearcoat_enabled = true
+			m.clearcoat_roughness = 0.05
+		"glass_dark":
+			m = _plain(Color(0.025, 0.035, 0.045), 0.04, 0.0)
+			m.metallic_specular = 0.9
+			m.clearcoat_enabled = true
+			m.clearcoat_roughness = 0.02
+		"headlight":
+			m = _lamp(Color(0.8, 0.82, 0.85), Color(1.0, 0.96, 0.88), 0.6)
+		"taillight":
+			m = _lamp(Color(0.45, 0.01, 0.01), Color(1.0, 0.06, 0.03), 0.0)
+		"brake":
+			m = _lamp(Color(0.45, 0.01, 0.01), Color(1.0, 0.06, 0.03), 0.0)
+			m.emission_energy_multiplier = 5.0
+		"box":
+			m = _plain(Color(0.84, 0.84, 0.82), 0.5)
+		"metal":
+			m = _plain(Color(0.62, 0.63, 0.65), 0.3, 1.0)
+		_:
+			m = _plain(Color(0.014, 0.014, 0.016), 0.6)
+	_light[id] = m
+	return m
+
+
+## Builds the light copy of a vehicle. Returns the node, its four wheels, the
+## body mesh and which of its surfaces is the tail lamps (-1 if none).
+static func light(id: String, colour: Color) -> Dictionary:
+	if not _light_meshes.has(id):
+		var scene: PackedScene = load("res://assets/vehicles/%s_lod.glb" % id)
+		var src: Node3D = scene.instantiate()
+		var entry := {}
+		for node: Node in src.find_children("*", "MeshInstance3D", true, false):
+			entry[String(node.name)] = (node as MeshInstance3D).mesh
+		src.free()
+		_light_meshes[id] = entry
+	var meshes: Dictionary = _light_meshes[id]
+	var spec: Dictionary = VehicleSpecs.SPECS[id]
+	var root := Node3D.new()
+	var body := MeshInstance3D.new()
+	body.mesh = meshes["lod_body"]
+	var tail := -1
+	for s in body.mesh.get_surface_count():
+		var src_mat := body.mesh.surface_get_material(s)
+		var mat_name: String = src_mat.resource_name if src_mat != null else ""
+		body.set_surface_override_material(s, light_material(mat_name, colour))
+		if mat_name == "taillight":
+			tail = s
+	body.visibility_range_end = 900.0
+	root.add_child(body)
+	var wheels: Array[Node3D] = []
+	var wheel_mesh: Mesh = meshes["lod_tyre"]
+	var half_track := float(spec["track"]) * 0.5
+	var half_base := float(spec["wheelbase"]) * 0.5
+	for i in 4:
+		var left := i % 2 == 0
+		var pivot := Node3D.new()
+		pivot.position = Vector3(-half_track if left else half_track, float(spec["wheel_radius"]), -half_base if i < 2 else half_base)
+		root.add_child(pivot)
+		var w := MeshInstance3D.new()
+		w.mesh = wheel_mesh
+		for s in wheel_mesh.get_surface_count():
+			var src_mat := wheel_mesh.surface_get_material(s)
+			w.set_surface_override_material(s, light_material(src_mat.resource_name if src_mat != null else ""))
+		if left:
+			w.rotation.y = PI
+		w.visibility_range_end = 250.0
+		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pivot.add_child(w)
+		wheels.append(pivot)
+	return {"root": root, "wheels": wheels, "body": body, "tail": tail}

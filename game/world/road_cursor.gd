@@ -4,6 +4,12 @@ extends RefCounted
 ## through each junction. Used by autodrive, traffic and route guidance.
 
 const STEP := 6.0 # metres between road points
+## How far along its roads each kind of settlement reaches: nothing, village, town, city, landmark.
+const TOWN_REACH := [0.0, 170.0, 420.0, 800.0, 0.0]
+const TOWN_LIMIT := 50.0
+
+## 1 to drive on the right, -1 on the left.
+static var side := 1.0
 
 var roads: RoadStreamer
 var key := Vector3i.ZERO
@@ -44,7 +50,22 @@ func half_width() -> float:
 
 
 func speed_limit() -> float:
-	return float(data()["speed_limit"])
+	var limit := float(data()["speed_limit"])
+	return minf(limit, TOWN_LIMIT) if built_up() > 0.0 else limit
+
+
+## How far into a settlement this point is, in metres; 0 in open country.
+func built_up() -> float:
+	var d := data()
+	var from_a := idx * STEP
+	var from_b := (count() - 1 - idx) * STEP
+	return maxf(float(TOWN_REACH[int(d["a_type"])]) - from_a, maxf(float(TOWN_REACH[int(d["b_type"])]) - from_b, 0.0))
+
+
+## The lane to drive in, as a distance to the right of the centre line.
+func lane_offset() -> float:
+	var hw := half_width()
+	return side * hw * (0.5 if road_class() < 2 else 0.46)
 
 
 func road_class() -> int:

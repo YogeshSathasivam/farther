@@ -20,6 +20,7 @@ from mathutils.bvhtree import BVHTree
 # Points round half a cross-section, piece by piece, from the roof centre down
 # and under to the floor centre.
 PIECES = [("A", 10), ("B", 4), ("C", 7), ("D", 3), ("E", 10), ("F", 4), ("G", 3), ("H", 4)]
+COARSE_PIECES = [("A", 4), ("B", 2), ("C", 3), ("D", 1), ("E", 4), ("F", 1), ("G", 1), ("H", 2)]
 RING = sum(n for _, n in PIECES) + 1
 PIECE_OF = [name for name, n in PIECES for _ in range(n)]
 
@@ -90,8 +91,13 @@ class Curve:
 
 
 class Body:
-    def __init__(self, D, spec, y_nose=None, length=None):
+    def __init__(self, D, spec, y_nose=None, length=None, coarse=False):
         self.D = D
+        self.coarse = coarse
+        self.pieces = COARSE_PIECES if coarse else PIECES
+        self.ring = sum(n for _, n in self.pieces) + 1
+        self.piece_of = [name for name, n in self.pieces for _ in range(n)]
+        self.count = dict(self.pieces)
         self.L = length if length is not None else spec["length"]
         self.Wh = D.get("width", spec["width"]) * 0.5
         self.clear = D.get("clearance", spec["clearance"])
@@ -133,19 +139,20 @@ class Body:
         L, D = self.L, self.D
         end = D.get("end_len", 0.42)
         ds = set()
-        for k in range(15):
-            t = k / 14.0
+        end_n = 6 if self.coarse else 15
+        for k in range(end_n):
+            t = k / (end_n - 1.0)
             e = end * t * t if k > 0 else 0.0015
             ds.add(round(e, 5))
             ds.add(round(L - e, 5))
         d = end
-        step = D.get("step", 0.065)
+        step = 0.22 if self.coarse else D.get("step", 0.065)
         while d < L - end:
             ds.add(round(d, 5))
             d += step
         feats = sorted(set(round(f, 5) for f in self.features()))
         # Keep feature lines exact; drop ordinary stations that crowd them.
-        ds = [d for d in ds if all(abs(d - f) > 0.02 for f in feats)] + feats
+        ds = [d for d in ds if all(abs(d - f) > (0.07 if self.coarse else 0.02) for f in feats)] + feats
         out = []
         for d in sorted(ds):
             lip = self.arch_lip(d)
@@ -155,7 +162,7 @@ class Body:
                 out.append((d, 0, lip))
         R = self.arch_r
         for dc in self.arches:
-            n = 18
+            n = 8 if self.coarse else 18
             for k in range(n + 1):
                 th = pi * k / n
                 out.append((dc - R * cos(th), 1 if k == 0 else 0, self.axle_z + R * sin(th)))
@@ -178,6 +185,8 @@ class Body:
         for key in ("ws0", "ws1", "rw0", "rw1"):
             if key in D:
                 f.append(D[key])
+        if self.coarse:
+            return f + ([D["sw0"], D["sw1"]] if "sw0" in D else [])
         if "ws0" in D:
             f += [D["ws0"] + D.get("m_cowl", 0.035), D["ws1"] - D.get("m_head", 0.035)]
         if "rw0" in D:
@@ -215,7 +224,7 @@ class Body:
         tB = min(D["r_roof"], 0.45 * wr, 0.45 * dist2(Rc, S))
         xe = max(wr - tB, 0.0)
         pa = 2.2
-        nA = PIECES[0][1]
+        nA = self.count["A"]
         prof = override(self, d, wr, hc, zr) if override else None
         for k in range(nA):
             x = xe * (k / float(nA)) ** 0.9
@@ -227,8 +236,8 @@ class Body:
         if prof is not None:
             a_end = prof(1.0)
         b_end = toward(Rc, S, tB)
-        for k in range(PIECES[1][1]):
-            pts.append(bez(a_end, Rc, b_end, k / float(PIECES[1][1])))
+        for k in range(self.count["B"]):
+            pts.append(bez(a_end, Rc, b_end, k / float(self.count["B"])))
         # C: the side glass, bowed out a little.
         tD = min(D["r_shoulder"], 0.45 * dist2(Rc, S), 0.3 * dist2(S, Lp))
         c_end = toward(S, Rc, tD)
@@ -236,24 +245,24 @@ class Body:
         nx, nz = (c_end[1] - b_end[1]), -(c_end[0] - b_end[0])
         nl = math.hypot(nx, nz) or 1.0
         bow = -0.022 * cl
-        for k in range(PIECES[2][1]):
-            s = k / float(PIECES[2][1])
+        for k in range(self.count["C"]):
+            s = k / float(self.count["C"])
             pts.append((lerp(b_end[0], c_end[0], s) + nx / nl * bow * sin(pi * s), lerp(b_end[1], c_end[1], s) + nz / nl * bow * sin(pi * s)))
         d_end = toward(S, Lp, tD)
-        for k in range(PIECES[3][1]):
-            pts.append(bez(c_end, S, d_end, k / float(PIECES[3][1])))
+        for k in range(self.count["D"]):
+            pts.append(bez(c_end, S, d_end, k / float(self.count["D"])))
         # E: the body side, slightly barrelled.
         bulge = D["bulge"] * v
-        for k in range(PIECES[4][1]):
-            s = k / float(PIECES[4][1])
+        for k in range(self.count["E"]):
+            s = k / float(self.count["E"])
             pts.append((lerp(d_end[0], Lp[0], s) + bulge * sin(pi * s), lerp(d_end[1], Lp[1], s)))
-        for k in range(PIECES[5][1]):
-            s = k / float(PIECES[5][1])
+        for k in range(self.count["F"]):
+            s = k / float(self.count["F"])
             pts.append((lerp(Lp[0], Wr[0], s), lerp(Lp[1], Wr[1], s)))
-        for k in range(PIECES[6][1]):
-            s = k / float(PIECES[6][1])
+        for k in range(self.count["G"]):
+            s = k / float(self.count["G"])
             pts.append((lerp(Wr[0], Ww[0], s), lerp(Wr[1], Ww[1], s)))
-        nH = PIECES[7][1]
+        nH = self.count["H"]
         for k in range(nH + 1):
             s = k / float(nH)
             pts.append((lerp(Ww[0], 0.0, s), zu))
@@ -262,9 +271,10 @@ class Body:
     def face_material(self, d, piece, in_arch):
         D = self.D
         if piece == "A":
-            if "ws0" in D and D["ws0"] + D.get("m_cowl", 0.035) < d < D["ws1"] - D.get("m_head", 0.035):
+            m = 0.0 if self.coarse else 1.0
+            if "ws0" in D and D["ws0"] + m * D.get("m_cowl", 0.035) < d < D["ws1"] - m * D.get("m_head", 0.035):
                 return "glass"
-            if "rw0" in D and D["rw0"] + D.get("m_rw", 0.035) < d < D["rw1"] - D.get("m_rw", 0.035):
+            if "rw0" in D and D["rw0"] + m * D.get("m_rw", 0.035) < d < D["rw1"] - m * D.get("m_rw", 0.035):
                 return "glass"
             for a, b in D.get("roof_glass", []):
                 if a < d < b:
@@ -344,6 +354,20 @@ class Part:
             except ValueError:
                 continue
             nf.material_index = idx
+            nf.smooth = True
+
+    def take(self, other, mapping, default="dark"):
+        """Copies another part's geometry in, renaming its materials."""
+        new = {}
+        for v in other.bm.verts:
+            new[v] = self.bm.verts.new(v.co)
+        for f in other.bm.faces:
+            try:
+                nf = self.bm.faces.new([new[v] for v in f.verts])
+            except ValueError:
+                continue
+            name = other.mats[f.material_index]
+            nf.material_index = self.mat(mapping.get(name, default))
             nf.smooth = True
 
     def finish(self, materials, sharp_deg=38.0, merge=0.0):
@@ -455,19 +479,19 @@ def build_shell(body):
     shell = Part("shell")
     n = len(rows)
     grid_r = [[shell.bm.verts.new(p) for p in row] for row in rows]
-    grid_l = [[grid_r[i][j] if (j == 0 or j == RING - 1) else shell.bm.verts.new(Vector((-p.x, p.y, p.z))) for j, p in enumerate(row)] for i, row in enumerate(rows)]
+    grid_l = [[grid_r[i][j] if (j == 0 or j == body.ring - 1) else shell.bm.verts.new(Vector((-p.x, p.y, p.z))) for j, p in enumerate(row)] for i, row in enumerate(rows)]
     for i in range(n - 1):
         d_mid = 0.5 * (sts[i][0] + sts[i + 1][0])
         in_arch = sts[i][1] is not None or sts[i + 1][1] is not None
-        for j in range(RING - 1):
-            mat = body.face_material(d_mid, PIECE_OF[j], in_arch)
+        for j in range(body.ring - 1):
+            mat = body.face_material(d_mid, body.piece_of[j], in_arch)
             for side, grid in ((1, grid_r), (-1, grid_l)):
                 quad = [grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j]]
                 if side < 0:
                     quad.reverse()
                 shell.face(quad, mat)
     for i, rev in ((0, False), (n - 1, True)):
-        loop = grid_r[i][:] + [grid_l[i][j] for j in range(RING - 2, 0, -1)]
+        loop = grid_r[i][:] + [grid_l[i][j] for j in range(body.ring - 2, 0, -1)]
         if rev:
             loop.reverse()
         shell.face(loop, "paint")

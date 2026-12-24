@@ -89,6 +89,9 @@ const DEFAULTS: Dictionary = {
 	"traffic/collisions": true,
 	"traffic/adapt_to_place": true,
 	"traffic/adapt_to_time": true,
+	"traffic/side": "right", # which side of the road everyone drives on
+	"traffic/react": true, # traffic moves over for the horn and flashed lights
+	"traffic/roadworks": 0.1,
 	# Sound
 	"audio/master": 0.8,
 	"audio/engine": 0.8,

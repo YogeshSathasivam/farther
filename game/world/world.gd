@@ -123,7 +123,7 @@ func _road_transform(hit: Dictionary, facing: Vector3) -> Transform3D:
 		tangent = -tangent
 	var right := Vector3(-tangent.z, 0.0, tangent.x)
 	# Sit in the right-hand lane for the direction faced.
-	var lane := float(hit["half_width"]) * 0.5
+	var lane := float(hit["half_width"]) * 0.5 * RoadCursor.side
 	var wx := float(hit["x"]) + right.x * lane
 	var wz := float(hit["z"]) + right.z * lane
 	_prime(wx, wz)
