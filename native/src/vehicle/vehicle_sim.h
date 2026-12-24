@@ -36,7 +36,11 @@ public:
 		bool steered = false;
 		// State
 		double omega = 0.0;
-		double prev_x = 0.0;
+		double prev_g = 0.0; // ground height under the wheel at the last tick, as compression
+		double hub = 0.0, hub_vel = 0.0; // the wheel's own travel, separate from the body
+		double ux = 0.0, uy = 0.0; // stretch of the tyre's contact patch along and across the wheel, metres
+		double unsprung = 38.0, tyre_k = 210000.0, tyre_c = 900.0, tyre_sag = 0.016;
+		double grip = 1.0; // wider tyres at one end grip better
 		double slip_angle = 0.0;
 		double temp = 40.0;
 		double wear = 0.0;
@@ -93,6 +97,7 @@ private:
 	double peak_slip_ratio = 0.10, peak_slip_angle = 0.14;
 	double tyre_offroad = 0.0;
 	double relax_length = 0.35;
+	double roll_centre = 0.06; // height the side forces act through, above the road
 	double pneu_trail = 0.035, mech_trail = 0.018;
 	bool wear_enabled = true;
 
@@ -140,7 +145,7 @@ private:
 
 	double engine_curve(double rpm) const;
 	double total_ratio() const;
-	void tyre_force(const Wheel &w, double mu, double shape_c, double peak_scale, double fz, double vx, double vy_tan, double omega, double &fx, double &fy, double &rho) const;
+	void tyre_force(double mu, double shape_c, double peak_scale, double fz, double ux, double uy, double &fx, double &fy, double &rho) const;
 	void update_auto_gearbox(double dt);
 };
 

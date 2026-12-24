@@ -1,4 +1,5 @@
-#include "audio/engine_synth.h"
+#include "audio/sound_forge.h"
+#include "audio/synth_stream.h"
 #include "vehicle/vehicle_sim.h"
 #include "wheel/wheel_device.h"
 #include "world/world_gen.h"
@@ -16,7 +17,9 @@ static void initialize_farther(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(WorldGen);
 	GDREGISTER_CLASS(VehicleSim);
 	GDREGISTER_CLASS(WheelDevice);
-	GDREGISTER_CLASS(EngineSynth);
+	GDREGISTER_CLASS(SynthPlayback);
+	GDREGISTER_CLASS(SynthStream);
+	GDREGISTER_CLASS(SoundForge);
 }
 
 static void uninitialize_farther(ModuleInitializationLevel p_level) {

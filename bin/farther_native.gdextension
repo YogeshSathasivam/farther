@@ -6,7 +6,7 @@ reloadable = false
 
 [libraries]
 
-macos.debug = "res://bin/libfarther_native.macos.template_release.arm64.dylib"
-macos.release = "res://bin/libfarther_native.macos.template_release.arm64.dylib"
+macos.debug = "res://bin/libfarther_native.macos.template_release.dylib"
+macos.release = "res://bin/libfarther_native.macos.template_release.dylib"
 windows.debug.x86_64 = "res://bin/libfarther_native.windows.template_release.x86_64.dll"
 windows.release.x86_64 = "res://bin/libfarther_native.windows.template_release.x86_64.dll"
