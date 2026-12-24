@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b3inauwgcvji7"
+uid="uid://dbgjkgu08hwv5"
 path.s3tc="res://.godot/imported/acacia_branches.png-9858ef48c162d65094c8cda45d79c91e.s3tc.ctex"
 path.etc2="res://.godot/imported/acacia_branches.png-9858ef48c162d65094c8cda45d79c91e.etc2.ctex"
 metadata={
@@ -28,8 +28,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
-mipmaps/preserve_alpha_test_coverage=false
-mipmaps/alpha_test_threshold=0.5
+mipmaps/preserve_alpha_test_coverage=true
+mipmaps/alpha_test_threshold=0.4
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

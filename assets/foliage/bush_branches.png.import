@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://fqol8qi404nl"
+uid="uid://b2c0xe7st3vub"
 path.s3tc="res://.godot/imported/bush_branches.png-25176f2ca0bc6f4e04cc1b4b4856e1b7.s3tc.ctex"
 path.etc2="res://.godot/imported/bush_branches.png-25176f2ca0bc6f4e04cc1b4b4856e1b7.etc2.ctex"
 metadata={
@@ -28,8 +28,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
-mipmaps/preserve_alpha_test_coverage=false
-mipmaps/alpha_test_threshold=0.5
+mipmaps/preserve_alpha_test_coverage=true
+mipmaps/alpha_test_threshold=0.4
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0
