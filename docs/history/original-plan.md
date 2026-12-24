@@ -1,5 +1,8 @@
 # Open-world driving game: design and build plan
 
+> **Kept as history.** This is the plan written before the game was built, and it is not kept up to date. For how
+> things are now, start with the [documentation](../README.md).
+
 A free, installable 3D driving game for **Windows and macOS**, released publicly on GitHub and built in **Godot 4.8**. It has the calm, beautiful, endless driving of [Slow Roads](https://slowroads.io/), with a deeper simulation underneath: real force feedback, weather that changes the driving, and freedom to leave the road.
 
 Status: plan only. Nothing has been installed or built yet.

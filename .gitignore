@@ -39,7 +39,7 @@ Thumbs.db
 /native/thirdparty/build/
 /native/**/*.o
 
-# Downloaded art sources (fetched by tools/fetch_assets.py)
+# Downloaded art sources (fetched by tools/art/fetch_assets.py)
 /assets/_downloads/
 
 # Test and benchmark output

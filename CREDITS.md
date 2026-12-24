@@ -16,8 +16,8 @@ Godot includes further third-party parts of its own. Their notices are listed in
 
 ## Textures and models from Poly Haven
 
-All of these are [CC0](https://polyhaven.com/license). They are fetched and prepared by `tools/fetch_assets.py`
-and `tools/build_assets.py`.
+All of these are [CC0](https://polyhaven.com/license). They are fetched and prepared by `tools/art/fetch_assets.py`
+and `tools/art/build_assets.py`.
 
 - **Ground:** leafy_grass, withered_grass, brown_mud_leaves_01, rock_face_03, aerial_beach_01, snow_02, dirt, rocky_trail
 - **Roads:** asphalt_04, asphalt_02
@@ -25,6 +25,12 @@ and `tools/build_assets.py`.
 - **Leaves and twigs:** fir_tree_01, pine_tree_01, island_tree_02, jacaranda_tree, shrub_02, searsia_lucida
 - **Buildings:** red_brick_03, white_plaster_02, yellow_plaster, concrete_wall_008, roof_tiles_14, grey_roof_tiles_02, corrugated_iron, concrete_pavement, weathered_brown_planks, stone_wall_04
 - **Rocks:** boulder_01, rock_07, rock_09, rock_moss_set_01, namaqualand_boulder_02, stone_01
+
+## Lettering
+
+- **Inter** by The Inter Project Authors, for sentences in the menus: [SIL Open Font License 1.1](assets/ui/fonts/inter_LICENSE.txt).
+- **Farther Wide, Bold and Medium**, for titles, labels and figures, and the logo: drawn for this game by
+  `tools/art/make_fonts.py`, CC0.
 
 ## Made for this game
 
