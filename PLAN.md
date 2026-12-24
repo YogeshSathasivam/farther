@@ -27,7 +27,8 @@ Version 1.0.0 is being finished separately, in another chat. Nothing in this pla
   versions cannot mix. You test 2.0.0 from the new folder.
 - **1.0.0 is left alone.** I do not change `main`, the 1.0.0 fix branch, its tags or its release files.
 - **1.0.0 fixes are kept.** Whenever fixes reach `main`, I bring them into `release-2.0` and test again. I do this once more
-  before handover, so 2.0.0 has everything 1.0.0 has. The first known one is the freeze when quitting.
+  before handover, so 2.0.0 has everything 1.0.0 has. The first four are in:
+  closing cleanly while the world loads, a rare loading crash, faster menu music, and the build workflow.
 - **Taking turns on the computer.** Speed is only measured when the other chat is not running the game or a build, so
   neither gets false results.
 - **Several agents at once** for parts that do not depend on each other. Each works in its own copy, and I check and add
@@ -255,7 +256,7 @@ bends, catch the wind and can jackknife. Reversing works as in real life, with a
 
 | Stage | What is built |
 |---|---|
-| 1 | Baseline tests. Mouse, steering, wheel fix, cameras, performance base |
+| 1 | Rebuild the native library with the 1.0.0 fixes, then baseline tests. Mouse, steering, wheel fix, cameras, performance base |
 | 2 | Hands, new vehicles and trailers. Map and nav. Landing, loading and logo |
 | 3 | Cities, streets, motorways and countryside, then people, trains, animals, skies and places |
 | 4 | Career, taxi, truck, bus, fuel and parking |
@@ -272,6 +273,7 @@ If something will not reach the standard, I rework it. Nothing is dropped silent
 After every stage, and again on the finished game:
 - The full existing test suite, plus new tests for steering smoothness, the wheel and hands in every vehicle, 360° look,
   mouse hiding, trailers, street networks, traffic, people, trains, map, fuel, parking, and complete taxi, truck and bus jobs.
+- Quitting at any moment, including while loading, and no unsafe first runs in background work (two lessons from 1.0.0).
 - Long unattended drives in every kind of country, weather and time of day, in all thirteen vehicles.
 - Frame timing measured with nothing else running.
 - Screenshots of every screen and place, looked at one by one and corrected.
