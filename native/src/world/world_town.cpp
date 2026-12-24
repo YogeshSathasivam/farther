@@ -432,7 +432,7 @@ struct Planner {
 			for (int i = 0; i < gw; i++) {
 				double x = gx0 + i * GS, z = gz0 + j * GS, h = in.height(x, z);
 				rough[(size_t)j * gw + i] = (float)h;
-				bad[(size_t)j * gw + i] = in.wet(x, z, h) || h < 1.5 ? 1 : 0;
+				bad[(size_t)j * gw + i] = in.wet(x, z, h) ? 1 : 0;
 			}
 		}
 		// Keep a strip clear beside water.
@@ -1600,25 +1600,7 @@ void Planner::finish_streets() {
 		} else if (n >= 5) {
 			round = true;
 		}
-		// How far out the kerbs of neighbouring streets meet, and room for the corner.
-		double corner = j.district == INDUSTRY ? 9.0 : (j.district == OLD || in.type == 1 ? 4.0 : 6.0);
-		double reach = 7.0;
-		for (size_t k = 0; k < n && n > 1; k++) {
-			const ArmRef &a = j.arms[k], &b = j.arms[(k + 1) % n];
-			double turn = b.angle - a.angle;
-			if (turn <= 0.0) {
-				turn += 2.0 * PI;
-			}
-			if (turn > 2.75) {
-				reach = std::max(reach, 0.7 * std::max(a.half, b.half) + 2.0);
-				continue;
-			}
-			double s = std::max(std::sin(turn), 0.25);
-			double ca = (b.half + a.half * std::cos(turn)) / s, cb = (a.half + b.half * std::cos(turn)) / s;
-			double round_off = corner / std::max(std::tan(turn * 0.5), 0.35);
-			reach = std::max(reach, std::max(ca, cb) + round_off);
-		}
-		j.radius = std::min(reach, 26.0);
+		shape_junction(j, j.district == INDUSTRY ? 9.0 : (j.district == OLD || in.type == 1 ? 4.0 : 6.0));
 		if (round) {
 			double half = 0.0;
 			int lanes = 1;
@@ -2463,6 +2445,28 @@ Plan Planner::run() {
 }
 
 } // namespace
+
+// How far out the kerbs of neighbouring roads meet, and room for the corner.
+void shape_junction(Junction &j, double corner) {
+	size_t n = j.arms.size();
+	double reach = 7.0;
+	for (size_t k = 0; k < n && n > 1; k++) {
+		const ArmRef &a = j.arms[k], &b = j.arms[(k + 1) % n];
+		double turn = b.angle - a.angle;
+		if (turn <= 0.0) {
+			turn += 2.0 * PI;
+		}
+		if (turn > 2.75) {
+			reach = std::max(reach, 0.7 * std::max(a.half, b.half) + 2.0);
+			continue;
+		}
+		double s = std::max(std::sin(turn), 0.25);
+		double ca = (b.half + a.half * std::cos(turn)) / s, cb = (a.half + b.half * std::cos(turn)) / s;
+		double round_off = corner / std::max(std::tan(turn * 0.5), 0.35);
+		reach = std::max(reach, std::max(ca, cb) + round_off);
+	}
+	j.radius = std::min(reach, 26.0);
+}
 
 bool Ground::at(double x, double z, double &height, double &how_much) const {
 	double fx = (x - x0) / step, fz = (z - z0) / step;

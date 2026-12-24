@@ -13,6 +13,7 @@ var gen: WorldGen
 var jobs := JobQueue.new()
 var terrain: TerrainStreamer
 var roads: RoadStreamer
+var places: Places # what is where, by name: settlements, fuel, stops, depots, addresses
 var water: MeshInstance3D
 var atmosphere: Node
 var scatter: Node
@@ -67,6 +68,7 @@ func _build_ground() -> void:
 	gen.set_seed(int(options.get("seed", Settings.v("world/seed"))))
 	gen.set_hilliness(float(options.get("hilliness", Settings.v("world/hilliness"))))
 	gen.set_road_twist(float(options.get("road_twist", Settings.v("world/road_twist"))))
+	places = Places.new(gen)
 	terrain = TerrainStreamer.new()
 	terrain.name = "Terrain"
 	terrain.gen = gen

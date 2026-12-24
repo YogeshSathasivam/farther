@@ -22,6 +22,9 @@ uniform vec3 gravel_mean = vec3(0.3);
 
 varying vec3 wp;
 varying vec4 vc;
+// Lanes each way, their width, the strip in the middle and the parking strip at the edge,
+// in metres. No lanes: an open road with one each way. Below 0: bare asphalt; below -1: paint.
+varying flat vec4 plan;
 
 float hash(vec2 p) {
 	p = fract(p * vec2(0.1031, 0.1030));
@@ -45,6 +48,7 @@ vec3 unpack(vec4 t) {
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + world_origin;
 	vc = COLOR;
+	plan = CUSTOM0;
 }
 
 void fragment() {
@@ -53,19 +57,29 @@ void fragment() {
 	float hw = UV2.x;
 	float cls = UV2.y;
 	float a = abs(lat);
+	bool bare = junction || plan.x < -0.5;
+	bool street = plan.x > 0.5;
 	float dist = length(VERTEX);
 	float near = clamp(1.0 - dist / 110.0, 0.0, 1.0);
 	float n = noise(wp.xz * 1.3);
 	float nf = mix(0.5, noise(wp.xz * 19.0), near);
 	float nl = noise(wp.xz * 0.07);
 	float npatch = noise(wp.xz * 0.023 + 7.0);
-	float gravel_road = junction ? 0.0 : step(1.5, cls);
+	float gravel_road = bare ? 0.0 : step(1.5, cls);
 
 	// Wheel tracks: polished darker on asphalt, compacted on gravel.
 	float lane = hw * 0.5;
+	float in_lane = a; // metres from the inner edge of the lane
+	if (street) {
+		lane = plan.y * 0.5;
+		in_lane = a < plan.z * 0.5 ? 100.0 : mod(a - plan.z * 0.5, plan.y);
+		if (a > hw) {
+			in_lane = 100.0;
+		}
+	}
 	float track = 0.0;
-	if (!junction) {
-		float t = abs(a - (gravel_road > 0.5 ? 0.0 : lane));
+	if (!bare) {
+		float t = abs(in_lane - (gravel_road > 0.5 ? 0.0 : lane));
 		track = (1.0 - smoothstep(0.22, 0.6, abs(t - 0.8))) * 0.5;
 	}
 
@@ -115,11 +129,11 @@ void fragment() {
 		}
 	}
 	asphalt *= (0.8 + 0.4 * nl) * (0.92 + 0.16 * n);
-	if (!junction && gravel_road < 0.5) {
+	if (!bare && gravel_road < 0.5) {
 		// Tyres polish two tracks in each lane; oil darkens the strip between them.
 		asphalt *= 1.0 - 0.2 * track;
 		gloss = track * 0.35;
-		float oil = (1.0 - smoothstep(0.1, 0.5, abs(a - lane))) * noise(vec2(lat * 3.0, along * 0.21));
+		float oil = (1.0 - smoothstep(0.1, 0.5, abs(in_lane - lane))) * noise(vec2(lat * 3.0, along * 0.21));
 		asphalt *= 1.0 - 0.22 * oil;
 		// Mended places: a neat rectangle of newer, darker asphalt with a tar seam round it.
 		float cell = floor(along / 34.0);
@@ -165,7 +179,7 @@ void fragment() {
 
 	// Painted lines, worn where tyres cross them.
 	float aa = fwidth(lat) * 1.1 + 0.001;
-	float line_fade = junction ? 0.0 : vc.r * clamp(1.0 - fwidth(lat) / 0.5, 0.0, 1.0);
+	float line_fade = bare ? 0.0 : vc.r * clamp(1.0 - fwidth(lat) / 0.5, 0.0, 1.0);
 	float edge = 1.0 - smoothstep(0.06, 0.06 + aa, abs(a - (hw - 0.24)));
 	float period = cls < 0.5 ? 12.0 : 9.0;
 	float ph = fract(along / period);
@@ -173,7 +187,30 @@ void fragment() {
 	float dash = smoothstep(0.0, da, ph) * (1.0 - smoothstep(3.0 / period, 3.0 / period + da, ph));
 	dash = mix(dash, 0.25, clamp(da * 4.0, 0.0, 1.0));
 	float centre = (1.0 - smoothstep(0.06, 0.06 + aa, a)) * dash;
-	float paint = max(edge * (cls < 0.5 ? 1.0 : 0.8), centre) * line_fade * (1.0 - gravel_road);
+	if (street) {
+		edge = 0.0;
+		if (plan.z > 0.5) {
+			centre = 0.0; // an island stands there
+		} else if (plan.x > 1.5) {
+			centre = 1.0 - smoothstep(0.05, 0.05 + aa, abs(a - 0.11)); // two unbroken lines
+		} else if (plan.y < 2.75) {
+			centre = 0.0; // too narrow for a line
+		}
+		for (float k = 1.0; k < plan.x - 0.5; k += 1.0) {
+			centre = max(centre, (1.0 - smoothstep(0.05, 0.05 + aa, abs(a - plan.z * 0.5 - k * plan.y))) * dash);
+		}
+		if (plan.w > 0.5) {
+			// Places to park: a line along them and one between each two.
+			float tick = abs(fract(along / 5.8 + 0.5) - 0.5) * 5.8;
+			float at = fwidth(along) * 1.1 + 0.001;
+			edge = 0.8 * max((1.0 - smoothstep(0.045, 0.045 + aa, abs(a - hw - 0.05))) * step(0.35, fract(along / 1.45)),
+					(1.0 - smoothstep(0.045, 0.045 + at, tick)) * step(hw, a) * clamp(0.09 / at, 0.0, 1.0));
+		}
+	}
+	float paint = max(edge * (cls < 0.5 || street ? 1.0 : 0.8), centre) * line_fade * (1.0 - gravel_road);
+	if (plan.x < -1.5) {
+		paint = 1.0;
+	}
 	// Stones show through first; thin where wheels cross it and where the road is old.
 	float wear = smoothstep(0.25, 0.75, n * 0.5 + (1.6 - stones) * 0.45 - old * 0.2 + 0.12);
 	paint *= mix(0.8, wear, near * 0.75) * (1.0 - crack * 0.6);
@@ -182,7 +219,7 @@ void fragment() {
 
 	// The edge of the asphalt has crumbled away unevenly; gravel lies against it and strays onto it.
 	float ragged = (noise(wp.xz * 0.6 + 5.0) - 0.5) * 0.22 + (noise(wp.xz * 2.7) - 0.5) * 0.2 + (nf - 0.5) * 0.07;
-	float inner = hw - 0.02 + ragged * (1.0 - vc.b);
+	float inner = hw - 0.02 + ragged * (1.0 - vc.b) + (street ? plan.w + 1.0 : 0.0);
 	float on_road = 1.0 - smoothstep(-0.02, 0.02 + fwidth(a), a - inner);
 	float verge_lum = dot(verge, vec3(0.3333)) / 0.185;
 	float strewn = smoothstep(1.25, 1.5, verge_lum + (a - inner) * 2.2 + (n - 0.5) * 0.5) * step(hw - 0.45, a) * (1.0 - vc.b);

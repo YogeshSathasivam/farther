@@ -987,7 +987,7 @@ func _build_signals(node_id: Vector3i, info: Dictionary, arms: Array) -> void:
 		probe.idx = 0.0 if arm[1] else float(n - 1)
 		probe.set_along((radius + 4.5) if arm[1] else probe.length() - (radius + 4.5))
 		var hw := probe.half_width()
-		var base := probe.lane_point(RoadCursor.side * (hw + TownBuilder.PARK_W + 0.45)) # just behind the kerb
+		var base := probe.lane_point(RoadCursor.side * (hw + float(world.roads.roads[key]["data"].get("park", 0.0)) + 0.45)) # just behind the kerb
 		var facing := -probe.tangent() # towards the drivers coming in
 		base.y = float(world.gen.surface_at(base.x + world.origin_x, base.z + world.origin_z)[6])
 		var post := Node3D.new()

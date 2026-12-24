@@ -1,11 +1,10 @@
 class_name Towns
 extends Node3D
-## Villages, towns, cities and farms: puts up the buildings, paving, street
-## lamps, signs and parked cars along the built-up stretches of road near the
-## player, and takes them away again behind.
+## Villages, towns, cities and farms: puts up the buildings, street lamps,
+## signs and parked cars a square of the map at a time near the player, plainer
+## with distance, and takes them away again behind.
 
-const LOAD_DIST := 1500.0
-const DROP_DIST := 1900.0
+const TILE_DIST := [330.0, 1100.0, 3800.0] # how near a square must be for each level of detail
 const PARK_NEAR := 380.0
 const PARK_FAR := 470.0
 const MAX_PARKED := 40
@@ -13,9 +12,8 @@ const LIGHTS := 6
 
 var world: World
 var player: Vehicle
-var runs := {} # id -> record of one built-up stretch
-var by_road := {} # road key -> [ids]
-var squares := {} # node id -> record of where the streets of a town meet
+var tiles := {} # Vector4i(cell, square) -> what stands there and how it is drawn now
+var cells := {} # cell -> [ids of its squares]
 var paint_material: ShaderMaterial
 var wall_material: ShaderMaterial
 var shop_material: ShaderMaterial
@@ -38,10 +36,10 @@ func _ready() -> void:
 	paint_material = ShaderMaterial.new()
 	paint_material.shader = load("res://game/shaders/street_paint.gdshader")
 	_build_lamp()
-	world.roads.road_added = _on_road_added
-	world.roads.road_removed = _on_road_removed
-	for key: Vector3i in world.roads.roads:
-		_on_road_added(key, world.roads.roads[key]["data"])
+	world.roads.cell_added = _on_cell_added
+	world.roads.cell_removed = _on_cell_removed
+	for cell: Vector2i in world.roads.owned:
+		_on_cell_added(cell, world.roads.owned[cell])
 	world.shifted.append(_on_shift)
 	for i in LIGHTS:
 		var l := SpotLight3D.new()
@@ -120,56 +118,48 @@ func _build_lamp() -> void:
 	lamp_mesh.surface_set_material(1, lamp_head)
 
 
-func _on_road_added(key: Vector3i, d: Dictionary) -> void:
-	if not d.has("built"):
+func _on_cell_added(cell: Vector2i, d: Dictionary) -> void:
+	cells[cell] = []
+	var records: Array = []
+	for key: Vector3i in d["keys"]:
+		records.append(world.roads.get_data(key))
+	var mid := Vector2((cell.x + 0.5) * 3000.0 - world.focus_x, (cell.y + 0.5) * 3000.0 - world.focus_z)
+	world.jobs.add(mid.length() * 0.4, _sort.bind(d, records, RoadCursor.side), _sorted.bind(cell))
+
+
+func _sort(d: Dictionary, records: Array, side: float) -> Dictionary:
+	return TownBuilder.sort_cell(world.gen, d, records, side)
+
+
+func _sorted(result: Dictionary, cell: Vector2i) -> void:
+	if not cells.has(cell) or not (cells[cell] as Array).is_empty():
 		return
-	var built: PackedByteArray = d["built"]
-	var pts: PackedFloat64Array = d["points"]
-	var n := built.size()
-	var ids: Array = []
-	var i := 0
-	while i < n:
-		var kind := built[i]
-		if kind == 0:
-			i += 1
-			continue
-		var j := i
-		while j + 1 < n and built[j + 1] == kind:
-			j += 1
-		if j - i >= 3:
-			var id := _next_id
-			_next_id += 1
-			var marks: Array[Vector2] = []
-			for m: int in [i, (i + j) / 2, j]:
-				marks.append(Vector2(pts[m * 2], pts[m * 2 + 1]))
-			runs[id] = {"key": key, "i0": i, "i1": j, "kind": kind, "marks": marks, "state": 0, "node": null, "spots": [], "cars": {}, "lamps": PackedVector3Array()}
-			ids.append(id)
-		i = j + 1
-	if not ids.is_empty():
-		by_road[key] = ids
+	for square: Vector2i in result:
+		var id := Vector4i(cell.x, cell.y, square.x, square.y)
+		tiles[id] = {"what": result[square], "lod": -1, "node": null, "spots": [], "cars": {}, "lamps": PackedVector3Array(), "ox": (square.x + 0.5) * TownBuilder.TILE, "oz": (square.y + 0.5) * TownBuilder.TILE}
+		cells[cell].append(id)
 
 
-func _on_road_removed(key: Vector3i) -> void:
-	if not by_road.has(key):
+func _on_cell_removed(cell: Vector2i) -> void:
+	if not cells.has(cell):
 		return
-	for id: int in by_road[key]:
-		_unload(id)
-		runs.erase(id)
-	by_road.erase(key)
+	for id: Vector4i in cells[cell]:
+		_clear(tiles[id])
+		tiles.erase(id)
+	cells.erase(cell)
 
 
-func _unload(id: int) -> void:
-	var run: Dictionary = runs[id]
-	if run["node"] != null:
-		(run["node"] as Node3D).queue_free()
-		run["node"] = null
-	var cars: Dictionary = run["cars"]
+func _clear(tile: Dictionary) -> void:
+	if tile["node"] != null:
+		(tile["node"] as Node3D).queue_free()
+		tile["node"] = null
+	var cars: Dictionary = tile["cars"]
 	for k: int in cars:
 		_remove_parked(cars[k])
 	cars.clear()
-	run["spots"] = []
-	run["lamps"] = PackedVector3Array()
-	run["state"] = 0
+	tile["spots"] = []
+	tile["lamps"] = PackedVector3Array()
+	tile["lod"] = -1
 
 
 func _remove_parked(car: Variant) -> void:
@@ -179,23 +169,12 @@ func _remove_parked(car: Variant) -> void:
 
 
 func _on_shift(delta: Vector3) -> void:
-	for id: int in runs:
-		var run: Dictionary = runs[id]
-		if run["node"] != null:
-			(run["node"] as Node3D).position = Vector3(float(run["ox"]) - world.origin_x, 0.0, float(run["oz"]) - world.origin_z)
-	for id: Vector3i in squares:
-		var run: Dictionary = squares[id]
-		if run["node"] != null:
-			(run["node"] as Node3D).position = Vector3(float(run["ox"]) - world.origin_x, 0.0, float(run["oz"]) - world.origin_z)
+	for id: Vector4i in tiles:
+		var tile: Dictionary = tiles[id]
+		if tile["node"] != null:
+			(tile["node"] as Node3D).position = Vector3(float(tile["ox"]) - world.origin_x, 0.0, float(tile["oz"]) - world.origin_z)
 	for l in _lights:
 		l.position += delta
-
-
-func _distance(run: Dictionary, px: float, pz: float) -> float:
-	var best := 1e12
-	for m: Vector2 in run["marks"]:
-		best = minf(best, m.distance_to(Vector2(px, pz)))
-	return best
 
 
 func _process(dt: float) -> void:
@@ -203,20 +182,26 @@ func _process(dt: float) -> void:
 	if _timer > 0.0:
 		return
 	_timer = 0.4
-	var px := world.focus_x
-	var pz := world.focus_z
-	for id: int in runs:
-		var run: Dictionary = runs[id]
-		var dist := _distance(run, px, pz)
-		if run["state"] == 0 and dist < LOAD_DIST:
-			run["state"] = 1
-			var d: Dictionary = world.roads.get_data(run["key"])
-			var key: Vector3i = run["key"]
-			var seed_value := hash([key, int(run["i0"]), world.gen.get_seed()])
-			world.jobs.add(dist + 200.0, TownBuilder.build.bind(world.gen, d, int(run["i0"]), int(run["i1"]), int(run["kind"]), seed_value, RoadCursor.side), _deliver.bind(id))
-		elif run["state"] == 2 and dist > DROP_DIST:
-			_unload(id)
-	_update_squares(px, pz)
+	var half := TownBuilder.TILE * 0.5
+	for id: Vector4i in tiles:
+		var tile: Dictionary = tiles[id]
+		var dx := maxf(absf(float(tile["ox"]) - world.focus_x) - half, 0.0)
+		var dz := maxf(absf(float(tile["oz"]) - world.focus_z) - half, 0.0)
+		var dist := sqrt(dx * dx + dz * dz)
+		var current: int = tile["lod"]
+		var want := -1
+		for l in 3:
+			if dist < float(TILE_DIST[l]) * (1.15 if current >= 0 and current <= l else 1.0):
+				want = l
+				break
+		if want == current or tile.get("pending", -2) == want:
+			continue
+		if want < 0:
+			_clear(tile)
+			tile.erase("pending")
+			continue
+		tile["pending"] = want
+		world.jobs.add(dist + 200.0, TownBuilder.build.bind(world.gen, Vector2i(id.z, id.w), tile["what"], want), _deliver.bind(id, want))
 	_update_night()
 	if player != null and is_instance_valid(player):
 		_update_parked()
@@ -250,92 +235,36 @@ func _plant_trees(trees: PackedFloat32Array, node: Node3D, body: StaticBody3D) -
 		node.add_child(Scatter._multimesh(rows[k], Flora.impostor("broadleaf"), true))
 
 
-## The meeting place of a town's streets, once every street there is known.
-func _update_squares(px: float, pz: float) -> void:
-	for id: Vector3i in world.roads.nodes:
-		var info: Dictionary = world.roads.nodes[id]
-		if squares.has(id) or not info.get("exists", false) or int(info["type"]) < 2 or int(info["type"]) > 3:
-			continue
-		var dist := Vector2(float(info["x"]) - px, float(info["z"]) - pz).length()
-		if dist > LOAD_DIST:
-			continue
-		var expected := (info["arms"] as Array).size()
-		var arms: Array = []
-		for arm: Array in world.roads.roads_at(id):
-			arms.append([world.roads.get_data(arm[0]), arm[1]])
-		if arms.size() < expected or arms.size() < 2:
-			continue
-		squares[id] = {"state": 1, "node": null, "lamps": PackedVector3Array(), "x": float(info["x"]), "z": float(info["z"])}
-		world.jobs.add(dist + 150.0, TownBuilder.square.bind(world.gen, info, arms, int(info["type"]), RoadCursor.side), _deliver_square.bind(id))
-	var drop: Array[Vector3i] = []
-	for id: Vector3i in squares:
-		var run: Dictionary = squares[id]
-		if run["state"] == 2 and Vector2(float(run["x"]) - px, float(run["z"]) - pz).length() > DROP_DIST:
-			drop.append(id)
-	for id in drop:
-		if squares[id]["node"] != null:
-			(squares[id]["node"] as Node3D).queue_free()
-		squares.erase(id)
-
-
-func _deliver_square(result: Dictionary, id: Vector3i) -> void:
-	if squares.has(id):
-		_put_up(result, squares[id])
-
-
-func _deliver(result: Dictionary, id: int) -> void:
-	if not runs.has(id) or runs[id]["state"] != 1:
+func _deliver(result: Dictionary, id: Vector4i, lod: int) -> void:
+	if not tiles.has(id) or tiles[id].get("pending", -2) != lod:
 		return
-	_put_up(result, runs[id])
-
-
-func _put_up(result: Dictionary, run: Dictionary) -> void:
-	run["state"] = 2
-	if result.get("empty", false):
-		return
+	var tile: Dictionary = tiles[id]
+	tile.erase("pending")
+	_clear(tile) # the parked cars go with the detail
+	tile["lod"] = lod
 	var node := Node3D.new()
 	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	run["ox"] = float(result["ox"])
-	run["oz"] = float(result["oz"])
 	node.position = Vector3(float(result["ox"]) - world.origin_x, 0.0, float(result["oz"]) - world.origin_z)
-	var kind: int = result["kind"]
-	var flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-	for part: Array in [["walls", shop_material if kind == 3 else wall_material, true], ["roofs", roof_material, true], ["ground", roof_material, false]]:
-		var arr: Array = result[part[0]]
-		if arr.is_empty():
-			continue
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, flags)
+	var meshes: Dictionary = result["meshes"]
+	for part: String in meshes:
 		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.material_override = part[1]
-		if not part[2]:
+		mi.mesh = meshes[part]
+		mi.material_override = {"walls": wall_material, "shops": shop_material, "roofs": roof_material, "tar": world.roads.junction_material, "paint": paint_material}[part]
+		if part in ["tar", "paint"] or lod == 2:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
-	for part: Array in [["tar", world.roads.junction_material], ["paint", paint_material]]:
-		if (result[part[0]] as Array).is_empty():
-			continue
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, result[part[0]])
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.material_override = part[1]
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if part[0] == "paint":
-			mi.visibility_range_end = 260.0
-		node.add_child(mi)
+	tile["node"] = node
+	if lod > 0:
+		add_child(node)
+		return
 	# Things to bump into.
 	var body := StaticBody3D.new()
 	body.collision_layer = 4
 	body.collision_mask = 0
 	for b: Array in result["boxes"]:
 		var col := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = b[3]
-		col.shape = shape
-		var a: Vector3 = b[1]
-		var o: Vector3 = b[2]
-		col.transform = Transform3D(Basis(a, Vector3.UP, o), b[0])
+		col.shape = b[3]
+		col.transform = Transform3D(Basis(b[1], Vector3.UP, b[2]), b[0])
 		body.add_child(col)
 	var lamps: PackedFloat32Array = result["lamps"]
 	var lamp_points := PackedVector3Array()
@@ -344,35 +273,32 @@ func _put_up(result: Dictionary, run: Dictionary) -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = lamp_mesh
 		mm.instance_count = lamps.size() / 4
+		var post := CylinderShape3D.new()
+		post.radius = 0.1
+		post.height = 5.0
 		for i in mm.instance_count:
 			var p := Vector3(lamps[i * 4], lamps[i * 4 + 1], lamps[i * 4 + 2])
 			var basis := Basis(Vector3.UP, lamps[i * 4 + 3])
 			mm.set_instance_transform(i, Transform3D(basis, p))
 			lamp_points.append(Vector3(p.x + float(result["ox"]), p.y, p.z + float(result["oz"])) + basis * Vector3(0.0, 6.5, 1.95))
 			var col := CollisionShape3D.new()
-			var shape := CylinderShape3D.new()
-			shape.radius = 0.1
-			shape.height = 5.0
-			col.shape = shape
+			col.shape = post
 			col.position = p + Vector3(0.0, 2.5, 0.0)
 			body.add_child(col)
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mmi)
-	run["lamps"] = lamp_points
+	tile["lamps"] = lamp_points
 	_plant_trees(result["trees"], node, body)
 	node.add_child(body)
-	var faces: PackedVector3Array = result["ground_faces"]
-	if faces.size() > 0:
+	if result.has("ground"):
 		var paving := StaticBody3D.new()
 		paving.collision_layer = 1
 		paving.collision_mask = 0
 		paving.set_meta("surface", 0)
 		var col := CollisionShape3D.new()
-		var shape := ConcavePolygonShape3D.new()
-		shape.set_faces(faces)
-		col.shape = shape
+		col.shape = result["ground"]
 		paving.add_child(col)
 		node.add_child(paving)
 	var made: Array = []
@@ -384,8 +310,7 @@ func _put_up(result: Dictionary, run: Dictionary) -> void:
 	if world.knock != null:
 		for sign_node: Node3D in made:
 			world.knock.add_node(sign_node, 0.1, 2.8, 16.0)
-	run["node"] = node
-	run["spots"] = result["spots"]
+	tile["spots"] = result["spots"]
 
 
 func _make_sign(pos: Vector3, facing: Vector3, text: String) -> Node3D:
@@ -456,7 +381,7 @@ func _update_night() -> void:
 	# Real light from the few lamps nearest the car.
 	var here := player.global_position + Vector3(world.origin_x, 0.0, world.origin_z) - player.global_transform.basis.z * 14.0
 	var best: Array = []
-	for run: Dictionary in runs.values() + squares.values():
+	for run: Dictionary in tiles.values():
 		var pts: PackedVector3Array = run["lamps"]
 		for p in pts:
 			var d2 := Vector2(p.x - here.x, p.z - here.z).length_squared()
@@ -480,9 +405,9 @@ func _update_parked() -> void:
 	var share := float(Settings.v("traffic/parked"))
 	var here := player.global_position
 	var origin := Vector3(world.origin_x, 0.0, world.origin_z)
-	for id: int in runs:
-		var run: Dictionary = runs[id]
-		if run["state"] != 2 or (run["spots"] as Array).is_empty():
+	for id: Vector4i in tiles:
+		var run: Dictionary = tiles[id]
+		if run["lod"] != 0 or (run["spots"] as Array).is_empty():
 			continue
 		var base := Vector3(float(run["ox"]), 0.0, float(run["oz"]))
 		var spots: Array = run["spots"]

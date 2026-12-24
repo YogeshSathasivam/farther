@@ -150,7 +150,7 @@ static double paving_out(const WorldGen::Site &s, double u, double v) {
 // settle_cell, once all of them are known.
 void WorldGen::place_site(Road &road) const {
 	size_t n = road.x.size();
-	uint64_t salt = hash_combine(seed, (uint64_t)(road.ci * 4 + road.dir), (uint64_t)road.cj, 960);
+	uint64_t salt = hash_combine(seed, (uint64_t)(road.ci * 8 + road.dir), (uint64_t)road.cj, 960);
 	double first = (double)(salt & 0xffff) / 65536.0;
 	if (first > 0.36) {
 		return;
@@ -180,7 +180,7 @@ void WorldGen::place_site(Road &road) const {
 			along[i] = gone;
 		}
 		for (size_t i = span + 4; i + span + 4 < n; i += 7) {
-			if (along[i] < 800.0 || gone - along[i] < 800.0) {
+			if (along[i] < 420.0 || gone - along[i] < 420.0) {
 				continue;
 			}
 			bool ok = true;
@@ -267,7 +267,7 @@ bool WorldGen::site_is_free(const Road &road) const {
 	const Site &s = road.site;
 	const double wide = std::hypot(s.half_u, s.half_v);
 	for (const auto &kv : cells) {
-		for (const auto &other : kv.second) {
+		for (const auto &other : kv.second.roads) {
 			const Road &r = *other;
 			if (&r == &road) {
 				continue;
@@ -275,7 +275,7 @@ bool WorldGen::site_is_free(const Road &road) const {
 			if (std::fabs(r.x[0] - s.x) > 9000.0 || std::fabs(r.z[0] - s.z) > 9000.0) {
 				continue; // no road reaches that far
 			}
-			const double room = r.half_width + 26.0;
+			const double room = r.wide() + (r.in_town ? 45.0 : 26.0);
 			for (size_t q = 0; q < r.x.size(); q++) {
 				double dx = r.x[q] - s.x, dz = r.z[q] - s.z;
 				if (std::fabs(dx) > wide + room || std::fabs(dz) > wide + room) {
@@ -311,7 +311,7 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 			if (it == cells.end()) {
 				continue; // forgotten in the meantime
 			}
-			for (const auto &r : it->second) {
+			for (const auto &r : it->second.roads) {
 				if (r->site.kind != 0) {
 					plans.push_back(r->site);
 				}
@@ -329,7 +329,7 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 		if (it == cells.end()) {
 			continue;
 		}
-		for (auto &r : it->second) {
+		for (auto &r : it->second.roads) {
 			if (r->site.kind == 0) {
 				continue;
 			}
@@ -394,13 +394,9 @@ void WorldGen::site_query(double x, double z, double base, double widen, bool ro
 
 Dictionary WorldGen::get_site(int64_t ci, int64_t cj, int64_t dir) {
 	Dictionary d;
-	NodeInfo a, b;
-	if (!edge_exists(ci, cj, (int)dir, a, b)) {
-		return d;
-	}
 	settle_cell(ci, cj);
 	std::shared_lock<std::shared_mutex> lock(mtx);
-	const Road *r = find_road(ci, cj, (int)dir);
+	const Road *r = find_road(ci, cj, dir);
 	if (!r || r->site.kind == 0) {
 		return d;
 	}

@@ -65,3 +65,15 @@ static func road_material(junction: bool) -> ShaderMaterial:
 	m.set_shader_parameter("asphalt_a_arm", load(ROAD % ["asphalt_a", "arm"]))
 	m.set_shader_parameter("use_textures", true)
 	return m
+
+
+static func pavement_material() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://game/shaders/pavement.gdshader")
+	if not ResourceLoader.exists("res://assets/buildings/roofs_albedo.jpg"):
+		return m
+	m.set_shader_parameter("albedo_tex", load("res://assets/buildings/roofs_albedo.jpg"))
+	m.set_shader_parameter("normal_tex", load("res://assets/buildings/roofs_normal.jpg"))
+	m.set_shader_parameter("turf_tex", load(ROAD % ["gravel", "albedo"]))
+	m.set_shader_parameter("use_textures", true)
+	return m

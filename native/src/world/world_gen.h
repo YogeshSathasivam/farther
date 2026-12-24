@@ -9,7 +9,11 @@
 #include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_float32_array.hpp>
 #include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
 
+#include "world_town.h"
+
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <shared_mutex>
@@ -50,7 +54,24 @@ public:
 		double x = 0, z = 0;
 		float y = 0;
 		int type = 0; // 0 junction, 1 village, 2 town, 3 city, 4 landmark
-		float radius = 12.0f; // paved junction radius
+		float radius = 12.0f; // how far out along its roads the junction reaches
+		int64_t ci = 0, cj = 0;
+		int k = 0;
+		double gx = 0.0, gz = 0.0; // slope of its surface
+		double core = 12.0; // the disc round its middle that is all paved
+		double ring = 0.0; // roundabouts: radius of the middle of the lane round it
+		int control = 0; // see town::Control
+		int district = 0;
+		bool dead_end = false;
+		double turn = 0.0; // how far its roads are turned from the points of the compass
+		double pop = 0.0; // how thickly settled the country is, 0 to 1
+		struct Arm {
+			int64_t ci, cj;
+			int n;
+			bool starts;
+		};
+		std::vector<Arm> arms;
+		double level(double px, double pz) const { return y + gx * (px - x) + gz * (pz - z); }
 	};
 
 	// Something built on levelled ground beside a road. u runs along it, v
@@ -69,7 +90,16 @@ public:
 
 	struct Road {
 		int64_t ci = 0, cj = 0;
-		int dir = 0;
+		int dir = 0; // the last part of its key: see ROADS_OPEN
+		int kind = 0; // 0 road, 1 street, 2 motorway, 3 slip road, 4 private
+		int lanes = 1; // each way, or in all when it is one way
+		double lane_width = 3.3, median = 0.0, park = 0.0, pave = 0.0;
+		bool one_way = false;
+		int district = 0;
+		int name = 0; // number of its name within the settlement, 0 for none
+		int64_t to_ci = 0, to_cj = 0; // roads from outside: the cell they come from
+		int rank = 0; // streets: see town::Street
+		bool in_town = false;
 		int cls = 1; // 0 main, 1 secondary, 2 gravel track
 		double half_width = 3.5;
 		float speed_limit = 80.0f;
@@ -81,9 +111,45 @@ public:
 		std::vector<uint8_t> tunnel; // 1 from portal to portal, both included
 		std::vector<float> inside; // metres to the nearest portal, 0 outside
 		double length = 0.0;
+		double wide() const { return half_width + park + pave; }
 		Site site; // kind 0 when it turned out to be in the way of something
 		Site planned;
 		NodeInfo a, b;
+	};
+
+	// Keys of roads: ci, cj and a number. 0 to 3 are the roads to the next cells to the
+	// east, south, south-east and north-east, and 4 to 7 their second halves where a
+	// hamlet lies on the way. Streets of the cell's own settlement come after ROADS_OPEN,
+	// those of the hamlet on road d from (d + 1) * PER_PLACE. Nodes are numbered likewise,
+	// with 0 the middle of the cell's own settlement or its lonely junction.
+	static constexpr int ROADS_OPEN = 8;
+	static constexpr int PER_PLACE = 8192;
+
+	// A road between the middles of two cells, before settlements cut it up.
+	typedef std::vector<std::unique_ptr<Road>> Roads;
+
+	struct Settlement {
+		town::Plan plan;
+		NodeInfo middle;
+		double radius = 0.0;
+		int style = 0;
+		int slot = 0; // 0 the cell's own, d + 1 on its road d
+		int first_node = 0, first_street = 0;
+		struct Way { // a road that comes in from outside
+			int64_t ci, cj;
+			int dir;
+			bool starts; // whether it runs away from the settlement
+			double at; // metres along it where the middle of the settlement is
+			int first_piece; // number of its first piece as a road
+		};
+		std::vector<Way> ways;
+	};
+	typedef std::array<std::shared_ptr<const Settlement>, 5> Settlements;
+
+	struct Cell {
+		Roads roads;
+		std::vector<std::unique_ptr<NodeInfo>> nodes;
+		std::shared_ptr<const Settlements> places;
 	};
 
 	struct SegRef {
@@ -105,6 +171,9 @@ public:
 		bool junction = false;
 		double inside = -1.0; // in or above a tunnel: metres to its nearest portal
 		double tunnel_y = 0.0; // the ground a wheel would find in there
+		const Settlement *place = nullptr; // the settlement this ground was shaped for
+		double share = 0.0; // how much say it has, 0 to 1
+		const town::Lot *lot = nullptr; // the lot this is on
 		const Site *site = nullptr; // a site this ground belongs to or borders on
 		double site_out = 1e9; // metres outside its level ground, negative within
 		double paved_out = 1e9; // metres from its paving, negative on it
@@ -128,13 +197,16 @@ public:
 	PackedFloat32Array biome_at(double x, double z) const;
 	PackedFloat32Array surface_at(double x, double z);
 
-	Dictionary get_node(int64_t ci, int64_t cj, int64_t k = 0) const;
+	Dictionary get_node(int64_t ci, int64_t cj, int64_t k = 0);
 	Dictionary get_cell(int64_t ci, int64_t cj);
 	bool has_road(int64_t ci, int64_t cj, int64_t dir) const;
 	Dictionary get_road(int64_t ci, int64_t cj, int64_t dir);
 	Dictionary get_site(int64_t ci, int64_t cj, int64_t dir);
 	static PackedVector3Array circuit_line();
 	Dictionary build_road_section(int64_t ci, int64_t cj, int64_t dir, int64_t i0, int64_t i1, int64_t stride);
+	static constexpr double TILE = 256.0; // size of the squares that streets are merged into
+	PackedInt32Array get_street_tiles(int64_t ci, int64_t cj);
+	Dictionary build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64_t tz, int64_t lod, double drive_side);
 	Dictionary build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_collision);
 	Dictionary build_scatter(int64_t lod, int64_t ix, int64_t iz);
 	PackedFloat32Array build_grass(int64_t gx, int64_t gz, double cell_size, double spacing);
@@ -155,18 +227,46 @@ private:
 	double road_twist = 1.0;
 
 	mutable std::shared_mutex mtx;
-	std::unordered_map<uint64_t, std::vector<std::unique_ptr<Road>>> cells; // owned roads per cell
+	std::unordered_map<uint64_t, Cell> cells; // what each cell owns
 	std::unordered_map<uint64_t, std::vector<SegRef>> buckets;
-	std::unordered_map<uint64_t, std::vector<NodeInfo>> node_buckets;
+	std::unordered_map<uint64_t, std::vector<const NodeInfo *>> node_buckets;
+	std::unordered_map<uint64_t, std::vector<const Settlement *>> place_buckets; // PLACE_BUCKET squares
+	std::unordered_map<uint64_t, std::vector<const town::Lot *>> lot_buckets;
+	static constexpr double PLACE_BUCKET = 512.0;
 	std::unordered_map<uint64_t, std::vector<const Site *>> site_buckets; // only sites known to have the ground to themselves
 	std::unordered_set<uint64_t> settled; // cells whose sites have been checked against every road that could reach them
+
+	// Steps on the way to a cell, each a pure function kept for the next time.
+	mutable std::shared_mutex steps_mtx;
+	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const Roads>> raw_cache;
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const Settlements>> place_cache;
 
 	static uint64_t key(int64_t a, int64_t b) { return ((uint64_t)(uint32_t)a << 32) | (uint64_t)(uint32_t)b; }
 
 	void fields(double x, double z, Fields &f) const;
 	double height_from_fields(double x, double z, const Fields &f) const;
 	NodeInfo node_at(int64_t ci, int64_t cj) const;
-	Array arms_at(int64_t ci, int64_t cj) const;
+	NodeInfo node_first(int64_t ci, int64_t cj) const;
+	NodeInfo place_at(int64_t ci, int64_t cj) const;
+	double place_radius(int64_t ci, int64_t cj, const NodeInfo &n) const;
+	int road_class(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const;
+	bool is_wet(double x, double z, double h) const;
+	std::shared_ptr<const Roads> raw_roads(int64_t ci, int64_t cj) const;
+	std::shared_ptr<const Settlements> settlements(int64_t ci, int64_t cj) const;
+	std::shared_ptr<const Settlement> plan_place(const NodeInfo &middle, int type, double radius, int slot, std::vector<Settlement::Way> ways) const;
+	NodeInfo lonely_node(int64_t ci, int64_t cj) const;
+	static NodeInfo town_node(const Settlement &s, int i);
+	std::unique_ptr<Road> cut_road(const Road &raw, double s0, double s1) const;
+	const Road *raw_road(int64_t ci, int64_t cj, int dir, std::shared_ptr<const Roads> &hold) const;
+	bool has_hamlet(int64_t ci, int64_t cj, int dir) const;
+	static void settle_ends(Road &r, double ease);
+	void add_farms(Road &r) const;
+	void make_cell(int64_t ci, int64_t cj, Cell &out) const;
+	void place_query(double x, double z, double base, double widen, RoadHit &hit, double &land) const;
+	const NodeInfo *find_node(int64_t ci, int64_t cj, int64_t k) const;
+	static Dictionary node_dict(const NodeInfo &n);
+	Dictionary lot_dict(const Settlement &s, const town::Lot &l, const Cell &cell, int64_t ci, int64_t cj, int64_t number) const;
 	bool edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const;
 	void ensure_roads(double minx, double minz, double maxx, double maxz, double reach);
 	void settle_cell(int64_t ci, int64_t cj);
@@ -176,14 +276,15 @@ private:
 	void place_site(Road &road) const;
 	void site_query(double x, double z, double base, double widen, bool road_owns, RoadHit &hit) const;
 	void ensure_cell_locked_free(int64_t ci, int64_t cj);
-	void index_cell(const std::vector<std::unique_ptr<Road>> &made, const NodeInfo &self);
-	const Road *find_road(int64_t ci, int64_t cj, int dir) const;
+	void index_cell(const Cell &made);
+	const Road *find_road(int64_t ci, int64_t cj, int64_t dir) const;
 	// A point on the smooth curve through a road's samples; f counts samples from the start.
 	struct CurvePoint {
 		double x, z, y, bank;
 		double tx, tz, grade; // direction of travel, level, and metres climbed per metre
 	};
 	static CurvePoint road_curve(const Road &r, double f);
+	static double mouth_at(const Road &r, bool start);
 	void road_query(double x, double z, double base, double widen, RoadHit &hit) const;
 	double height_nolock(double x, double z, double widen, RoadHit *out_hit = nullptr) const;
 	void splat(double x, double z, double h, double ny, const Fields &f, float &rock, float &sand, float &snow, float &dirt) const;

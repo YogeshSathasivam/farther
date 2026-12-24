@@ -254,24 +254,31 @@ func _goto(what: String) -> void:
 		var from := target + Vector2(wx - target.x, wz - target.y).normalized() * 55.0
 		xf = world.teleport(from.x, from.y, Vector3(target.x - from.x, 0.0, target.y - from.y))
 	elif what in ["farm", "village", "town", "city"] and world.towns != null:
-		# The nearest settlement of that kind: start on its road, a little before it.
+		# The nearest settlement of that kind: start on a road into it, or on its main street.
 		var kind: int = {"village": 1, "town": 2, "city": 3, "farm": 4}[what]
 		var best := INF
-		var pick: Dictionary = {}
-		for id: int in world.towns.runs:
-			var r: Dictionary = world.towns.runs[id]
-			if int(r["kind"]) == kind:
-				var d := (r["marks"][1] as Vector2).distance_to(Vector2(wx, wz))
-				if d < best:
-					best = d
-					pick = r
-		if pick.is_empty():
+		for key: Vector3i in world.roads.roads:
+			var d: Dictionary = world.roads.roads[key]["data"]
+			var pts: PackedFloat64Array = d["points"]
+			var n := pts.size() / 2
+			var i := -1
+			var back := false
+			if kind == 4:
+				i = (d["built"] as PackedByteArray).find(4)
+			elif not d["in_town"] and int(d["b_type"]) == kind:
+				i = maxi(n - 30, 0)
+			elif not d["in_town"] and int(d["a_type"]) == kind:
+				i = mini(30, n - 1)
+				back = true
+			if i < 0 or n < 8:
+				continue
+			var dist := Vector2(pts[i * 2] - wx, pts[i * 2 + 1] - wz).length()
+			if dist < best:
+				best = dist
+				var j := clampi(i + (-3 if back else 3), 0, n - 1)
+				xf = world.teleport(pts[i * 2], pts[i * 2 + 1], Vector3(pts[j * 2] - pts[i * 2], 0.0, pts[j * 2 + 1] - pts[i * 2 + 1]))
+		if is_inf(best):
 			print("goto: no %s within reach" % what)
-		else:
-			var pts: PackedFloat64Array = world.roads.roads[pick["key"]]["data"]["points"]
-			var i := maxi(int(pick["i0"]) - 12, 0)
-			var j := int(pick["i0"])
-			xf = world.teleport(pts[i * 2], pts[i * 2 + 1], Vector3(pts[j * 2] - pts[i * 2], 0.0, pts[j * 2 + 1] - pts[i * 2 + 1]))
 	elif what == "tunnel":
 		# The tunnel nearest the middle of the map: start on the road before it, --back=metres/4 away.
 		for ring in 9:

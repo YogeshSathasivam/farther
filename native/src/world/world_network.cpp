@@ -1,0 +1,1046 @@
+// From raw roads and plans of settlements to the network that is driven on:
+// roads cut where streets meet them, junctions, streets, lots and facilities,
+// each owned by one cell, and the indexes that find them by place.
+//
+// Every step is a pure function of the seed and of steps before it, so the
+// order in which cells are asked for never matters:
+//   nodes -> raw roads between them -> plans of settlements -> cells.
+
+#include "world_gen.h"
+
+#include "../util/noise.h"
+
+#include <algorithm>
+#include <cmath>
+#include <mutex>
+
+using namespace fnoise;
+
+namespace godot {
+
+namespace {
+
+const int DI[4] = { 1, 0, 1, 1 };
+const int DJ[4] = { 0, 1, 1, -1 };
+
+inline int64_t ifloor(double v) { return (int64_t)std::floor(v); }
+
+} // namespace
+
+// Whether water stands or runs here. The only place where streets and lots ask.
+bool WorldGen::is_wet(double x, double z, double h) const {
+	(void)x;
+	(void)z;
+	return h < 1.5;
+}
+
+// ---------------------------------------------------------------------------
+// Nodes
+// ---------------------------------------------------------------------------
+
+WorldGen::NodeInfo WorldGen::node_first(int64_t ci, int64_t cj) const {
+	const uint64_t k = key(ci, cj);
+	{
+		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		auto it = node_cache.find(k);
+		if (it != node_cache.end()) {
+			return it->second;
+		}
+	}
+	NodeInfo n = node_at(ci, cj);
+	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	return node_cache.emplace(k, n).first->second;
+}
+
+// A cell's main node, once its neighbours have had their say: no two cities
+// are neighbours, and what lies beside a city is no more than a village.
+WorldGen::NodeInfo WorldGen::place_at(int64_t ci, int64_t cj) const {
+	NodeInfo n = node_first(ci, cj);
+	if (!n.exists || n.type < 2 || n.type > 3) {
+		return n;
+	}
+	auto beaten = [&](int64_t i, int64_t j, double mine) {
+		for (int64_t b = j - 1; b <= j + 1; b++) {
+			for (int64_t a = i - 1; a <= i + 1; a++) {
+				if (a == i && b == j) {
+					continue;
+				}
+				NodeInfo o = node_first(a, b);
+				if (o.exists && o.type == 3 && hash01(seed, a, b, 8) > mine) {
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+	if (n.type == 3) {
+		if (beaten(ci, cj, hash01(seed, ci, cj, 8))) {
+			n.type = 1;
+		}
+		return n;
+	}
+	for (int64_t b = cj - 1; b <= cj + 1; b++) {
+		for (int64_t a = ci - 1; a <= ci + 1; a++) {
+			NodeInfo o = node_first(a, b);
+			if (o.exists && o.type == 3 && !beaten(a, b, hash01(seed, a, b, 8))) {
+				n.type = 1;
+				return n;
+			}
+		}
+	}
+	return n;
+}
+
+double WorldGen::place_radius(int64_t ci, int64_t cj, const NodeInfo &n) const {
+	if (!n.exists || n.type < 1 || n.type > 3) {
+		return 0.0;
+	}
+	auto wish = [&](const NodeInfo &o, int64_t i, int64_t j) {
+		double r = hash01(seed, i, j, 11);
+		return o.type == 3 ? 820.0 + 330.0 * r : (o.type == 2 ? 400.0 + 200.0 * r : 150.0 + 110.0 * r);
+	};
+	double mine = wish(n, ci, cj);
+	for (int64_t b = cj - 1; b <= cj + 1; b++) {
+		for (int64_t a = ci - 1; a <= ci + 1; a++) {
+			if (a == ci && b == cj) {
+				continue;
+			}
+			NodeInfo o = place_at(a, b);
+			if (o.exists && o.type >= 1 && o.type <= 3) {
+				double w = wish(o, a, b), gap = std::hypot(o.x - n.x, o.z - n.z) - 260.0;
+				mine = std::min(mine, gap * w / (w + mine) < 0.0 ? 100.0 : gap * mine / (w + mine) / 1.25);
+			}
+		}
+	}
+	return std::max(mine, 100.0);
+}
+
+int WorldGen::road_class(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const {
+	double r = hash01(seed, ci, cj, 220 + dir);
+	bool city = a.type == 3 || b.type == 3, urban = a.type >= 2 || b.type >= 2;
+	if (r < 0.26 || (urban && a.type != 4 && b.type != 4 && r < 0.55) || (city && r < 0.8)) {
+		return 0;
+	}
+	return r < 0.82 || city ? 1 : 2;
+}
+
+// ---------------------------------------------------------------------------
+// Raw roads
+// ---------------------------------------------------------------------------
+
+std::shared_ptr<const WorldGen::Roads> WorldGen::raw_roads(int64_t ci, int64_t cj) const {
+	const uint64_t k = key(ci, cj);
+	{
+		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		auto it = raw_cache.find(k);
+		if (it != raw_cache.end()) {
+			return it->second;
+		}
+	}
+	auto made = std::make_shared<Roads>();
+	for (int dir = 0; dir < 4; dir++) {
+		NodeInfo a, b;
+		if (edge_exists(ci, cj, dir, a, b)) {
+			made->push_back(generate_road(ci, cj, dir, a, b));
+		}
+	}
+	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	return raw_cache.emplace(k, made).first->second;
+}
+
+const WorldGen::Road *WorldGen::raw_road(int64_t ci, int64_t cj, int dir, std::shared_ptr<const Roads> &hold) const {
+	hold = raw_roads(ci, cj);
+	for (const auto &r : *hold) {
+		if (r->dir == dir) {
+			return r.get();
+		}
+	}
+	return nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// Settlements
+// ---------------------------------------------------------------------------
+
+std::shared_ptr<const WorldGen::Settlement> WorldGen::plan_place(const NodeInfo &middle, int type, double radius, int slot, std::vector<Settlement::Way> ways) const {
+	town::Input in;
+	in.seed = hash_combine(seed, middle.ci, middle.cj, 700 + slot);
+	in.x = middle.x;
+	in.z = middle.z;
+	in.y = middle.y;
+	in.type = type;
+	in.radius = radius;
+	in.style = std::clamp((int)((0.5 + 0.9 * perlin(seed + 51, middle.x / 40000.0, middle.z / 40000.0)) * 6.0), 0, 5);
+	in.height = [this](double x, double z) { return base_height(x, z); };
+	in.wet = [this](double x, double z, double h) { return is_wet(x, z, h); };
+	const double far = radius * 1.7 + 260.0;
+	for (const Settlement::Way &w : ways) {
+		std::shared_ptr<const Roads> hold;
+		const Road *raw = raw_road(w.ci, w.cj, w.dir, hold);
+		if (!raw) {
+			return nullptr;
+		}
+		std::vector<double> s(raw->x.size(), 0.0);
+		for (size_t i = 1; i < s.size(); i++) {
+			s[i] = s[i - 1] + std::hypot(raw->x[i] - raw->x[i - 1], raw->z[i] - raw->z[i - 1]);
+		}
+		town::Arm a;
+		a.cls = raw->cls;
+		a.x.push_back(middle.x);
+		a.z.push_back(middle.z);
+		a.y.push_back(middle.y);
+		a.s.push_back(0.0);
+		for (size_t q = 0; q < s.size(); q++) {
+			size_t i = w.starts ? q : s.size() - 1 - q;
+			double out = w.starts ? s[i] - w.at : w.at - s[i];
+			if (out < 2.0) {
+				continue;
+			}
+			if (out > far || raw->tunnel[i]) {
+				break;
+			}
+			a.x.push_back(raw->x[i]);
+			a.z.push_back(raw->z[i]);
+			a.y.push_back(raw->y[i]);
+			a.s.push_back(out);
+		}
+		if (a.x.size() < 12) {
+			return nullptr;
+		}
+		in.arms.push_back(a);
+	}
+	auto made = std::make_shared<Settlement>();
+	made->plan = town::plan(in);
+	if (made->plan.nodes.empty()) {
+		return nullptr;
+	}
+	made->middle = middle;
+	made->middle.type = type;
+	made->radius = radius;
+	made->style = in.style;
+	made->slot = slot;
+	made->first_node = slot * PER_PLACE;
+	made->first_street = slot == 0 ? ROADS_OPEN : slot * PER_PLACE;
+	int number = made->first_street + (int)made->plan.streets.size();
+	for (size_t i = 0; i < ways.size(); i++) {
+		ways[i].first_piece = number;
+		number += (int)made->plan.pieces[i].size();
+	}
+	made->ways = std::move(ways);
+	return made;
+}
+
+std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, int64_t cj) const {
+	const uint64_t k = key(ci, cj);
+	{
+		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		auto it = place_cache.find(k);
+		if (it != place_cache.end()) {
+			return it->second;
+		}
+	}
+	auto made = std::make_shared<Settlements>();
+	NodeInfo n = place_at(ci, cj);
+	std::shared_ptr<const Roads> hold;
+	if (n.exists && n.type >= 1 && n.type <= 3) {
+		std::vector<Settlement::Way> ways;
+		for (int dir = 0; dir < 4; dir++) {
+			if (raw_road(ci, cj, dir, hold)) {
+				ways.push_back({ ci, cj, dir, true, 0.0, 0 });
+			}
+			const Road *in = raw_road(ci - DI[dir], cj - DJ[dir], dir, hold);
+			if (in) {
+				ways.push_back({ ci - DI[dir], cj - DJ[dir], dir, false, in->length, 0 });
+			}
+		}
+		if (!ways.empty()) {
+			(*made)[0] = plan_place(n, n.type, place_radius(ci, cj, n), 0, ways);
+		}
+	}
+	// Hamlets and roadside villages half way along the roads, most of all where the country is thickly settled.
+	std::shared_ptr<const Roads> own = raw_roads(ci, cj);
+	for (const auto &r : *own) {
+		double roll = hash01(seed, ci, cj, 720 + r->dir), pop = (r->a.pop + r->b.pop) * 0.5;
+		if (roll > 0.1 + 0.75 * pop) {
+			continue;
+		}
+		double ra = std::max(place_radius(r->a.ci, r->a.cj, r->a), 60.0), rb = std::max(place_radius(r->b.ci, r->b.cj, r->b), 60.0);
+		double radius = 95.0 + 95.0 * hash01(seed, ci, cj, 730 + r->dir);
+		double s0 = ra * 1.3 + 420.0 + radius, s1 = r->length - rb * 1.3 - 420.0 - radius;
+		if (s1 < s0) {
+			continue;
+		}
+		double at = lerp(s0, s1, hash01(seed, ci, cj, 740 + r->dir)), gone = 0.0;
+		size_t mid = 0;
+		for (size_t i = 1; i < r->x.size(); i++) {
+			gone += std::hypot(r->x[i] - r->x[i - 1], r->z[i] - r->z[i - 1]);
+			mid = i;
+			if (gone >= at) {
+				break;
+			}
+		}
+		at = gone;
+		bool good = mid > 60 && mid + 60 < r->x.size();
+		double lo = 1e9, hi = -1e9;
+		for (size_t i = good ? mid - 40 : 0; good && i <= mid + 40; i++) {
+			good = !r->bridge[i] && !r->tunnel[i];
+			if (i + 14 > mid && i < mid + 14) {
+				lo = std::min(lo, (double)r->y[i]);
+				hi = std::max(hi, (double)r->y[i]);
+			}
+			if (i % 10 == 0) {
+				good = good && std::fabs(r->drop_l[i]) < 3.5 && std::fabs(r->drop_r[i]) < 3.5 && r->y[i] < 900.0f && r->y[i] > 3.0f;
+			}
+		}
+		if (!good || hi - lo > 6.0) {
+			continue;
+		}
+		NodeInfo m;
+		m.exists = true;
+		m.ci = ci;
+		m.cj = cj;
+		m.x = r->x[mid];
+		m.z = r->z[mid];
+		m.y = r->y[mid];
+		m.pop = pop;
+		const double room = radius * 1.3 + 120.0;
+		for (int64_t b = cj - 1; b <= cj + 1 && good; b++) {
+			for (int64_t a = ci - 1; a <= ci + 1 && good; a++) {
+				std::shared_ptr<const Roads> near = raw_roads(a, b);
+				for (const auto &o : *near) {
+					if (o.get() == r.get()) {
+						continue;
+					}
+					for (size_t i = 0; i < o->x.size() && good; i += 5) {
+						good = std::hypot(o->x[i] - m.x, o->z[i] - m.z) > room;
+					}
+				}
+			}
+		}
+		if (!good) {
+			continue;
+		}
+		int slot = r->dir + 1;
+		(*made)[slot] = plan_place(m, 1, radius, slot, { { ci, cj, r->dir, false, at, 0 }, { ci, cj, r->dir, true, at, 0 } });
+	}
+	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	return place_cache.emplace(k, made).first->second;
+}
+
+bool WorldGen::has_hamlet(int64_t ci, int64_t cj, int dir) const {
+	return (*settlements(ci, cj))[(size_t)dir + 1] != nullptr;
+}
+
+// ---------------------------------------------------------------------------
+// Cells
+// ---------------------------------------------------------------------------
+
+// A junction of a settlement, without the list of its roads.
+WorldGen::NodeInfo WorldGen::town_node(const Settlement &s, int i) {
+	const town::Junction &j = s.plan.nodes[(size_t)i];
+	NodeInfo n;
+	n.exists = true;
+	n.ci = s.middle.ci;
+	n.cj = s.middle.cj;
+	n.k = s.first_node + i;
+	n.x = j.x;
+	n.z = j.z;
+	n.y = (float)j.y;
+	n.gx = j.gx;
+	n.gz = j.gz;
+	n.type = i == 0 ? s.middle.type : 0;
+	n.radius = (float)j.radius;
+	n.ring = j.ring;
+	n.control = j.control;
+	n.district = j.district;
+	n.dead_end = j.dead_end;
+	double half = 2.5;
+	for (const town::ArmRef &a : j.arms) {
+		half = std::max(half, a.half);
+	}
+	n.core = j.dead_end ? j.radius : (j.control == town::ROUNDABOUT ? j.ring + 3.8 : half * 1.05);
+	return n;
+}
+
+// A junction in open country.
+WorldGen::NodeInfo WorldGen::lonely_node(int64_t ci, int64_t cj) const {
+	NodeInfo n = place_at(ci, cj);
+	if (!n.exists) {
+		return n;
+	}
+	static const double COMPASS[4] = { 0.0, 1.5707963267948966, 0.7853981633974483, -0.7853981633974483 };
+	town::Junction j;
+	int main = 0, best = 9, second = 9;
+	double half = 0.0;
+	for (int dir = 0; dir < 4; dir++) {
+		for (int in = 0; in < 2; in++) {
+			int64_t fi = in ? ci - DI[dir] : ci, fj = in ? cj - DJ[dir] : cj;
+			NodeInfo a, b;
+			if (!edge_exists(fi, fj, dir, a, b)) {
+				continue;
+			}
+			n.arms.push_back({ fi, fj, in && has_hamlet(fi, fj, dir) ? dir + 4 : dir, in == 0 });
+			int cls = road_class(fi, fj, dir, a, b);
+			town::ArmRef r;
+			r.angle = COMPASS[dir] + n.turn + (in ? 3.14159265358979 : 0.0);
+			r.angle -= 6.283185307179586 * std::floor(r.angle / 6.283185307179586);
+			r.half = cls == 0 ? 4.2 : (cls == 1 ? 3.3 : 2.4);
+			half = std::max(half, r.half);
+			j.arms.push_back(r);
+			main += cls == 0;
+			if (cls < best) {
+				second = best;
+				best = cls;
+			} else {
+				second = std::min(second, cls);
+			}
+		}
+	}
+	std::sort(j.arms.begin(), j.arms.end(), [](const town::ArmRef &a, const town::ArmRef &b) { return a.angle < b.angle; });
+	town::shape_junction(j, 9.0);
+	n.radius = (float)j.radius;
+	n.core = std::max(half * 1.1, 4.0);
+	n.dead_end = j.arms.size() == 1;
+	n.control = best < second && j.arms.size() >= 3 ? town::PRIORITY : town::GIVE_WAY;
+	if (n.dead_end) {
+		n.radius = 11.0f;
+		n.core = 11.0;
+	} else if (j.arms.size() >= 5 || (j.arms.size() >= 3 && main >= 2 && second == 0 && hash01(seed, ci, cj, 12) < 0.45)) {
+		n.control = town::ROUNDABOUT;
+		n.ring = 17.0;
+		n.core = n.ring + 3.8;
+		n.radius = 27.0f;
+	}
+	return n;
+}
+
+// A length of a raw road, sampled evenly afresh.
+std::unique_ptr<WorldGen::Road> WorldGen::cut_road(const Road &raw, double s0, double s1) const {
+	auto r = std::make_unique<Road>();
+	r->cls = raw.cls;
+	r->half_width = raw.half_width;
+	r->lane_width = raw.lane_width;
+	r->speed_limit = raw.speed_limit;
+	r->a = raw.a;
+	r->b = raw.b;
+	const size_t m = raw.x.size();
+	std::vector<double> s(m, 0.0);
+	for (size_t i = 1; i < m; i++) {
+		s[i] = s[i - 1] + std::hypot(raw.x[i] - raw.x[i - 1], raw.z[i] - raw.z[i - 1]);
+	}
+	s0 = std::max(s0, 0.0);
+	s1 = std::min(s1, s.back());
+	const size_t n = (size_t)std::max(4L, std::lround((s1 - s0) / ROAD_STEP)) + 1;
+	r->x.resize(n);
+	r->z.resize(n);
+	r->y.resize(n);
+	r->bank.resize(n);
+	r->drop_l.resize(n);
+	r->drop_r.resize(n);
+	r->bridge.assign(n, 0);
+	r->built.assign(n, 0);
+	r->extra.assign(n, 0.0f);
+	r->tunnel.assign(n, 0);
+	r->inside.assign(n, 0.0f);
+	size_t seg = 0;
+	for (size_t i = 0; i < n; i++) {
+		double at = lerp(s0, s1, (double)i / (double)(n - 1));
+		while (seg + 2 < m && s[seg + 1] < at) {
+			seg++;
+		}
+		double t = clamp01((at - s[seg]) / std::max(s[seg + 1] - s[seg], 1e-6));
+		CurvePoint c = road_curve(raw, (double)seg + t);
+		r->x[i] = c.x;
+		r->z[i] = c.z;
+		r->y[i] = (float)c.y;
+		r->bank[i] = (float)c.bank;
+		r->drop_l[i] = (float)lerp((double)raw.drop_l[seg], (double)raw.drop_l[seg + 1], t);
+		r->drop_r[i] = (float)lerp((double)raw.drop_r[seg], (double)raw.drop_r[seg + 1], t);
+		size_t near = t < 0.5 ? seg : seg + 1;
+		r->bridge[i] = raw.bridge[near];
+		r->tunnel[i] = raw.tunnel[near];
+		r->inside[i] = (float)lerp((double)raw.inside[seg], (double)raw.inside[seg + 1], t);
+		if (i > 0) {
+			r->length += std::hypot(r->x[i] - r->x[i - 1], r->z[i] - r->z[i - 1]);
+		}
+	}
+	return r;
+}
+
+// Brings both ends of a road onto the surfaces of its junctions.
+void WorldGen::settle_ends(Road &r, double most) {
+	const size_t n = r.x.size();
+	const double ra = std::min(r.a.radius + 2.0, r.length * 0.35), rb = std::min(r.b.radius + 2.0, r.length * 0.35);
+	std::vector<double> at(n, 0.0), y(n), t;
+	for (size_t i = 1; i < n; i++) {
+		at[i] = at[i - 1] + std::hypot(r.x[i] - r.x[i - 1], r.z[i] - r.z[i - 1]);
+	}
+	size_t ia = 0, ib = n - 1; // the last sample on each junction
+	while (ia + 1 < n && at[ia + 1] <= ra) {
+		ia++;
+	}
+	while (ib > ia + 1 && r.length - at[ib - 1] <= rb) {
+		ib--;
+	}
+	const double ya = r.a.level(r.x[ia], r.z[ia]), yb = r.b.level(r.x[ib], r.z[ib]);
+	const double gentle = r.in_town || r.cls == 0 ? 0.07 : (r.cls == 1 ? 0.095 : 0.13);
+	const double steepest = std::max(gentle, std::fabs(yb - ya) / std::max(at[ib] - at[ia], 1.0) * 1.12);
+	const double soft = most * 2.5; // how far from an end the profile may be changed
+	for (size_t i = 0; i < n; i++) {
+		if (i <= ia) {
+			y[i] = r.a.level(r.x[i], r.z[i]);
+		} else if (i >= ib) {
+			y[i] = r.b.level(r.x[i], r.z[i]);
+		} else {
+			double da = steepest * (at[i] - at[ia]), db = steepest * (at[ib] - at[i]);
+			y[i] = std::clamp((double)r.y[i], std::max(ya - da, yb - db), std::min(ya + da, yb + db));
+		}
+	}
+	for (int pass = 0; pass < 14; pass++) {
+		t = y;
+		for (size_t i = ia + 1; i < ib; i++) {
+			if (at[i] < ra + soft || r.length - at[i] < rb + soft) {
+				y[i] = t[i] * 0.5 + (t[i - 1] + t[i + 1]) * 0.25;
+			}
+		}
+	}
+	const double ease = std::clamp((r.length - ra - rb) * 0.5, 3.0, most);
+	for (size_t i = 0; i < n; i++) {
+		double wa = 1.0 - smoothstep(ra, ra + ease, at[i]), wb = 1.0 - smoothstep(rb, rb + ease, r.length - at[i]);
+		size_t i0 = i > 0 ? i - 1 : 0, i1 = i + 1 < n ? i + 1 : i;
+		double dx = r.x[i1] - r.x[i0], dz = r.z[i1] - r.z[i0], l = std::hypot(dx, dz) + 1e-9;
+		double rx = -dz / l, rz = dx / l;
+		r.y[i] = (float)y[i];
+		r.bank[i] = (float)lerp(lerp((double)r.bank[i], r.a.gx * rx + r.a.gz * rz, wa), r.b.gx * rx + r.b.gz * rz, wb);
+	}
+}
+
+void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
+	out.places = settlements(ci, cj);
+	auto dress = [](Road &r, const town::Section &sec, int type) {
+		r.lanes = sec.lanes;
+		r.lane_width = sec.lane;
+		r.median = sec.median;
+		r.park = sec.park;
+		r.pave = sec.pave;
+		r.half_width = sec.half();
+		r.speed_limit = (float)sec.limit;
+		r.in_town = true;
+		std::fill(r.built.begin(), r.built.end(), (uint8_t)type);
+	};
+	if (!(*out.places)[0]) {
+		NodeInfo n = lonely_node(ci, cj);
+		if (n.exists) {
+			out.nodes.push_back(std::make_unique<NodeInfo>(std::move(n)));
+		}
+	}
+	for (const auto &sp : *out.places) {
+		if (!sp) {
+			continue;
+		}
+		const Settlement &s = *sp;
+		for (size_t i = 0; i < s.plan.nodes.size(); i++) {
+			NodeInfo n = town_node(s, (int)i);
+			for (const town::ArmRef &a : s.plan.nodes[i].arms) {
+				if (a.arm < 0) {
+					n.arms.push_back({ ci, cj, s.first_street + a.street, a.starts });
+					continue;
+				}
+				const Settlement::Way &w = s.ways[(size_t)a.arm];
+				if (a.piece >= 0) {
+					n.arms.push_back({ ci, cj, w.first_piece + a.piece, a.starts == w.starts });
+				} else {
+					bool second = s.slot > 0 ? w.starts : (!w.starts && has_hamlet(w.ci, w.cj, w.dir));
+					n.arms.push_back({ w.ci, w.cj, second ? w.dir + 4 : w.dir, w.starts });
+				}
+			}
+			out.nodes.push_back(std::make_unique<NodeInfo>(std::move(n)));
+		}
+		for (size_t i = 0; i < s.plan.streets.size(); i++) {
+			const town::Street &p = s.plan.streets[i];
+			auto r = std::make_unique<Road>();
+			const size_t n = p.x.size();
+			r->ci = ci;
+			r->cj = cj;
+			r->dir = s.first_street + (int)i;
+			r->kind = 1;
+			r->cls = 1;
+			r->x = p.x;
+			r->z = p.z;
+			r->y = p.y;
+			r->bank = p.bank;
+			r->drop_l.assign(n, 0.0f);
+			r->drop_r.assign(n, 0.0f);
+			r->bridge.assign(n, 0);
+			r->built.assign(n, 0);
+			r->extra.assign(n, 0.0f);
+			r->tunnel.assign(n, 0);
+			r->inside.assign(n, 0.0f);
+			for (size_t q = 1; q < n; q++) {
+				r->length += std::hypot(p.x[q] - p.x[q - 1], p.z[q] - p.z[q - 1]);
+			}
+			r->a = town_node(s, p.a);
+			r->b = town_node(s, p.b);
+			dress(*r, p.sec, s.middle.type);
+			r->rank = p.rank;
+			r->district = p.district;
+			r->name = p.name;
+			out.roads.push_back(std::move(r));
+		}
+		for (size_t k = 0; k < s.ways.size(); k++) {
+			const Settlement::Way &w = s.ways[k];
+			std::shared_ptr<const Roads> hold;
+			const Road *raw = raw_road(w.ci, w.cj, w.dir, hold);
+			for (size_t i = 0; i < s.plan.pieces[k].size(); i++) {
+				const town::Piece &p = s.plan.pieces[k][i];
+				auto r = w.starts ? cut_road(*raw, w.at + p.s0, w.at + p.s1) : cut_road(*raw, w.at - p.s1, w.at - p.s0);
+				r->ci = ci;
+				r->cj = cj;
+				r->dir = w.first_piece + (int)i;
+				r->a = town_node(s, w.starts ? p.a : p.b);
+				r->b = town_node(s, w.starts ? p.b : p.a);
+				r->cls = raw->cls == 0 ? 0 : 1;
+				dress(*r, p.sec, s.middle.type);
+				r->district = p.district;
+				r->name = 100000 + (int)k;
+				r->to_ci = w.starts ? w.ci + DI[w.dir] : w.ci;
+				r->to_cj = w.starts ? w.cj + DJ[w.dir] : w.cj;
+				settle_ends(*r, 34.0);
+				out.roads.push_back(std::move(r));
+			}
+		}
+	}
+	// The open roads, from the edge of one settlement to the edge of the next.
+	std::shared_ptr<const Roads> own = raw_roads(ci, cj);
+	for (const auto &raw : *own) {
+		const int dir = raw->dir;
+		auto edge = [&](const Settlement *s, int64_t ni, int64_t nj, bool starts, NodeInfo &node) {
+			double at = starts ? 0.0 : raw->length;
+			if (!s) {
+				node = lonely_node(ni, nj);
+				node.arms.clear();
+				return at;
+			}
+			for (size_t k = 0; k < s->ways.size(); k++) {
+				const Settlement::Way &w = s->ways[k];
+				if (w.ci == ci && w.cj == cj && w.dir == dir && w.starts == starts) {
+					const auto &p = s->plan.pieces[k];
+					node = town_node(*s, p.empty() ? 0 : p.back().b);
+					double cut = p.empty() ? 0.0 : p.back().s1;
+					return starts ? w.at + cut : w.at - cut;
+				}
+			}
+			return at;
+		};
+		const int64_t bi = ci + DI[dir], bj = cj + DJ[dir];
+		std::shared_ptr<const Settlements> there = settlements(bi, bj);
+		const Settlement *hamlet = (*out.places)[(size_t)dir + 1].get();
+		NodeInfo ends[4];
+		double cut[4];
+		int parts = hamlet ? 2 : 1;
+		cut[0] = edge((*out.places)[0].get(), ci, cj, true, ends[0]);
+		if (hamlet) {
+			cut[1] = edge(hamlet, ci, cj, false, ends[1]);
+			cut[2] = edge(hamlet, ci, cj, true, ends[2]);
+		}
+		cut[parts * 2 - 1] = edge((*there)[0].get(), bi, bj, false, ends[parts * 2 - 1]);
+		for (int p = 0; p < parts; p++) {
+			auto r = cut_road(*raw, cut[p * 2], cut[p * 2 + 1]);
+			r->ci = ci;
+			r->cj = cj;
+			r->dir = dir + 4 * p;
+			r->a = ends[p * 2];
+			r->b = ends[p * 2 + 1];
+			settle_ends(*r, 60.0);
+			add_farms(*r);
+			place_site(*r);
+			out.roads.push_back(std::move(r));
+		}
+	}
+}
+
+void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
+	const uint64_t k = key(ci, cj);
+	{
+		std::shared_lock<std::shared_mutex> lock(mtx);
+		if (cells.find(k) != cells.end()) {
+			return;
+		}
+	}
+	Cell made;
+	make_cell(ci, cj, made);
+	std::unique_lock<std::shared_mutex> lock(mtx);
+	if (cells.find(k) != cells.end()) {
+		return;
+	}
+	index_cell(cells[k] = std::move(made));
+}
+
+// ---------------------------------------------------------------------------
+// Finding things by place
+// ---------------------------------------------------------------------------
+
+// Adds what a cell owns to the spatial indexes. Caller holds the write lock.
+void WorldGen::index_cell(const Cell &made) {
+	auto over = [](double x0, double x1, double z0, double z1, double size, auto &&each) {
+		for (int64_t bz = ifloor(z0 / size); bz <= ifloor(z1 / size); bz++) {
+			for (int64_t bx = ifloor(x0 / size); bx <= ifloor(x1 / size); bx++) {
+				each(key(bx, bz));
+			}
+		}
+	};
+	for (const auto &r : made.roads) {
+		const Road *rp = r.get();
+		// The ground of a settlement is shaped as a whole, so its streets reach less far.
+		double reach = rp->in_town ? rp->wide() + 13.5 + 20.0 : rp->half_width + 1.5 + 64.0 + 40.0 + 26.0;
+		for (size_t i = 0; i + 1 < rp->x.size(); i++) {
+			over(std::min(rp->x[i], rp->x[i + 1]) - reach, std::max(rp->x[i], rp->x[i + 1]) + reach,
+					std::min(rp->z[i], rp->z[i + 1]) - reach, std::max(rp->z[i], rp->z[i + 1]) + reach, BUCKET,
+					[&](uint64_t k) { buckets[k].push_back({ rp, (int)i }); });
+		}
+	}
+	for (const auto &n : made.nodes) {
+		double reach = n->core + 1.0 + (n->k == 0 && n->type == 0 ? 64.0 : 14.0) + 40.0;
+		over(n->x - reach, n->x + reach, n->z - reach, n->z + reach, BUCKET, [&](uint64_t k) { node_buckets[k].push_back(n.get()); });
+	}
+	for (const auto &sp : *made.places) {
+		if (!sp) {
+			continue;
+		}
+		const town::Ground &g = sp->plan.ground;
+		over(g.x0, g.x0 + g.w * g.step, g.z0, g.z0 + g.h * g.step, PLACE_BUCKET, [&](uint64_t k) { place_buckets[k].push_back(sp.get()); });
+		for (const auto *list : { &sp->plan.lots, &sp->plan.facilities }) {
+			for (const town::Lot &l : *list) {
+				if (l.use == town::BUS_STOP || l.use == town::TAXI_RANK) {
+					continue;
+				}
+				double reach = std::hypot(l.w, l.d) * 0.5;
+				over(l.x - reach, l.x + reach, l.z - reach, l.z + reach, BUCKET, [&](uint64_t k) { lot_buckets[k].push_back(&l); });
+			}
+		}
+	}
+}
+
+// Forgets cells far from a point, so a very long drive does not keep every road
+// it has ever passed in memory.
+int64_t WorldGen::evict_far(double x, double z, double radius) {
+	auto is_far = [&](uint64_t k) {
+		int64_t ci = (int32_t)(uint32_t)(k >> 32), cj = (int32_t)(uint32_t)(k & 0xffffffffu);
+		double cx = ((double)ci + 0.5) * CELL - x, cz = ((double)cj + 0.5) * CELL - z;
+		return cx * cx + cz * cz > radius * radius;
+	};
+	auto prune = [&](auto &map) {
+		for (auto it = map.begin(); it != map.end();) {
+			it = is_far(it->first) ? map.erase(it) : std::next(it);
+		}
+	};
+	{
+		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		prune(node_cache);
+		prune(raw_cache);
+		prune(place_cache);
+	}
+	std::unique_lock<std::shared_mutex> lock(mtx);
+	size_t before = cells.size();
+	bool any = false;
+	for (const auto &kv : cells) {
+		any = any || is_far(kv.first);
+	}
+	if (!any) {
+		return 0;
+	}
+	buckets.clear();
+	node_buckets.clear();
+	place_buckets.clear();
+	lot_buckets.clear();
+	site_buckets.clear();
+	prune(cells);
+	for (auto it = settled.begin(); it != settled.end();) {
+		it = is_far(*it) ? settled.erase(it) : std::next(it);
+	}
+	for (const auto &kv : cells) {
+		index_cell(kv.second);
+		for (const auto &r : kv.second.roads) {
+			if (r->site.kind != 0 && settled.count(kv.first) != 0) {
+				index_site(r->site);
+			}
+		}
+	}
+	return (int64_t)(before - cells.size());
+}
+
+const WorldGen::Road *WorldGen::find_road(int64_t ci, int64_t cj, int64_t dir) const {
+	auto it = cells.find(key(ci, cj));
+	if (it == cells.end()) {
+		return nullptr;
+	}
+	for (const auto &r : it->second.roads) {
+		if (r->dir == dir) {
+			return r.get();
+		}
+	}
+	return nullptr;
+}
+
+const WorldGen::NodeInfo *WorldGen::find_node(int64_t ci, int64_t cj, int64_t k) const {
+	auto it = cells.find(key(ci, cj));
+	if (it == cells.end()) {
+		return nullptr;
+	}
+	for (const auto &n : it->second.nodes) {
+		if (n->k == k) {
+			return n.get();
+		}
+	}
+	return nullptr;
+}
+
+// The ground as settlements have shaped it, before roads: land is the natural height on
+// the way in. Caller holds a lock.
+void WorldGen::place_query(double x, double z, double base, double widen, RoadHit &hit, double &land) const {
+	auto it = place_buckets.find(key(ifloor(x / PLACE_BUCKET), ifloor(z / PLACE_BUCKET)));
+	if (it == place_buckets.end()) {
+		return;
+	}
+	for (const Settlement *s : it->second) {
+		double y = 0.0, share = 0.0;
+		if (s->plan.ground.at(x, z, y, share) && share > hit.share) {
+			hit.share = share;
+			hit.place = s;
+			land = lerp(base, y - widen * 0.04, share);
+		}
+	}
+	if (!hit.place) {
+		return;
+	}
+	auto lit = lot_buckets.find(key(ifloor(x / BUCKET), ifloor(z / BUCKET)));
+	if (lit == lot_buckets.end()) {
+		return;
+	}
+	for (const town::Lot *l : lit->second) {
+		double dx = x - l->x, dz = z - l->z, fx = std::sin(l->yaw), fz = std::cos(l->yaw);
+		double inside = std::min(l->w * 0.5 - std::fabs(dx * -fz + dz * fx), l->d * 0.5 - std::fabs(dx * fx + dz * fz));
+		if (inside > 0.0) {
+			hit.lot = l;
+			land = lerp(land, l->y - widen * 0.04, smoothstep(0.0, 1.5, inside));
+			return;
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// For the game
+// ---------------------------------------------------------------------------
+
+Dictionary WorldGen::node_dict(const NodeInfo &n) {
+	Dictionary d;
+	Array arms;
+	for (const NodeInfo::Arm &a : n.arms) {
+		Array arm;
+		arm.push_back(Vector3i((int32_t)a.ci, (int32_t)a.cj, a.n));
+		arm.push_back(a.starts);
+		arms.push_back(arm);
+	}
+	d["exists"] = n.exists;
+	d["id"] = Vector3i((int32_t)n.ci, (int32_t)n.cj, n.k);
+	d["x"] = n.x;
+	d["z"] = n.z;
+	d["y"] = n.y;
+	d["type"] = n.type;
+	d["radius"] = n.radius;
+	d["core"] = n.core;
+	d["control"] = n.control;
+	d["ring"] = n.ring;
+	d["district"] = n.district;
+	d["dead_end"] = n.dead_end;
+	d["gx"] = n.gx;
+	d["gz"] = n.gz;
+	d["arms"] = arms;
+	return d;
+}
+
+Dictionary WorldGen::get_node(int64_t ci, int64_t cj, int64_t k) {
+	ensure_cell_locked_free(ci, cj);
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	const NodeInfo *n = find_node(ci, cj, k);
+	if (n) {
+		return node_dict(*n);
+	}
+	Dictionary d;
+	d["exists"] = false;
+	return d;
+}
+
+Dictionary WorldGen::lot_dict(const Settlement &s, const town::Lot &l, const Cell &cell, int64_t ci, int64_t cj, int64_t number) const {
+	Dictionary d;
+	Vector3i road((int32_t)ci, (int32_t)cj, 0);
+	double along = l.along;
+	int side = l.side;
+	const Road *r = nullptr;
+	if (l.arm < 0) {
+		road.z = s.first_street + l.street;
+		r = find_road(ci, cj, road.z);
+	} else {
+		const Settlement::Way &w = s.ways[(size_t)l.arm];
+		if (l.piece >= 0) {
+			road.z = w.first_piece + l.piece;
+			r = find_road(ci, cj, road.z);
+			if (!w.starts) {
+				along = (r ? r->length : 0.0) - along;
+				side = -side;
+			}
+		} else {
+			// Beside the open road just outside the last junction.
+			const auto &p = s.plan.pieces[(size_t)l.arm];
+			along -= p.empty() ? 0.0 : p.back().s1;
+			bool second = s.slot > 0 ? w.starts : (!w.starts && has_hamlet(w.ci, w.cj, w.dir));
+			road = Vector3i((int32_t)w.ci, (int32_t)w.cj, second ? w.dir + 4 : w.dir);
+			if (!w.starts) {
+				// Its far end is this one. Its length needs only the plan at the other end.
+				std::shared_ptr<const Roads> hold;
+				const Road *raw = raw_road(w.ci, w.cj, w.dir, hold);
+				double from = 0.0;
+				std::shared_ptr<const Settlements> there = settlements(w.ci, w.cj);
+				const Settlement *other = (*there)[second ? (size_t)w.dir + 1 : 0].get();
+				for (size_t k = 0; other && k < other->ways.size(); k++) {
+					const Settlement::Way &o = other->ways[k];
+					if (o.ci == w.ci && o.cj == w.cj && o.dir == w.dir && o.starts) {
+						const auto &q = other->plan.pieces[k];
+						from = o.at + (q.empty() ? 0.0 : q.back().s1);
+					}
+				}
+				double to = w.at - (p.empty() ? 0.0 : p.back().s1);
+				along = std::max((raw ? to - from : 0.0) - along, 0.0);
+				side = -side;
+			}
+		}
+	}
+	d["x"] = l.x;
+	d["z"] = l.z;
+	d["y"] = l.y;
+	d["yaw"] = l.yaw;
+	d["w"] = l.w;
+	d["d"] = l.d;
+	d["use"] = l.use;
+	d["seed"] = (int64_t)l.seed;
+	d["road"] = road;
+	d["along"] = along;
+	d["side"] = side;
+	d["district"] = l.district;
+	if (l.kind < 0) {
+		return d;
+	}
+	d["id"] = Vector3i((int32_t)ci, (int32_t)cj, (int32_t)number);
+	d["kind"] = l.kind;
+	int node = r ? (along < r->length * 0.5 ? r->a.k : r->b.k) : s.first_node;
+	d["node"] = Vector3i((int32_t)ci, (int32_t)cj, node);
+	const double fx = std::sin(l.yaw), fz = std::cos(l.yaw), sx = -fz, sz = fx; // to the street, and to the right as seen from the lot's back
+	auto spot = [&](double u, double v, double yaw) {
+		Dictionary p;
+		p["x"] = l.x + sx * u + fx * v;
+		p["z"] = l.z + sz * u + fz * v;
+		p["y"] = l.y;
+		p["yaw"] = yaw;
+		return p;
+	};
+	if (l.kind == town::DEPOT) {
+		// Doors along the front of the shed at the back: a lorry stands with its tail against
+		// one and its nose to the street.
+		Array bays;
+		int count = std::clamp((int)((l.w - 22.0) / 5.2), 3, 9);
+		double wall = -l.d * 0.5 + l.d * 0.3;
+		for (int i = 0; i < count; i++) {
+			bays.push_back(spot((i - (count - 1) * 0.5) * 5.2, wall, l.yaw));
+		}
+		d["bays"] = bays;
+	} else if (l.kind == town::CAR_PARK || l.kind == town::SERVICES) {
+		// Rows of spaces across the lot, noses in, with a lane for every two.
+		Array spaces;
+		const double SW = 2.6, SD = 5.0, LANE = 6.0;
+		int across = std::max(1, (int)((l.w - 9.0) / SW));
+		for (double v = l.d * 0.5 - 4.0; v - (SD * 2.0 + LANE) >= -l.d * 0.5 + 0.5; v -= SD * 2.0 + LANE + 0.4) {
+			for (int row = 0; row < 2; row++) {
+				double at = row == 0 ? v - SD * 0.5 : v - SD * 1.5 - LANE;
+				for (int i = 0; i < across; i++) {
+					Dictionary p = spot((i - (across - 1) * 0.5) * SW, at, row == 0 ? l.yaw : l.yaw + 3.14159265358979);
+					p["w"] = SW;
+					p["d"] = SD;
+					spaces.push_back(p);
+				}
+			}
+		}
+		d["spaces"] = spaces;
+	}
+	return d;
+}
+
+// Everything one cell owns.
+Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
+	ensure_cell_locked_free(ci, cj);
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	Dictionary d, place;
+	Array nodes, roads, places, lots, facilities, blocks;
+	auto it = cells.find(key(ci, cj));
+	if (it != cells.end()) {
+		const Cell &cell = it->second;
+		for (const auto &n : cell.nodes) {
+			nodes.push_back(node_dict(*n));
+		}
+		for (const auto &r : cell.roads) {
+			roads.push_back(r->dir);
+		}
+		for (const auto &sp : *cell.places) {
+			if (!sp) {
+				continue;
+			}
+			const Settlement &s = *sp;
+			Dictionary p;
+			p["cell"] = Vector2i((int32_t)ci, (int32_t)cj);
+			p["slot"] = s.slot;
+			p["node"] = Vector3i((int32_t)ci, (int32_t)cj, s.first_node);
+			p["type"] = s.middle.type;
+			p["x"] = s.middle.x;
+			p["z"] = s.middle.z;
+			p["y"] = s.middle.y;
+			p["radius"] = s.radius;
+			p["style"] = s.style;
+			p["population"] = (int64_t)(s.plan.lots.size() * (s.middle.type == 3 ? 21 : (s.middle.type == 2 ? 9 : 4)));
+			places.push_back(p);
+			if (s.slot == 0) {
+				place = p;
+			}
+			for (const town::Lot &l : s.plan.lots) {
+				lots.push_back(lot_dict(s, l, cell, ci, cj, 0));
+			}
+			int64_t number = s.first_node;
+			for (const town::Lot &l : s.plan.facilities) {
+				facilities.push_back(lot_dict(s, l, cell, ci, cj, number++));
+			}
+			for (const town::Block &b : s.plan.blocks) {
+				Dictionary q;
+				PackedFloat64Array line;
+				line.resize((int64_t)b.outline.size() * 2);
+				double *w = line.ptrw();
+				for (size_t i = 0; i < b.outline.size(); i++) {
+					w[i * 2] = b.outline[i].x;
+					w[i * 2 + 1] = b.outline[i].z;
+				}
+				q["outline"] = line;
+				q["use"] = b.use;
+				q["seed"] = (int64_t)b.seed;
+				q["district"] = b.district;
+				blocks.push_back(q);
+			}
+		}
+	}
+	d["nodes"] = nodes;
+	d["roads"] = roads;
+	d["place"] = place;
+	d["places"] = places;
+	d["lots"] = lots;
+	d["facilities"] = facilities;
+	d["blocks"] = blocks;
+	return d;
+}
+
+} // namespace godot

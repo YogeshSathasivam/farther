@@ -178,6 +178,8 @@ struct Plan {
 	double extent = 0.0; // no part of it is further from the middle than this
 };
 
+void shape_junction(Junction &j, double corner);
+
 Plan plan(const Input &in);
 
 } // namespace town
