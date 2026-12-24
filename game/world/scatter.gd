@@ -5,6 +5,10 @@ extends Node3D
 
 var near_range := 105.0 # full tree models inside this distance, pictures beyond
 const GRASS_CELL := 16.0
+## Each tree changes to its far-away picture by itself (in the shader). Its square of land must
+## be drawn both ways while any tree in it may be on either side of the change.
+const SWAP_ROOM := 30.0
+const SMALL_LAYER := 12 # visual layer number for grass, which cars do not mirror
 const ROCKS := ["rock_07", "rock_09", "namaqualand_boulder_02", "stone_01"]
 
 var world: World
@@ -25,6 +29,8 @@ var rock_scale: Array[float] = []
 var tree_count := 0
 var _trunk_shapes: Dictionary = {}
 var _grass_timer := 0.0
+var _track_end: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
+var _press_reach := -1.0
 var _last_grass_cell := Vector2i(1 << 30, 0)
 
 
@@ -32,10 +38,12 @@ func _ready() -> void:
 	gen = world.gen
 	jobs = world.jobs
 	world.terrain.chunk_ready = _on_chunk
+	Flora.prepare()
 	_load_rocks()
 	_build_grass_mesh()
 	grass_material = ShaderMaterial.new()
 	grass_material.shader = load("res://game/shaders/grass.gdshader")
+	grass_material.set_shader_parameter("cards", load("res://assets/foliage/grass_cards.png"))
 	apply_quality()
 	Settings.changed.connect(func(key: String) -> void:
 		if key.begins_with("graphics/"):
@@ -56,12 +64,13 @@ func apply_quality() -> void:
 	grass_near = [0.0, 24.0, 34.0, 46.0, 60.0][level]
 	grass_spacing_near = [0.8, 0.62, 0.5, 0.42, 0.36][level]
 	grass_spacing_far = [1.2, 1.0, 0.85, 0.7, 0.6][level]
-	near_range = Args.number("near", [55.0, 80.0, 90.0, 130.0, 160.0][level])
+	near_range = Args.number("near", [42.0, 58.0, 70.0, 90.0, 150.0][level])
 	# Trees already standing change over at the new distance too.
+	RenderingServer.global_shader_parameter_set("tree_swap", near_range)
 	for mmi: Node in get_tree().get_nodes_in_group("tree_near"):
-		(mmi as MultiMeshInstance3D).visibility_range_end = near_range
+		(mmi as MultiMeshInstance3D).visibility_range_end = near_range + SWAP_ROOM
 	for mmi: Node in get_tree().get_nodes_in_group("tree_far"):
-		(mmi as MultiMeshInstance3D).visibility_range_begin = near_range
+		(mmi as MultiMeshInstance3D).visibility_range_begin = maxf(near_range - SWAP_ROOM, 0.0)
 	if Args.has("no-grass"):
 		grass_radius = 0.0
 	grass_material.set_shader_parameter("fade_start", grass_radius * 0.6)
@@ -88,37 +97,31 @@ func _load_rocks() -> void:
 
 
 func _build_grass_mesh() -> void:
-	grass_mesh = _grass_tuft(11, 3, 1.0)
-	# Further off, fewer and broader blades cover the same ground for a quarter of the work.
-	grass_mesh_far = _grass_tuft(6, 2, 1.7)
+	grass_mesh = _grass_tuft(3, 3)
+	# Further off, two flat cards do.
+	grass_mesh_far = _grass_tuft(2, 2)
 
 
-func _grass_tuft(blades: int, rows: int, widen: float) -> ArrayMesh:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
+## Crossed cards that lean outward a little, each a picture of a clump of grass.
+func _grass_tuft(cards: int, rows: int) -> ArrayMesh:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	for bl in blades:
-		var az := rng.randf() * TAU
-		var root := Vector3(cos(az), 0.0, sin(az)) * rng.randf_range(0.02, 0.36)
-		var face_a := rng.randf() * TAU
-		var side := Vector3(cos(face_a), 0.0, sin(face_a))
+	for c in cards:
+		var a := PI * c / cards + 0.3
+		var side := Vector3(cos(a), 0.0, sin(a))
 		var n := Vector3(-side.z, 0.0, side.x)
-		var lean := n * rng.randf_range(0.1, 0.35) + side * rng.randf_range(-0.12, 0.12)
-		var h := rng.randf_range(0.65, 1.0)
-		var w := rng.randf_range(0.024, 0.042) * widen
-		var g := rng.randf()
+		var lean := n * (0.16 if c % 2 == 0 else -0.16)
 		var start := verts.size()
 		for r in rows:
 			var t := float(r) / (rows - 1)
-			var p := root + Vector3(0.0, h * t, 0.0) + lean * (t * t)
-			var half := w * (1.0 - t * 0.85)
 			for s: float in [-1.0, 1.0]:
-				verts.append(p + side * (half * s))
-				normals.append((n + Vector3(0.0, 0.35, 0.0)).normalized())
-				colors.append(Color(t * h, g, 0.0, 1.0))
+				verts.append(side * (0.58 * s) + n * (0.1 * (c - 1)) + lean * (t * t) + Vector3(0.0, t, 0.0))
+				normals.append(n)
+				uvs.append(Vector2(0.012 + 0.976 * (s * 0.5 + 0.5), 1.0 - t * 0.985))
+				colors.append(Color(t, 0.0, 0.0, 1.0))
 		for r in rows - 1:
 			var p0 := start + r * 2
 			indices.append_array(PackedInt32Array([p0, p0 + 2, p0 + 1, p0 + 1, p0 + 2, p0 + 3]))
@@ -126,11 +129,12 @@ func _grass_tuft(blades: int, rows: int, widen: float) -> ArrayMesh:
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.custom_aabb = AABB(Vector3(-0.6, 0.0, -0.6), Vector3(1.2, 1.3, 1.2))
+	mesh.custom_aabb = AABB(Vector3(-0.8, 0.0, -0.8), Vector3(1.6, 1.3, 1.6))
 	return mesh
 
 
@@ -156,7 +160,7 @@ func _work_scatter(key: Vector3i) -> Dictionary:
 	if raw.is_empty():
 		return out
 	var size := TerrainStreamer.BASE * float(1 << key.x)
-	var cells := 2 if key.x == 0 else 1
+	var cells := 4 if key.x == 0 else 1
 	var cell_size := size / cells
 	for type in 5:
 		var data: PackedFloat32Array = raw[type]
@@ -219,7 +223,7 @@ func _work_scatter(key: Vector3i) -> Dictionary:
 	return out
 
 
-func _multimesh(buffer: PackedFloat32Array, mesh: Mesh, custom: bool) -> MultiMeshInstance3D:
+static func _multimesh(buffer: PackedFloat32Array, mesh: Mesh, custom: bool) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = custom
@@ -238,11 +242,12 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 		return
 	var node: Node3D = target
 	var size := TerrainStreamer.BASE * float(1 << key.x)
-	var cells := 2 if key.x == 0 else 1
+	var cells := 4 if key.x == 0 else 1
 	var cell_size := size / cells
 	var holder := Node3D.new()
 	holder.name = "Plants"
 	var count := 0
+	var bushes: Array = []
 	var near: Dictionary = result["near"]
 	for nk: String in near:
 		var parts := nk.split("|")
@@ -251,11 +256,11 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 		mmi.position = Vector3((int(parts[2]) + 0.5) * cell_size, 0.0, (int(parts[3]) + 0.5) * cell_size)
 		var is_tree: bool = float(TreeBuilder.TRUNK_RADIUS[parts[0]]) > 0.0
 		if is_tree and Flora.has_impostor(parts[0]):
-			mmi.visibility_range_end = near_range
-			mmi.visibility_range_end_margin = 6.0
+			mmi.visibility_range_end = near_range + SWAP_ROOM
 			mmi.add_to_group("tree_near")
 		elif not is_tree:
 			mmi.visibility_range_end = 260.0
+			bushes.append([mmi, near[nk]])
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if tree_level < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		holder.add_child(mmi)
 		count += mmi.multimesh.instance_count
@@ -265,8 +270,7 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 		var mmi := _multimesh(far[fk], Flora.impostor(parts[0]), true)
 		mmi.position = Vector3((int(parts[1]) + 0.5) * cell_size, 0.0, (int(parts[2]) + 0.5) * cell_size)
 		if key.x == 0:
-			mmi.visibility_range_begin = near_range
-			mmi.visibility_range_begin_margin = 6.0
+			mmi.visibility_range_begin = maxf(near_range - SWAP_ROOM, 0.0)
 			mmi.add_to_group("tree_far")
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key.x <= 1 and tree_level >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(mmi)
@@ -304,6 +308,9 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 	tree_count += count
 	holder.tree_exiting.connect(func() -> void: tree_count -= count)
 	node.add_child(holder)
+	if key.x == 0:
+		for b in bushes:
+			world.knock.add_bushes(b[0], b[1])
 
 
 func _shape(kind: String, radius: float, height: float) -> Shape3D:
@@ -323,7 +330,32 @@ func _shape(kind: String, radius: float, height: float) -> Shape3D:
 
 # ---------- grass ----------
 
+## Tells the grass where the player's wheels press it down, and where they were
+## a moment ago, so that a track stays behind the car and then springs back.
+func _press_grass(dt: float) -> void:
+	var reach := 0.0
+	if player != null and is_instance_valid(player) and grass_radius > 0.0:
+		reach = 45.0
+		var list := PackedVector4Array()
+		for i in 4:
+			var at: Vector3 = player.wheel_contact_pos[i]
+			var on := 1.0 if player.to_local(at).length() < 6.0 else 0.0
+			var old: Vector3 = _track_end[i]
+			# The far end follows at the speed the grass gets up again, and never more than 16 m behind.
+			old = at + (old - at) * exp(-dt / 1.6)
+			if old.distance_to(at) > 16.0:
+				old = at + (old - at).normalized() * 16.0
+			_track_end[i] = old
+			list.append(Vector4(at.x, at.y, at.z, on))
+			list.append(Vector4(old.x, old.y, old.z, on * 0.5))
+		grass_material.set_shader_parameter("pushers", list)
+	if reach != _press_reach:
+		_press_reach = reach
+		grass_material.set_shader_parameter("push_reach", reach)
+
+
 func _process(dt: float) -> void:
+	_press_grass(dt)
 	_grass_timer -= dt
 	if _grass_timer > 0.0 or grass_radius <= 0.0:
 		return
@@ -391,6 +423,7 @@ func _deliver_grass(buffer: PackedFloat32Array, cell: Vector2i, ring: int) -> vo
 		return
 	var mmi := _multimesh(buffer, grass_mesh if ring == 0 else grass_mesh_far, true)
 	mmi.material_override = grass_material
+	mmi.layers = 1 << (SMALL_LAYER - 1)
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.position = Vector3(cell.x * GRASS_CELL - world.origin_x, 0.0, cell.y * GRASS_CELL - world.origin_z)
 	mmi.custom_aabb = AABB(Vector3(-1.0, -500.0, -1.0), Vector3(GRASS_CELL + 2.0, 6000.0, GRASS_CELL + 2.0))

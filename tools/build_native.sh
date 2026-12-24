@@ -9,5 +9,6 @@ cd "$ROOT/native"
 if [ "$PLATFORM" = "windows" ]; then
 	scons platform=windows arch=x86_64 use_mingw=yes target=template_release -j8
 else
-	scons platform=macos arch=arm64 target=template_release -j8
+	# One library for both Apple silicon and Intel Macs.
+	scons platform=macos arch=universal target=template_release -j8
 fi

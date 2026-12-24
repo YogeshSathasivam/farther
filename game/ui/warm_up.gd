@@ -1,0 +1,176 @@
+class_name WarmUp
+extends Control
+## The first start on a computer has to translate every shader for its graphics chip, which
+## can take a minute or two. This does it one shader at a time, out of sight, so
+## the window shows how far it has got instead of standing still. The results are kept by the
+## system: on later starts each step takes next to no time and nothing of this is seen.
+
+signal finished
+
+const SHOW_AFTER := 0.9 # seconds before it is worth telling anyone
+
+var _logo := TextureRect.new()
+var _line := UiHorizon.new()
+var _view := SubViewport.new()
+var _camera := Camera3D.new()
+var _thing := MeshInstance3D.new()
+var _cover := ColorRect.new()
+var _dust := GPUParticles3D.new()
+var _steps: Array[Callable] = []
+var _began := 0
+var _done := 0
+var _count := 0
+var _seen := false
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	theme = UiKit.theme()
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	z_index = 60
+	_logo.texture = load("res://assets/ui/logo.svg")
+	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_logo.modulate = Color(UiKit.TEXT, 0.0)
+	add_child(_logo)
+	_line.spread = 1.6
+	_line.modulate.a = 0.0
+	add_child(_line)
+	_build_view()
+	_began = Time.get_ticks_msec()
+	_run.call_deferred()
+
+
+## A tiny scene lit as the game is: a sun with shadows, a lamp, and one thing in it at a time.
+func _build_view() -> void:
+	_view.size = Vector2i(96, 64)
+	_view.own_world_3d = true
+	_view.msaa_3d = get_viewport().msaa_3d
+	_view.screen_space_aa = get_viewport().screen_space_aa
+	_view.scaling_3d_mode = get_viewport().scaling_3d_mode
+	_view.scaling_3d_scale = get_viewport().scaling_3d_scale
+	_view.use_taa = get_viewport().use_taa
+	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_view)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.fog_enabled = true
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	# Effects that need more from every shader have to be on from the beginning. Reflections
+	# only come with rain, and must not stop the car for a minute when the first drops fall.
+	var level := GraphicsControl.level()
+	env.ssao_enabled = level >= 1
+	env.glow_enabled = true
+	env.adjustment_enabled = true
+	env.ssr_enabled = level >= 2
+	env.ssil_enabled = level >= 3
+	env.volumetric_fog_enabled = level >= 3
+	var we := WorldEnvironment.new()
+	we.environment = env
+	_view.add_child(we)
+	_camera.position = Vector3(0.0, 0.0, 3.0)
+	_view.add_child(_camera)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-40.0, 30.0, 0.0)
+	sun.shadow_enabled = true
+	_view.add_child(sun)
+	var lamp := SpotLight3D.new()
+	lamp.position = Vector3(0.0, 0.0, 3.0)
+	lamp.shadow_enabled = true
+	_view.add_child(lamp)
+	_thing.mesh = BoxMesh.new()
+	_view.add_child(_thing)
+	_cover.size = Vector2(96, 64)
+	_cover.visible = false
+	_view.add_child(_cover)
+	_dust.amount = 4
+	_dust.draw_pass_1 = QuadMesh.new()
+	_view.add_child(_dust)
+	for kind: Dictionary in MaterialKinds.read():
+		_steps.append(func() -> void:
+			var m := MaterialKinds.make(kind)
+			if m is ParticleProcessMaterial:
+				_dust.process_material = m
+			else:
+				_thing.material_override = m)
+	for dir: String in ["res://game/shaders/", "res://game/track/"]:
+		for file: String in ResourceLoader.list_directory(dir):
+			if file.ends_with(".gdshader"):
+				_steps.append(_show.bind(dir + file))
+
+
+func _show(path: String) -> void:
+	var shader: Shader = load(path)
+	if shader == null:
+		return
+	var m := ShaderMaterial.new()
+	m.shader = shader
+	_cover.visible = shader.get_mode() == Shader.MODE_CANVAS_ITEM
+	match shader.get_mode():
+		Shader.MODE_SPATIAL:
+			_thing.material_override = m
+		Shader.MODE_CANVAS_ITEM:
+			_cover.material = m
+		Shader.MODE_SKY:
+			var sky := Sky.new()
+			sky.sky_material = m
+			var we: WorldEnvironment = _view.find_children("*", "WorldEnvironment", true, false)[0]
+			we.environment.sky = sky
+			we.environment.background_mode = Environment.BG_SKY
+
+
+func _run() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_count = _steps.size()
+	for step: Callable in _steps:
+		var from := Time.get_ticks_msec()
+		step.call()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_done += 1
+		if Args.has("warm-log"):
+			print("warm %2d of %d: %5d ms" % [_done, _steps.size(), Time.get_ticks_msec() - from])
+		if not _seen and Time.get_ticks_msec() - _began > SHOW_AFTER * 1000.0:
+			_seen = true
+	if Args.has("warm-log"):
+		print("warm up took %d ms, from %d ms after the start" % [Time.get_ticks_msec() - _began, _began])
+	_steps.clear()
+	_dust.process_material = null
+	_thing.material_override = null
+	_cover.material = null
+	await get_tree().process_frame
+	_view.queue_free()
+	finished.emit()
+
+
+## Clears away, showing the menu behind.
+func vanish() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not _seen:
+		queue_free()
+		return
+	var t := create_tween()
+	t.tween_property(self, "modulate:a", 0.0, 0.5)
+	t.tween_callback(queue_free)
+
+
+func _process(_dt: float) -> void:
+	var u := minf(size.x / 1600.0, size.y / 900.0)
+	_logo.size = Vector2(620.0, 120.0) * u
+	_logo.position = Vector2((size.x - _logo.size.x) * 0.5, size.y * 0.36)
+	_line.position = Vector2(size.x * 0.25, size.y * 0.56)
+	_line.size = Vector2(size.x * 0.5, 40.0)
+	_line.go(_line.size.x * lerpf(0.03, 0.97, float(_done) / maxf(_count, 1.0)), true)
+	_logo.modulate.a = 1.0 if _seen else 0.0
+	_line.modulate.a = 1.0 if _seen else 0.0
+	queue_redraw()
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.05, 0.06, 0.07))
+	if _seen:
+		var y := size.y * 0.56 + 70.0
+		UiKit.write_mid(self, "strong", 0.0, y, "Getting the graphics ready for this computer", UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		UiKit.write_mid(self, "body", 0.0, y + UiKit.px(30.0), "This happens once, and can take a couple of minutes.", UiKit.fs(16), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, size.x)

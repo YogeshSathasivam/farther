@@ -60,6 +60,12 @@ void fragment() {
 	vec3 glow = vec3(0.0);
 	float flat_n = 0.0;
 
+	vec3 up_vs = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+	// The direction along the wall in which UV.x grows.
+	float uv_det = dFdx(UV.x) * dFdy(UV.y) - dFdy(UV.x) * dFdx(UV.y);
+	vec3 along_wall = normalize((dFdx(VERTEX) * dFdy(UV.y) - dFdy(VERTEX) * dFdx(UV.y)) * sign(uv_det) + vec3(1e-6));
+	float near_wall = 1.0 - smoothstep(60.0, 110.0, length(VERTEX));
+
 	float storeys = info.z;
 	if (storeys > 0.5 && UV.y > 0.0) {
 		float seed = fract(info.w);
@@ -94,26 +100,63 @@ void fragment() {
 			// A few blank bays on the sides and back.
 			float present = (front || r > 0.18) ? 1.0 : 0.0;
 			float open = box(p, centre, half_size, px) * present;
-			float surround = box(p, centre, half_size + vec2(0.09), px) * present;
-			float pane = box(p, centre, half_size - vec2(0.06), px) * present;
+			// The glass sits a hand's width back in the wall, so seen at an angle the reveal shows.
+			vec3 side_dir = along_wall;
+			vec3 into = vec3(dot(-VIEW, side_dir), dot(-VIEW, up_vs), max(dot(VIEW, NORMAL), 0.12));
+			vec2 q = p + into.xy / into.z * (is_door > 0.5 ? 0.1 : 0.17) * near_wall;
+			vec2 wall_p = p;
+			p = q;
+			float seen = box(q, centre, half_size, px);
+			float reveal = open * (1.0 - seen);
+			float surround = box(wall_p, centre, half_size + vec2(0.09), px) * present;
+			float pane = box(p, centre, half_size - vec2(0.06), px) * open;
 			// Glazing bars: one down the middle, one across on taller windows.
 			float bars = 1.0 - clamp((abs(p.x - centre.x) - 0.022) / px.x + 0.5, 0.0, 1.0);
 			bars = max(bars, 1.0 - clamp((abs(p.y - centre.y - half_size.y * 0.25) - 0.022) / px.y + 0.5, 0.0, 1.0));
 			if (half_size.x > 0.9) {
 				bars = 1.0 - clamp((abs(fract(p.x / 1.4) - 0.5) * 1.4 - 0.03) / px.x + 0.5, 0.0, 1.0);
 			}
+			vec3 glow_room = vec3(1.0);
 			float glass = pane * (1.0 - bars) * (1.0 - is_door);
 			float door = pane * is_door;
 			vec3 frame_colour = fract(seed * 5.0) < 0.6 ? vec3(0.82, 0.81, 0.78) : vec3(0.12, 0.13, 0.14);
 			// A sill under the window and a shadow line beneath the lintel give it depth.
-			float sill = box(p, vec2(centre.x, centre.y - half_size.y - 0.1), vec2(half_size.x + 0.14, 0.045), px) * present * (1.0 - is_door);
+			float sill = box(wall_p, vec2(centre.x, centre.y - half_size.y - 0.1), vec2(half_size.x + 0.14, 0.045), px) * present * (1.0 - is_door);
 			albedo = mix(albedo, albedo * 0.62 + vec3(0.2), sill * 0.8);
 			albedo = mix(albedo, albedo * 0.55, (surround - open) * 0.9);
+			vec3 wall_colour = albedo;
 			albedo = mix(albedo, frame_colour, open);
+			albedo = mix(albedo, wall_colour * 0.8 + 0.03, reveal);
 			float inset = smoothstep(0.0, 0.16, centre.y + half_size.y - 0.06 - p.y) * smoothstep(0.0, 0.1, p.x - (centre.x - half_size.x + 0.06));
 			// Glass: dark by day with a pale blind in some, lit from inside at night in some.
 			float blind = step(0.72, r) * smoothstep(centre.y + half_size.y * (0.2 - fract(r * 9.0)), centre.y + half_size.y, p.y);
-			vec3 glass_colour = mix(vec3(0.035, 0.045, 0.055), vec3(0.5, 0.48, 0.44), blind * 0.8) * mix(0.45, 1.0, inset);
+			// Behind the glass is a plain room, found by following the line of sight to its walls.
+			vec3 room = vec3(0.04, 0.045, 0.05);
+			float room_light = 1.0;
+			if (near_wall > 0.0) {
+				vec3 size = vec3(cell_w, storey_h, 3.6);
+				vec3 at = vec3(q / size.xy, 0.0);
+				vec3 way = into / size;
+				vec3 to_wall = (step(vec3(0.0), way) - at) / (way + vec3(0.0001) * sign(way + vec3(1e-7)));
+				float hit = min(to_wall.x, min(to_wall.y, to_wall.z));
+				vec3 spot = at + way * hit;
+				vec3 paint_room = mix(vec3(0.5, 0.44, 0.36), vec3(0.36, 0.42, 0.46), fract(r * 23.0));
+				vec3 inside = paint_room;
+				if (hit == to_wall.y) {
+					inside = way.y > 0.0 ? vec3(0.62) : vec3(0.2, 0.13, 0.08);
+				} else if (hit == to_wall.z) {
+					// Something against the back wall: shelves, a picture, a doorway.
+					float thing = step(abs(spot.x - 0.3 - 0.4 * fract(r * 41.0)), 0.16) * step(spot.y, 0.45 + 0.25 * fract(r * 53.0)) * step(0.02, spot.y);
+					inside = mix(paint_room, vec3(0.12, 0.08, 0.06), thing * 0.8);
+				}
+				room_light = mix(1.0, 0.35, clamp(spot.z, 0.0, 1.0));
+				room = mix(room, inside * 0.16 * room_light, near_wall);
+				glow_room = mix(vec3(1.0), inside * 1.9 * mix(1.0, 0.55, spot.z), near_wall);
+			}
+			// Curtains drawn to the sides in many homes.
+			float curtain = step(0.45, fract(r * 77.0)) * smoothstep(half_size.x * 0.52, half_size.x * 0.56, abs(q.x - centre.x)) * step(half_size.x, 0.9);
+			vec3 cloth = mix(vec3(0.42, 0.4, 0.36), vec3(0.3, 0.14, 0.12), step(0.8, fract(r * 91.0))) * (0.75 + 0.25 * sin(q.x * 90.0) * near_wall);
+			vec3 glass_colour = mix(mix(room, cloth * 0.6, curtain), vec3(0.5, 0.48, 0.44), blind * 0.8) * mix(0.45, 1.0, inset);
 			albedo = mix(albedo, glass_colour, glass);
 			vec3 door_colour = mix(vec3(0.16, 0.08, 0.05), vec3(0.06, 0.13, 0.2), step(0.5, fract(seed * 3.0))) * mix(0.6, 1.0, inset);
 			albedo = mix(albedo, door_colour, door);
@@ -129,7 +172,7 @@ void fragment() {
 			float lit_share = level < 0.5 && shop_fronts > 0.5 ? 0.75 : 0.36;
 			float lit = step(r, lit_share) * night;
 			vec3 lamp = mix(vec3(1.0, 0.72, 0.42), vec3(0.85, 0.9, 1.0), step(0.86, fract(r * 31.0)));
-			glow = lamp * lit * glass * mix(0.55, 1.6, fract(r * 17.0)) * mix(1.0, 0.45, blind);
+			glow = lamp * glow_room * lit * glass * mix(0.55, 1.6, fract(r * 17.0)) * mix(1.0, 0.45, blind);
 		}
 	}
 

@@ -19,6 +19,13 @@ T=0
 while kill -0 "$PID" 2>/dev/null; do
 	sleep 1
 	T=$((T + 1))
+	# A script that does not load leaves an empty scene running for ever: stop at once.
+	if [ "$T" -le 20 ] && grep -q "SCRIPT ERROR: Parse Error\|Failed to load script" "$LOG"; then
+		sleep 1
+		kill -9 "$PID" 2>/dev/null
+		echo "FAILED: a script did not load" >> "$LOG"
+		break
+	fi
 	if [ "$T" -ge "$LIMIT" ]; then
 		kill -9 "$PID" 2>/dev/null
 		echo "TIMED OUT after ${LIMIT}s" >> "$LOG"

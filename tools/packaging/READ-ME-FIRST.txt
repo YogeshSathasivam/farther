@@ -15,7 +15,10 @@ Mac: open the disk image and drag Farther to Applications.
   The game is not notarised by Apple, so the first time, right-click (or
   Control-click) Farther and choose Open, then Open again. On macOS 15 or
   later you may instead need System Settings > Privacy & Security >
-  "Open Anyway". Apple Silicon (M1 or newer) only.
+  "Open Anyway". Runs on Apple silicon and Intel Macs.
+
+The very first start prepares the graphics for your computer, which can take a
+couple of minutes. After that the game opens in a few seconds.
 
 The first drive measures your computer for a few seconds and picks a picture
 quality. Change it any time under Settings > Graphics.
@@ -32,6 +35,8 @@ Keys
   T / Y               time of day / weather
   N / .               music on or off / next track
   V                   next vehicle         F1      hide the display
+  J / K               indicators           U       hazard lights
+  I                   wipers               G       low range (4x4)
   Esc                 pause and settings
 Every key can be changed under Settings > Controls.
 

@@ -1,143 +1,198 @@
 class_name DriveSetup
-extends Control
-## Chosen before a drive: the vehicle and its colour, where and when to start,
-## the weather and the traffic.
+extends UiScreen
+## Where to drive and when: the kind of country as pictures, the time of day as a strip of
+## sky, then weather, season, traffic and the world number.
 
-signal closed
 signal start(opts: Dictionary)
-signal vehicle_changed(id: String, colour: Color)
+signal garage
 
-var _vehicle := ""
-var _col: VBoxContainer
-var _name: Label
-var _blurb: Label
-var _facts: Label
-var _swatches: HBoxContainer
+const WEATHER_ICONS := {"dynamic": "dynamic", "clear": "clear", "fair": "fair", "cloudy": "cloudy", "overcast": "overcast", "rain": "rain", "storm": "storm", "fog": "fog", "snow": "snow"}
+
+var _photo: Texture2D
+var _old_photo: Texture2D
+var _mix := 1.0
+var _tint := Color.WHITE
+var _places: UiStrip
+var _lines: VBoxContainer
+var _foot: HBoxContainer
+var _seed: UiRow
+var _go: UiButton
+var _car := Control.new()
+var _car_hover := false
+var _time := 0.0
 
 
-func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
-	theme = UiKit.theme()
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_vehicle = String(Settings.base("drive/vehicle"))
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
-	margin.add_theme_constant_override("margin_left", 60)
-	margin.add_theme_constant_override("margin_top", 40)
-	margin.add_theme_constant_override("margin_bottom", 40)
-	add_child(margin)
-	_col = UiKit.vbox(10)
-	var panel := UiKit.panel(_col, Vector2(600, 0))
-	margin.add_child(panel)
-	_col.add_child(UiKit.title("Choose your drive", 30))
-
-	var pick := UiKit.hbox(10)
-	var prev := UiKit.button("  <  ", _step.bind(-1))
-	_name = UiKit.title("", 26)
-	_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pick.add_child(prev)
-	pick.add_child(_name)
-	pick.add_child(UiKit.button("  >  ", _step.bind(1)))
-	_col.add_child(pick)
-	_blurb = UiKit.label("", true, 16)
-	_col.add_child(_blurb)
-	_facts = UiKit.label("", false, 15)
-	_col.add_child(_facts)
-	_swatches = UiKit.hbox(6)
-	_col.add_child(_swatches)
-
-	_col.add_child(UiKit.row("Start in", UiKit.choice("world/start", SettingsMenu.STARTS)))
-	_col.add_child(UiKit.row("Time of day", UiKit.slider_fn(func() -> float: return float(Settings.base("world/time")), func(v: float) -> void: Settings.put_base("world/time", v), 0.0, 23.75, 0.25, "clock", 1.0)))
-	_col.add_child(UiKit.row("Weather", UiKit.choice("world/weather", SettingsMenu.WEATHERS)))
-	_col.add_child(UiKit.row("Season", UiKit.choice("world/season", SettingsMenu.SEASONS)))
-	_col.add_child(UiKit.row("Traffic", UiKit.choice_fn(func() -> Variant: return Settings.base("traffic/preset"), func(v: Variant) -> void: Traffic.apply_preset(v), SettingsMenu.TRAFFIC_PRESETS)))
-	var seed_row := UiKit.hbox(10)
-	var edit := LineEdit.new()
-	edit.text = str(int(Settings.base("world/seed")))
-	edit.custom_minimum_size.x = 150
-	edit.text_changed.connect(func(t: String) -> void:
+func _build() -> void:
+	_slide = Vector2(0, 26)
+	_photo = UiPictures.place(int(Settings.base("world/start")))
+	_tint = _light()
+	var places: Array = []
+	for p: Array in SettingsMenu.STARTS:
+		places.append([p[0], String(UiPictures.PLACES[p[0]][1]).trim_prefix("A ").trim_prefix("AN "), UiPictures.place(p[0])])
+	_places = UiStrip.make("", places, func() -> Variant: return int(Settings.base("world/start")), func(v: Variant) -> void: Settings.put_base("world/start", v))
+	_places.photos = true
+	_places.tall = 148.0
+	_places.changed.connect(func() -> void:
+		_old_photo = _photo
+		_photo = UiPictures.place(int(Settings.base("world/start")))
+		_mix = 0.0)
+	content.add_child(_places)
+	_lines = UiKit.vbox(6)
+	content.add_child(_lines)
+	_lines.add_child(UiDay.new())
+	var weather: Array = []
+	for w: Array in SettingsMenu.WEATHERS:
+		weather.append([w[0], w[1], WEATHER_ICONS.get(w[0], "cloudy")])
+	_lines.add_child(UiStrip.make("WEATHER", weather, func() -> Variant: return Settings.base("world/weather"), func(v: Variant) -> void: Settings.put_base("world/weather", v)))
+	var seasons: Array = []
+	for s: Array in SettingsMenu.SEASONS:
+		seasons.append([s[0], s[1], s[0]])
+	_lines.add_child(UiStrip.make("SEASON", seasons, func() -> Variant: return Settings.base("world/season"), func(v: Variant) -> void: Settings.put_base("world/season", v)))
+	_lines.add_child(UiStrip.make("TRAFFIC", SettingsMenu.TRAFFIC_PRESETS, func() -> Variant: return Settings.base("traffic/preset"), func(v: Variant) -> void: Traffic.apply_preset(v)))
+	_foot = UiKit.hbox(8)
+	_lines.add_child(_foot)
+	_seed = UiRow.new()
+	_seed.kind = "text"
+	_seed.numbers_only = true
+	_seed.title = "World number"
+	_seed.tall = 56.0
+	_seed.getter = func() -> String: return str(int(Settings.base("world/seed")))
+	_seed.setter = func(t: String) -> void:
 		if t.is_valid_int():
-			Settings.put_base("world/seed", int(t)))
-	seed_row.add_child(edit)
-	seed_row.add_child(UiKit.button("New world", func() -> void:
-		var n := randi_range(1, 99999999)
-		Settings.put_base("world/seed", n)
-		edit.text = str(n)))
-	_col.add_child(UiKit.row("World number", seed_row, "The same number always gives the same world."))
-	for r in _col.get_children():
-		if r is HBoxContainer and r.get_child_count() == 2 and r.get_child(0) is VBoxContainer:
-			(r.get_child(0) as Control).custom_minimum_size.x = 200
+			Settings.put_base("world/seed", int(t))
+	_foot.add_child(_seed)
+	var mix := UiKit.button("NEW WORLD", _shuffle, 190)
+	mix.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_foot.add_child(mix)
+	_go = UiKit.button("START DRIVE", _start, 420)
+	_go.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_go.add_theme_font_override("font", UiKit.font("wide"))
+	_go.add_theme_font_size_override("font_size", UiKit.fs(24))
+	_foot.add_child(_go)
+	_car.mouse_filter = Control.MOUSE_FILTER_STOP
+	_car.add_to_group("vehicle_pictures")
+	_car.draw.connect(_draw_car)
+	_car.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_to_garage())
+	_car.mouse_entered.connect(func() -> void:
+		_car_hover = true
+		_car.queue_redraw())
+	_car.mouse_exited.connect(func() -> void:
+		_car_hover = false
+		_car.queue_redraw())
+	content.add_child(_car)
+	hints.show_items([["accept", "START DRIVE"], ["sides", "CHANGE"], ["x", "NEW WORLD"], ["y", "GARAGE"], ["back", "BACK"]])
+	_places.grab_focus.call_deferred()
 
-	var buttons := UiKit.hbox(10)
-	var go := UiKit.button("Start driving", func() -> void:
-		Settings.put_base("drive/vehicle", _vehicle)
-		Settings.save()
-		start.emit({"scene": "world", "vehicle": _vehicle})
-		queue_free(), 260)
-	go.modulate = UiKit.ACCENT.lerp(Color.WHITE, 0.4)
-	buttons.add_child(go)
-	buttons.add_child(UiKit.button("Back", close))
-	_col.add_child(buttons)
-	_refresh()
-	go.grab_focus.call_deferred()
+
+func _place() -> void:
+	if _lines == null:
+		return
+	var need := _lines.get_combined_minimum_size().y
+	_lines.position = Vector2(0, content.size.y - need - 8.0)
+	_lines.size = Vector2(content.size.x, need)
+	var h := UiKit.px(148.0)
+	_places.position = Vector2(0, _lines.position.y - h - 14.0)
+	_places.size = Vector2(content.size.x, h)
+	_car.size = Vector2(UiKit.px(330.0), UiKit.px(150.0))
+	_car.position = Vector2(content.size.x - _car.size.x, 0)
 
 
-func close() -> void:
+func _shuffle() -> void:
+	Settings.put_base("world/seed", randi_range(1, 99999999))
+	_seed.queue_redraw()
+
+
+func _start() -> void:
+	if leaving:
+		return
 	Settings.save()
-	closed.emit()
-	queue_free()
+	UiKit.sound("start")
+	start.emit({"scene": "world", "vehicle": String(Settings.base("drive/vehicle"))})
 
 
-func _input(event: InputEvent) -> void:
-	if event.is_action_pressed("ui_cancel"):
-		get_viewport().set_input_as_handled()
-		close()
+func _to_garage() -> void:
+	if not leaving:
+		UiKit.sound("select")
+		garage.emit()
 
 
-func _step(by: int) -> void:
-	var i := VehicleSpecs.ORDER.find(_vehicle)
-	_vehicle = VehicleSpecs.ORDER[posmod(i + by, VehicleSpecs.ORDER.size())]
-	Settings.put_base("drive/vehicle", _vehicle)
-	_refresh()
+func _button(event: InputEvent) -> bool:
+	if _seed.editing:
+		return false
+	if event.is_action_pressed("menu_x"):
+		UiKit.sound("select")
+		_shuffle()
+	elif event.is_action_pressed("menu_y"):
+		_to_garage()
+	elif event.is_action_pressed("ui_accept"):
+		# Accept starts the drive from anywhere, except on the two things that have a use for it.
+		var on := get_viewport().gui_get_focus_owner()
+		if on is UiRow or on is UiButton:
+			return false
+		_start()
+	else:
+		return false
+	return true
 
 
-func _refresh() -> void:
-	var spec := VehicleSpecs.get_spec(_vehicle)
-	_name.text = spec["name"]
-	_blurb.text = spec["blurb"]
-	# Peak power from the torque curve: kW = Nm x rpm / 9549.
-	var curve: Array = spec["torque_curve"]
-	var kw := 0.0
-	for i in range(0, curve.size(), 2):
-		kw = maxf(kw, float(curve[i]) * float(curve[i + 1]) / 9549.0)
-	kw *= 1.0 + float(spec.get("turbo_gain", 0.0))
-	var drive_names := {"FWD": "Front-wheel drive", "RWD": "Rear-wheel drive", "AWD": "All-wheel drive", "4WD": "Four-wheel drive"}
-	var mph: bool = Settings.base("drive/units") == "mph"
-	var power := "%d hp" % int(kw * 1.341) if mph else "%d kW" % int(kw)
-	var weight := "%d lb" % int(float(spec["mass"]) * 2.2046) if mph else "%d kg" % int(spec["mass"])
-	_facts.text = "%s     %s     %s     %s" % [power, weight, drive_names.get(String(spec["drive"]), String(spec["drive"])), "Electric" if spec.get("electric", false) else "%d gears" % (spec["gears"] as Array).size()]
-	for c in _swatches.get_children():
-		_swatches.remove_child(c)
-		c.queue_free()
-	var chosen := int(Settings.for_vehicle(_vehicle, "drive/paint"))
-	for i in range(-1, VehicleSpecs.PAINTS.size()):
-		var colour: Color = spec["paint"] if i < 0 else VehicleSpecs.PAINTS[i][1]
-		var b := Button.new()
-		b.custom_minimum_size = Vector2(36, 36)
-		b.tooltip_text = "As built" if i < 0 else String(VehicleSpecs.PAINTS[i][0])
-		for state: String in ["normal", "hover", "pressed", "focus"]:
-			var sb := StyleBoxFlat.new()
-			sb.bg_color = colour.lerp(Color.WHITE, 0.08)
-			sb.set_corner_radius_all(18)
-			sb.set_border_width_all(3 if i == chosen or state == "focus" else 1)
-			sb.border_color = UiKit.ACCENT if i == chosen else (Color.WHITE if state != "normal" else Color(1, 1, 1, 0.3))
-			b.add_theme_stylebox_override(state, sb)
-		b.pressed.connect(func() -> void:
-			if i < 0:
-				Settings.clear_own(_vehicle, "drive/paint")
-			else:
-				Settings.put_own(_vehicle, "drive/paint", i)
-			_refresh())
-		_swatches.add_child(b)
-	vehicle_changed.emit(_vehicle, VehicleSpecs.paint_colour(_vehicle))
+## The light of the chosen hour and weather, laid over the photograph.
+func _light() -> Color:
+	var h := float(Settings.base("world/time"))
+	var day := smoothstep(5.2, 8.5, h) * (1.0 - smoothstep(17.2, 20.4, h))
+	var low := maxf(1.0 - absf(h - 7.0) / 1.7, 1.0 - absf(h - 18.7) / 1.7)
+	var c := Color(0.13, 0.17, 0.32).lerp(Color(1, 1, 1), day)
+	c = c.lerp(Color(1.0, 0.66, 0.44), clampf(low, 0.0, 1.0) * 0.8)
+	match String(Settings.base("world/weather")):
+		"overcast", "rain", "fog", "snow":
+			c = c * Color(0.74, 0.78, 0.84)
+		"storm":
+			c = c * Color(0.5, 0.55, 0.65)
+	return Color(c, 1.0)
+
+
+func _process(dt: float) -> void:
+	_time += dt
+	_mix = minf(1.0, _mix + dt * 3.0)
+	_tint = _tint.lerp(_light(), 1.0 - exp(-dt * 6.0))
+	queue_redraw()
+
+
+func _draw() -> void:
+	var full := Rect2(Vector2.ZERO, size)
+	var zoom := 1.03 + 0.02 * sin(_time * 0.12)
+	draw_rect(full, UiKit.INK)
+	if _mix < 1.0 and _old_photo != null:
+		UiPictures.cover(self, _old_photo, full, _tint, zoom)
+	UiPictures.cover(self, _photo, full, Color(_tint, _mix), zoom)
+	_fall(0.0, size.y * 0.26, 0.5, 0.0)
+	_fall(size.y * 0.36, size.y * 0.66, 0.0, 0.66)
+	_fall(size.y * 0.66, size.y, 0.66, 0.92)
+	var x := content.position.x
+	var info: Array = UiPictures.PLACES.get(int(Settings.base("world/start")), UiPictures.PLACES[-1])
+	UiKit.write(self, "bold", Vector2(x, content.position.y), "WHERE TO", UiKit.fs(16), UiKit.ACCENT_HI)
+	UiKit.write(self, "wide", Vector2(x - 4.0, content.position.y + UiKit.px(18.0)), info[1], UiKit.fs(72), UiKit.TEXT)
+	UiKit.write(self, "body", Vector2(x, content.position.y + UiKit.px(106.0)), info[2], UiKit.fs(18), Color(UiKit.TEXT, 0.9))
+
+
+func _fall(y0: float, y1: float, a0: float, a1: float) -> void:
+	draw_polygon(PackedVector2Array([Vector2(0, y0), Vector2(size.x, y0), Vector2(size.x, y1), Vector2(0, y1)]), PackedColorArray([Color(UiKit.INK, a0), Color(UiKit.INK, a0), Color(UiKit.INK, a1), Color(UiKit.INK, a1)]))
+
+
+func _draw_car() -> void:
+	var s := _car.size
+	var id := String(Settings.base("drive/vehicle"))
+	var card := VehicleSpecs.card(id)
+	_car.draw_rect(Rect2(Vector2.ZERO, s), Color(UiKit.INK, 0.72))
+	if _car_hover:
+		_car.draw_rect(Rect2(Vector2.ZERO, s), UiKit.PLATE, false, 3.0)
+	var foot := UiKit.px(44.0)
+	var t := UiPictures.vehicle(id)
+	if t != null:
+		var k := minf((s.x - 20.0) / t.get_width(), (s.y - foot - 8.0) / t.get_height())
+		var d := t.get_size() * k
+		_car.draw_texture_rect(t, Rect2(Vector2((s.x - d.x) * 0.5, (s.y - foot - d.y) * 0.5 + 6.0), d), false)
+	_car.draw_rect(Rect2(0, s.y - foot, s.x, foot), Color(0, 0, 0, 0.35))
+	UiKit.write_mid(_car, "bold", 14.0, s.y - foot * 0.5, String(card["model"]).to_upper(), UiKit.fs(16), UiKit.TEXT)
+	UiKit.draw_badge(_car, Vector2(s.x - 74.0, s.y - foot * 0.5 - 10.0), card["class"], int(card["rating"]), 20.0)

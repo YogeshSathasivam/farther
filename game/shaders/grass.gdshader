@@ -1,7 +1,9 @@
 shader_type spatial;
-// Grass blades. Each instance is a tuft; the wind runs across them in waves
-// and they thin out with distance.
+// Grass, corn, weeds and flowers. Each instance is a tuft of three painted
+// cards; the wind runs across them in waves, wheels press them flat, and they
+// thin out with distance.
 render_mode cull_disabled;
+#include "res://game/shaders/turf.gdshaderinc"
 global uniform vec3 world_origin;
 global uniform vec3 wind_vector;
 global uniform vec3 season_tint;
@@ -10,9 +12,15 @@ global uniform float wetness;
 
 uniform float fade_start = 45.0;
 uniform float fade_end = 75.0;
+uniform sampler2D cards : filter_linear_mipmap, repeat_disable;
+// Where wheels stand and where they were a moment ago, in pairs (x, y, z, strength).
+uniform vec4 pushers[8];
+uniform float push_reach = 0.0; // 0 when no wheel is near the grass
 
 varying vec3 tint;
 varying float height_t;
+varying flat float straw;
+varying vec3 card_n;
 
 float hash(vec2 p) {
 	p = fract(p * vec2(0.1031, 0.1030));
@@ -33,6 +41,18 @@ void vertex() {
 	float crop = INSTANCE_CUSTOM.y;
 	float rnd = INSTANCE_CUSTOM.z;
 	height_t = COLOR.r;
+	// Which of the four pictures: corn and dry ground have seed heads, lush ground weeds and flowers.
+	float pick = fract(rnd * 17.31);
+	float cell = 0.0;
+	if (crop > 0.01) {
+		cell = 1.0;
+	} else if (pick > 0.82) {
+		cell = moist > 0.4 ? (pick > 0.945 ? 3.0 : 2.0) : 1.0;
+	} else if (pick > 0.62) {
+		cell = 1.0;
+	}
+	UV.x = (UV.x + cell) * 0.25;
+	straw = crop;
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	vec3 wo = origin + world_origin;
 	float dist = length(origin - CAMERA_POSITION_WORLD);
@@ -41,8 +61,29 @@ void vertex() {
 	float keep = 1.0 - smoothstep(limit * 0.8, limit, dist);
 	keep *= 1.0 - snow_cover * 0.6;
 	// Shorter beside the road, like a mown verge.
-	VERTEX.y *= keep * (crop > 0.01 ? 1.0 : 0.6) * mix(1.0, 0.4, smoothstep(0.05, 0.6, INSTANCE_CUSTOM.w));
-	VERTEX.xz *= mix(0.4, 1.0, keep);
+	VERTEX.y *= keep * (crop > 0.01 ? 1.0 : 0.85) * mix(1.0, 0.5, smoothstep(0.05, 0.6, INSTANCE_CUSTOM.w));
+	// Mown and stunted tufts are smaller all round, not squashed.
+	VERTEX.xz *= mix(0.4, 1.0, keep) * mix(1.0, 0.62, smoothstep(0.05, 0.6, INSTANCE_CUSTOM.w));
+	if (keep <= 0.01) {
+		VERTEX = vec3(0.0);
+	}
+	vec3 pressed = vec3(0.0);
+	if (push_reach > 0.0 && dist < push_reach) {
+		for (int i = 0; i < 4; i++) {
+			vec4 a = pushers[i * 2];
+			vec4 b = pushers[i * 2 + 1];
+			vec2 ab = b.xz - a.xz;
+			float t = clamp(dot(origin.xz - a.xz, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0);
+			vec2 away = origin.xz - a.xz - ab * t;
+			float d = length(away);
+			// Flat under the tyre, rising again along the track behind it.
+			float k = (1.0 - smoothstep(0.2, 0.62, d)) * mix(a.w, b.w, t) * step(abs(origin.y - a.y), 1.5);
+			if (k > pressed.y) {
+				pressed = vec3(away.x / max(d, 0.05), k, away.y / max(d, 0.05));
+			}
+		}
+		VERTEX.y *= 1.0 - 0.86 * pressed.y;
+	}
 	// Wind: a slow wave across the land, plus quick local shivers.
 	float strength = length(wind_vector.xz);
 	vec2 wdir = normalize(wind_vector.xz + vec2(0.0001));
@@ -52,36 +93,54 @@ void vertex() {
 	float shiver = sin(TIME * (3.0 + rnd * 2.0) + rnd * 40.0 + COLOR.g * 9.0) * 0.012 * strength * height_t;
 	vec3 offs = vec3(wdir.x, 0.0, wdir.y) * lean + vec3(shiver, 0.0, shiver * 0.6);
 	offs.y = -lean * 0.3;
-	VERTEX += (inverse(MODEL_MATRIX) * vec4(offs * keep, 0.0)).xyz;
+	offs = mix(offs, vec3(pressed.x, 0.0, pressed.z) * height_t * 0.35, pressed.y);
+	VERTEX += offs * keep * mat3(MODEL_MATRIX) / vec3(dot(MODEL_MATRIX[0].xyz, MODEL_MATRIX[0].xyz), dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz), dot(MODEL_MATRIX[2].xyz, MODEL_MATRIX[2].xyz));
 
 	// Same colours as the ground under it, so the two read as one.
 	float n_big = noise(wo.xz * 0.012) * 0.5 + noise(wo.xz * 0.0244 + 17.0) * 0.3 + noise(wo.xz * 0.0492 + 41.0) * 0.2;
-	float lush = smoothstep(0.22, 0.5, moist + (n_big - 0.5) * 0.3);
-	vec3 green = mix(vec3(0.105, 0.165, 0.04), vec3(0.06, 0.135, 0.03), n_big) * season_tint;
-	vec3 dry = mix(vec3(0.27, 0.235, 0.105), vec3(0.2, 0.2, 0.075), n_big) * mix(vec3(1.0), season_tint, 0.5);
-	vec3 c = mix(dry, green, lush);
+	float green;
+	vec3 c = turf_color(wo, moist, n_big, season_tint, green);
+	// On sand the tufts are pale and bleached, not dark.
+	float sandy = 1.0 - smoothstep(0.03, 0.16, moist);
+	c = mix(c, vec3(0.42, 0.35, 0.2), sandy);
+	vec3 ground = mix(c, vec3(0.5, 0.42, 0.28), sandy);
 	if (crop > 0.01) {
 		float t = (crop - 0.5) * 2.0;
 		c = mix(vec3(0.11, 0.2, 0.045), vec3(0.42, 0.34, 0.12), smoothstep(0.35, 0.75, t));
 	}
-	c *= 0.85 + 0.3 * rnd;
-	// Dark at the root, light at the tip, and a dry straw tip on some blades.
-	c *= mix(0.5, 1.05, height_t);
-	c = mix(c, vec3(0.3, 0.26, 0.12), smoothstep(0.6, 1.0, height_t) * step(0.7, COLOR.g) * 0.3 * (crop > 0.01 ? 0.3 : 1.0));
+	c *= 0.8 + 0.4 * rnd;
+	// Meadow grass is never one green: some tufts are yellowed, some bluish.
+	c *= mix(vec3(1.16, 1.02, 0.8), vec3(0.88, 1.0, 1.08), fract(rnd * 5.7));
+	// Dark at the root, light at the tip.
+	c = mix(ground * 0.82, c * 1.22, smoothstep(0.0, 0.6, height_t));
 	c = mix(c, vec3(0.84, 0.86, 0.9), snow_cover * smoothstep(0.2, 0.9, height_t));
 	tint = c * (1.0 - 0.25 * wetness);
+	card_n = normalize((MODELVIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	// Light it like the ground it stands on, not like thousands of tiny walls.
-	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.75));
+	NORMAL = normalize(mix(NORMAL, vec3(0.0, 1.0, 0.0), 0.8));
 }
 
 void fragment() {
-	ALBEDO = tint;
-	ROUGHNESS = mix(1.0, 0.6, wetness);
-	SPECULAR = 0.04 + 0.2 * wetness;
-	BACKLIGHT = tint * 0.35;
+	vec4 t = texture(cards, UV);
+	// A card seen along its edge, or from high above, gives itself away as flat: let it dissolve.
+	float square_on = abs(dot(normalize(card_n), VIEW));
+	if (t.a < mix(1.01, 0.4, smoothstep(0.06, 0.3, square_on))) {
+		discard;
+	}
+	// The picture gives brightness; what is not green in it has its own colour.
+	vec3 col = tint * t.r * 2.1;
+	vec3 petal = t.b > 0.7 ? vec3(0.85, 0.86, 0.88) : (t.b > 0.35 ? vec3(0.85, 0.62, 0.05) : (t.b < 0.12 ? vec3(0.62, 0.2, 0.5) : vec3(0.42, 0.33, 0.16)));
+	if (straw > 0.01) {
+		petal = tint * 1.5;
+	}
+	col = mix(col, petal * t.r * 1.25, t.g * (1.0 - snow_cover));
+	ALBEDO = col;
+	ROUGHNESS = mix(0.85, 0.55, wetness);
+	SPECULAR = 0.12 + 0.2 * wetness;
+	BACKLIGHT = col * vec3(1.0, 1.0, 0.5) * 0.7 * height_t;
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 	}
-	AO = mix(0.5, 1.0, height_t);
-	AO_LIGHT_AFFECT = 0.4;
+	AO = mix(0.65, 1.0, height_t);
+	AO_LIGHT_AFFECT = 0.45;
 }

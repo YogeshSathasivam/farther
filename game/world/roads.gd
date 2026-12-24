@@ -161,15 +161,9 @@ func _build_section(key: Vector3i, i0: int, i1: int, lod: int) -> Dictionary:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var out := {"mesh": mesh, "ox": d["origin_x"], "oz": d["origin_z"]}
-	if lod == 0:
-		var verts: PackedVector3Array = d["vertices"]
-		var inds: PackedInt32Array = d["indices"]
-		var faces := PackedVector3Array()
-		faces.resize(inds.size())
-		for i in inds.size():
-			faces[i] = verts[inds[i]]
+	if d.has("faces"):
 		var shape := ConcavePolygonShape3D.new()
-		shape.set_faces(faces)
+		shape.set_faces(d["faces"])
 		out["shape"] = shape
 	return out
 
@@ -244,7 +238,7 @@ func _update_squares(fx: float, fz: float) -> void:
 			continue
 		var d := Vector2(float(info["x"]) - fx, float(info["z"]) - fz).length()
 		if d < 3500.0:
-			found.append([d, Vector4(float(info["x"]), float(info["z"]), float(info["radius"]) + 16.0, 0.0)])
+			found.append([d, Vector4(float(info["x"]), float(info["z"]), float(info["radius"]) + 7.0, 0.0)])
 	found.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var list: Array = []
 	for i in 6:

@@ -2,7 +2,7 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dugwfhwtjsb1n"
+uid="uid://3ktrfgrc47xq"
 path.s3tc="res://.godot/imported/broadleaf_branches.png-f54aa8c9cd943090d42329d2b3091cbf.s3tc.ctex"
 path.etc2="res://.godot/imported/broadleaf_branches.png-f54aa8c9cd943090d42329d2b3091cbf.etc2.ctex"
 metadata={
@@ -28,8 +28,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
-mipmaps/preserve_alpha_test_coverage=false
-mipmaps/alpha_test_threshold=0.5
+mipmaps/preserve_alpha_test_coverage=true
+mipmaps/alpha_test_threshold=0.4
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

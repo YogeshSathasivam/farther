@@ -1,0 +1,17 @@
+[
+{"billboard_keep_scale":true,"billboard_mode":3.0,"class":"StandardMaterial3D","cull_mode":2.0,"depth_draw_mode":2.0,"diffuse_mode":2.0,"proximity_fade_enabled":true,"shading_mode":2.0,"transparency":1.0,"vertex_color_use_as_albedo":true},
+{"class":"ParticleProcessMaterial","emission_shape":1.0},
+{"class":"ParticleProcessMaterial","emission_shape":3.0,"turbulence_enabled":true},
+{"class":"ParticleProcessMaterial","emission_shape":3.0},
+{"class":"StandardMaterial3D","clearcoat_enabled":true,"vertex_color_use_as_albedo":true},
+{"class":"StandardMaterial3D","cull_mode":2.0,"depth_draw_mode":2.0,"transparency":1.0,"vertex_color_use_as_albedo":true},
+{"class":"StandardMaterial3D","cull_mode":2.0,"disable_receive_shadows":true,"distance_fade_mode":1.0,"shading_mode":0.0,"transparency":1.0,"vertex_color_use_as_albedo":true},
+{"class":"StandardMaterial3D","cull_mode":2.0,"metallic_texture_channel":2.0,"normal_enabled":true,"roughness_texture_channel":1.0,"vertex_color_use_as_albedo":true},
+{"class":"StandardMaterial3D","cull_mode":2.0,"metallic_texture_channel":2.0,"normal_enabled":true,"roughness_texture_channel":1.0},
+{"class":"StandardMaterial3D","cull_mode":2.0},
+{"class":"StandardMaterial3D","emission_enabled":true,"emission_operator":1.0,"metadata/face":true},
+{"class":"StandardMaterial3D","emission_enabled":true},
+{"class":"StandardMaterial3D","normal_enabled":true,"uv1_triplanar":true,"vertex_color_use_as_albedo":true},
+{"class":"StandardMaterial3D","vertex_color_use_as_albedo":true},
+{"class":"StandardMaterial3D"}
+]

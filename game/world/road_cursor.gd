@@ -74,7 +74,8 @@ func road_class() -> int:
 	return int(data()["cls"])
 
 
-## Position in scene coordinates, on the centre line.
+## Position in scene coordinates, on the centre line. The road runs in a smooth
+## curve through its points, the same curve the ground under the wheels is made from.
 func point() -> Vector3:
 	var d := data()
 	var pts: PackedFloat64Array = d["points"]
@@ -82,9 +83,11 @@ func point() -> Vector3:
 	var n := ys.size()
 	var i := clampi(int(floor(idx)), 0, n - 2)
 	var t := clampf(idx - i, 0.0, 1.0)
-	var x: float = lerpf(pts[i * 2], pts[i * 2 + 2], t)
-	var z: float = lerpf(pts[i * 2 + 1], pts[i * 2 + 3], t)
-	return Vector3(x - roads.world.origin_x, lerpf(ys[i], ys[i + 1], t), z - roads.world.origin_z)
+	var h := maxi(i - 1, 0)
+	var k := mini(i + 2, n - 1)
+	var x: float = cubic_interpolate(pts[i * 2], pts[i * 2 + 2], pts[h * 2], pts[k * 2], t)
+	var z: float = cubic_interpolate(pts[i * 2 + 1], pts[i * 2 + 3], pts[h * 2 + 1], pts[k * 2 + 1], t)
+	return Vector3(x - roads.world.origin_x, cubic_interpolate(ys[i], ys[i + 1], ys[h], ys[k], t), z - roads.world.origin_z)
 
 
 ## Direction of travel, level with the ground (not following the slope).
@@ -93,7 +96,14 @@ func tangent() -> Vector3:
 	var pts: PackedFloat64Array = d["points"]
 	var n := pts.size() / 2
 	var i := clampi(int(floor(idx)), 0, n - 2)
-	var v := Vector3(pts[i * 2 + 2] - pts[i * 2], 0.0, pts[i * 2 + 3] - pts[i * 2 + 1]).normalized()
+	var t := clampf(idx - i, 0.0, 1.0)
+	var h := maxi(i - 1, 0)
+	var k := mini(i + 2, n - 1)
+	var w0 := -0.5 + 2.0 * t - 1.5 * t * t
+	var w1 := -5.0 * t + 4.5 * t * t
+	var w2 := 0.5 + 4.0 * t - 4.5 * t * t
+	var w3 := -t + 1.5 * t * t
+	var v := Vector3(pts[h * 2] * w0 + pts[i * 2] * w1 + pts[i * 2 + 2] * w2 + pts[k * 2] * w3, 0.0, pts[h * 2 + 1] * w0 + pts[i * 2 + 1] * w1 + pts[i * 2 + 3] * w2 + pts[k * 2 + 1] * w3).normalized()
 	return v if forward else -v
 
 
@@ -108,6 +118,8 @@ func grade() -> float:
 ## Metres along the road to each of its points. Points are about STEP apart on the
 ## open road but closer on tight bends, so real distances are measured, not counted.
 func lengths() -> PackedFloat32Array:
+	if not valid():
+		return PackedFloat32Array([0.0, 0.0]) # the road has just been unloaded
 	var r: Dictionary = roads.roads[key]
 	if r.has("cum"):
 		return r["cum"]
@@ -148,8 +160,9 @@ func length() -> float:
 
 func bank() -> float:
 	var b: PackedFloat32Array = data()["bank"]
-	var i := clampi(int(round(idx)), 0, b.size() - 1)
-	return b[i] if forward else -b[i]
+	var i := clampi(int(floor(idx)), 0, b.size() - 2)
+	var here := lerpf(b[i], b[i + 1], clampf(idx - i, 0.0, 1.0))
+	return here if forward else -here
 
 
 func on_bridge() -> bool:

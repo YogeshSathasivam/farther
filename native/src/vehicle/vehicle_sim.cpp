@@ -14,6 +14,7 @@ namespace {
 const double PI = 3.14159265358979323846;
 const double GRAVITY = 9.81;
 const int SUBSTEPS = 8;
+const double LONG_RELAX = 0.16; // metres a tyre rolls to build most of its pull
 
 struct SurfaceProps {
 	double mu_dry, mu_wet, rolling, shape, peak_scale;
@@ -22,13 +23,13 @@ struct SurfaceProps {
 
 // Indexed by the surface ids shared with the world generator, plus ice.
 const SurfaceProps SURFACES[9] = {
-	{ 1.00, 0.72, 0.012, 1.65, 1.0, false }, // asphalt
+	{ 1.00, 0.72, 0.012, 1.42, 1.0, false }, // asphalt
 	{ 0.62, 0.55, 0.030, 1.25, 1.8, true }, // gravel
 	{ 0.52, 0.34, 0.055, 1.30, 1.6, true }, // grass
 	{ 0.58, 0.36, 0.045, 1.25, 1.8, true }, // dirt, mud when wet
 	{ 0.46, 0.50, 0.150, 1.15, 2.4, true }, // sand
 	{ 0.30, 0.28, 0.060, 1.20, 2.0, true }, // snow
-	{ 0.80, 0.60, 0.020, 1.50, 1.2, false }, // rock
+	{ 0.80, 0.60, 0.020, 1.38, 1.2, false }, // rock
 	{ 0.35, 0.35, 0.300, 1.20, 2.0, true }, // shallow water
 	{ 0.12, 0.10, 0.010, 1.30, 1.0, false }, // ice
 };
@@ -72,6 +73,7 @@ void VehicleSim::configure(const Dictionary &cfg) {
 	peak_slip_angle = dget(cfg, "tyre_peak_slip_angle_deg", 8.0) * PI / 180.0;
 	tyre_offroad = dget(cfg, "tyre_offroad", 0.0);
 	relax_length = dget(cfg, "tyre_relax_length", 0.35);
+	roll_centre = dget(cfg, "roll_centre", 0.06);
 	pneu_trail = dget(cfg, "pneumatic_trail", 0.035);
 	mech_trail = dget(cfg, "mechanical_trail", 0.018);
 
@@ -149,6 +151,11 @@ void VehicleSim::configure(const Dictionary &cfg) {
 		double c_crit = 2.0 * std::sqrt(w.spring * corner_mass);
 		w.damp_bump = zeta * c_crit * 0.75;
 		w.damp_rebound = zeta * c_crit * 1.35;
+		w.grip = front ? 1.0 : dget(cfg, "tyre_mu_rear", 1.0);
+		w.unsprung = dget(cfg, "unsprung", 14.0 + corner_mass * 0.075);
+		w.tyre_k = w.static_load * dget(cfg, "tyre_stiffness", 62.0);
+		w.tyre_c = 2.0 * 0.12 * std::sqrt(w.tyre_k * w.unsprung);
+		w.tyre_sag = w.static_load / w.tyre_k;
 		w.steered = front;
 		w.drive_share = (front ? front_share : 1.0 - front_share) * 0.5;
 		w.brake_torque = brake_total * (front ? brake_bias : 1.0 - brake_bias) * 0.5;
@@ -161,7 +168,10 @@ void VehicleSim::reset_state() {
 	for (int i = 0; i < WHEELS; i++) {
 		Wheel &w = wheels[i];
 		w.omega = 0.0;
-		w.prev_x = w.travel_down;
+		w.prev_g = w.travel_down;
+		w.hub = w.travel_down;
+		w.hub_vel = 0.0;
+		w.ux = w.uy = 0.0;
 		w.slip_angle = 0.0;
 		w.temp = air_temp + 20.0;
 		w.abs_limit = 1e9;
@@ -391,10 +401,11 @@ void VehicleSim::update_auto_gearbox(double dt) {
 	}
 }
 
-void VehicleSim::tyre_force(const Wheel &w, double mu, double shape_c, double peak_scale, double fz, double vx, double vy_tan, double omega, double &fx, double &fy, double &rho) const {
-	double sr = (omega * w.radius - vx) / std::max(std::fabs(vx), 1.0);
-	double sx = sr / (peak_slip_ratio * peak_scale);
-	double sy = vy_tan / std::tan(peak_slip_angle * peak_scale);
+// Grip from how far the contact patch is stretched. The pull rises to its peak
+// and then falls away gently; pulling along and across share the same grip.
+void VehicleSim::tyre_force(double mu, double shape_c, double peak_scale, double fz, double ux, double uy, double &fx, double &fy, double &rho) const {
+	double sx = ux / (LONG_RELAX * peak_slip_ratio * peak_scale);
+	double sy = uy / (relax_length * std::tan(peak_slip_angle * peak_scale));
 	rho = std::sqrt(sx * sx + sy * sy);
 	if (rho < 1e-7) {
 		fx = fy = 0.0;
@@ -444,49 +455,65 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 	struct WS {
 		bool contact = false;
 		Vector3 n, f, s, r;
-		double vx = 0, vy_tan = 0, fz = 0, mu = 1, shape = 1.6, peak = 1, rolling = 0.012;
+		double vx = 0, vy = 0, fz = 0, push = 0, mu = 1, shape = 1.4, peak = 1, rolling = 0.012;
 		double fx_sum = 0, fy_sum = 0, rho_sum = 0;
 	} ws[WHEELS];
 
-	// --- Suspension and contact frames.
-	double susp[WHEELS];
+	// --- Suspension. Each wheel has its own mass between the tyre's spring and the
+	// suspension, so small bumps are soaked up by the tyre and never reach the body.
+	double susp[WHEELS], load[WHEELS], arb[WHEELS] = { 0.0, 0.0, 0.0, 0.0 };
+	for (int axle = 0; axle < 2; axle++) {
+		int l = axle * 2, r = l + 1;
+		double k = axle == 0 ? arb_front : arb_rear;
+		double f = k * (wheels[l].hub - wheels[r].hub);
+		arb[l] = f;
+		arb[r] = -f;
+	}
 	for (int i = 0; i < WHEELS; i++) {
 		Wheel &w = wheels[i];
 		const float *ci = c + i * CONTACT_STRIDE;
-		ws[i].contact = ci[0] > 0.5f;
-		susp[i] = 0.0;
-		if (!ws[i].contact) {
-			w.had_contact = false;
-			w.prev_x = 0.0;
-			w.compression = 0.0;
-			continue;
-		}
-		double x = ci[1];
+		bool contact = ci[0] > 0.5f;
+		double g1 = contact ? (double)ci[1] : -1.0;
+		double g0 = contact && w.had_contact ? clampd(w.prev_g, g1 - 6.0 * dt, g1 + 6.0 * dt) : g1;
+		double gdot = contact ? (g1 - g0) / dt : 0.0;
 		double total = w.travel_up + w.travel_down;
-		double xdot = w.had_contact ? clampd((x - w.prev_x) / dt, -6.0, 6.0) : 0.0;
-		double f = w.static_load + w.spring * (x - w.travel_down) + (xdot > 0.0 ? w.damp_bump : w.damp_rebound) * xdot;
-		if (x > total - 0.015) {
-			f += w.spring * 5.0 * (x - (total - 0.015)) + (xdot > 0.0 ? w.damp_bump * 2.0 * xdot : 0.0);
+		double h = dt / SUBSTEPS;
+		double fs_sum = 0.0, ft_sum = 0.0;
+		for (int k = 0; k < SUBSTEPS; k++) {
+			double g = lerpd(g0, g1, (k + 1.0) / SUBSTEPS);
+			double v = w.hub_vel;
+			// Dampers stiffen less and less as they move faster, so a sharp edge does not kick.
+			double damp = (v > 0.0 ? w.damp_bump : w.damp_rebound) * v / (1.0 + 0.7 * std::fabs(v));
+			double fs = w.static_load + w.spring * (w.hub - w.travel_down) + damp + arb[i];
+			double into = w.hub - (total - 0.025);
+			if (into > 0.0) {
+				fs += w.spring * 4.0 * into * (1.0 + into * 60.0) + (v > 0.0 ? w.damp_bump * 1.5 * v : 0.0);
+			}
+			double squash = contact ? g - w.hub + w.tyre_sag : 0.0;
+			double ft = squash > 0.0 ? std::max(0.0, w.tyre_k * squash + w.tyre_c * (gdot - v)) : 0.0;
+			w.hub_vel += h * (ft - fs) / w.unsprung;
+			w.hub += h * w.hub_vel;
+			if (w.hub < 0.0) {
+				w.hub = 0.0;
+				w.hub_vel = std::max(w.hub_vel, 0.0);
+			} else if (w.hub > total + 0.02) {
+				w.hub = total + 0.02;
+				w.hub_vel = std::min(w.hub_vel, 0.0);
+			}
+			fs_sum += fs;
+			ft_sum += ft;
 		}
-		susp[i] = f;
-		w.prev_x = x;
-		w.had_contact = true;
-		w.compression = x;
-	}
-	// Anti-roll bars move load from the inner to the outer wheel.
-	for (int axle = 0; axle < 2; axle++) {
-		int l = axle * 2, r = l + 1;
-		if (ws[l].contact || ws[r].contact) {
-			double k = axle == 0 ? arb_front : arb_rear;
-			double xl = ws[l].contact ? wheels[l].compression : 0.0;
-			double xr = ws[r].contact ? wheels[r].compression : 0.0;
-			double f = k * (xl - xr);
-			if (ws[l].contact) {
-				susp[l] += f;
-			}
-			if (ws[r].contact) {
-				susp[r] -= f;
-			}
+		load[i] = ft_sum / SUBSTEPS;
+		// The body feels the suspension. Once the tyre has left the ground, or the travel has
+		// run out either way, it feels the tyre directly.
+		bool at_stop = w.hub <= 0.0 || w.hub >= total + 0.0199;
+		susp[i] = contact && load[i] > 0.0 ? (at_stop ? load[i] : std::max(0.0, fs_sum / SUBSTEPS)) : 0.0;
+		ws[i].contact = contact && load[i] > 1.0;
+		w.prev_g = g1;
+		w.had_contact = contact;
+		w.compression = w.hub;
+		if (!ws[i].contact) {
+			w.ux = w.uy = 0.0;
 		}
 	}
 
@@ -517,15 +544,10 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		Vector3 v = lin_vel + ang_vel.cross(s.r);
 		s.vx = v.dot(s.f);
 		double vy = v.dot(s.s);
-		s.fz = std::max(0.0, susp[i]);
+		s.vy = vy;
+		s.fz = load[i];
+		s.push = susp[i];
 		w.load = s.fz;
-
-		// Slip angle, with a little lag so the tyre takes time to build force.
-		double target = std::atan2(vy, std::max(std::fabs(s.vx), 2.0));
-		double rate = std::max(std::fabs(s.vx), 3.0) / relax_length;
-		w.slip_angle += (target - w.slip_angle) * std::min(1.0, rate * dt);
-		double alpha = lerpd(target, w.slip_angle, smooth(2.0, 8.0, std::fabs(s.vx)));
-		s.vy_tan = std::tan(clampd(alpha, -1.45, 1.45));
 
 		// Grip for this surface, weather, load, temperature and wear.
 		const SurfaceProps &sp = SURFACES[surf];
@@ -544,7 +566,7 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		} else {
 			mu *= 1.0 - 0.12 * tyre_offroad;
 		}
-		mu *= mu_base;
+		mu *= mu_base * w.grip;
 		mu *= clampd(1.0 - load_sens * (s.fz / std::max(w.static_load, 1.0) - 1.0), 0.6, 1.2);
 		if (puddle > 0.0) {
 			// Aquaplaning: above a critical speed the tyre rides on the water.
@@ -573,10 +595,12 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		if (abs_level > 0.0 && brake > 0.05 && ws[i].contact && std::fabs(ws[i].vx) > 1.5) {
 			double asked = w.brake_torque * brake;
 			double applied = std::min(asked, w.abs_limit);
-			if (w.slip_ratio < -peak_sr * (1.3 + 0.9 * (1.0 - abs_level))) {
-				w.abs_limit = std::min(applied, w.peak_torque * 1.04) * 0.87;
+			// Aim just past the peak of the grip curve and stay there.
+			double over = -w.slip_ratio / peak_sr - (1.05 + 0.9 * (1.0 - abs_level));
+			if (over > 0.0) {
+				w.abs_limit = std::min(applied, w.peak_torque) * (1.0 - std::min(0.25, 0.05 + 0.20 * over));
 			} else {
-				w.abs_limit = std::min(w.abs_limit + w.peak_torque * 0.02, asked * 1.01);
+				w.abs_limit = std::min(std::max(w.abs_limit, w.peak_torque * 0.6) + w.peak_torque * std::min(0.06, 0.01 - 0.05 * over), asked * 1.01);
 			}
 			if (w.abs_limit < asked) {
 				abs_active = true;
@@ -585,7 +609,7 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 			w.abs_limit = 1e9;
 		}
 		if (w.drive_share > 0.0 && ws[i].contact) {
-			double spin = (w.omega * w.radius - ws[i].vx) / std::max(std::fabs(ws[i].vx), 1.0) * sgn(w.omega);
+			double spin = w.ux / LONG_RELAX * (w.omega != 0.0 ? sgn(w.omega) : sgn(w.ux));
 			worst_drive_slip = std::max(worst_drive_slip, spin / peak_sr);
 		}
 		w.esc_brake = 0.0;
@@ -593,7 +617,7 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 	// Traction control: ease the throttle in proportion to how far past peak grip the driven wheels are.
 	// It never cuts below the throttle that would hold the tyres at their peak,
 	// so the car still pulls away on snow or a wet hill instead of bogging down.
-	double tc_target = 1.15 + 0.9 * (1.0 - tc_level);
+	double tc_target = 1.05 + 1.6 * (1.0 - tc_level);
 	double drive_peak = 0.0, drive_mu = 0.0;
 	int drive_n = 0;
 	for (int i = 0; i < WHEELS; i++) {
@@ -608,10 +632,14 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 	drive_peak *= 0.8 * std::sqrt(std::max(0.04, 1.0 - side_use * side_use));
 	double drive_avail = engine_curve(get_rpm()) * (1.0 + boost * turbo_gain) * std::fabs(total_ratio());
 	double tc_floor = drive_avail > 1.0 ? clampd(drive_peak / drive_avail / std::max(throttle, 0.05), 0.03, 1.0) : 1.0;
-	// Only when pulling away: at speed a spinning wheel needs the power taken right off.
-	tc_floor = lerpd(tc_floor, 0.03, smooth(2.5, 9.0, std::fabs(speed_fwd)));
-	if (tc_level > 0.0 && throttle > 0.05 && worst_drive_slip > tc_target) {
-		tc_mod = std::max(tc_floor, tc_mod - std::min(0.16, 0.07 * (worst_drive_slip - tc_target) + 0.02));
+	tc_floor *= lerpd(1.0, 0.7, smooth(3.0, 14.0, std::fabs(speed_fwd)));
+	if (tc_level > 0.0 && throttle > 0.05) {
+		double over = worst_drive_slip - tc_target;
+		if (over > 0.0) {
+			tc_mod = std::max(tc_floor, tc_mod * (1.0 - std::min(0.10, 0.015 + 0.06 * over)));
+		} else {
+			tc_mod = std::min(1.0, tc_mod + clampd(-0.05 * over, 0.002, 0.02));
+		}
 	} else {
 		tc_mod = std::min(1.0, tc_mod + 0.03);
 	}
@@ -620,7 +648,16 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 	if (esc_level > 0.0 && speed_fwd > 8.0) {
 		// Compare the car's rotation with what the steering asks for.
 		esc_target = -speed_fwd * std::tan(delta) / wheelbase;
-		double limit = 1.5 * GRAVITY / speed_fwd;
+		// Never ask for more turn than this surface can give.
+		double mu_sum = 0.0;
+		int mu_n = 0;
+		for (int i = 0; i < WHEELS; i++) {
+			if (ws[i].contact) {
+				mu_sum += ws[i].mu;
+				mu_n++;
+			}
+		}
+		double limit = (mu_n > 0 ? mu_sum / mu_n : 1.0) * 1.08 * GRAVITY / speed_fwd;
 		esc_target = clampd(esc_target, -limit, limit);
 		double err = yaw_rate - esc_target;
 		double thresh = 0.10 + 0.16 * (1.0 - esc_level);
@@ -664,7 +701,7 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		if (throttle < 0.02 && gearbox_rpm < idle_rpm + 120.0) {
 			lock_target = 0.0;
 		}
-		clutch_lock += (lock_target - clutch_lock) * std::min(1.0, dt * 14.0);
+		clutch_lock += (lock_target - clutch_lock) * std::min(1.0, dt * (gearbox_rpm > idle_rpm + 250.0 ? 32.0 : 14.0));
 	} else {
 		clutch_lock = 1.0 - smooth(clutch_bite - 0.2, clutch_bite + 0.2, clutch);
 		if (!allow_stall && rpm < idle_rpm * 0.7) {
@@ -724,13 +761,28 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 			Wheel &w = wheels[i];
 			fx[i] = fy[i] = dfx[i] = 0.0;
 			if (ws[i].contact && ws[i].fz > 0.0) {
+				// The patch stretches with sliding and is renewed as the wheel rolls. Standing still
+				// it simply holds, like rubber on a road.
+				WS &s = ws[i];
+				double roll = std::fabs(s.vx);
+				double vsx = w.omega * w.radius - s.vx;
+				double ux0 = w.ux;
+				w.ux = (ux0 + h * vsx) / (1.0 + h * roll / LONG_RELAX);
+				w.uy = (w.uy + h * s.vy) / (1.0 + h * roll / relax_length);
+				double ux2 = (ux0 + h * (vsx + 0.25 * w.radius)) / (1.0 + h * roll / LONG_RELAX);
 				double rho, fx2, fy2, rho2;
-				tyre_force(w, ws[i].mu, ws[i].shape, ws[i].peak, ws[i].fz, ws[i].vx, ws[i].vy_tan, w.omega, fx[i], fy[i], rho);
-				tyre_force(w, ws[i].mu, ws[i].shape, ws[i].peak, ws[i].fz, ws[i].vx, ws[i].vy_tan, w.omega + 0.25, fx2, fy2, rho2);
+				tyre_force(s.mu, s.shape, s.peak, s.fz, w.ux, w.uy, fx[i], fy[i], rho);
+				// A sliding patch cannot stretch without end: the slower the slide, the nearer it stays to its peak.
+				double most = lerpd(1.05, 7.0, smooth(0.3, 5.0, std::max(roll, std::sqrt(vsx * vsx + s.vy * s.vy))));
+				if (rho > most) {
+					w.ux *= most / rho;
+					w.uy *= most / rho;
+				}
+				tyre_force(s.mu, s.shape, s.peak, s.fz, ux2, w.uy, fx2, fy2, rho2);
 				dfx[i] = std::max(0.0, (fx2 - fx[i]) / 0.25);
-				ws[i].fx_sum += fx[i];
-				ws[i].fy_sum += fy[i];
-				ws[i].rho_sum += rho;
+				s.fx_sum += fx[i];
+				s.fy_sum += fy[i];
+				s.rho_sum += rho;
 			}
 			ieff[i] = w.inertia + h * dfx[i] * w.radius;
 		}
@@ -818,19 +870,31 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 			continue;
 		}
 		double fx = s.fx_sum / SUBSTEPS, fy = s.fy_sum / SUBSTEPS, rho = s.rho_sum / SUBSTEPS;
+		// At walking pace rubber also damps its own stretch, so the car settles instead of rocking.
+		double slow = 1.0 - smooth(0.4, 4.0, std::fabs(s.vx));
+		if (slow > 0.0) {
+			double grip = s.mu * s.fz;
+			double damp = 0.5 * std::sqrt(grip * 2.6 / (relax_length * std::tan(peak_slip_angle)) * w.static_load / GRAVITY) * slow;
+			fy = clampd(fy - damp * s.vy, -grip, grip);
+			if (brake > 0.05 || handbrake > 0.05 || std::fabs(w.omega) < 0.2) {
+				fx = clampd(fx - damp * (s.vx - w.omega * w.radius), -grip, grip);
+			}
+		}
 		double roll = -s.rolling * s.fz * clampd(s.vx / 0.5, -1.0, 1.0);
 		if (w.surface == 4 || w.surface == 7) {
 			roll -= s.vx * std::fabs(s.vx) * (w.surface == 7 ? 14.0 : 3.0); // ploughing through sand or water
 		}
-		Vector3 fw = s.n * (float)s.fz + s.f * (float)(fx + roll) + s.s * (float)fy;
-		force += fw;
-		torque += s.r.cross(fw);
+		Vector3 up_part = s.n * (float)s.push;
+		Vector3 grip_part = s.f * (float)(fx + roll) + s.s * (float)fy;
+		force += up_part + grip_part;
+		// The linkage carries the road forces in a little above the ground, which calms roll and dive.
+		torque += s.r.cross(up_part) + (s.r + s.n * (float)roll_centre).cross(grip_part);
 		w.fx = fx;
 		w.fy = fy;
-		w.slip_ratio = (w.omega * w.radius - s.vx) / std::max(std::fabs(s.vx), 1.0);
+		w.slip_ratio = w.ux / LONG_RELAX;
+		w.slip_angle = std::atan(w.uy / relax_length);
 		double slide_x = w.omega * w.radius - s.vx;
-		double slide_y = s.vy_tan * std::max(std::fabs(s.vx), 2.0);
-		w.slip_speed = std::sqrt(slide_x * slide_x + slide_y * slide_y) * clampd(rho, 0.0, 1.0);
+		w.slip_speed = std::sqrt(slide_x * slide_x + s.vy * s.vy) * smooth(0.45, 1.15, rho);
 		if (w.steered) {
 			double trail = mech_trail + pneu_trail * std::sqrt(clampd(s.fz / std::max(w.static_load, 1.0), 0.0, 3.0)) * clampd(1.0 - rho * 0.92, -0.08, 1.0);
 			steer_moment += -fy * trail;

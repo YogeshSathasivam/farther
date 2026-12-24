@@ -46,7 +46,9 @@ func pump(budget_ms: float = 3.0) -> void:
 		if item == null:
 			break
 		_running -= 1
+		var from := Time.get_ticks_usec()
 		(item[0] as Callable).call(item[1])
+		FrameProbe.note(String((item[0] as Callable).get_method()), from)
 		if (Time.get_ticks_usec() - start) > budget_ms * 1000.0:
 			break
 

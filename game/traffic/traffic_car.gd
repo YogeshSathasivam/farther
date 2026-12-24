@@ -45,6 +45,8 @@ var conn_cell := Vector2i(1 << 30, 0)
 var wreck_time := 0.0
 var rest_time := 0.0
 var hazard := false
+var _turn_way := 0
+var _signal := 0
 var temporary := true # removed when far away; parked cars that belong to a town are not
 var world_pos := Vector3.ZERO # for standing cars: where they are in the world
 var heading := Vector3.FORWARD
@@ -105,8 +107,24 @@ func tick(dt: float, near: bool) -> void:
 			rest_time = rest_time + dt if speed < 0.4 else 0.0
 		State.PARKED:
 			speed = 0.0
-	if hazard and near:
-		_show_brake(fmod(traffic.clock, 0.9) < 0.45)
+	if near:
+		_show_indicator()
+
+
+## Which way it is signalling: turning at a junction, or moving out and back in again.
+func _show_indicator() -> void:
+	var way := 0
+	if hazard:
+		way = 2
+	elif not conn.is_empty() and _turn_way != 0:
+		way = _turn_way
+	elif absf(lane_target - lane) > 0.6:
+		way = 1 if lane_target > lane else -1
+	if way == _signal or (visual["indicators"] as Dictionary).is_empty():
+		return
+	_signal = way
+	for side: int in [-1, 1]:
+		(visual["body"] as MeshInstance3D).set_surface_override_material(int(visual["indicators"][side]), VehicleModel.light_material("blink" if way == side or way == 2 else ("ind_l" if side < 0 else "ind_r")))
 
 
 func _drive(dt: float, near: bool) -> void:
@@ -251,6 +269,7 @@ func _begin_turn(jd: float) -> void:
 		p1 += t0 * 9.0 # turning back at a dead end
 	p1.y = (p0.y + p2.y) * 0.5
 	conn = {"p0": p0, "p1": p1, "p2": p2, "len": jd + JUNCTION_R, "s": 0.0}
+	_turn_way = 0 if absf(cross) < 0.35 else (1 if cross > 0.0 else -1)
 
 
 func _show_brake(on: bool) -> void:

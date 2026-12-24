@@ -74,3 +74,19 @@ season_tint={
 "type": "vec3",
 "value": Vector3(1, 1, 1)
 }
+eye_pos={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+tree_swap={
+"type": "float",
+"value": 90.0
+}
+car_env={
+"type": "samplerCube",
+"value": ""
+}
+car_env_on={
+"type": "float",
+"value": 0.0
+}

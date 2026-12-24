@@ -1,9 +1,7 @@
 class_name WheelTest
-extends Control
+extends UiScreen
 ## Wheel test screen: shows what the wheel is sending, walks through setting it
 ## up, tries the force feedback, and saves a report that can be sent back.
-
-signal closed
 
 const STEPS := [
 	["steer", "Turn the wheel all the way left, then all the way right"],
@@ -39,53 +37,58 @@ var _gear1 := -1
 var _settle := 0.0
 
 
-func _ready() -> void:
-	theme = UiKit.theme()
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var bg := ColorRect.new()
-	bg.color = Color(0.03, 0.035, 0.04, 0.96)
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	add_child(bg)
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 36)
-	add_child(margin)
-	var col := UiKit.vbox(12)
-	margin.add_child(col)
-	col.add_child(UiKit.title("Wheel test"))
-	_device = UiKit.label("", true)
+func _backdrop() -> void:
+	add_child(UiKit.frost(0.86, 3.4))
+
+
+func _build() -> void:
+	if UiNav.me != null:
+		UiNav.me.wheel_navigates = false # here the wheel is being tested, not steering the menu
+	var col := UiKit.vbox(10)
+	col.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.add_child(col)
+	col.add_child(UiKit.title("WHEEL TEST", 40))
+	_device = UiKit.label("", true, 15)
 	col.add_child(_device)
-	_instruction = UiKit.label("", false, 24)
-	_instruction.add_theme_color_override("font_color", UiKit.ACCENT)
+	_instruction = UiKit.label("", false, 23)
+	_instruction.add_theme_font_override("font", UiKit.font("strong"))
+	_instruction.add_theme_color_override("font_color", UiKit.ACCENT_HI)
 	col.add_child(_instruction)
-	_step_buttons = UiKit.hbox(10)
+	_step_buttons = UiKit.hbox(8)
 	col.add_child(_step_buttons)
 	_draw_area = Control.new()
 	_draw_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_draw_area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_draw_area.draw.connect(_draw_live)
 	col.add_child(_draw_area)
 	_status = UiKit.label("", true, 15)
 	col.add_child(_status)
-	_buttons_row = UiKit.hbox(10)
+	_buttons_row = UiKit.hbox(8)
 	col.add_child(_buttons_row)
-	_buttons_row.add_child(UiKit.button("Start guided setup", func() -> void: _begin_step(0)))
+	var first := UiKit.button("Guided set-up", func() -> void: _begin_step(0))
+	_buttons_row.add_child(first)
 	_buttons_row.add_child(UiKit.button("Push right", func() -> void: _pulse(0.4)))
 	_buttons_row.add_child(UiKit.button("Push left", func() -> void: _pulse(-0.4)))
-	_buttons_row.add_child(UiKit.button("Reverse force direction", _toggle_invert))
-	_buttons_row.add_child(UiKit.button("Use simulated wheel", _toggle_sim))
+	_buttons_row.add_child(UiKit.button("Reverse force", _toggle_invert))
+	_buttons_row.add_child(UiKit.button("Pretend wheel", _toggle_sim))
 	_buttons_row.add_child(UiKit.button("Save report", _save_report))
 	_buttons_row.add_child(UiKit.button("Back", _close))
+	hints.show_items([["accept", "SELECT"], ["back", "BACK"]])
 	_refresh_device()
 	Controls.wheel_changed.connect(_refresh_device)
-	_instruction.text = "Check that the bars below follow your wheel and pedals, or start the guided setup."
+	_instruction.text = "Check that everything below follows your wheel and pedals, or start the guided set-up."
+	first.grab_focus.call_deferred()
 
 
 func _close() -> void:
+	back()
+
+
+func close() -> void:
 	Controls.stop_force()
-	Settings.save()
-	closed.emit()
-	queue_free()
+	if UiNav.me != null:
+		UiNav.me.wheel_navigates = true
+	super.close()
 
 
 func _toggle_sim() -> void:
@@ -106,7 +109,7 @@ func _note(text: String) -> void:
 
 func _refresh_device() -> void:
 	if not Controls.has_wheel():
-		_device.text = "No steering wheel found. Plug one in (on Windows, with Logitech G HUB running), or use the simulated wheel to try this screen."
+		_device.text = "No steering wheel found. Plug one in (on Windows, with Logitech G HUB running), or choose Pretend wheel to try this screen."
 		return
 	var info := Controls.wheel_info
 	var feats: PackedStringArray = []
@@ -137,8 +140,8 @@ func _begin_step(i: int) -> void:
 		step = -1
 		Settings.put("wheel/tested", true)
 		Settings.save()
-		_instruction.text = "Setup finished. Save the report, then go back and drive."
-		_note("Guided setup finished")
+		_instruction.text = "Set-up finished. Save the report, then go back and drive."
+		_note("Guided set-up finished")
 		return
 	_instruction.text = "Step %d of %d: %s" % [i + 1, STEPS.size(), STEPS[i][1]]
 	_settle = 0.4
@@ -187,6 +190,8 @@ func _feel_answer(answer: String) -> void:
 
 
 func _process(dt: float) -> void:
+	if leaving:
+		return
 	_draw_area.queue_redraw()
 	if not Controls.has_wheel():
 		return
@@ -288,59 +293,69 @@ func _on_button(i: int) -> void:
 			_begin_step(step + 1)
 
 
+## The wheel, the pedals, the gear lever, the raw axes and the buttons, as the game reads them.
 func _draw_live() -> void:
 	var c := _draw_area
-	var font := ThemeDB.fallback_font
-	var w := c.size.x
 	if not Controls.has_wheel():
+		UiIcons.draw(c, "wheel", Vector2(c.size.x * 0.5, c.size.y * 0.5), minf(180.0, c.size.y * 0.7), Color(1, 1, 1, 0.12))
 		return
 	var axes: PackedFloat32Array = Controls.wheel.get_axes()
 	var buttons: PackedByteArray = Controls.wheel.get_buttons()
-	# Steering bar with the angle.
-	var bar := Rect2(0, 30, w, 26)
-	c.draw_rect(bar, Color(1, 1, 1, 0.08))
-	var s := clampf(Controls.wheel_angle_deg / (float(Settings.v("wheel/range")) * 0.5), -1.0, 1.0)
-	if Controls.wheel_is_simulated:
-		s = clampf(Controls.wheel_angle_deg / 450.0, -1.0, 1.0)
-	c.draw_rect(Rect2(w * 0.5, 30, w * 0.5 * s, 26).abs(), UiKit.ACCENT)
-	c.draw_rect(Rect2(w * 0.5 - 1, 24, 2, 38), Color.WHITE)
-	c.draw_string(font, Vector2(0, 20), "Steering  %+.0f degrees" % Controls.wheel_angle_deg, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiKit.TEXT)
-	# Pedals as the game reads them.
-	var names := ["Accelerator", "Brake", "Clutch"]
-	var values := [Controls.throttle, Controls.brake, Controls.clutch]
-	var colours := [Color(0.3, 0.9, 0.4), Color(0.95, 0.3, 0.25), Color(0.4, 0.6, 1.0)]
+	var h := c.size.y
+	var r := clampf(h * 0.36, 60.0, 150.0)
+	var mid := Vector2(r + 10.0, h * 0.44)
+	# The wheel itself, turned as the real one is.
+	var turn := deg_to_rad(Controls.wheel_angle_deg)
+	c.draw_arc(mid, r, 0.0, TAU, 96, Color(1, 1, 1, 0.14), 16.0, true)
+	c.draw_arc(mid, r, turn - PI * 0.5 - 0.12, turn - PI * 0.5 + 0.12, 12, UiKit.ACCENT, 16.0, true)
+	for a: float in [0.0, PI * 0.5, PI]:
+		var v := Vector2(cos(a + turn), sin(a + turn))
+		c.draw_line(mid + v * 22.0, mid + v * (r - 8.0), Color(1, 1, 1, 0.5), 9.0, true)
+	c.draw_circle(mid, 25.0, Color(0.5, 0.52, 0.55, 0.5), true, -1.0, true)
+	UiKit.write_mid(c, "num", mid.x - r, mid.y + r + 34.0, "%+.0f°" % Controls.wheel_angle_deg, UiKit.fs(24), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0)
+	# Pedals, standing up like the real ones.
+	var names := ["Clutch", "Brake", "Accelerator"]
+	var values := [Controls.clutch, Controls.brake, Controls.throttle]
+	var safe: bool = Settings.v("ui/colour_safe")
+	var colours := [Color(0.8, 0.8, 0.85), Color(1.0, 0.6, 0.1) if safe else UiKit.BAD, Color(0.35, 0.65, 1.0) if safe else UiKit.GOOD]
+	var px := mid.x + r + 60.0
+	var ph := h * 0.66
 	for i in 3:
-		var y := 84.0 + i * 34.0
-		c.draw_string(font, Vector2(0, y + 16), names[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiKit.TEXT)
-		c.draw_rect(Rect2(130, y, w * 0.4, 20), Color(1, 1, 1, 0.08))
-		c.draw_rect(Rect2(130, y, w * 0.4 * values[i], 20), colours[i])
-		c.draw_string(font, Vector2(140 + w * 0.4, y + 16), "%d%%" % int(values[i] * 100.0), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiKit.DIM)
+		var box := Rect2(px + i * 96.0, 10.0, 54.0, ph)
+		c.draw_rect(box, Color(1, 1, 1, 0.08))
+		var part := ph * float(values[i])
+		c.draw_rect(Rect2(box.position.x, box.end.y - part, box.size.x, part), colours[i])
+		UiKit.write_mid(c, "num", box.position.x - 20.0, box.end.y + 20.0, "%d%%" % int(float(values[i]) * 100.0), UiKit.fs(17), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, 94.0)
+		UiKit.write_mid(c, "body", box.position.x - 20.0, box.end.y + 44.0, names[i], UiKit.fs(13), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, 94.0)
 	# Raw axes, so a wrong assignment is easy to spot.
-	var x0 := w * 0.4 + 240.0
-	c.draw_string(font, Vector2(x0, 100), "Raw axes", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiKit.DIM)
+	var x0 := px + 330.0
+	UiKit.write_mid(c, "bold", x0, 10.0, "RAW AXES", UiKit.fs(13), UiKit.ACCENT_HI)
 	for i in axes.size():
-		var y := 110.0 + i * 24.0
-		c.draw_string(font, Vector2(x0, y + 14), "%d" % i, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.DIM)
-		c.draw_rect(Rect2(x0 + 24, y, 220, 14), Color(1, 1, 1, 0.08))
-		c.draw_rect(Rect2(x0 + 24 + 110, y, 110 * axes[i], 14).abs(), Color(1, 1, 1, 0.6))
-		c.draw_string(font, Vector2(x0 + 254, y + 13), "%+.2f" % axes[i], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, UiKit.DIM)
-	# Buttons.
-	var by := 210.0
-	c.draw_string(font, Vector2(0, by), "Buttons (lit while held, outlined once seen)", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiKit.DIM)
-	for i in buttons.size():
-		var r := Rect2(Vector2((i % 16) * 46.0, by + 12 + (i / 16) * 46.0), Vector2(40, 40))
-		c.draw_rect(r, UiKit.ACCENT if buttons[i] == 1 else Color(1, 1, 1, 0.08))
-		if _seen_buttons.has(i):
-			c.draw_rect(r, UiKit.GOOD, false, 2.0)
-		c.draw_string(font, r.position + Vector2(0, 26), str(i), HORIZONTAL_ALIGNMENT_CENTER, 40, 15, Color.BLACK if buttons[i] == 1 else UiKit.TEXT)
-	var gy := by + 12 + ((buttons.size() - 1) / 16 + 1) * 46.0 + 26.0
-	var gear := "neutral"
+		var y := 30.0 + i * 25.0
+		UiKit.write_mid(c, "strong", x0, y + 8.0, str(i), UiKit.fs(13), UiKit.DIM)
+		c.draw_rect(Rect2(x0 + 24, y, 200, 14), Color(1, 1, 1, 0.08))
+		c.draw_rect(Rect2(x0 + 124, y, 100 * axes[i], 14).abs(), Color(UiKit.TEXT, 0.75))
+		UiKit.write_mid(c, "strong", x0 + 236, y + 8.0, "%+.2f" % axes[i], UiKit.fs(13), UiKit.DIM)
+	var gear := "Neutral"
 	if Controls.shifter_gear > 0:
 		gear = str(Controls.shifter_gear)
 	elif Controls.shifter_gear < 0:
-		gear = "reverse"
-	c.draw_string(font, Vector2(0, gy), "Gear lever: %s      Control level: %s      Force direction: %s" % [
-		gear, Controls.level_name(), "reversed" if Settings.v("wheel/ffb_invert") else "normal"], HORIZONTAL_ALIGNMENT_LEFT, -1, 16, UiKit.TEXT)
+		gear = "Reverse"
+	var fy := 52.0 + axes.size() * 25.0
+	for l: Array in [["Gear lever", gear], ["Driving with", Controls.level_name()], ["Force direction", "Reversed" if Settings.v("wheel/ffb_invert") else "Normal"]]:
+		UiKit.write_mid(c, "body", x0, fy, l[0], UiKit.fs(14), UiKit.DIM)
+		UiKit.write_mid(c, "strong", x0 + 130.0, fy, l[1], UiKit.fs(14), UiKit.TEXT)
+		fy += 25.0
+	# Buttons: lit while held, marked once seen.
+	var bx := x0 + 330.0
+	var per := maxi(4, int((c.size.x - bx) / 46.0))
+	UiKit.write_mid(c, "bold", bx, 10.0, "BUTTONS", UiKit.fs(13), UiKit.ACCENT_HI)
+	for i in buttons.size():
+		var b := Rect2(bx + (i % per) * 46.0, 30.0 + (i / per) * 46.0, 40.0, 40.0)
+		c.draw_rect(b, UiKit.PLATE if buttons[i] == 1 else Color(1, 1, 1, 0.08))
+		if _seen_buttons.has(i):
+			c.draw_rect(Rect2(b.position.x, b.end.y - 4.0, 40.0, 4.0), UiKit.ACCENT)
+		UiKit.write_mid(c, "bold", b.position.x, b.get_center().y, str(i), UiKit.fs(14), UiKit.INK if buttons[i] == 1 else UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, 40.0)
 
 
 func report_text() -> String:

@@ -22,6 +22,12 @@ static func name_for(world_seed: int, cell: Vector2i) -> String:
 	return a + b + c
 
 
+## "Ashford Quarry". An airfield, a quarry or a circuit is known by the road it stands on.
+static func landmark(world_seed: int, key: Vector3i, kind: int) -> String:
+	var kinds := {1: "Airfield", 2: "Quarry", 3: "Circuit"}
+	return "%s %s" % [name_for(world_seed + 977, Vector2i(key.x * 5 + key.z, key.y)), kinds.get(kind, "Landmark")]
+
+
 ## "the village of Ashford".
 static func full(world_seed: int, cell: Vector2i, type: int) -> String:
 	return "the %s of %s" % [KINDS[clampi(type, 0, 4)], name_for(world_seed, cell)]

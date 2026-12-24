@@ -15,7 +15,7 @@ RENAME="-DSDL3_RumbleMotor=FartherSDL_RumbleMotor -DSDL3_RumbleContext=FartherSD
 if [ "$PLATFORM" = "windows" ]; then
 	cmake -S "$SDL" -B "$OUT" $COMMON -DCMAKE_TOOLCHAIN_FILE="$SDL/build-scripts/cmake-toolchain-mingw64-x86_64.cmake"
 else
-	cmake -S "$SDL" -B "$OUT" $COMMON -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+	cmake -S "$SDL" -B "$OUT" $COMMON "-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
 		"-DCMAKE_C_FLAGS=$RENAME" "-DCMAKE_OBJC_FLAGS=$RENAME"
 fi
 cmake --build "$OUT" -j 8

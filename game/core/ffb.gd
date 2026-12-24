@@ -81,6 +81,7 @@ func update(dt: float, vehicle: Vehicle, wheel: Object, wheel_angle_deg: float, 
 	# a wheel let go at speed swings from side to side instead of settling.
 	var damper_setting: float = Settings.v("wheel/ffb_damper")
 	var damping := -wheel_speed_deg * (0.0005 + 0.0016 * damper_setting) * clampf(speed / 8.0, 0.25, 1.0)
+	damping *= 1.0 + 1.6 * smoothstep(10.0, 32.0, speed) # caster fights the rim harder the faster you go
 	damping = clampf(damping, -0.6, 0.6)
 
 	var total := (align + road + effects) * gain + damping + lock

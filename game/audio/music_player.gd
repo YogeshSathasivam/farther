@@ -1,6 +1,7 @@
 class_name MusicPlayer
 extends Node
-## Plays the player's own music files (mp3, ogg, wav) from a folder.
+## Plays the player's own music files (mp3, ogg, wav) from a folder. While the
+## menus are open and none of that is playing, quiet generated chords play instead.
 
 signal now_playing(title: String)
 
@@ -8,6 +9,10 @@ var tracks: PackedStringArray = []
 var index := -1
 var _player := AudioStreamPlayer.new()
 var _order: Array = []
+var _bed := AudioStreamPlayer.new()
+var _bed_level := 0.0
+
+const BED_LOUD := 0.42
 
 
 func _ready() -> void:
@@ -16,12 +21,39 @@ func _ready() -> void:
 	_player.bus = "Music"
 	add_child(_player)
 	_player.finished.connect(next)
+	_bed.bus = "Music"
+	add_child(_bed)
 	DirAccess.make_dir_recursive_absolute(default_folder())
 	Controls.action.connect(func(name: String) -> void:
 		if name == "music":
 			toggle()
 		elif name == "music_next":
 			next())
+
+
+func _process(dt: float) -> void:
+	var wanted := 1.0 if in_menus() and not is_playing() and Settings.v("audio/menu_music") else 0.0
+	if wanted == 0.0 and _bed_level == 0.0:
+		return
+	# In slowly, out a little quicker when a drive begins.
+	_bed_level = move_toward(_bed_level, wanted, dt * (0.3 if wanted > 0.0 else 0.8))
+	if _bed_level <= 0.0:
+		_bed.stop()
+		return
+	if not _bed.playing:
+		if _bed.stream == null:
+			_bed.stream = SoundBank.find("ambience") # takes a second or two to make, on another thread
+			if _bed.stream == null:
+				_bed_level = 0.0
+				return
+		_bed.play()
+	_bed.volume_db = linear_to_db(maxf(_bed_level * _bed_level * BED_LOUD, 0.0001))
+
+
+## True while there is no drive on screen or behind the menu.
+func in_menus() -> bool:
+	var main := get_parent()
+	return main != null and "session" in main and main.session == null
 
 
 static func default_folder() -> String:

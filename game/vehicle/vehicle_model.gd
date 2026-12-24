@@ -1,54 +1,166 @@
 class_name VehicleModel
 extends RefCounted
-## Turns a vehicle model file into a working car: gives every surface its game
-## material, copies the one wheel to each corner, and hands the parts that move
-## or light up to the VehicleVisual.
+## Turns a vehicle model file into a working car: gives every surface its game material, puts a
+## wheel at each corner, applies the player's options and hands the parts that move or light up
+## to the VehicleVisual.
 
-static var _shared := {}
+## The rim each vehicle leaves the factory with, and how its designs are named in rims.glb.
+const RIMS := ["", "rim_split", "rim_mesh", "rim_turbine", "rim_dish", "rim_classic"]
+const RIM_SIZE := Vector2(0.235, 0.125) # radius and half width the rims are drawn at
+const TINTS := [0.10, 0.28, 0.62, 0.90]
+
+static var _rims := {}
+## A folder to load freshly built models from instead of the game's own, for the studio viewer.
+static var folder := "res://assets/vehicles"
 
 
-static func build(visual: VehicleVisual, path: String, colour: Color) -> void:
-	var scene: PackedScene = load(path)
-	var root: Node3D = scene.instantiate()
+static func open(name: String) -> Node3D:
+	var path := "%s/%s.glb" % [folder, name]
+	if folder.begins_with("res://"):
+		return (load(path) as PackedScene).instantiate() if ResourceLoader.exists(path) else null
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	return doc.generate_scene(state) as Node3D if doc.append_from_file(path, state) == OK else null
+
+
+static func rim_mesh(name: String) -> Mesh:
+	if _rims.is_empty():
+		var root := open("rims")
+		if root == null:
+			return null
+		for node: Node in root.find_children("*", "MeshInstance3D", true, false):
+			_rims[String(node.name)] = (node as MeshInstance3D).mesh
+		root.free()
+	return _rims.get(name)
+
+
+static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
+	var root := open(id)
+	if root == null:
+		return false
 	visual.add_child(root)
 	visual.body = root
+	var spec := visual.spec
+	var look: Dictionary = spec.get("look", {})
+	var get_option := func(key: String) -> Variant: return visual.options.get(key, VehicleOptions.DEFAULTS[key])
+	# Materials this vehicle has to itself.
 	var own := {}
-	visual.paint = _paint(colour)
+	for n: String in VehicleMaterials.LAMPS:
+		own[n] = VehicleMaterials.lamp(n)
+	visual.lamps = own.duplicate()
+	var finish := int(get_option.call("drive/finish"))
+	if finish < 0:
+		finish = int(look.get("finish", 0))
+	visual.paint = VehicleMaterials.paint(colour, finish)
 	own["paint"] = visual.paint
-	visual.head_material = _lamp(Color(0.95, 0.96, 0.98), Color(1.0, 0.96, 0.88), 0.2)
-	own["headlight"] = visual.head_material
-	visual.tail_material = _lamp(Color(0.5, 0.008, 0.008), Color(1.0, 0.06, 0.03), 0.0)
-	own["taillight"] = visual.tail_material
-	visual.reverse_material = _lamp(Color(0.8, 0.8, 0.8), Color(1.0, 1.0, 1.0), 0.3)
-	own["reverse"] = visual.reverse_material
-	var spin_mesh: MeshInstance3D
-	var fixed_mesh: MeshInstance3D
+	var roof := int(get_option.call("drive/two_tone"))
+	if roof < 0:
+		roof = int(look.get("roof", 0))
+	match roof:
+		1: visual.roof_paint = VehicleMaterials.paint(Color(0.008, 0.008, 0.009), 1)
+		2: visual.roof_paint = VehicleMaterials.paint(Color(0.86, 0.86, 0.84), 1)
+		3: visual.roof_paint = VehicleMaterials.carbon()
+		_: visual.roof_paint = visual.paint
+	own["paint_roof"] = visual.roof_paint
+	own["paint_stripe"] = VehicleMaterials.paint(look.get("stripe", Color(0.02, 0.02, 0.022)), finish)
+	var tint: float = TINTS[clampi(int(get_option.call("drive/tint")), 0, 3)]
+	for g: String in ["glass_ws", "glass"]:
+		var m := VehicleMaterials.glass(Color(0.018, 0.026, 0.026, 0.08 if g == "glass_ws" else tint))
+		own[g] = m
+		visual.glass.append(m)
+	var trim_i := int(get_option.call("drive/trim"))
+	var trim: Color = VehicleOptions.TRIMS[trim_i][1] if trim_i >= 0 else look.get("trim", Color(0.026, 0.026, 0.028))
+	for n: String in ["seat_side", "leather_b"]:
+		own[n] = VehicleMaterials.make(n)
+		own[n].albedo_color = trim
+	visual.mirror = ShaderMaterial.new()
+	visual.mirror.shader = load("res://game/shaders/mirror.gdshader")
+	own["mirror"] = visual.mirror
+	own["seat_insert"] = VehicleMaterials.make("seat_insert")
+	own["seat_insert"].albedo_color = trim.lerp(Color(0.03, 0.03, 0.032), float(look.get("insert_dark", 0.35)))
+	own["accent"] = _accent(String(look.get("accent", "aluminium")))
+	var rim_i := int(get_option.call("drive/rim_colour"))
+	var rim_colour: Color = VehicleOptions.RIM_COLOURS[rim_i][1] if rim_i >= 0 else look.get("rim_colour", Color(0.62, 0.63, 0.65))
+	own["rim"] = VehicleMaterials.make("rim")
+	own["rim"].set_shader_parameter("colour", rim_colour)
+	if rim_colour.s > 0.4 and rim_colour.v > 0.5 or rim_colour.v > 0.8:
+		own["rim"].set_shader_parameter("metal", 0.2 if rim_colour.v > 0.8 and rim_colour.s < 0.2 else 0.75)
+	var cal_i := int(get_option.call("drive/caliper"))
+	own["caliper"] = VehicleMaterials.make("caliper")
+	own["caliper"].albedo_color = VehicleOptions.CALIPERS[cal_i][1] if cal_i >= 0 else look.get("caliper", Color(0.1, 0.1, 0.11))
+	own["tyre"] = VehicleMaterials.make("tyre")
+	own["tyre"].set_shader_parameter("blocky", float(look.get("blocky", 0.0)))
+	own["disc"] = VehicleMaterials.make("disc")
+	visual.tyre = own["tyre"]
+	if look.has("grille"):
+		own["grille"] = VehicleMaterials.make("grille")
+		own["grille"].set_shader_parameter("style", int(look["grille"]))
+	visual.own = own
+	var meshes := {}
 	for node: Node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
-		for s in mi.mesh.get_surface_count():
-			var src := mi.mesh.surface_get_material(s)
-			var mat_name: String = src.resource_name if src != null else ""
-			mi.set_surface_override_material(s, own[mat_name] if own.has(mat_name) else shared(mat_name))
-		match String(mi.name):
-			"wheel_spin":
-				spin_mesh = mi
-			"wheel_fixed":
-				fixed_mesh = mi
-			"glass":
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			"steering_wheel":
-				visual.steering_wheel = _on_holder(mi)
-			"needle_rpm":
-				visual.needle_rpm = _on_holder(mi)
-			"needle_speed":
-				visual.needle_speed = _on_holder(mi)
-	if spin_mesh == null:
-		return
+		meshes[String(mi.name)] = mi
+		_dress(mi, own)
+	if meshes.has("glass"):
+		(meshes["glass"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if meshes.has("lens"):
+		(meshes["lens"] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for n: String in ["interior", "column", "steering_wheel", "cluster", "screen", "wiper_l", "wiper_r"]:
+		if meshes.has(n):
+			(meshes[n] as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if n == "interior" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			(meshes[n] as MeshInstance3D).visibility_range_end = 60.0
+	if meshes.has("steering_wheel"):
+		visual.steering_wheel = _on_holder(meshes["steering_wheel"])
+	for n: String in ["wiper_l", "wiper_r"]:
+		if meshes.has(n):
+			visual.wipers.append(_on_holder(meshes[n]))
+	visual.cluster = meshes.get("cluster")
+	visual.driver = meshes.get("driver")
+	if visual.driver != null:
+		visual.driver.visible = false # empty until someone drives it
+		visual.driver.visibility_range_end = 90.0
+	visual.screen = meshes.get("screen")
+	visual.plate_text = String(get_option.call("drive/plate"))
+	# Rear wing: factory, none, lip, wing.
+	var wing := int(get_option.call("drive/spoiler"))
+	if wing == 0:
+		wing = int(look.get("spoiler", 1))
+	for n: String in ["spoiler_lip", "spoiler_wing"]:
+		if meshes.has(n):
+			(meshes[n] as Node3D).visible = (n == "spoiler_lip" and wing == 2) or (n == "spoiler_wing" and wing == 3)
+	# Lower or higher on its springs, within what the arches allow.
+	visual.ride = float(get_option.call("drive/ride_height")) * 0.022
+	root.position.y = visual.ride
+	_wheels(visual, meshes, own, look, int(get_option.call("drive/rim_style")))
+	return true
+
+
+static func _accent(kind: String) -> Material:
+	match kind:
+		"carbon": return VehicleMaterials.carbon()
+		"wood": return VehicleMaterials.make("wood")
+		"black": return VehicleMaterials.make("gloss_black")
+		"rubber": return VehicleMaterials.make("trim")
+	return VehicleMaterials.make("accent")
+
+
+static func _dress(mi: MeshInstance3D, own: Dictionary) -> void:
+	for s in mi.mesh.get_surface_count():
+		var src := mi.mesh.surface_get_material(s)
+		var n: String = src.resource_name if src != null else ""
+		mi.set_surface_override_material(s, own[n] if own.has(n) else VehicleMaterials.get_shared(n))
+
+
+static func _wheels(visual: VehicleVisual, meshes: Dictionary, own: Dictionary, look: Dictionary, style: int) -> void:
 	var spec := visual.spec
 	var half_track := float(spec["track"]) * 0.5
 	var half_base := float(spec["wheelbase"]) * 0.5
 	var radius: float = spec["wheel_radius"]
+	var width: float = spec["wheel_width"]
 	var twin: bool = spec.get("twin_rear", false)
+	var rim := rim_mesh(RIMS[style] if style > 0 and style < RIMS.size() else String(look.get("rim", "rim_split")))
+	var rim_r := radius - float(look.get("sidewall", 0.095))
+	var rim_scale := Vector3(width * 0.5 / RIM_SIZE.y * 0.97, rim_r / RIM_SIZE.x, rim_r / RIM_SIZE.x)
 	for i in 4:
 		var left := i % 2 == 0
 		var pivot := Node3D.new()
@@ -58,29 +170,39 @@ static func build(visual: VehicleVisual, path: String, colour: Color) -> void:
 		pivot.add_child(spin)
 		var offsets := [0.0]
 		if twin and i >= 2:
-			offsets = [0.0, -float(spec["wheel_width"]) * 1.12]
+			offsets = [0.0, -width * 1.12]
 		for off: float in offsets:
-			var w := spin_mesh.duplicate() as MeshInstance3D
-			w.transform = Transform3D.IDENTITY
-			w.position.x = off * (-1.0 if left else 1.0)
+			var set_node := Node3D.new()
+			set_node.position.x = off * (-1.0 if left else 1.0)
 			if left:
-				w.rotation.y = PI
-			spin.add_child(w)
-		if fixed_mesh != null:
-			var f := fixed_mesh.duplicate() as MeshInstance3D
+				set_node.rotation.y = PI
+			spin.add_child(set_node)
+			for part: String in ["tyre", "disc"]:
+				if meshes.has(part):
+					var w := (meshes[part] as MeshInstance3D).duplicate() as MeshInstance3D
+					w.transform = Transform3D.IDENTITY
+					set_node.add_child(w)
+			if rim != null:
+				var r := MeshInstance3D.new()
+				r.mesh = rim
+				r.scale = rim_scale
+				_dress(r, own)
+				set_node.add_child(r)
+		if meshes.has("caliper"):
+			var f := (meshes["caliper"] as MeshInstance3D).duplicate() as MeshInstance3D
 			f.transform = Transform3D.IDENTITY
 			if left:
 				f.rotation.y = PI
 			pivot.add_child(f)
 		visual.wheel_nodes.append(pivot)
 		visual.spin_nodes.append(spin)
-	spin_mesh.queue_free()
-	if fixed_mesh != null:
-		fixed_mesh.queue_free()
+	for part: String in ["tyre", "disc", "caliper"]:
+		if meshes.has(part):
+			(meshes[part] as Node3D).queue_free()
 
 
-## Puts a part on a holder that keeps its place and tilt, so the part itself
-## can simply be turned about its own axis.
+## Puts a part on a holder that keeps its place and tilt, so the part itself can simply be turned
+## about its own axis.
 static func _on_holder(mi: MeshInstance3D) -> Node3D:
 	var holder := Node3D.new()
 	holder.transform = mi.transform
@@ -91,175 +213,37 @@ static func _on_holder(mi: MeshInstance3D) -> Node3D:
 	return mi
 
 
-static func _paint(colour: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = colour
-	m.metallic = 0.72
-	m.metallic_specular = 0.6
-	m.roughness = 0.34
-	m.clearcoat_enabled = true
-	m.clearcoat = 1.0
-	m.clearcoat_roughness = 0.03
-	return m
-
-
-static func _lamp(albedo: Color, glow: Color, metal: float) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = albedo
-	m.metallic = metal
-	m.roughness = 0.12
-	m.clearcoat_enabled = true
-	m.clearcoat = 1.0
-	m.clearcoat_roughness = 0.02
-	m.emission_enabled = true
-	m.emission = glow
-	m.emission_energy_multiplier = 0.0
-	return m
-
-
-static func _plain(albedo: Color, rough: float, metal: float = 0.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = albedo
-	m.roughness = rough
-	m.metallic = metal
-	return m
-
-
-static func _glow(albedo: Color, glow: Color, energy: float) -> StandardMaterial3D:
-	var m := _plain(albedo, 0.4)
-	m.emission_enabled = true
-	m.emission = glow
-	m.emission_energy_multiplier = energy
-	return m
-
-
-## Materials every car shares.
-static func shared(mat_name: String) -> StandardMaterial3D:
-	if _shared.has(mat_name):
-		return _shared[mat_name]
-	var m: StandardMaterial3D
-	match mat_name:
-		"glass":
-			m = _plain(Color(0.02, 0.03, 0.035, 0.5), 0.02)
-			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			m.metallic_specular = 0.9
-			m.clearcoat_enabled = true
-			m.clearcoat = 1.0
-			m.clearcoat_roughness = 0.01
-		"pillar", "trim":
-			m = _plain(Color(0.012, 0.012, 0.014), 0.22)
-		"well", "under":
-			m = _plain(Color(0.012, 0.012, 0.012), 0.95)
-		"liner":
-			m = _plain(Color(0.3, 0.3, 0.305), 0.95)
-		"lamp_chrome":
-			m = _plain(Color(0.62, 0.64, 0.67), 0.16, 0.95)
-			m.clearcoat_enabled = true
-			m.clearcoat_roughness = 0.02
-		"drl":
-			m = _glow(Color(0.95, 0.95, 0.95), Color(0.9, 0.95, 1.0), 2.2)
-		"chrome":
-			m = _plain(Color(0.9, 0.9, 0.9), 0.08, 1.0)
-		"indicator":
-			m = _plain(Color(0.85, 0.36, 0.03), 0.15)
-			m.clearcoat_enabled = true
-		"grille", "lamp_dark":
-			m = _plain(Color(0.01, 0.01, 0.012), 0.45)
-		"line":
-			m = _plain(Color(0.004, 0.004, 0.004), 0.8)
-		"plate":
-			m = _plain(Color(0.82, 0.82, 0.78), 0.45)
-		"tyre":
-			m = _plain(Color(0.018, 0.018, 0.02), 0.82)
-		"rim":
-			m = _plain(Color(0.78, 0.79, 0.81), 0.24, 1.0)
-		"rim_dark":
-			m = _plain(Color(0.06, 0.06, 0.065), 0.3, 1.0)
-		"disc":
-			m = _plain(Color(0.5, 0.5, 0.5), 0.38, 1.0)
-		"caliper":
-			m = _plain(Color(0.6, 0.04, 0.03), 0.35)
-		"dash":
-			m = _plain(Color(0.12, 0.12, 0.125), 0.7)
-		"seat":
-			m = _plain(Color(0.17, 0.17, 0.175), 0.8)
-		"seat_accent":
-			m = _plain(Color(0.26, 0.26, 0.265), 0.9)
-		"carpet":
-			m = _plain(Color(0.06, 0.06, 0.062), 0.98)
-		"screen":
-			m = _glow(Color(0.008, 0.01, 0.014), Color(0.25, 0.5, 0.9), 0.02)
-			m.roughness = 0.08
-		"dial":
-			m = _plain(Color(0.008, 0.008, 0.01), 0.5)
-		"tick":
-			m = _glow(Color(0.9, 0.9, 0.9), Color(0.9, 0.95, 1.0), 0.5)
-		"tick_red":
-			m = _glow(Color(0.9, 0.08, 0.04), Color(1.0, 0.1, 0.05), 0.5)
-		"needle":
-			m = _glow(Color(0.95, 0.3, 0.05), Color(1.0, 0.35, 0.05), 1.2)
-		"wheel_leather":
-			m = _plain(Color(0.08, 0.08, 0.084), 0.55)
-		"metal":
-			m = _plain(Color(0.6, 0.6, 0.62), 0.3, 1.0)
-		"mirror":
-			m = _plain(Color(0.9, 0.92, 0.95), 0.02, 1.0)
-		"box":
-			m = _plain(Color(0.86, 0.86, 0.84), 0.45)
-		"frame":
-			m = _plain(Color(0.03, 0.03, 0.034), 0.6, 0.4)
-		"bed":
-			m = _plain(Color(0.03, 0.03, 0.033), 0.85)
-		_:
-			m = _plain(Color(0.5, 0.5, 0.5), 0.6)
-	_shared[mat_name] = m
-	return m
-
-
 # --- Light copies for traffic and parked cars ---
 
 static var _light := {}
 static var _light_meshes := {}
 
 
-static func light_material(mat_name: String, colour: Color = Color.WHITE) -> StandardMaterial3D:
-	var id := mat_name if mat_name != "paint" else "paint_%s" % colour.to_html(false)
-	if _light.has(id):
-		return _light[id]
-	var m: StandardMaterial3D
+static func light_material(mat_name: String, colour: Color = Color.WHITE) -> Material:
+	var key := mat_name if mat_name != "paint" else "paint_%s" % colour.to_html(false)
+	if _light.has(key):
+		return _light[key]
+	var m: Material
 	match mat_name:
-		"paint":
-			m = _plain(colour, 0.36, 0.6)
-			m.clearcoat_enabled = true
-			m.clearcoat_roughness = 0.05
-		"glass_dark":
-			m = _plain(Color(0.025, 0.035, 0.045), 0.04, 0.0)
-			m.metallic_specular = 0.9
-			m.clearcoat_enabled = true
-			m.clearcoat_roughness = 0.02
-		"headlight":
-			m = _lamp(Color(0.8, 0.82, 0.85), Color(1.0, 0.96, 0.88), 0.6)
-		"taillight":
-			m = _lamp(Color(0.45, 0.01, 0.01), Color(1.0, 0.06, 0.03), 0.0)
-		"brake":
-			m = _lamp(Color(0.45, 0.01, 0.01), Color(1.0, 0.06, 0.03), 0.0)
-			m.emission_energy_multiplier = 5.0
-		"box":
-			m = _plain(Color(0.84, 0.84, 0.82), 0.5)
-		"metal":
-			m = _plain(Color(0.62, 0.63, 0.65), 0.3, 1.0)
-		_:
-			m = _plain(Color(0.014, 0.014, 0.016), 0.6)
-	_light[id] = m
+		"paint": m = VehicleMaterials.paint(colour, 0)
+		"glass_dark": m = VehicleMaterials.plain(Color(0.012, 0.016, 0.018), 0.03, 0.0, 1.0)
+		"headlight", "taillight", "brake", "ind_l", "ind_r", "blink":
+			m = VehicleMaterials.lamp(mat_name if mat_name != "blink" else "ind_l")
+			if mat_name == "brake":
+				m.emission_energy_multiplier = 5.0
+		"paint_stripe": m = VehicleMaterials.paint(Color(0.02, 0.02, 0.022), 0)
+		"rim": m = VehicleMaterials.plain(Color(0.4, 0.41, 0.42), 0.3, 1.0)
+		"tyre": m = VehicleMaterials.plain(Color(0.017, 0.017, 0.018), 0.85)
+		_: m = VehicleMaterials.get_shared(mat_name)
+	_light[key] = m
 	return m
 
 
-## Builds the light copy of a vehicle. Returns the node, its four wheels, the
-## body mesh and which of its surfaces is the tail lamps (-1 if none).
+## Builds the light copy of a vehicle. Returns the node, its four wheels, the body mesh and which
+## of its surfaces is the tail lamps (-1 if none).
 static func light(id: String, colour: Color) -> Dictionary:
 	if not _light_meshes.has(id):
-		var scene: PackedScene = load("res://assets/vehicles/%s_lod.glb" % id)
-		var src: Node3D = scene.instantiate()
+		var src := open(id + "_lod")
 		var entry := {}
 		for node: Node in src.find_children("*", "MeshInstance3D", true, false):
 			entry[String(node.name)] = (node as MeshInstance3D).mesh
@@ -271,12 +255,15 @@ static func light(id: String, colour: Color) -> Dictionary:
 	var body := MeshInstance3D.new()
 	body.mesh = meshes["lod_body"]
 	var tail := -1
+	var ind := {}
 	for s in body.mesh.get_surface_count():
 		var src_mat := body.mesh.surface_get_material(s)
 		var mat_name: String = src_mat.resource_name if src_mat != null else ""
 		body.set_surface_override_material(s, light_material(mat_name, colour))
 		if mat_name == "taillight":
 			tail = s
+		elif mat_name == "ind_l" or mat_name == "ind_r":
+			ind[-1 if mat_name == "ind_l" else 1] = s
 	body.visibility_range_end = 900.0
 	root.add_child(body)
 	var wheels: Array[Node3D] = []
@@ -299,4 +286,4 @@ static func light(id: String, colour: Color) -> Dictionary:
 		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pivot.add_child(w)
 		wheels.append(pivot)
-	return {"root": root, "wheels": wheels, "body": body, "tail": tail}
+	return {"root": root, "wheels": wheels, "body": body, "tail": tail, "indicators": ind}

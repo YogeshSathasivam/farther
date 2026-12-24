@@ -45,6 +45,8 @@ var flash := 0.0
 
 var env: Environment
 var sky_material: ShaderMaterial
+var dome: CloudDome
+var enclosed := 0.0 # 1 when the camera is well inside a tunnel
 var light: DirectionalLight3D
 var attributes: CameraAttributesPractical
 var _ssr_level := 2
@@ -108,6 +110,10 @@ func _build_sky() -> void:
 	var img := noise.get_seamless_image(512, 512, false, false, 0.2)
 	img.generate_mipmaps()
 	sky_material.set_shader_parameter("noise_tex", ImageTexture.create_from_image(img))
+	dome = CloudDome.new()
+	dome.name = "CloudDome"
+	add_child(dome)
+	dome.setup(sky_material, {"noise_tex": sky_material.get_shader_parameter("noise_tex"), "cloud_tex": load("res://assets/terrain/cloud_noise.png")})
 	sky.sky_material = sky_material
 	sky.process_mode = Sky.PROCESS_MODE_REALTIME
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
@@ -116,10 +122,13 @@ func _build_sky() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_white = 6.0
+	env.tonemap_agx_white = 8.0
+	env.tonemap_agx_contrast = 1.42
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.06
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_aerial_perspective = 0.0
+	env.fog_aerial_perspective = 0.35 # distant land takes on the colour of the sky behind it
 	env.fog_sky_affect = 0.0
 	env.fog_sun_scatter = 0.12
 	world_env.environment = env
@@ -167,6 +176,10 @@ func _particles(amount: int, life: float, quad: Vector2, color: Color) -> GPUPar
 	mat.disable_receive_shadows = true
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.disable_fog = false
+	# Drops right in front of the lens would be drawn as thick bars.
+	mat.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+	mat.distance_fade_min_distance = 1.2
+	mat.distance_fade_max_distance = 6.0
 	mesh.material = mat
 	p.draw_pass_1 = mesh
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -211,18 +224,20 @@ func apply_quality() -> void:
 	var preset := String(Settings.v("graphics/preset"))
 	var level: int = maxi(["low", "medium", "high", "ultra", "cinematic"].find(preset), 0)
 	var far := float(Settings.v("graphics/draw_distance"))
-	light.directional_shadow_max_distance = [140.0, 220.0, 320.0, 420.0, 520.0][level] * clampf(far, 0.6, 1.5)
+	light.directional_shadow_max_distance = [140.0, 200.0, 250.0, 300.0, 520.0][level] * clampf(far, 0.6, 1.5)
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if level == 0 else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 4096, 8192, 8192][level], true)
+	RenderingServer.directional_shadow_atlas_set_size([2048, 2048, 4096, 4096, 8192][level], true)
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][level])
 	env.ssao_enabled = level >= 1
-	env.ssao_radius = 1.6
-	env.ssao_intensity = 1.6
+	RenderingServer.environment_set_ssao_quality([0, 1, 2, 2, 3][level], level <= 3, 0.5, 2, 60.0, 300.0)
+	env.ssao_radius = 1.8
+	env.ssao_intensity = 2.0
+	env.ssao_light_affect = 0.15
 	env.ssao_power = 1.4
 	env.ssil_enabled = level >= 3
-	# Reflections on the road only show when it is wet, so High saves them for rain.
+	# Reflections on the road only show when it is wet, so High and Ultra save them for rain.
 	_ssr_level = level
-	env.ssr_enabled = level >= 3 or (level == 2 and _road_wet)
+	env.ssr_enabled = level >= 4 or (level >= 2 and _road_wet)
 	env.ssr_max_steps = [32, 32, 48, 80, 128][level]
 	env.ssr_fade_in = 0.1
 	env.ssr_fade_out = 2.5
@@ -241,6 +256,7 @@ func apply_quality() -> void:
 	env.volumetric_fog_gi_inject = 0.0
 	env.volumetric_fog_ambient_inject = 0.35
 	env.volumetric_fog_sky_affect = 0.0
+	dome.set_quality([1024, 1536, 2048, 2048, 2048][level], [56, 72, 96, 112, 144][level])
 	var sky: Sky = env.sky
 	sky.process_mode = Sky.PROCESS_MODE_REALTIME if level >= 3 else Sky.PROCESS_MODE_INCREMENTAL
 	rain_particles.amount = [3500, 6000, 9000, 14000, 20000][level]
@@ -406,6 +422,8 @@ func _update(dt: float) -> void:
 	var peak := maxf(col.r, maxf(col.g, col.b))
 	if sun_part > 0.001:
 		light.light_color = Color(col.r / peak, col.g / peak, col.b / peak).lerp(Color(1.0, 0.9, 0.78), 0.45)
+		# Cloud spreads the light and takes the colour of a low sun out of it.
+		light.light_color = light.light_color.lerp(Color(0.92, 0.95, 1.0), 0.85 * smoothstep(0.65, 1.0, cover))
 		light.light_energy = 3.4 * sun_part * through * clampf(pow(peak, 0.6) * 1.25, 0.05, 1.0)
 		light.look_at_from_position(Vector3.ZERO, -sun_dir, Vector3.UP if absf(sun_dir.y) < 0.99 else Vector3.RIGHT)
 	else:
@@ -417,7 +435,7 @@ func _update(dt: float) -> void:
 	if wet_now != _road_wet:
 		_road_wet = wet_now
 		if not Args.has("no-ssr"):
-			env.ssr_enabled = _ssr_level >= 3 or (_ssr_level == 2 and _road_wet)
+			env.ssr_enabled = _ssr_level >= 4 or (_ssr_level >= 2 and _road_wet)
 	light.visible = light.light_energy > 0.002
 
 	# Lightning.
@@ -444,19 +462,27 @@ func _update(dt: float) -> void:
 		var dusk := Color(col.r / peak, col.g / peak, col.b / peak)
 		fog_light = fog_light.lerp(dusk * (0.05 + 0.5 * daylight), 0.35 * (1.0 - absf(daylight * 2.0 - 1.0)))
 	fog_light += Color(0.5, 0.55, 0.7) * flash * 0.5
-	sky_material.set_shader_parameter("sun_dir", sun_dir)
-	sky_material.set_shader_parameter("moon_dir", moon_dir)
-	sky_material.set_shader_parameter("turbidity", float(state[7]))
-	sky_material.set_shader_parameter("cloud_cover", cover)
-	sky_material.set_shader_parameter("cloud_dark", dark)
+	# What lies behind thick fog must fade to the very colour of the sky above it, or the edge of
+	# the land shows as a line. The engine darkens its fog colour on the way in; the sky does not.
+	var land_fog := fog_light.srgb_to_linear()
+	var thick := clampf(fog + 0.4 * (rain + snow), 0.0, 1.0)
+	var shared := fog_light * lerpf(0.4, 0.85, daylight)
+	land_fog = land_fog.lerp(shared, thick)
+	fog_light = fog_light.lerp(shared, thick)
+	_sky("sun_dir", sun_dir)
+	_sky("moon_dir", moon_dir)
+	_sky("turbidity", float(state[7]))
+	_sky("cloud_cover", cover)
+	_sky("cloud_dark", dark)
 	sky_material.set_shader_parameter("high_cloud", float(state[2]))
 	sky_material.set_shader_parameter("cloud_offset", _cloud_offset)
-	sky_material.set_shader_parameter("haze", clampf(fog * 0.9 + rain * 0.25, 0.0, 1.0))
+	_sky("cloud_shift", _cloud_offset * 9000.0)
+	_sky("haze", clampf(fog * 0.9 + rain * 0.25, 0.0, 1.0))
 	sky_material.set_shader_parameter("haze_color", Vector3(fog_light.r, fog_light.g, fog_light.b))
 	sky_material.set_shader_parameter("flash", flash)
 
 	# Fog: thin haze on a clear day, thick in fog and heavy rain.
-	env.fog_light_color = fog_light
+	env.fog_light_color = land_fog.linear_to_srgb()
 	env.fog_light_energy = 1.0
 	env.fog_density = 0.00006 + 0.00016 * float(state[7]) / 10.0 + fog * fog * 0.012 + rain * 0.0012 + snow * 0.002
 	env.fog_sun_scatter = 0.25 * (1.0 - cover)
@@ -464,9 +490,18 @@ func _update(dt: float) -> void:
 	env.fog_height_density = 0.0
 	env.volumetric_fog_density = 0.0015 + fog * 0.03 + rain * 0.004
 	env.volumetric_fog_albedo = Color(0.9, 0.92, 0.95)
-	env.ambient_light_energy = 1.0 + flash * 2.0
+	env.volumetric_fog_sky_affect = thick * 0.9 # lit mist hides the sky too
+	# In a tunnel the open sky no longer lights the car, and nothing falls on it.
+	var eye := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if world != null and eye != null and world.has_method("space_at"):
+		enclosed = world.space_at(eye.global_position)
+	env.ambient_light_energy = (1.0 + flash * 2.0) * lerpf(1.0, 0.07, enclosed)
+	rain_particles.visible = enclosed < 0.6
+	snow_particles.visible = enclosed < 0.6
 	# Nights are kept a little brighter than real, so driving stays possible.
-	env.ambient_light_sky_contribution = 1.0
+	# Light bounced off sunlit ground and walls takes some of the blue out of the shade.
+	env.ambient_light_sky_contribution = lerpf(1.0, 0.72, daylight)
+	env.ambient_light_color = Color(0.5, 0.46, 0.4) * (daylight * lerpf(1.0, 0.45, dark))
 	attributes.exposure_multiplier = lerpf(0.75, 1.0, daylight)
 	attributes.auto_exposure_max_sensitivity = lerpf(420.0, 1600.0, daylight)
 
@@ -500,6 +535,11 @@ func _update(dt: float) -> void:
 		if player != null and is_instance_valid(player):
 			lead = player.linear_velocity * 0.55
 			lead.y = 0.0
+		# Drops and flakes are only as bright as the sky behind them.
+		var lit := lerpf(0.15, 1.0, daylight)
+		for p: GPUParticles3D in [rain_particles, snow_particles]:
+			var look: StandardMaterial3D = (p.draw_pass_1 as QuadMesh).material
+			look.albedo_color = Color(0.75 * lit, 0.8 * lit, 0.88 * lit, look.albedo_color.a) if p == rain_particles else Color(0.95 * lit, 0.96 * lit, lit, look.albedo_color.a)
 		rain_particles.emitting = rain > 0.03
 		if rain > 0.03:
 			rain_particles.amount_ratio = clampf(rain, 0.05, 1.0)
@@ -512,3 +552,9 @@ func _update(dt: float) -> void:
 			snow_particles.global_position = cam.global_position + lead * 1.6 + Vector3(0.0, 5.0, 0.0)
 			var sm: ParticleProcessMaterial = snow_particles.process_material
 			sm.gravity = Vector3(wind.x * 0.25, -0.4, wind.z * 0.25)
+
+
+## A value that both the sky and the pictures of its clouds need.
+func _sky(key: String, value: Variant) -> void:
+	sky_material.set_shader_parameter(key, value)
+	dome.set_value(key, value)

@@ -1,85 +1,158 @@
 shader_type spatial;
 // Leaves and needles on branch cards, and tree bark (set `bark`).
-// Sways in the wind; sunlight shines through the leaves.
+// Sways in the wind; sunlight shines through the leaves. A second picture says
+// which way each leaf tilts and how much light gets in to it.
 render_mode cull_disabled, depth_draw_opaque;
 global uniform vec3 wind_vector;
 global uniform vec3 season_tint;
 global uniform float snow_cover;
 global uniform float wetness;
+global uniform vec3 world_origin;
+global uniform vec3 eye_pos;
+global uniform float tree_swap; // trees further than this are drawn as pictures instead
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool bark = false;
 uniform bool evergreen = false;
-uniform vec3 tint : source_color = vec3(1.0);
-uniform float alpha_cut = 0.42;
+uniform bool swaps = false; // has a far-away picture to change over to
+uniform vec3 tint = vec3(1.0);
+uniform float alpha_cut = 0.4;
 uniform int bake = 0; // 1 colour only, 2 surface direction; for making the far-away pictures
 uniform float sway_scale = 1.0;
+uniform float small_until = 260.0; // bushes shrink away towards this distance
 
 varying float shade;
 varying vec3 world_n;
-varying float inst_rand;
+varying vec3 vary; // brightness, warmth, dryness of this one tree
+varying flat float fade;
+varying float pale;
+
+float hash(vec2 p) {
+	p = fract(p * vec2(0.1031, 0.1030));
+	p += dot(p, p.yx + 33.33);
+	return fract((p.x + p.y) * p.x);
+}
 
 void vertex() {
 	shade = COLOR.a;
-	inst_rand = fract(INSTANCE_CUSTOM.x * 7.13 + INSTANCE_CUSTOM.y);
-	vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	pale = COLOR.b;
 	vec3 origin = MODEL_MATRIX[3].xyz;
-	float t = TIME;
-	float strength = length(wind_vector.xz) * sway_scale;
-	vec2 wdir = normalize(wind_vector.xz + vec2(0.0001));
-	// The whole tree leans and rocks; branches bob; leaves flutter.
-	float h = max(VERTEX.y, 0.0);
-	float gust = sin(t * 0.9 + origin.x * 0.05 + origin.z * 0.07) * 0.5 + sin(t * 0.37 + origin.x * 0.013) * 0.5;
-	float bend = h * h * 0.00045 * strength * (1.0 + 0.7 * gust);
-	vec3 offs = vec3(wdir.x, 0.0, wdir.y) * bend;
-	float branch = COLOR.r * strength * 0.022;
-	offs.y += sin(t * 1.7 + COLOR.g * 6.28 + origin.x) * branch;
-	offs.xz += wdir * sin(t * 1.3 + COLOR.g * 9.0 + wpos.y) * branch * 0.8;
-	if (!bark) {
-		float flutter = COLOR.b * COLOR.r * strength * 0.006;
-		offs += vec3(sin(t * 7.0 + wpos.x * 3.1 + COLOR.g * 20.0), sin(t * 8.3 + wpos.z * 2.7), cos(t * 6.1 + wpos.y * 3.3)) * flutter;
+	fade = 0.0;
+	float dist = distance(origin, eye_pos);
+	bool gone = false;
+	if (bake == 0) {
+		if (swaps) {
+			fade = clamp((dist - tree_swap) / 12.0 + 0.5, 0.0, 1.0);
+			gone = fade >= 1.0;
+		}
 	}
-	VERTEX += (inverse(MODEL_MATRIX) * vec4(offs, 0.0)).xyz;
+	if (gone) {
+		VERTEX = vec3(0.0, -100000.0, 0.0);
+	} else {
+		vec3 wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		vec2 place = origin.xz + world_origin.xz;
+		float r1 = fract(INSTANCE_CUSTOM.x * 7.13 + INSTANCE_CUSTOM.y);
+		float r2 = fract(INSTANCE_CUSTOM.x * 3.7 + INSTANCE_CUSTOM.y * 11.9);
+		// Neighbouring trees are related: colour drifts over a stand, and a few trees stand out.
+		float stand = sin(place.x * 0.013) * sin(place.y * 0.017 + 1.3) * 0.5;
+		vary = vec3(0.82 + 0.34 * r1, clamp(r2 - 0.5 + stand * 0.6, -0.7, 0.7), smoothstep(0.93, 1.0, r2));
+		if (bake > 0) {
+			vary = vec3(1.0, 0.0, 0.0);
+		}
+		float t = TIME;
+		float strength = length(wind_vector.xz) * sway_scale;
+		vec2 wdir = normalize(wind_vector.xz + vec2(0.0001));
+		// The whole tree leans and rocks; branches bob; leaves flutter.
+		float h = max(VERTEX.y, 0.0);
+		float gust = sin(t * 0.9 + place.x * 0.05 + place.y * 0.07) * 0.5 + sin(t * 0.37 + place.x * 0.013) * 0.5;
+		float bend = h * h * 0.00045 * strength * (1.0 + 0.7 * gust);
+		vec3 offs = vec3(wdir.x, 0.0, wdir.y) * bend;
+		float branch = COLOR.r * strength * 0.022;
+		float ph = bark ? 0.0 : COLOR.g;
+		offs.y += sin(t * 1.7 + ph * 6.28 + place.x) * branch * (bark ? 0.0 : 1.0);
+		offs.xz += wdir * sin(t * 1.3 + ph * 9.0 + h) * branch * (bark ? 0.0 : 0.8);
+		if (!bark) {
+			float flutter = COLOR.b * COLOR.r * strength * 0.005;
+			offs += vec3(sin(t * 7.0 + h * 3.1 + ph * 20.0), sin(t * 8.3 + wpos.z * 2.7), cos(t * 6.1 + h * 3.3)) * flutter;
+		}
+		// Back into the tree's own frame (it is only turned and scaled).
+		VERTEX += offs * mat3(MODEL_MATRIX) / dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz);
+	}
 	world_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {
 	vec4 tex = texture(albedo_tex, UV);
-	vec3 col = tex.rgb;
-	float snow = 0.0;
-	if (bark) {
-		col *= tint;
-		ROUGHNESS = 0.9;
-		snow = snow_cover * smoothstep(0.3, 0.8, world_n.y) * 0.6;
-	} else {
-		if (tex.a < alpha_cut) {
+	if (!bark && tex.a < alpha_cut) {
+		discard;
+	}
+	if (fade > 0.0) {
+		// Hand over to the far-away picture a few pixels at a time.
+		float grain = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
+		if (grain < fade) {
 			discard;
 		}
-		// Each tree a slightly different green; broadleaves follow the season.
-		vec3 var_tint = mix(vec3(0.86, 0.95, 0.8), vec3(1.1, 1.05, 0.92), inst_rand);
+	}
+	vec3 col = tex.rgb;
+	float snow = 0.0;
+	vec3 n = FRONT_FACING ? NORMAL : -NORMAL;
+	if (bark) {
+		col *= tint * mix(0.85, 1.1, vary.x);
+		// Birch: white bark with dark flecks, darker at the foot.
+		float fleck = smoothstep(0.62, 0.8, hash(floor(vec2(UV.x * 7.0, UV.y * 26.0))) * (0.6 + 0.6 * tex.g / 0.25));
+		col = mix(col, mix(vec3(0.34, 0.32, 0.285) * (0.55 + tex.g * 1.8), vec3(0.06, 0.055, 0.05), fleck * 0.85), pale * smoothstep(0.5, 0.95, shade));
+		// Moss and damp low on the trunk, on one side.
+		float moss = (1.0 - smoothstep(0.5, 1.0, shade)) * smoothstep(-0.2, 0.8, world_n.x + world_n.y);
+		col = mix(col, vec3(0.045, 0.06, 0.02) * (0.6 + tex.g * 3.0), moss * 0.6);
+		vec3 nm = texture(normal_tex, UV).rgb;
+		vec2 rel = nm.rg * 2.0 - 1.0;
+		n = normalize(n + (TANGENT * rel.x + BINORMAL * rel.y) * 0.0);
+		ROUGHNESS = mix(0.92, 0.6, wetness);
+		SPECULAR = 0.25;
+		AO = mix(0.55, 1.0, shade);
+		AO_LIGHT_AFFECT = 0.3;
+		col *= mix(1.0, 0.6, wetness);
+		snow = snow_cover * smoothstep(0.3, 0.8, world_n.y) * 0.6;
+	} else {
+		vec3 detail = texture(detail_tex, UV).rgb;
+		vec2 leaf = detail.rg * 2.0 - 1.0;
+		float lit = shade * mix(0.55, 1.0, detail.b);
+		// Every tree its own green; broadleaves follow the season.
+		vec3 warm = mix(vec3(0.86, 0.97, 1.02), vec3(1.12, 1.02, 0.8), vary.y + 0.5);
 		vec3 seasonal = evergreen ? mix(vec3(1.0), season_tint, 0.15) : season_tint;
-		col *= tint * var_tint * seasonal * (0.45 + 0.55 * shade);
-		ROUGHNESS = mix(0.62, 0.35, wetness);
-		SPECULAR = 0.35;
-		BACKLIGHT = col * 0.75;
-		snow = snow_cover * smoothstep(-0.1, 0.6, world_n.y) * (evergreen ? 0.75 : 0.4);
-		AO = 0.55 + 0.45 * shade;
-		AO_LIGHT_AFFECT = 0.35;
+		col *= tint * warm * vary.x * seasonal;
+		if (!evergreen) {
+			col = mix(col, col.ggg * vec3(1.5, 1.05, 0.35), vary.z * 0.6);
+		}
+		col *= mix(0.72, 1.0, lit);
+		// Crown shape, then the tilt of the leaf itself.
+		n = normalize(n + TANGENT * leaf.x * 0.75 + BINORMAL * leaf.y * 0.75);
+		// A leaf seen is a leaf that faces us: without this the far side of the crown mirrors the sky.
+		float away = dot(n, VIEW);
+		if (away < 0.2) {
+			n = normalize(n + VIEW * (0.2 - away));
+		}
+		ROUGHNESS = mix(0.66, 0.4, wetness);
+		SPECULAR = 0.22 * lit;
+		BACKLIGHT = col * vec3(1.1, 1.2, 0.5) * lit;
+		snow = snow_cover * smoothstep(-0.1, 0.6, world_n.y) * (evergreen ? 0.8 : 0.45) * smoothstep(0.35, 0.8, lit);
+		AO = lit;
+		AO_LIGHT_AFFECT = 0.25;
 	}
 	col = mix(col, vec3(0.86, 0.88, 0.92), snow);
-	if (!FRONT_FACING) {
-		NORMAL = -NORMAL;
-	}
+	NORMAL = n;
 	if (bake == 1) {
 		ALBEDO = vec3(0.0);
-		EMISSION = col;
+		// The far-away picture keeps the shade inside the crown in its colour.
+		EMISSION = col * mix(0.5, 1.0, bark ? 1.0 : shade);
 		BACKLIGHT = vec3(0.0);
 		SPECULAR = 0.0;
 	} else if (bake == 2) {
 		ALBEDO = vec3(0.0);
 		// Direction as seen from the front: x right, y up, z towards the viewer.
-		EMISSION = NORMAL * 0.5 + 0.5;
+		EMISSION = n * 0.5 + 0.5;
 		BACKLIGHT = vec3(0.0);
 		SPECULAR = 0.0;
 	} else {

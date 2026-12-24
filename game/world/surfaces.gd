@@ -29,7 +29,6 @@ static func terrain_material() -> ShaderMaterial:
 		return m
 	m.set_shader_parameter("tex_albedo", load(TERRAIN % "albedo"))
 	m.set_shader_parameter("tex_normal", load(TERRAIN % "normal"))
-	m.set_shader_parameter("tex_arm", load(TERRAIN % "arm"))
 	var means: Array[Vector3] = []
 	var f := FileAccess.open("res://assets/terrain/layers.txt", FileAccess.READ)
 	while f != null and not f.eof_reached():

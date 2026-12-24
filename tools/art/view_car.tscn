@@ -1,0 +1,4 @@
+[gd_scene load_steps=2 format=3]
+[ext_resource type="Script" path="res://tools/art/view_car.gd" id="1"]
+[node name="ViewCar" type="Node"]
+script = ExtResource("1")

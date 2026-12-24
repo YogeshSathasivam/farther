@@ -38,9 +38,13 @@ const KEYS := {
 	"music_next": [KEY_PERIOD],
 	"activities": [KEY_TAB],
 	"autodrive_mode": [KEY_O],
+	"indicator_left": [KEY_J],
+	"indicator_right": [KEY_K],
+	"hazards": [KEY_U],
+	"wipers": [KEY_I],
 }
 
-const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "autodrive", "map", "menu", "low_range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode"]
+const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "autodrive", "map", "menu", "low_range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode", "indicator_left", "indicator_right", "hazards", "wipers"]
 
 var level: int = Level.KEYBOARD
 var enabled := true
@@ -297,6 +301,7 @@ func _read_gamepad() -> void:
 		"shift_up": JOY_BUTTON_B, "shift_down": JOY_BUTTON_X, "camera": JOY_BUTTON_Y, "menu": JOY_BUTTON_START,
 		"reset": JOY_BUTTON_BACK, "lights": JOY_BUTTON_DPAD_UP, "autodrive": JOY_BUTTON_DPAD_DOWN,
 		"map": JOY_BUTTON_DPAD_RIGHT, "low_range": JOY_BUTTON_DPAD_LEFT,
+		"indicator_left": JOY_BUTTON_LEFT_SHOULDER, "indicator_right": JOY_BUTTON_RIGHT_SHOULDER,
 	}
 	for name: String in buttons:
 		var down := Input.is_joy_button_pressed(gamepad, buttons[name])
@@ -349,6 +354,7 @@ func _read_wheel(dt: float) -> void:
 		"shift_up": "wheel/btn_shift_up", "shift_down": "wheel/btn_shift_down", "camera": "wheel/btn_camera",
 		"lights": "wheel/btn_lights", "reset": "wheel/btn_reset", "menu": "wheel/btn_menu",
 		"autodrive": "wheel/btn_autodrive", "low_range": "wheel/btn_low_range",
+		"indicator_left": "wheel/btn_indicator_left", "indicator_right": "wheel/btn_indicator_right", "wipers": "wheel/btn_wipers",
 	}
 	var is_wheel_level := level == Level.WHEEL or level == Level.WHEEL_SHIFTER
 	if _prev_buttons.size() == buttons.size():

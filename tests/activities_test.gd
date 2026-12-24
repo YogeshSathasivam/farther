@@ -121,6 +121,27 @@ func _run() -> void:
 	else:
 		print("    (road too short for a time trial here; skipped)")
 
+	# To an airfield, a quarry or a circuit: the route ends at its gate, part of the way along a road.
+	var sites: Array = []
+	nav.landmarks_found.connect(func(list: Array) -> void: sites.assign(list))
+	nav.find_landmarks(5)
+	for i in 1500:
+		await get_tree().process_frame
+		if not sites.is_empty():
+			break
+	check(not sites.is_empty(), "found landmarks nearby (%d)" % sites.size())
+	for s: Dictionary in sites.slice(0, 3):
+		nav.go_to_landmark(s)
+		for i in 900:
+			await get_tree().process_frame
+			if not nav.planning:
+				break
+		await _wait(0.5)
+		var last: Dictionary = nav.route[-1] if nav.has_route else {}
+		check(nav.has_route and last["key"] == s["key"], "route to %s ends on its own road" % s["name"])
+		check(nav.remaining > float(s["dist"]) * 0.8 and nav.remaining < float(s["dist"]) * 4.0 + 4000.0, "    %.1f km to go for %.1f km in a straight line" % [nav.remaining / 1000.0, float(s["dist"]) / 1000.0])
+		nav.clear_route()
+
 	# A delivery starts and sets a route.
 	await _wait(2.0)
 	places.clear()

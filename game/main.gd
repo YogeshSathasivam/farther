@@ -11,6 +11,7 @@ var overlay: Control
 var music: MusicPlayer
 var showroom: Showroom
 var graphics: GraphicsControl
+var loading: LoadingScreen
 
 
 func _ready() -> void:
@@ -19,6 +20,9 @@ func _ready() -> void:
 	ui.layer = 10
 	ui.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(ui)
+	ui.add_child(UiNav.new())
+	if DisplayServer.get_name() != "headless":
+		ui.add_child(UiPictures.new())
 	if Args.has("sim-wheel"):
 		Controls.use_simulated_wheel(true)
 	_apply_display()
@@ -38,27 +42,55 @@ func _ready() -> void:
 				session.hud.say(text, 5.0))
 	if Args.has("scene"):
 		start_drive({"scene": Args.text("scene"), "vehicle": Args.text("vehicle", Settings.v("drive/vehicle"))})
-	elif Args.has("wheel-test"):
-		show_menu()
-		open_wheel_test()
 	else:
-		show_menu()
-	# For checks: --menu=setup, or --menu=settings:Traffic to open a page.
-	var want := Args.text("menu", "")
-	if want == "setup":
-		open_setup()
-	elif want.begins_with("settings"):
-		open_settings()
-		if overlay is SettingsMenu:
-			var at := SettingsMenu.PAGES.find(want.get_slice(":", 1))
-			if at >= 0:
-				(overlay as SettingsMenu).show_page.call_deferred(at)
+		var want := Args.text("menu", "wheel" if Args.has("wheel-test") else "title")
+		var warm: WarmUp = null
+		if DisplayServer.get_name() != "headless":
+			warm = WarmUp.new()
+			ui.add_child(warm)
+			await warm.finished
+		show_menu(want == "title")
+		if warm != null:
+			ui.move_child(warm, -1)
+			warm.vanish()
+		_open_named(want)
 	director = Director.new()
 	add_child(director)
 	director.begin(self)
 
 
-func show_menu() -> void:
+## For checks: --menu=title, main, garage, customise:wheels, setup, settings:Traffic, wheel,
+## loading or pause, and begin, which starts a drive the way the menus do, opens straight at that screen.
+func _open_named(want: String) -> void:
+	var part := want.get_slice(":", 1) if want.contains(":") else ""
+	match want.get_slice(":", 0):
+		"setup":
+			open_setup()
+		"garage":
+			open_garage()
+		"customise":
+			open_garage()
+			(overlay as Garage).open_group(part)
+		"settings":
+			open_settings()
+			var at := SettingsMenu.PAGES.find(part)
+			if at >= 0:
+				(overlay as SettingsMenu).show_page(at)
+		"wheel":
+			open_wheel_test()
+		"loading":
+			_show_loading({"scene": "world"})
+			var t := create_tween()
+			t.tween_property(loading, "progress", 0.9, 5.0)
+		"begin":
+			begin_drive({"scene": "world", "vehicle": Settings.v("drive/vehicle")})
+		"pause":
+			start_drive({"scene": "world", "vehicle": Settings.v("drive/vehicle")})
+			get_tree().create_timer(Args.number("at", 3.0)).timeout.connect(_pause)
+
+
+## Back to the menus. at_title starts with the name of the game and waits for a button.
+func show_menu(at_title: bool = false) -> void:
 	get_tree().paused = false
 	_close_pause()
 	if session != null:
@@ -73,20 +105,87 @@ func show_menu() -> void:
 	if showroom == null and DisplayServer.get_name() != "headless":
 		showroom = Showroom.new()
 		add_child(showroom)
-	if menu == null:
-		menu = MainMenu.new()
-		ui.add_child(menu)
-		menu.drive.connect(start_drive)
-		menu.wheel_test.connect(open_wheel_test)
-		menu.settings.connect(open_settings)
-		menu.setup.connect(open_setup)
-		menu.quit.connect(quit_game)
-	menu.visible = true
+	if menu != null:
+		menu.queue_free()
+	menu = MainMenu.new()
+	menu.showroom = showroom
+	menu.at_title = at_title
+	ui.add_child(menu)
+	menu.drive.connect(begin_drive)
+	menu.wheel_test.connect(open_wheel_test)
+	menu.settings.connect(open_settings)
+	menu.setup.connect(open_setup)
+	menu.garage.connect(open_garage)
+	menu.quit.connect(quit_game)
+	if showroom != null:
+		if at_title:
+			showroom.play(["title", "title_b", "title_c"])
+		else:
+			showroom.frame("main")
+
+
+func _show_loading(opts: Dictionary) -> void:
+	loading = LoadingScreen.new()
+	loading.is_track = opts.get("scene", "world") == "track"
+	loading.start = int(opts.get("start", Settings.base("world/start")))
+	loading.vehicle = String(opts.get("vehicle", Settings.base("drive/vehicle")))
+	ui.add_child(loading)
+
+
+## Starts a drive from the menus: a loading screen covers the building of the world, and
+## the car is held until the country around it is there.
+func begin_drive(opts: Dictionary) -> void:
+	if loading != null:
+		return
+	if DisplayServer.get_name() == "headless":
+		start_drive(opts)
+		return
+	_show_loading(opts)
+	loading.modulate.a = 0.0
+	loading.stage = "Laying out the roads"
+	var fade := create_tween()
+	fade.tween_property(loading, "modulate:a", 1.0, 0.3)
+	await fade.finished
+	loading.progress = 0.2
+	await get_tree().create_timer(0.25).timeout
+	start_drive(opts)
+	Controls.enabled = false
+	session.driver.active = false
+	session.hud.hidden_for_photo = true
+	loading.progress = 0.45
+	loading.stage = "Growing the country"
+	var jobs: Variant = session.world.get("jobs")
+	var most := 1.0
+	var from := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - from < 25000:
+		await get_tree().process_frame
+		if session == null or loading == null:
+			return
+		var left := float(jobs.pending_count()) if jobs != null else 0.0
+		most = maxf(most, left)
+		loading.progress = maxf(loading.progress, lerpf(0.45, 1.0, 1.0 - left / most))
+		# A moment at least, so shaders and the first shadows are ready too.
+		if left <= 0.0 and Time.get_ticks_msec() - from > 1200:
+			break
+	loading.progress = 1.0
+	loading.stage = "Ready"
+	await get_tree().create_timer(0.35).timeout
+	if session == null or loading == null:
+		return
+	loading.finish()
+	loading = null
+	session.hud.hidden_for_photo = false
+	session.driver.active = true
+	Controls.enabled = true
 
 
 func start_drive(opts: Dictionary) -> void:
+	if overlay != null:
+		overlay.queue_free()
+		overlay = null
 	if menu != null:
-		menu.visible = false
+		menu.queue_free()
+		menu = null
 	if session != null:
 		session.queue_free()
 	if showroom != null:
@@ -105,7 +204,7 @@ func start_drive(opts: Dictionary) -> void:
 
 
 func _on_action(name: String) -> void:
-	if overlay != null or session == null:
+	if overlay != null or session == null or loading != null:
 		return
 	if name in ["map", "activities", "photo"]:
 		if not get_tree().paused:
@@ -120,7 +219,7 @@ func _on_action(name: String) -> void:
 
 
 func _pause() -> void:
-	if session == null or pause != null:
+	if session == null or pause != null or loading != null:
 		return
 	session.driver.ffb.release(Controls.wheel)
 	Controls.enabled = false
@@ -128,17 +227,22 @@ func _pause() -> void:
 	pause = PauseMenu.new()
 	if session.acts != null:
 		pause.trip_lines = session.acts.trip_lines()
+		pause.trip = {"Distance": Activities.distance_text(session.acts.trip_distance), "Time": Activities.clock(session.acts.trip_time), "Top speed": Activities.speed_text(session.acts.trip_top), "Places found": str(session.acts.trip_places)}
+	if session.world.has_method("describe"):
+		pause.place = String(session.world.call("describe", session.vehicle.global_position)).to_upper()
 	ui.add_child(pause)
 	pause.resume.connect(_resume)
 	pause.wheel_test.connect(open_wheel_test)
 	pause.settings.connect(open_settings)
+	pause.map.connect(open_drive_screen.bind("map"))
+	pause.photo.connect(open_drive_screen.bind("photo"))
 	pause.to_menu.connect(show_menu)
 	pause.quit.connect(quit_game)
 
 
 func _close_pause() -> void:
 	if pause != null:
-		pause.queue_free()
+		pause.vanish()
 		pause = null
 
 
@@ -194,8 +298,10 @@ func open_drive_screen(kind: String) -> void:
 	get_tree().paused = true
 	overlay = screen
 	ui.add_child(screen)
+	_set_under_overlay(false)
 	screen.connect("closed", func() -> void:
 		overlay = null
+		_set_under_overlay(true)
 		if pause == null:
 			Controls.enabled = true
 			get_tree().paused = false)
@@ -208,21 +314,38 @@ func open_setup() -> void:
 	overlay = screen
 	ui.add_child(screen)
 	_set_under_overlay(false)
-	screen.vehicle_changed.connect(func(id: String, colour: Color) -> void:
-		if showroom != null:
-			showroom.show_vehicle(id, colour))
 	screen.closed.connect(func() -> void:
 		overlay = null
 		_set_under_overlay(true))
-	screen.start.connect(func(opts: Dictionary) -> void:
+	screen.garage.connect(func() -> void:
+		screen.vanish()
 		overlay = null
-		start_drive(opts))
+		open_garage(true))
+	screen.start.connect(func(opts: Dictionary) -> void:
+		await begin_drive(opts))
+
+
+## The garage; it goes back to the drive set-up when that is where it was opened from.
+func open_garage(from_setup: bool = false) -> void:
+	if overlay != null:
+		return
+	var screen := Garage.new()
+	screen.showroom = showroom
+	overlay = screen
+	ui.add_child(screen)
+	_set_under_overlay(false)
+	screen.closed.connect(func() -> void:
+		overlay = null
+		if from_setup:
+			open_setup()
+		else:
+			_set_under_overlay(true))
 
 
 func open_settings() -> void:
-	if overlay != null or not ResourceLoader.exists("res://game/ui/settings_menu.gd"):
+	if overlay != null:
 		return
-	var screen: Control = load("res://game/ui/settings_menu.gd").new()
+	var screen := SettingsMenu.new()
 	screen.process_mode = Node.PROCESS_MODE_ALWAYS
 	overlay = screen
 	ui.add_child(screen)
@@ -230,7 +353,7 @@ func open_settings() -> void:
 	screen.closed.connect(func() -> void:
 		overlay = null
 		_set_under_overlay(true))
-	screen.connect("open_wheel_test", func() -> void: open_wheel_test.call_deferred())
+	screen.open_wheel_test.connect(func() -> void: open_wheel_test.call_deferred())
 
 
 func _apply_display(key: String = "") -> void:
@@ -251,8 +374,13 @@ func _apply_display(key: String = "") -> void:
 func _set_under_overlay(shown: bool) -> void:
 	if pause != null:
 		pause.visible = shown
+		if shown:
+			pause.come_back()
 	elif menu != null and session == null:
-		menu.visible = shown
+		if shown:
+			menu.come_back()
+		else:
+			menu.visible = false
 
 
 func quit_game() -> void:

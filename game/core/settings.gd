@@ -18,6 +18,7 @@ const DEFAULTS: Dictionary = {
 	"graphics/chosen": false, # true once the first drive has picked a quality level
 	"graphics/fov": 62.0,
 	"graphics/motion_blur": true,
+	"graphics/mirrors": true, # a live picture in the mirrors from the driver's seat
 	"graphics/draw_distance": 1.0,
 	"graphics/auto_adapt": true,
 	# Driving
@@ -32,7 +33,17 @@ const DEFAULTS: Dictionary = {
 	"drive/hill_hold": true,
 	"drive/camera": 0,
 	"drive/vehicle": "coupe",
-	"drive/paint": -1, # -1 = the colour it left the factory in
+	"drive/paint": -1, # -1 = the colour it left the factory in; this and the next lines are kept per vehicle
+	"drive/finish": -1,
+	"drive/two_tone": -1,
+	"drive/rim_style": 0,
+	"drive/rim_colour": -1,
+	"drive/caliper": -1,
+	"drive/spoiler": 0,
+	"drive/tint": 1,
+	"drive/ride_height": 0.0,
+	"drive/plate": "",
+	"drive/trim": -1,
 	"drive/steer_rotation": 0, # degrees of wheel rotation lock to lock; 0 = as the vehicle was built
 	"drive/autodrive_style": "normal", # relaxed, normal, brisk
 	"drive/autodrive_mode": "full", # full, cruise (speed only), lane (steering only)
@@ -68,6 +79,9 @@ const DEFAULTS: Dictionary = {
 	"wheel/btn_look_left": 7,
 	"wheel/btn_look_right": 6,
 	"wheel/btn_low_range": 0,
+	"wheel/btn_indicator_left": 20,
+	"wheel/btn_indicator_right": 19,
+	"wheel/btn_wipers": 23,
 	"wheel/btn_gear_1": 12,
 	"wheel/btn_reverse": 18,
 	"wheel/has_shifter": "auto", # auto, yes, no
@@ -107,6 +121,8 @@ const DEFAULTS: Dictionary = {
 	"audio/ambient": 0.6,
 	"audio/traffic": 0.6,
 	"audio/music": 0.6,
+	"audio/ui": 0.7,
+	"audio/menu_music": true, # quiet generated chords behind the menus when no music of your own is playing
 	"audio/music_folder": "", # empty = the game's own music folder
 	"audio/music_shuffle": true,
 	# Interface
@@ -148,11 +164,16 @@ const DEFAULTS: Dictionary = {
 	"keys/music": 0,
 	"keys/music_next": 0,
 	"keys/activities": 0,
+	"keys/indicator_left": 0,
+	"keys/indicator_right": 0,
+	"keys/hazards": 0,
+	"keys/wipers": 0,
 	"keys/autodrive_mode": 0,
 }
 
 ## Settings a vehicle may have its own value for.
-const PER_VEHICLE: Array[String] = ["drive/steer_rotation", "wheel/ffb_gain", "controls/key_steer_speed", "drive/abs", "drive/tc", "drive/esc", "drive/gearbox", "drive/camera", "drive/paint"]
+const PER_VEHICLE: Array[String] = ["drive/steer_rotation", "wheel/ffb_gain", "controls/key_steer_speed", "drive/abs", "drive/tc", "drive/esc", "drive/gearbox", "drive/camera",
+	"drive/paint", "drive/finish", "drive/two_tone", "drive/rim_style", "drive/rim_colour", "drive/caliper", "drive/spoiler", "drive/tint", "drive/ride_height", "drive/plate", "drive/trim"]
 var _values: Dictionary = {}
 var _own: Dictionary = {} # vehicle id -> {key: value}
 ## The vehicle being driven. Its own values, where it has any, are what v() returns.

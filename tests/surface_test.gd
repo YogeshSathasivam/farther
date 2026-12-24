@@ -1,0 +1,111 @@
+extends Node
+## Is the road smooth to drive on? Follows roads in several kinds of country, feeling
+## the solid surface under a wheel every quarter metre, and looks for steps, kinks,
+## too much cross-slope, and ledges between road, shoulder and land.
+##   godot --headless --path . res://tests/surface_test.tscn
+
+const REACH := 420.0 # metres felt either side of the start, all of it close enough to be solid
+const STEP := 0.25
+
+var failures := 0
+var world: World
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func check(ok: bool, what: String) -> void:
+	print("  %s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failures += 1
+
+
+func _feel(x: float, z: float, from_y: float) -> float:
+	var space := world.get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(Vector3(x, from_y + 1.5, z), Vector3(x, from_y - 4.0, z), 1)
+	var hit := space.intersect_ray(q)
+	return (hit["position"] as Vector3).y if not hit.is_empty() else NAN
+
+
+func _run() -> void:
+	world = World.new()
+	world.options = {"start": 0, "seed": 20261224}
+	world.sync_loading = true
+	get_tree().root.add_child(world)
+	for start: int in [0, 1, 2, 4, 5, 7]:
+		world.options["start"] = start
+		var xf := world.get_spawn()
+		var wx := xf.origin.x + world.origin_x
+		var wz := xf.origin.z + world.origin_z
+		var hit := world.gen.nearest_road(wx, wz, 50.0)
+		world.focus_x = wx
+		world.focus_z = wz
+		for i in 3:
+			world.settle()
+			await get_tree().physics_frame
+			await get_tree().physics_frame
+		_follow(start, hit)
+	print("SURFACE TEST PASSED" if failures == 0 else "SURFACE TEST FAILED (%d)" % failures)
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _follow(start: int, hit: Dictionary) -> void:
+	var c := RoadCursor.new()
+	c.roads = world.roads
+	c.key = Vector3i(int(hit["ci"]), int(hit["cj"]), int(hit["dir"]))
+	c.idx = float(hit["index"])
+	var middle := c.along()
+	var hw := c.half_width()
+	var worst_kick := 0.0 # change of slope over a quarter metre, as a share
+	var kick_sum := 0.0
+	var worst_cross := 0.0
+	var worst_step := 0.0
+	var missing := 0
+	var n := 0
+	var longest: float = c.lengths()[c.count() - 1]
+	for side: float in [0.5, -0.5]:
+		var ys: Array[float] = []
+		var s := maxf(middle - REACH, 30.0)
+		c.set_along(s)
+		while s < minf(middle + REACH, longest - 30.0):
+			c.set_along(s)
+			var p := c.point()
+			var t := c.tangent()
+			var right := Vector3(-t.z, 0.0, t.x)
+			var at := p + right * (hw * side)
+			var y := _feel(at.x, at.z, p.y)
+			if is_nan(y):
+				missing += 1
+			else:
+				ys.append(y)
+				var k := ys.size()
+				if k >= 3:
+					var kick := absf(ys[k - 1] - 2.0 * ys[k - 2] + ys[k - 3]) / STEP
+					worst_kick = maxf(worst_kick, kick)
+					kick_sum += kick * kick
+					n += 1
+			# Every ten metres, look across: slope of the lane, and ledges out to the grass.
+			if fposmod(s, 10.0) < STEP and side > 0.0:
+				var a := _feel(p.x + right.x * hw * 0.2, p.z + right.z * hw * 0.2, p.y)
+				var b := _feel(p.x + right.x * hw * 0.8, p.z + right.z * hw * 0.8, p.y)
+				if not is_nan(a) and not is_nan(b):
+					worst_cross = maxf(worst_cross, absf(b - a) / (hw * 0.6))
+				for way: float in [1.0, -1.0]:
+					var last := NAN
+					var before := NAN
+					var d := hw - 0.5
+					while d < hw + 4.0:
+						var y2 := _feel(p.x + right.x * d * way, p.z + right.z * d * way, p.y)
+						# A steady bank is not a ledge: look for a sudden change of height.
+						if not is_nan(before) and not is_nan(last) and not is_nan(y2):
+							worst_step = maxf(worst_step, absf(y2 - 2.0 * last + before))
+						before = last
+						last = y2
+						d += 0.1
+			s += STEP
+	print("start %d, class %d road: worst change of slope %.2f %% in a quarter metre, typical %.3f %%, cross-slope up to %.1f %%, biggest ledge %.0f mm per 10 cm" % [start, c.road_class(), worst_kick * 100.0, sqrt(kick_sum / maxf(n, 1)) * 100.0, worst_cross * 100.0, worst_step * 1000.0])
+	check(missing == 0, "solid all the way (%d gaps)" % missing)
+	check(worst_kick < 0.006, "no kinks a wheel would feel at 200 km/h")
+	check(worst_cross <= 0.081, "cross-slope: at most 2 % crown and 6 % banking")
+	check(worst_step < 0.06, "no ledge at the road's edge (the foot of a cutting is the sharpest allowed)")

@@ -968,7 +968,7 @@ func _build_signals(cell: Vector2i, info: Dictionary, arms: Array) -> void:
 		probe.idx = 0.0 if arm[1] else float(n - 1)
 		probe.set_along((radius + 4.5) if arm[1] else probe.length() - (radius + 4.5))
 		var hw := probe.half_width()
-		var base := probe.lane_point(RoadCursor.side * (hw + 1.4))
+		var base := probe.lane_point(RoadCursor.side * (hw + TownBuilder.PARK_W + 0.45)) # just behind the kerb
 		var facing := -probe.tangent() # towards the drivers coming in
 		base.y = float(world.gen.surface_at(base.x + world.origin_x, base.z + world.origin_z)[6])
 		var post := Node3D.new()
@@ -1307,8 +1307,14 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 		id = "coupe"
 	elif r < trucks + (0.14 + 0.1 + 0.03) * variety:
 		id = "supercar"
-	elif _rng.randf() < 0.45:
-		id = "sedan_ev"
+	else:
+		var q := _rng.randf()
+		if q < 0.33:
+			id = "sedan_ev"
+		elif q < 0.33 + 0.34 * variety:
+			id = "suv"
+		elif q < 0.33 + 0.40 * variety:
+			id = "muscle"
 	var colour: Color = TRUCK_COLOURS[_rng.randi() % TRUCK_COLOURS.size()] if id == "truck" else COLOURS[_rng.randi() % COLOURS.size()]
 	var car := TrafficCar.new()
 	car.setup(self, id, colour, bool(Settings.v("traffic/collisions")))
@@ -1353,6 +1359,7 @@ func _update_lamps(ppos: Vector3) -> void:
 		_dark = dark
 		VehicleModel.light_material("headlight").emission_energy_multiplier = 5.0 if dark else 0.0
 		VehicleModel.light_material("taillight").emission_energy_multiplier = 1.2 if dark else 0.0
+	VehicleModel.light_material("blink").emission_energy_multiplier = 7.0 if fmod(clock, 0.72) < 0.36 else 0.0
 	var budget := 5 if dark else 0
 	var order: Array = []
 	if dark:
