@@ -12,7 +12,7 @@ from parts import quat, tube
 RIM = .185    # radius of the rim the hand is shaped round
 GRIP = .0168  # and how thick that rim is
 SKEW = np.radians(20)  # the fingers run round the rim a little upwards, as the arm comes from below
-FORE, UPPER = .262, .285
+FORE, UPPER = .272, .312
 
 F = A([0, np.sin(SKEW), -np.cos(SKEW)])  # wrist to knuckles
 S = A([0, np.cos(SKEW), np.sin(SKEW)])   # across the palm, to the index finger

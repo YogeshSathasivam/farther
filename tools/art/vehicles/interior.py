@@ -520,7 +520,7 @@ def steering(c, pieces, gear):
 def driver(c, pieces):
     """The driver's body in ordinary clothes: legs, torso and head, each a part of its own so the game can lean
     and turn them. The arms are one model for every vehicle (arms.py). The game finds the shoulders from the
-    head's origin, at the bottom of the neck: .185 to each side and .030 down."""
+    head's origin, at the bottom of the neck: .185 to each side, .050 forward and .030 down."""
     x0, y0, hip, eye = c.ex, c.ey, c.hip, c.ez
     top = eye - .20
     seat = c.seat(x0, y0, hip, c.o.get("seats", "sport"), c.o.get("seat_w", .255))[0]
@@ -566,7 +566,7 @@ def driver(c, pieces):
         d = capsule(ax, y, z, (x0 + .050, low + .018, hip + .10), (x0 + .078, high + .008, top - .155), .116, .118)
         d = smin(d, capsule(ax, y, z, (x0 + .0, chest[1] + .010, chest[2]), (x0 + .070, chest[1] + .012, chest[2] + .01), .115, .112), .05)
         # Shoulders slope from the neck to where the sleeves begin.
-        d = smin(d, capsule(ax, y, z, (x0 + .045, neck[1] - .006, neck[2] - .030), (x0 + .185, neck[1], neck[2] - .036), .056, .069), .05)
+        d = smin(d, capsule(ax, y, z, (x0 + .045, neck[1] - .006, neck[2] - .030), (x0 + .185, neck[1] + .050, neck[2] - .036), .056, .069), .05)
         return d
     def coat(x, y, z):
         d = trunk(x, y, z)
