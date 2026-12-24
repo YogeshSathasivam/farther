@@ -57,12 +57,11 @@ void vertex() {
 	}
 	vec3 t = TANGENT;
 	TANGENT = normalize(vec3(dot(a.xyz, t), dot(c.xyz, t), dot(d.xyz, t)));
+	t = BINORMAL;
+	BINORMAL = normalize(vec3(dot(a.xyz, t), dot(c.xyz, t), dot(d.xyz, t)));
 #endif
 	VERTEX = vec3(dot(a, vec4(p, 1.0)), dot(c, vec4(p, 1.0)), dot(d, vec4(p, 1.0)));
 	NORMAL = normalize(vec3(dot(a.xyz, n), dot(c.xyz, n), dot(d.xyz, n)));
-#ifndef FAR
-	BINORMAL = normalize(cross(NORMAL, TANGENT) * BINORMAL_SIGN);
-#endif
 	kind = vec4(code.xyz, float(who));
 	state = vec4(code.w / 255.0, more.z, more.w, 0.0);
 }

@@ -26,7 +26,7 @@ const OUTERS: Array[Color] = [
 ]
 const SHOES: Array[Color] = [Color("1a1919"), Color("33261d"), Color("5c4330"), Color("d9d6cf"), Color("4a4d52")]
 const ACCENTS: Array[Color] = [Color("7c2b2f"), Color("2d4668"), Color("c2b280"), Color("3f5a48"), Color("20242b"), Color("a65f38")]
-const HAIRS: Array[Color] = [Color("15110f"), Color("241a14"), Color("3a281c"), Color("553a25"), Color("7a5534"), Color("a37b4c"), Color("6b3520")]
+const HAIRS: Array[Color] = [Color("14110f"), Color("1d1714"), Color("2a201a"), Color("3a2c22"), Color("4d3b2c"), Color("6a5239"), Color("9a7f58"), Color("5c3a28")]
 const GREYS: Array[Color] = [Color("8d8b88"), Color("b9b6b1"), Color("d8d6d2")]
 const IRISES: Array[Color] = [Color("3a2314"), Color("4b2f1a"), Color("5d4a2c"), Color("56694f"), Color("5f7f96"), Color("6d7680")]
 

@@ -142,6 +142,36 @@ def push_out(part, inner, gap=0.004):
             part.p[i] = np.array(co + no * gap)
 
 
+def trim_shoes(clothes):
+    """Takes away what trousers hide of the shoes, and lets the hems fall outside the rest."""
+    for shoe in clothes:
+        if shoe.near >= 1000 or shoe.p[:, 1].max() > 0.6:
+            continue
+        shoe.normals()
+        over = [c for c in clothes if c.near >= 1000 and c.p[:, 1].min() < 0.25]
+        if not over:
+            continue
+        inside = np.zeros(len(shoe.p), bool)
+        for c in over:
+            tree = BVHTree.FromPolygons(c.p.tolist(), c.f.tolist())
+            hem = c.p[c.p[:, 1] < 0.4][:, 1].min()
+            for i in np.nonzero(shoe.p[:, 1] > hem + 0.012)[0]:
+                # Under the hem when cloth lies all round, however close it is.
+                o = Vector(shoe.p[i])
+                hits = sum(tree.ray_cast(o, Vector((math.sin(a), 0.0, math.cos(a))), 0.25)[0] is not None for a in np.arange(8) * math.pi / 4)
+                inside[i] |= hits >= 5
+        gone = inside[shoe.f].all(axis=1)
+        shoe.f, shoe.uv, shoe.slot = shoe.f[~gone], shoe.uv[~gone], shoe.slot[~gone]
+        rest = Part(shoe.p, shoe.f, shoe.uv, shoe.w, shoe.sheet, shoe.page, shoe.slot, 0, 0)
+        for c in over:
+            low = np.nonzero(c.p[:, 1] < 0.22)[0]
+            tree = BVHTree.FromPolygons(rest.p.tolist(), rest.f.tolist())
+            for i in low:
+                co, no, _, _ = tree.find_nearest(Vector(c.p[i]), 0.03)
+                if co is not None and (Vector(c.p[i]) - co).dot(no) < 0.004:
+                    c.p[i] = np.array(co + no * 0.004)
+
+
 def to_mesh(part):
     me = bpy.data.meshes.new("part")
     me.from_pydata(part.p.tolist(), [], part.f.tolist())
@@ -245,6 +275,9 @@ def skeleton(v, floor):
     down, x, z = np.array([0, -1.0, 0]), np.array([1.0, 0, 0]), np.array([0, 0, 1.0])
     for s, l in (("L", "l"), ("R", "r")):
         sh, el, wr = J[l + "-shoulder"], J[l + "-elbow"], J[l + "-hand"]
+        # Arms that hang pull the shoulders down with them.
+        drop = math.radians(15.0) * (1.0 if s == "L" else -1.0)
+        fix[B["clav" + s]] = np.array([[math.cos(drop), -math.sin(drop), 0], [math.sin(drop), math.cos(drop), 0], [0, 0, 1.0]])
         hinge = np.cross(el - sh, wr - el)
         fix[B["uarm" + s]] = frame_to(el - sh, hinge, down, x)
         fix[B["farm" + s]] = frame_to(wr - el, hinge, down, x)
@@ -286,7 +319,7 @@ def face_morphs(look_, idx, floor):
 def assemble(name):
     who = cast.CAST[name]
     look_ = who["look"]
-    v = mh.body(look_)
+    v = mh.ease_hands(mh.body(look_))
     floor = mh.floor_of(v)
     pos, fix, J = skeleton(v, floor)
     base = mh.base()
@@ -302,6 +335,7 @@ def assemble(name):
             clothes.append(garment_part(n, v, floor, near, mid))
         else:
             clothes += own_cloth.make(n, v, floor, game, J, Part, CLOTH, PAGES)
+    trim_shoes(clothes)
     # Skin that no cloth covers.
     body = np.array([g == "body" for g in base.groups])
     hide = np.zeros(len(v), bool)
@@ -319,7 +353,8 @@ def assemble(name):
     neck_y = J["neck"][1]
     test = used[~hide[used]]
     under[test] = covered(game[test], whole.n[test], clothes)
-    under[game[:, 1] > neck_y + 0.10] = False
+    under[game[:, 1] > neck_y - 0.02] = False
+    hide[game[:, 1] > neck_y - 0.02] = False
     hide |= under
     # Keep a margin of skin under every edge.
     hf = hide[f].all(axis=1)

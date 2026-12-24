@@ -239,11 +239,49 @@ def joints(v):
 
 
 @functools.lru_cache(None)
-def base_weights():
-    """Weights of every base vertex on our bones: array (vertices, bones)."""
+def _source_weights():
     import json
     with open(os.path.join(SRC, "base", "rigs", "default_weights.mhw")) as f:
-        src = json.load(f)["weights"]
+        return json.load(f)["weights"]
+
+
+def ease_hands(v):
+    """The model's fingers are spread wide. Brings them together the way a hand at rest has them."""
+    v = v.copy()
+    src = _source_weights()
+    for side, l in (("L", "l"), ("R", "r")):
+        J = joints(v)
+        middle = J[l + "-finger-3-2"] - J[l + "-finger-3-1"]
+        middle /= np.linalg.norm(middle)
+        turns = []
+        for f, share in ((1, 0.30), (2, 0.8), (4, 0.8), (5, 0.8)):
+            at = J["%s-finger-%d-%d" % (l, f, 1 if f > 1 else 2)]
+            d = J["%s-finger-%d-%d" % (l, f, 2 if f > 1 else 3)] - at
+            d /= np.linalg.norm(d)
+            axis = np.cross(d, middle)
+            n = np.linalg.norm(axis)
+            a = np.arcsin(min(n, 1.0)) * share
+            axis /= max(n, 1e-9)
+            k = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+            turns.append((f, at, np.eye(3) + np.sin(a) * k + (1 - np.cos(a)) * k @ k))
+        for f, at, m in turns:
+            w = np.zeros(len(v))
+            for name, pairs in src.items():
+                if name.startswith("finger%d-" % f) and name.endswith("." + side) and not (f == 1 and name.startswith("finger1-1")):
+                    for i, a in pairs:
+                        w[int(i)] += a
+            w = np.clip(w, 0.0, 1.0)
+            for g, i in _group_verts().items():
+                if g.startswith("joint-%s-finger-%d-" % (l, f)) and not g.endswith("-1"):
+                    w[i] = 1.0
+            v += (((v - at) @ m.T + at) - v) * w[:, None]
+    return v
+
+
+@functools.lru_cache(None)
+def base_weights():
+    """Weights of every base vertex on our bones: array (vertices, bones)."""
+    src = _source_weights()
     w = np.zeros((len(base().verts), len(BONES)), np.float64)
     for name, pairs in src.items():
         b = BONE_ID[_to_ours(name)]

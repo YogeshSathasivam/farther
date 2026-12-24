@@ -121,6 +121,19 @@ func _run() -> void:
 					cam.position = head + (v[1] as Vector3)
 					cam.look_at(head + Vector3(0.0, 0.0, -0.03))
 					await _snap("%s_%s" % [names[i], v[0]])
+		"bust":
+			for i in n:
+				var id := _put(crowd.model(names[i]), i * 3.0, 0.0, 0.0, 10 + i)
+				sim.play(id, clip, 0.0)
+				sim.overlay(id, 0, over, 0.0)
+				sim.set_clip_time(id, Args.number("at", 0.2))
+			sim.set_reach(100.0, 101.0, 102.0, 300.0)
+			cam.fov = 26.0
+			sim.draw(0.05, Vector3.ZERO, 0.0, 0.0)
+			for i in n:
+				cam.position = Vector3(i * 3.0 - 1.1, 1.55, -2.6)
+				cam.look_at(Vector3(i * 3.0, 1.2, 0.0))
+				await _snap("%s_bust" % names[i])
 		"walk": # one person, eight moments of a step side by side
 			var steps := 8
 			var who := crowd.model(names[0])
