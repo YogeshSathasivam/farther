@@ -25,11 +25,8 @@ var road_removed: Callable
 
 
 func _ready() -> void:
-	material = ShaderMaterial.new()
-	material.shader = load("res://game/shaders/road.gdshader")
-	junction_material = ShaderMaterial.new()
-	junction_material.shader = load("res://game/shaders/road.gdshader")
-	junction_material.set_shader_parameter("junction", true)
+	material = Surfaces.road_material(false)
+	junction_material = Surfaces.road_material(true)
 
 
 func _load_cell(cell: Vector2i) -> Dictionary:

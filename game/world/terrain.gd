@@ -20,8 +20,7 @@ var _dirty := true
 
 
 func _ready() -> void:
-	material = ShaderMaterial.new()
-	material.shader = load("res://game/shaders/terrain.gdshader")
+	material = Surfaces.terrain_material()
 
 
 func _select(lod: int, ix: int, iz: int, fx: float, fz: float) -> void:

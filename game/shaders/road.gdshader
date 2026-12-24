@@ -1,10 +1,22 @@
 shader_type spatial;
-// Road surface: asphalt or gravel, with painted lines, worn wheel tracks and
-// an earth shoulder. UV is (metres from the centre line, metres along).
+// Road surface: scanned asphalt or gravel, with painted lines, worn wheel
+// tracks, patches, rain water and snow, and an earth shoulder.
+// UV is (metres from the centre line, metres along the road).
 global uniform vec3 world_origin;
 global uniform float wetness;
 global uniform float snow_cover;
 uniform bool junction = false;
+uniform bool use_textures = false;
+uniform sampler2D asphalt_a_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_a_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_a_arm : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_b_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D asphalt_b_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D gravel_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D gravel_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec3 asphalt_a_mean = vec3(0.3);
+uniform vec3 asphalt_b_mean = vec3(0.3);
+uniform vec3 gravel_mean = vec3(0.3);
 
 varying vec3 wp;
 varying vec4 vc;
@@ -22,6 +34,12 @@ float noise(vec2 p) {
 	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 
+// Normal maps are stored as two channels; the third is worked out.
+vec3 unpack(vec4 t) {
+	vec2 xy = t.rg * 2.0 - 1.0;
+	return vec3(xy, sqrt(max(1.0 - dot(xy, xy), 0.0)));
+}
+
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz + world_origin;
 	vc = COLOR;
@@ -34,30 +52,62 @@ void fragment() {
 	float cls = UV2.y;
 	float a = abs(lat);
 	float dist = length(VERTEX);
-	float near = clamp(1.0 - dist / 90.0, 0.0, 1.0);
+	float near = clamp(1.0 - dist / 110.0, 0.0, 1.0);
 	float n = noise(wp.xz * 1.3);
 	float nf = mix(0.5, noise(wp.xz * 19.0), near);
 	float nl = noise(wp.xz * 0.07);
+	float npatch = noise(wp.xz * 0.023 + 7.0);
 	float gravel_road = junction ? 0.0 : step(1.5, cls);
 
-	// Asphalt with slow colour drift, fine grain, and darker polished wheel tracks.
-	vec3 asphalt = vec3(0.058) * (0.8 + 0.4 * nl) * (0.85 + 0.3 * n) * (0.8 + 0.4 * nf);
+	// Wheel tracks: polished darker on asphalt, compacted on gravel.
 	float lane = hw * 0.5;
 	float track = 0.0;
 	if (!junction) {
-		float t = abs(a - lane);
-		track = (1.0 - smoothstep(0.25, 0.55, abs(t - 0.78))) * 0.5;
+		float t = abs(a - (gravel_road > 0.5 ? 0.0 : lane));
+		track = (1.0 - smoothstep(0.22, 0.6, abs(t - 0.8))) * 0.5;
 	}
-	asphalt *= 1.0 - 0.22 * track;
-	// Tar-sealed cracks here and there.
-	float crack = smoothstep(0.492, 0.5, noise(wp.xz * 0.9 + 31.0)) * (1.0 - smoothstep(0.5, 0.508, noise(wp.xz * 0.9 + 31.0)));
-	asphalt = mix(asphalt, vec3(0.02), crack * 0.7 * near);
 
+	vec3 asphalt = vec3(0.058) * (0.85 + 0.3 * n) * (0.8 + 0.4 * nf);
 	vec3 gravel = vec3(0.27, 0.235, 0.19) * (0.7 + 0.6 * nf) * (0.85 + 0.3 * n);
-	float rut = (1.0 - smoothstep(0.2, 0.6, abs(a - 0.8))) * 0.25;
+	vec3 nm = vec3(0.0, 0.0, 1.0);
+	float rough_asphalt = 0.86;
+	float ao = 1.0;
+	// Older, cracked surface in patches.
+	float old = smoothstep(0.55, 0.7, npatch + (n - 0.5) * 0.15);
+	if (use_textures) {
+		vec2 uv = wp.xz / 3.5;
+		vec3 ta = texture(asphalt_a_albedo, uv).rgb / asphalt_a_mean;
+		vec3 na = unpack(texture(asphalt_a_normal, uv));
+		vec3 arm = texture(asphalt_a_arm, uv).rgb;
+		vec3 far = texture(asphalt_a_albedo, uv * 0.13).rgb / asphalt_a_mean;
+		ta *= mix(vec3(1.0), far, 0.5);
+		if (old > 0.0 && gravel_road < 0.5) {
+			vec2 uvb = wp.xz / 4.5 + 0.37;
+			vec3 tb = texture(asphalt_b_albedo, uvb).rgb / asphalt_b_mean;
+			vec3 nb = unpack(texture(asphalt_b_normal, uvb));
+			ta = mix(ta, tb * 1.25, old);
+			na = mix(na, nb, old);
+		}
+		asphalt = vec3(0.052, 0.052, 0.055) * clamp(ta, 0.0, 3.0);
+		rough_asphalt = mix(0.9, arm.g, near);
+		ao = mix(1.0, arm.r, near);
+		nm = na;
+		if (gravel_road > 0.5) {
+			vec2 uvg = wp.xz / 2.6;
+			gravel = vec3(0.25, 0.22, 0.18) * clamp(texture(gravel_albedo, uvg).rgb / gravel_mean, 0.0, 3.0);
+			nm = unpack(texture(gravel_normal, uvg));
+		}
+		nm = mix(vec3(0.0, 0.0, 1.0), nm, near);
+	}
+	asphalt *= (0.82 + 0.36 * nl) * (1.0 - 0.25 * track);
+	float rut = (1.0 - smoothstep(0.2, 0.6, abs(a - 0.8))) * 0.2;
 	gravel *= 1.0 - rut;
+	// Tar-sealed cracks here and there.
+	float cn = noise(wp.xz * 0.9 + 31.0);
+	float crack = smoothstep(0.492, 0.5, cn) * (1.0 - smoothstep(0.5, 0.508, cn));
+	asphalt = mix(asphalt, vec3(0.018), crack * 0.75 * near * (0.4 + 0.6 * old));
 
-	// Painted lines.
+	// Painted lines, worn where tyres cross them.
 	float aa = fwidth(lat) * 1.1 + 0.001;
 	float line_fade = junction ? 0.0 : vc.r * clamp(1.0 - fwidth(lat) / 0.5, 0.0, 1.0);
 	float edge = 1.0 - smoothstep(0.06, 0.06 + aa, abs(a - (hw - 0.24)));
@@ -68,15 +118,16 @@ void fragment() {
 	dash = mix(dash, 0.25, clamp(da * 4.0, 0.0, 1.0));
 	float centre = (1.0 - smoothstep(0.06, 0.06 + aa, a)) * dash;
 	float paint = max(edge * (cls < 0.5 ? 1.0 : 0.8), centre) * line_fade * (1.0 - gravel_road);
-	paint *= 0.72 + 0.28 * smoothstep(0.25, 0.6, n + nf * 0.3);
+	float wear = smoothstep(0.2, 0.62, n * 0.6 + nf * 0.5 - old * 0.25);
+	paint *= 0.55 + 0.45 * wear;
 
-	vec3 surface = mix(mix(asphalt, vec3(0.62, 0.62, 0.6), paint), gravel, gravel_road);
+	vec3 surface = mix(mix(asphalt, vec3(0.6, 0.6, 0.57) * (0.9 + 0.2 * nf), paint), gravel, gravel_road);
 
 	// Shoulder: gravel thinning out into earth.
-	float edge_noise = (nf - 0.5) * 0.18;
-	float on_road = 1.0 - smoothstep(hw - 0.04, hw + 0.04, a + edge_noise);
+	float edge_noise = (nf - 0.5) * 0.2 + (n - 0.5) * 0.12;
+	float on_road = 1.0 - smoothstep(hw - 0.05, hw + 0.05, a + edge_noise);
 	float out_t = clamp((a - hw) / 1.6, 0.0, 1.0);
-	vec3 shoulder = mix(vec3(0.21, 0.185, 0.15), vec3(0.16, 0.135, 0.1), out_t) * (0.75 + 0.5 * nf);
+	vec3 shoulder = mix(vec3(0.24, 0.215, 0.18), vec3(0.16, 0.135, 0.1), out_t) * (0.75 + 0.5 * nf);
 	vec3 col = mix(shoulder, surface, on_road);
 
 	float snow = snow_cover * (1.0 - 0.75 * track * on_road) * smoothstep(0.2, 0.5, snow_cover + n * 0.4 - (on_road * 0.25));
@@ -86,9 +137,19 @@ void fragment() {
 	col *= 1.0 - 0.45 * wet;
 	col = mix(col, vec3(0.84, 0.86, 0.9), snow);
 	ALBEDO = col;
-	float rough = mix(0.95, mix(0.86, 0.62, paint), on_road * (1.0 - gravel_road));
-	rough = mix(rough, 0.28, wet * 0.75 * on_road);
-	rough = mix(rough, 0.04, puddle);
+	float rough = mix(0.95, mix(rough_asphalt, 0.6, paint), on_road * (1.0 - gravel_road));
+	rough = mix(rough, 0.3, wet * 0.75 * on_road);
+	rough = mix(rough, 0.03, puddle);
 	ROUGHNESS = mix(rough, 0.8, snow);
 	SPECULAR = 0.4;
+	AO = ao;
+	AO_LIGHT_AFFECT = 0.2;
+	if (use_textures) {
+		// Relief from the scan, flattened where water or snow fills it. The
+		// texture is laid out along world X and Z.
+		nm.xy *= (1.0 - puddle) * (1.0 - snow * 0.8) * on_road;
+		vec3 tx = normalize((VIEW_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+		vec3 tz = normalize((VIEW_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
+		NORMAL = normalize(NORMAL * nm.z + tx * nm.x - tz * nm.y);
+	}
 }
