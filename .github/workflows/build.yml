@@ -1,20 +1,22 @@
-# Builds the game for Mac and Windows and runs the automated tests on both.
-# Pushing a tag such as v1.0.0 also puts the downloads in a draft release.
-name: Build and test
+# A pull request into main: builds the game for Mac and Windows and runs the tests on both.
+# A commit on main, merged or pushed: does the same, then publishes the result as a new release.
+# Commits on other branches start nothing.
+name: Build and release
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
-    tags: ["v*"]
-  pull_request:
 
 permissions:
   contents: read
 
-# A newer push replaces a run that is still going.
+# A newer push to a pull request replaces the run that is still going. On main a release that has
+# begun is always finished; if several commits wait behind it, only the newest is built.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GODOT_URL: https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable
@@ -22,8 +24,27 @@ env:
   JOBS: 3 # tests side by side; GitHub's machines are small
 
 jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pick the version
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LATEST="$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq '.[].tagName' | sed -n 's/^v\([0-9]*\.[0-9]*\.[0-9]*\)$/\1/p' | sort -V | tail -1)"
+          VERSION="$(tools/version.sh next "$LATEST")"
+          echo "The newest release is ${LATEST:-none}; this build is $VERSION" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
   mac:
     name: Mac, build and test
+    needs: version
     runs-on: macos-15-intel # GitHub rarely has an Apple silicon Mac free; the game is built for both either way
     timeout-minutes: 90
     steps:
@@ -61,15 +82,21 @@ jobs:
       - name: Tests
         run: tools/test_all.sh quick
       - name: Package
-        run: tools/package.sh macos
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          tools/version.sh set "$VERSION"
+          tools/package.sh macos
       - uses: actions/upload-artifact@v7
         with:
           name: farther-macos
           path: dist/*.dmg
           if-no-files-found: error
+          retention-days: 7
 
   windows-build:
     name: Windows, build
+    needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -108,7 +135,11 @@ jobs:
       - name: Native library
         run: tools/build_native.sh windows
       - name: Package
-        run: tools/package.sh windows
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          tools/version.sh set "$VERSION"
+          tools/package.sh windows
       - uses: actions/upload-artifact@v7
         with:
           name: farther-windows
@@ -116,11 +147,13 @@ jobs:
             dist/*.zip
             dist/*-setup.exe
           if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
           name: windows-library
           path: bin/*.dll
           if-no-files-found: error
+          retention-days: 7
 
   windows-test:
     name: Windows, test
@@ -146,25 +179,34 @@ jobs:
         run: tools/test_all.sh quick
 
   release:
-    name: Draft release
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [mac, windows-build, windows-test]
+    name: Publish release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [version, mac, windows-build, windows-test]
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
+          pattern: farther-*
           path: downloads
-      - name: Draft, unless this version is already out
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          merge-multiple: true
+      - name: Checksums
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "$TAG already has a release: leaving it alone"
-          else
-            gh release create "$TAG" --draft --verify-tag --title "Farther ${TAG#v}" --notes "See CHANGELOG.md" \
-              downloads/farther-macos/* downloads/farther-windows/*
+          cd downloads
+          ls "Farther-$VERSION-macos-universal.dmg" "Farther-$VERSION-windows-x64.zip" "Farther-$VERSION-windows-x64-setup.exe"
+          sha256sum Farther-* | tee "SHA256SUMS-$VERSION.txt"
+      - name: Publish
+        run: |
+          TAG="v$VERSION"
+          # A run that broke off half way leaves a draft behind.
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = "true" ]; then
+            gh release delete "$TAG" --yes
           fi
+          tools/packaging/release-notes.sh "$VERSION" > notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "Farther $VERSION" --notes-file notes.md --generate-notes --latest downloads/*

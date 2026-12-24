@@ -122,6 +122,11 @@ func _gap(frames: PackedVector2Array) -> float:
 	return longest * 1000.0 / AudioServer.get_mix_rate()
 
 
+## Seconds of sound made for every second that went by.
+func _pace(frames: PackedVector2Array, from_usec: int) -> float:
+	return frames.size() / AudioServer.get_mix_rate() / ((Time.get_ticks_usec() - from_usec) / 1e6)
+
+
 func _rms(frames: PackedVector2Array) -> float:
 	var sum := 0.0
 	for f in frames:
@@ -146,19 +151,26 @@ func _drive() -> void:
 	Controls.enabled = true
 	await _wait(2.5)
 	Controls.script_input = {"throttle": 1.0, "brake": 0.0, "steer": 0.0}
+	_capture.clear_buffer()
+	var from := Time.get_ticks_usec()
 	await _wait(3.0)
-	_collect()
+	var before := _capture.get_buffer(_capture.get_frames_available())
+	_taken.append_array(before)
+	var usual := _pace(before, from)
 
 	# The game freezes for a fifth of a second, then half a second. The sound must not notice.
+	# With no sound card, Godot keeps time by sleeping, which runs slow on a busy machine. So the
+	# sound made while stuck is compared with what the same machine made just before.
 	_capture.clear_buffer()
+	from = Time.get_ticks_usec()
 	for ms: int in [200, 500, 200]:
 		OS.delay_msec(ms)
 		await get_tree().process_frame
 	await _wait(0.1)
 	var during := _capture.get_buffer(_capture.get_frames_available())
 	_taken.append_array(during)
-	var seconds := during.size() / AudioServer.get_mix_rate()
-	_check(seconds > 0.7 and _gap(during) < 1.0, "no gap while the game was stuck: %.2f s of sound, longest silence %.2f ms" % [seconds, _gap(during)])
+	var stuck := _pace(during, from)
+	_check(stuck > usual * 0.6 and usual > 0.2 and _gap(during) < 1.0, "no gap while the game was stuck: sound at %.2f of full pace, %.2f before, longest silence %.2f ms" % [stuck, usual, _gap(during)])
 	await _wait(4.0)
 	Controls.script_input = {"throttle": 0.0, "brake": 0.0, "steer": 0.0}
 	await _wait(1.5)
