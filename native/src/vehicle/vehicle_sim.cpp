@@ -573,9 +573,9 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 			double asked = w.brake_torque * brake;
 			double applied = std::min(asked, w.abs_limit);
 			if (w.slip_ratio < -peak_sr * (1.3 + 0.9 * (1.0 - abs_level))) {
-				w.abs_limit = std::min(applied, w.peak_torque * 1.05) * 0.74;
+				w.abs_limit = std::min(applied, w.peak_torque * 1.04) * 0.87;
 			} else {
-				w.abs_limit = std::min(w.abs_limit + w.peak_torque * 0.045, asked * 1.01);
+				w.abs_limit = std::min(w.abs_limit + w.peak_torque * 0.02, asked * 1.01);
 			}
 			if (w.abs_limit < asked) {
 				abs_active = true;
