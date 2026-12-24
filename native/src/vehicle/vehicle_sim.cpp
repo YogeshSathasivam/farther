@@ -532,11 +532,12 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		double mu = lerpd(sp.mu_dry, sp.mu_wet, wetness);
 		double shape = sp.shape, peak = sp.peak_scale, rolling = sp.rolling;
 		if (surf == 0 || surf == 1 || surf == 6) {
-			// Snow settling on a hard surface.
-			mu = lerpd(mu, 0.30, snow);
-			shape = lerpd(shape, 1.2, snow);
-			peak = lerpd(peak, 2.0, snow);
-			rolling = lerpd(rolling, 0.05, snow);
+			// Snow settling on a hard surface: packed down by traffic, so
+			// slippery but still climbable, unlike the deep snow off the road.
+			mu = lerpd(mu, 0.42, snow);
+			shape = lerpd(shape, 1.25, snow);
+			peak = lerpd(peak, 1.8, snow);
+			rolling = lerpd(rolling, 0.03, snow);
 		}
 		if (sp.loose) {
 			mu *= 0.82 + 0.38 * tyre_offroad;
@@ -590,9 +591,27 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		w.esc_brake = 0.0;
 	}
 	// Traction control: ease the throttle in proportion to how far past peak grip the driven wheels are.
+	// It never cuts below the throttle that would hold the tyres at their peak,
+	// so the car still pulls away on snow or a wet hill instead of bogging down.
 	double tc_target = 1.15 + 0.9 * (1.0 - tc_level);
+	double drive_peak = 0.0, drive_mu = 0.0;
+	int drive_n = 0;
+	for (int i = 0; i < WHEELS; i++) {
+		if (wheels[i].drive_share > 0.0 && ws[i].contact) {
+			drive_peak += wheels[i].peak_torque;
+			drive_mu += ws[i].mu;
+			drive_n++;
+		}
+	}
+	// Grip already spent on cornering is not there for pulling.
+	double side_use = drive_n > 0 ? clampd(std::fabs(yaw_rate * speed_fwd) / (drive_mu / drive_n * GRAVITY), 0.0, 1.0) : 0.0;
+	drive_peak *= 0.8 * std::sqrt(std::max(0.04, 1.0 - side_use * side_use));
+	double drive_avail = engine_curve(get_rpm()) * (1.0 + boost * turbo_gain) * std::fabs(total_ratio());
+	double tc_floor = drive_avail > 1.0 ? clampd(drive_peak / drive_avail / std::max(throttle, 0.05), 0.03, 1.0) : 1.0;
+	// Only when pulling away: at speed a spinning wheel needs the power taken right off.
+	tc_floor = lerpd(tc_floor, 0.03, smooth(2.5, 9.0, std::fabs(speed_fwd)));
 	if (tc_level > 0.0 && throttle > 0.05 && worst_drive_slip > tc_target) {
-		tc_mod = std::max(0.03, tc_mod - std::min(0.16, 0.07 * (worst_drive_slip - tc_target) + 0.02));
+		tc_mod = std::max(tc_floor, tc_mod - std::min(0.16, 0.07 * (worst_drive_slip - tc_target) + 0.02));
 	} else {
 		tc_mod = std::min(1.0, tc_mod + 0.03);
 	}

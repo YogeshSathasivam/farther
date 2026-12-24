@@ -213,7 +213,12 @@ bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInf
 		return false;
 	}
 	b = node_at(ci + DI[dir], cj + DJ[dir]);
-	return b.exists;
+	if (!b.exists) {
+		return false;
+	}
+	// No road between junctions so far apart in height that it would have to be a ramp.
+	double gap = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
+	return std::fabs((double)b.y - (double)a.y) < gap * 0.085;
 }
 
 bool WorldGen::has_road(int64_t ci, int64_t cj, int64_t dir) const {
@@ -261,8 +266,20 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		}
 		return v;
 	};
-	int sx = (int)(std::llround(a.x / G) - gx0), sz = (int)(std::llround(a.z / G) - gz0);
-	int tx = (int)(std::llround(b.x / G) - gx0), tz = (int)(std::llround(b.z / G) - gz0);
+	// Each road leaves its junction straight along its own compass direction
+	// for a while, and no road may pass close to a junction outside its own
+	// sector. That keeps roads to the same junction from sharing a valley and
+	// lying on top of each other at different heights.
+	static const double EX[4] = { 1.0, 0.0, 0.70710678, 0.70710678 };
+	static const double EZ[4] = { 0.0, 1.0, 0.70710678, -0.70710678 };
+	const double ux = EX[dir], uz = EZ[dir];
+	const double node_gap = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
+	const double stub = std::min(220.0, node_gap * 0.3);
+	const double keep_out = stub * 1.3;
+	const double sax = a.x + ux * stub, saz = a.z + uz * stub;
+	const double sbx = b.x - ux * stub, sbz = b.z - uz * stub;
+	int sx = (int)(std::llround(sax / G) - gx0), sz = (int)(std::llround(saz / G) - gz0);
+	int tx = (int)(std::llround(sbx / G) - gx0), tz = (int)(std::llround(sbz / G) - gz0);
 	sx = std::clamp(sx, 0, W - 1);
 	sz = std::clamp(sz, 0, H - 1);
 	tx = std::clamp(tx, 0, W - 1);
@@ -319,6 +336,15 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			if (off > 450.0) {
 				cost += dist * (off - 450.0) / 120.0;
 			}
+			double da = std::sqrt(wx * wx + wz * wz);
+			if (da < keep_out && (wx * ux + wz * uz) < da * 0.93) {
+				cost += dist * 12.0;
+			}
+			double bxo = (double)(gx0 + nx) * G - b.x, bzo = (double)(gz0 + nz) * G - b.z;
+			double db = std::sqrt(bxo * bxo + bzo * bzo);
+			if (db < keep_out && -(bxo * ux + bzo * uz) < db * 0.93) {
+				cost += dist * 12.0;
+			}
 			float ng = gcost[cur] + (float)cost;
 			if (ng < gcost[ni]) {
 				gcost[ni] = ng;
@@ -337,11 +363,26 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	}
 	if (path.size() < 2) {
 		path.clear();
-		path.push_back({ a.x, a.z });
-		path.push_back({ b.x, b.z });
+		path.push_back({ sax, saz });
+		path.push_back({ sbx, sbz });
 	}
-	path.front() = { a.x, a.z };
-	path.back() = { b.x, b.z };
+	path.front() = { sax, saz };
+	path.back() = { sbx, sbz };
+	// The straight runs out of each junction.
+	{
+		int stub_pts = std::max(2, (int)std::floor(stub / G));
+		std::vector<Vec2d> full;
+		for (int i = 0; i < stub_pts; i++) {
+			double t = stub * (double)i / (double)stub_pts;
+			full.push_back({ a.x + ux * t, a.z + uz * t });
+		}
+		full.insert(full.end(), path.begin(), path.end());
+		for (int i = stub_pts - 1; i >= 0; i--) {
+			double t = stub * (double)i / (double)stub_pts;
+			full.push_back({ b.x - ux * t, b.z - uz * t });
+		}
+		path.swap(full);
+	}
 
 	// --- Smooth the grid path, then resample it evenly.
 	auto laplace = [](std::vector<Vec2d> &p, int iterations, int pin) {
@@ -436,6 +477,10 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		pin_ends(yv);
 	}
 	double gmax = road->cls == 0 ? 0.07 : (road->cls == 1 ? 0.10 : 0.14);
+	// Where the two ends are further apart in height than that allows, climb
+	// evenly along the whole road rather than leaving one sudden ramp.
+	double free_len = std::max(road->length - a.radius - b.radius - 16.0, 50.0);
+	gmax = std::max(gmax, std::fabs(b.y - a.y) / free_len * 1.08);
 	for (int pass = 0; pass < 4; pass++) {
 		for (size_t i = 1; i < n; i++) {
 			double lim = gmax * (s[i] - s[i - 1]);
@@ -663,9 +708,21 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		}
 	}
 	double wmax = 0.0, wsum = 0.0, tsum = 0.0;
+	// Right under a road, that road alone sets the ground. Mixing in another
+	// road that happens to pass close by at a different height would raise a
+	// step across the carriageway.
+	int owner = -1;
+	for (int q = 0; q < nr; q++) {
+		if (rw[q] >= 1.0 && (owner < 0 || rd[q] - rds[q]->half_width < rd[owner] - rds[owner]->half_width)) {
+			owner = q;
+		}
+	}
 	for (int q = 0; q < nr; q++) {
 		wmax = std::max(wmax, rw[q]);
 		double w2 = rw[q] * rw[q] * rw[q];
+		if (owner >= 0) {
+			w2 = q == owner ? 1.0 : 0.0;
+		}
 		wsum += w2;
 		tsum += w2 * rt[q];
 	}
@@ -685,11 +742,19 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 					hit.dist = std::min(hit.dist, d);
 				}
 			}
-			if (w > 0.0) {
+			if (w >= 1.0) {
+				// On the junction itself, it decides.
+				wmax = 1.0;
+				wsum = 1.0;
+				tsum = target;
+				owner = MAXR;
+			} else if (w > 0.0 && owner < 0) {
 				wmax = std::max(wmax, w);
 				double w2 = w * w * w * 4.0;
 				wsum += w2;
 				tsum += w2 * target;
+			} else if (w > 0.0) {
+				wmax = std::max(wmax, w);
 			}
 		}
 	}

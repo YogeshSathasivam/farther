@@ -10,6 +10,9 @@ var obstacle_ahead: Callable # optional: (vehicle) -> [distance, speed] of what 
 var target_speed := 0.0
 var lost_time := 0.0
 var _reseat := 0.0
+var _blocked := 0.0
+var _backing := 0.0
+var _back_steer := 0.0
 
 
 func _init(w: World) -> void:
@@ -33,7 +36,8 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	cursor.turned_back = false
 	var speed := maxf(v.speed, 0.0)
 	var spec := v.spec
-	var grip := (1.0 - 0.3 * float(world.wetness) - 0.5 * float(world.snow_cover)) * float(spec.get("tyre_mu", 1.0))
+	var snow := float(world.snow_cover)
+	var grip := (1.0 - 0.3 * float(world.wetness) * (1.0 - snow) - 0.66 * snow) * float(spec.get("tyre_mu", 1.0))
 	var a_lat := 4.2 * grip * style
 	var a_dec := 3.2 * grip
 
@@ -52,7 +56,8 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	var steer := clampf(steer_angle / deg_to_rad(float(spec["max_steer_deg"])), -1.0, 1.0)
 
 	# Speed: the limit, eased for the bends and junctions coming up.
-	var limit := cursor.speed_limit() / 3.6 * lerpf(0.8, 1.05, style)
+	# Slower in the wet, much slower on snow, as a careful driver would be.
+	var limit := cursor.speed_limit() / 3.6 * lerpf(0.8, 1.05, style) * (1.0 - 0.1 * float(world.wetness) * (1.0 - snow) - 0.38 * snow)
 	if cursor.road_class() == 2:
 		limit = minf(limit, 14.0 * style + 3.0)
 	var allowed := limit
@@ -88,6 +93,23 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 		throttle = clampf(err * 0.35 + 0.12, 0.0, 1.0)
 		# Feed the power in gently on a slippery road or while turning hard.
 		throttle = minf(throttle, lerpf(1.0, 0.45, clampf(absf(steer) * 2.0, 0.0, 1.0)))
+		throttle = minf(throttle, lerpf(1.0, 0.55, snow))
 	elif err < -0.8:
 		brake = clampf(-err * 0.18, 0.0, 0.9)
+
+	# Wedged against a bank, a tree or another car: back out, swing the nose
+	# towards the road, and try again.
+	if _backing > 0.0:
+		_backing -= dt
+		return {"steer": -_back_steer, "throttle": 0.55, "brake": 0.0, "reverse": true}
+	if v.speed < -0.8:
+		return {"steer": steer, "throttle": 0.0, "brake": 0.7}
+	if throttle > 0.2 and absf(v.speed) < 0.5:
+		_blocked += dt
+		if _blocked > 2.5:
+			_blocked = 0.0
+			_backing = 2.4
+			_back_steer = 0.85 * (1.0 if steer >= 0.0 else -1.0)
+	else:
+		_blocked = 0.0
 	return {"steer": steer, "throttle": throttle, "brake": brake}

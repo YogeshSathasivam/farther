@@ -25,10 +25,13 @@ func _run() -> void:
 	var world: World = session.world
 	world.sync_loading = true
 	session.driver.autodrive_on = true
-	if Args.has("wet"):
-		world.wetness = 1.0
-	if Args.has("snow"):
-		world.snow_cover = 1.0
+	# The weather has to be set, not just the road state, or the sky dries it out again.
+	if Args.has("wet") or Args.has("snow"):
+		if world.atmosphere != null:
+			world.atmosphere.set("dynamic_weather", false)
+			world.atmosphere.call("set_weather", "snow" if Args.has("snow") else "rain")
+		world.wetness = 0.0 if Args.has("snow") else 1.0
+		world.snow_cover = 1.0 if Args.has("snow") else 0.0
 	var v := session.vehicle
 	var total := 0.0
 	var stuck := 0.0
@@ -51,6 +54,9 @@ func _run() -> void:
 		top = maxf(top, v.speed_kmh())
 		if absf(v.speed) < 1.0:
 			stuck += dt
+			if (Args.has("verbose") or stuck > 8.0) and i % 120 == 0:
+				var up := v.global_transform.basis
+				print("  stopped %.0f s at t=%.0f: speed %.2f, throttle %.2f brake %.2f steer %.2f, gear %d rpm %.0f, wheel spin %s, slope %.0f%%, on %s" % [stuck, i / 120.0, v.speed, v.in_throttle, v.in_brake, v.in_steer, v.gear, v.rpm, v.wheel_spin, -up.z.y * 100.0, v.wheel_surface])
 			worst_stuck = maxf(worst_stuck, stuck)
 			if stuck > 12.0:
 				recoveries += 1
@@ -63,9 +69,14 @@ func _run() -> void:
 			session.driver.recover()
 		if i % 12 == 0:
 			var s := world.gen.surface_at(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
+			if Args.has("trace") and i / 120.0 > Args.number("trace", 0.0) and i / 120.0 < Args.number("trace", 0.0) + 8.0:
+				var auto: Autodrive = session.driver.get("autodrive")
+				print("  t=%.1f at (%.1f, %.1f, %.1f) speed %.0f km/h (wants %.0f), steer %.2f thr %.2f brk %.2f, from centre %.1f m of %.1f, yaw rate %.2f, slope %.0f%%, wheels on %s, wind %s" % [i / 120.0, v.global_position.x + world.origin_x, v.global_position.y, v.global_position.z + world.origin_z, v.speed_kmh(), (auto.target_speed * 3.6) if auto != null else -1.0, v.in_steer, v.in_throttle, v.in_brake, s[2], s[3], v.angular_velocity.y, -v.global_transform.basis.z.y * 100.0, v.wheel_surface, v.wind])
 			if s[1] >= 0.0:
 				max_lat = maxf(max_lat, absf(s[2]) - s[3])
 			if int(s[0]) > 1:
+				if off_road == 0.0:
+					print("  first left the road at t=%.0f s, %.0f km/h" % [i / 120.0, v.speed_kmh()])
 				off_road += dt * 12.0
 		if i - last_report >= 120 * 60:
 			last_report = i
@@ -75,6 +86,7 @@ func _run() -> void:
 	check(total / 1000.0 > minutes * 0.6, "covers ground (more than %.1f km)" % (minutes * 0.6))
 	check(world.falls == 0, "never fell through the world (%d)" % world.falls)
 	check(flips == 0, "never rolled over (%d)" % flips)
+	print("Road state at the end: wetness %.2f, snow %.2f" % [world.wetness, world.snow_cover])
 	check(recoveries == 0, "never got stuck (%d times, longest stop %.0f s)" % [recoveries, worst_stuck])
 	check(off_road < minutes * 60.0 * 0.02, "stayed on the road (%.0f s off it, furthest %.1f m past the edge)" % [off_road, max_lat])
 	check(world.shifts > 0 or total < 1500.0, "origin moved with the car (%d times)" % world.shifts)

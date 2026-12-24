@@ -19,6 +19,7 @@ var grass_spacing_far := 0.85
 var grass_cells: Dictionary = {} # Vector2i -> {node, ring, state}
 var grass_material: ShaderMaterial
 var grass_mesh: ArrayMesh
+var grass_mesh_far: ArrayMesh
 var rock_meshes: Array[Mesh] = []
 var rock_scale: Array[float] = []
 var tree_count := 0
@@ -81,15 +82,19 @@ func _load_rocks() -> void:
 
 
 func _build_grass_mesh() -> void:
+	grass_mesh = _grass_tuft(11, 3, 1.0)
+	# Further off, fewer and broader blades cover the same ground for a quarter of the work.
+	grass_mesh_far = _grass_tuft(6, 2, 1.7)
+
+
+func _grass_tuft(blades: int, rows: int, widen: float) -> ArrayMesh:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
-	const BLADES := 11
-	const ROWS := 3
-	for bl in BLADES:
+	for bl in blades:
 		var az := rng.randf() * TAU
 		var root := Vector3(cos(az), 0.0, sin(az)) * rng.randf_range(0.02, 0.36)
 		var face_a := rng.randf() * TAU
@@ -97,18 +102,18 @@ func _build_grass_mesh() -> void:
 		var n := Vector3(-side.z, 0.0, side.x)
 		var lean := n * rng.randf_range(0.1, 0.35) + side * rng.randf_range(-0.12, 0.12)
 		var h := rng.randf_range(0.65, 1.0)
-		var w := rng.randf_range(0.024, 0.042)
+		var w := rng.randf_range(0.024, 0.042) * widen
 		var g := rng.randf()
 		var start := verts.size()
-		for r in ROWS:
-			var t := float(r) / (ROWS - 1)
+		for r in rows:
+			var t := float(r) / (rows - 1)
 			var p := root + Vector3(0.0, h * t, 0.0) + lean * (t * t)
 			var half := w * (1.0 - t * 0.85)
 			for s: float in [-1.0, 1.0]:
 				verts.append(p + side * (half * s))
 				normals.append((n + Vector3(0.0, 0.35, 0.0)).normalized())
 				colors.append(Color(t * h, g, 0.0, 1.0))
-		for r in ROWS - 1:
+		for r in rows - 1:
 			var p0 := start + r * 2
 			indices.append_array(PackedInt32Array([p0, p0 + 2, p0 + 1, p0 + 1, p0 + 2, p0 + 3]))
 	var arrays := []
@@ -117,9 +122,10 @@ func _build_grass_mesh() -> void:
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
 	arrays[Mesh.ARRAY_INDEX] = indices
-	grass_mesh = ArrayMesh.new()
-	grass_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	grass_mesh.custom_aabb = AABB(Vector3(-0.6, 0.0, -0.6), Vector3(1.2, 1.3, 1.2))
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.custom_aabb = AABB(Vector3(-0.6, 0.0, -0.6), Vector3(1.2, 1.3, 1.2))
+	return mesh
 
 
 # ---------- trees, bushes and rocks, per terrain chunk ----------
@@ -373,7 +379,7 @@ func _deliver_grass(buffer: PackedFloat32Array, cell: Vector2i, ring: int) -> vo
 	c["ring"] = ring
 	if buffer.is_empty():
 		return
-	var mmi := _multimesh(buffer, grass_mesh, true)
+	var mmi := _multimesh(buffer, grass_mesh if ring == 0 else grass_mesh_far, true)
 	mmi.material_override = grass_material
 	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mmi.position = Vector3(cell.x * GRASS_CELL - world.origin_x, 0.0, cell.y * GRASS_CELL - world.origin_z)

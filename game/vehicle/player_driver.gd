@@ -17,6 +17,7 @@ var mode := "auto" # gearbox mode in effect
 var recover_point: Callable # world can supply a safe transform near a position
 
 var _reverse_hold := 0.0
+var _auto_reverse := false
 var _flipped_time := 0.0
 var _last_shifter := 0
 var _stall_told := false
@@ -109,6 +110,9 @@ func _on_action(name: String) -> void:
 		"autodrive":
 			if autodrive != null:
 				autodrive_on = not autodrive_on
+				_auto_reverse = false
+				if reversing and not autodrive_on:
+					_set_reverse(false)
 				message.emit("Autodrive on" if autodrive_on else "Autodrive off")
 			else:
 				message.emit("Autodrive needs a road")
@@ -157,6 +161,9 @@ func _physics_process(dt: float) -> void:
 		# Any firm input from the driver takes the car back.
 		if b > 0.3 or (on_wheel and absf(Controls.wheel_speed_deg) > 250.0) or (not on_wheel and absf(Controls.steer_request) > 0.5):
 			autodrive_on = false
+			_auto_reverse = false
+			if reversing:
+				_set_reverse(false)
 			message.emit("Autodrive off")
 
 	# --- Steering ---
@@ -167,6 +174,7 @@ func _physics_process(dt: float) -> void:
 		b = cmd["brake"]
 		hb = 0.0
 		c = 0.0
+		_auto_reverse = bool(cmd.get("reverse", false))
 	elif on_wheel:
 		var half_lock := float(vehicle.spec["lock_to_lock_deg"]) * 0.5
 		steer = clampf(Controls.wheel_angle_deg / half_lock, -1.0, 1.0)
@@ -210,8 +218,12 @@ func _physics_process(dt: float) -> void:
 				vehicle.sim.set_gear(Controls.shifter_gear)
 		else:
 			reversing = vehicle.gear < 0
-	elif reversing:
-		_set_reverse(false)
+	elif _auto_reverse != reversing:
+		if absf(speed) < 2.5:
+			_set_reverse(_auto_reverse)
+		else:
+			t = 0.0
+			b = maxf(b, 0.6)
 
 	# A stalled engine restarts when the clutch goes down.
 	if vehicle.out[Vehicle.O_STALLED] > 0.5:
