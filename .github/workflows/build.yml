@@ -44,6 +44,18 @@ jobs:
           mkdir -p "$HOME/Library/Application Support/Godot/export_templates"
           unzip -q templates.tpz
           mv templates "$HOME/Library/Application Support/Godot/export_templates/${GODOT_TEMPLATES}"
+      - name: Which third-party versions
+        id: libs
+        run: echo "key=$(git submodule status | cut -c2-41 | tr '\n' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            native/thirdparty/build
+            native/thirdparty/godot-cpp/bin
+            native/thirdparty/godot-cpp/gen
+            native/thirdparty/godot-cpp/src/**/*.o
+            native/**/.sconsign.dblite
+          key: libs-macos-${{ steps.libs.outputs.key }}${{ hashFiles('native/SConstruct', 'tools/build_sdl.sh') }}
       - name: Native library
         run: tools/build_native.sh macos
       - name: Tests
@@ -81,6 +93,18 @@ jobs:
           mkdir -p "$HOME/.local/share/godot/export_templates"
           unzip -q templates.tpz
           mv templates "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES}"
+      - name: Which third-party versions
+        id: libs
+        run: echo "key=$(git submodule status | cut -c2-41 | tr '\n' '-')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: |
+            native/thirdparty/build
+            native/thirdparty/godot-cpp/bin
+            native/thirdparty/godot-cpp/gen
+            native/thirdparty/godot-cpp/src/**/*.o
+            native/**/.sconsign.dblite
+          key: libs-windows-${{ steps.libs.outputs.key }}${{ hashFiles('native/SConstruct', 'tools/build_sdl.sh') }}
       - name: Native library
         run: tools/build_native.sh windows
       - name: Package
@@ -115,7 +139,7 @@ jobs:
           TEMP_DIR="$(cygpath -u "$RUNNER_TEMP")"
           cd "$TEMP_DIR"
           curl -fsSL --retry 3 -o godot.zip "${GODOT_URL}_win64.exe.zip"
-          unzip -q godot.zip
+          7z x -y godot.zip > /dev/null # there is no unzip here
           echo "GODOT=$TEMP_DIR/Godot_v4.8-stable_win64_console.exe" >> "$GITHUB_ENV"
       - name: Tests
         shell: bash
