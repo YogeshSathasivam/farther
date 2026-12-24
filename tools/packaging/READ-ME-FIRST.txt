@@ -17,6 +17,9 @@ Mac: open the disk image and drag Farther to Applications.
   later you may instead need System Settings > Privacy & Security >
   "Open Anyway". Runs on Apple silicon and Intel Macs.
 
+The very first start prepares the graphics for your computer, which can take a
+couple of minutes. After that the game opens in a few seconds.
+
 The first drive measures your computer for a few seconds and picks a picture
 quality. Change it any time under Settings > Graphics.
 
