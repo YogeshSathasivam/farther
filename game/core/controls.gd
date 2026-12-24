@@ -34,9 +34,13 @@ const KEYS := {
 	"next_vehicle": [KEY_V],
 	"time_forward": [KEY_T],
 	"weather_next": [KEY_Y],
+	"music": [KEY_N],
+	"music_next": [KEY_PERIOD],
+	"activities": [KEY_TAB],
+	"autodrive_mode": [KEY_O],
 }
 
-const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "autodrive", "map", "menu", "low_range", "photo", "hud", "next_vehicle", "time_forward", "weather_next"]
+const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "autodrive", "map", "menu", "low_range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode"]
 
 var level: int = Level.KEYBOARD
 var enabled := true

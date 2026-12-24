@@ -8,6 +8,7 @@ var visual: VehicleVisual
 var driver: PlayerDriver
 var rig: CameraRig
 var hud: Hud
+var audio: DriveAudio
 var options: Dictionary = {}
 var paused := false
 ## Headlights follow the light outside until the driver switches them by hand.
@@ -36,6 +37,11 @@ func start(opts: Dictionary) -> void:
 	add_child(layer)
 	hud = Hud.new()
 	layer.add_child(hud)
+	if DisplayServer.get_name() != "headless":
+		audio = DriveAudio.new()
+		audio.name = "Audio"
+		audio.session = self
+		add_child(audio)
 	driver.message.connect(hud.say)
 	driver.recover_point = world.recover
 	Controls.action.connect(_on_action)
@@ -65,6 +71,8 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 	rig.attach(vehicle)
 	hud.vehicle = vehicle
 	hud.driver = driver
+	if audio != null:
+		audio.attach(vehicle)
 	if world.has_method("set_player"):
 		world.set_player(vehicle, driver)
 	Settings.put("drive/vehicle", id)

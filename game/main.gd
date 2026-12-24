@@ -8,6 +8,7 @@ var ui: CanvasLayer
 var menu: MainMenu
 var pause: PauseMenu
 var overlay: Control
+var music: MusicPlayer
 
 
 func _ready() -> void:
@@ -22,6 +23,13 @@ func _ready() -> void:
 	if not unattended and Settings.v("graphics/fullscreen") and DisplayServer.get_name() != "headless":
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	Controls.action.connect(_on_action)
+	if DisplayServer.get_name() != "headless":
+		music = MusicPlayer.new()
+		music.name = "Music"
+		add_child(music)
+		music.now_playing.connect(func(text: String) -> void:
+			if session != null and session.hud != null:
+				session.hud.say(text, 5.0))
 	if Args.has("scene"):
 		start_drive({"scene": Args.text("scene"), "vehicle": Args.text("vehicle", Settings.v("drive/vehicle"))})
 	elif Args.has("wheel-test"):

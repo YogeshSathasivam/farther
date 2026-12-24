@@ -99,6 +99,9 @@ const DEFAULTS: Dictionary = {
 	"audio/wind": 0.6,
 	"audio/ambient": 0.6,
 	"audio/traffic": 0.6,
+	"audio/music": 0.6,
+	"audio/music_folder": "", # empty = the game's own music folder
+	"audio/music_shuffle": true,
 	# Interface
 	"ui/hud": true,
 	"ui/minimap": true,
