@@ -45,18 +45,15 @@ func _physics_process(dt: float) -> void:
 	for i in range(items.size() - 1, -1, -1):
 		var it: Dictionary = items[i]
 		var pos: Vector3
+		# The scenery these belong to is unloaded as the player moves on, so look before touching.
+		var raw: Variant = it["node"] if it.has("node") else it["mmi"]
+		if not is_instance_valid(raw) or not (raw as Node).is_inside_tree():
+			items.remove_at(i)
+			continue
 		if it.has("node"):
-			var n: Node3D = it["node"]
-			if not is_instance_valid(n) or not n.is_inside_tree():
-				items.remove_at(i)
-				continue
-			pos = n.global_position
+			pos = (raw as Node3D).global_position
 		else:
-			var m: MultiMeshInstance3D = it["mmi"]
-			if not is_instance_valid(m) or not m.is_inside_tree():
-				items.remove_at(i)
-				continue
-			pos = m.global_transform * (it["local"] as Vector3)
+			pos = (raw as Node3D).global_transform * (it["local"] as Vector3)
 		if absf(pos.x - here.x) > 8.0 or absf(pos.z - here.z) > 8.0:
 			continue
 		var local := inv * pos
