@@ -1410,7 +1410,10 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 			splat(x, z, h, ny, f, rock, sand, snow, dirt);
 			// Rock carries no grass once it is mostly rock, rather than a thin scatter of tufts.
 			double rock_free = 1.0 - clamp01(((double)rock - 0.22) / 0.33);
-			double cover = rock_free * (1.0 - sand * 0.92) * (1.0 - snow) * (1.0 - dirt * 0.5);
+			double sand_free = 1.0 - clamp01((double)sand);
+			// The ground looks fully white well before the snow share reaches one, so grass stops early.
+			double snow_free = 1.0 - clamp01(((double)snow - 0.04) / 0.2);
+			double cover = rock_free * (0.08 + 0.92 * sand_free * std::sqrt(sand_free)) * snow_free * (1.0 - dirt * 0.5);
 			if (r2 > cover) {
 				continue;
 			}
@@ -1426,7 +1429,7 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 				(float)c, 0.0f, (float)s, (float)(x - ox),
 				0.0f, (float)height, 0.0f, (float)h,
 				(float)-s, 0.0f, (float)c, (float)(z - oz),
-				(float)clamp01(0.5 + f.moist * 1.4), crop ? (float)(0.5 + 0.5 * tint) : 0.0f, (float)r3, (float)hit.verge
+				(float)(clamp01(0.5 + f.moist * 1.4) * (0.12 + 0.88 * sand_free)), crop ? (float)(0.5 + 0.5 * tint) : 0.0f, (float)r3, (float)hit.verge
 			};
 			acc.insert(acc.end(), t, t + 16);
 		}
