@@ -36,6 +36,7 @@ func begin(m: Node) -> void:
 	if Args.has("inputs"):
 		main.session.hud.show_inputs = true
 		main.session.hud.show_fps = true
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	if shots.is_empty() and quit_at < 0.0 and drive == "" and not has_meta("auto"):
 		set_physics_process(false)
 		set_process(false)
@@ -62,7 +63,42 @@ func _physics_process(dt: float) -> void:
 	Controls.script_input = inp
 
 
+var _did: Dictionary = {}
+
+
+## --route=village|town|city@3   --do=delivery|trial@4   --open=map|activities|photo@6
+func _scripted() -> void:
+	if main.session == null or main.session.nav == null:
+		return
+	for opt: String in ["route", "do", "open"]:
+		if not Args.has(opt) or _did.has(opt):
+			continue
+		var parts := Args.text(opt).split("@")
+		var at := float(parts[1]) if parts.size() > 1 else 3.0
+		if time < at:
+			continue
+		_did[opt] = true
+		var what := parts[0]
+		var nav: Navigator = main.session.nav
+		if opt == "open":
+			main.open_drive_screen(what)
+		elif opt == "do" and what == "trial":
+			main.session.acts.start_trial()
+		else:
+			nav.places_found.connect(func(list: Array) -> void:
+				if opt == "do":
+					main.session.acts.start_delivery(list)
+					return
+				var want := ["", "village", "town", "city"].find(what)
+				for p: Dictionary in list:
+					if int(p["type"]) == want or want < 1:
+						nav.go_to(p["cell"], p["name"], int(p["type"]))
+						break, CONNECT_ONE_SHOT)
+			nav.find_places(8)
+
+
 func _process(_dt: float) -> void:
+	_scripted()
 	if shot_index < shots.size() and time >= shots[shot_index]:
 		shot_index += 1
 		_save_shot(shot_index)

@@ -156,6 +156,7 @@ func _page_driving() -> void:
 	_row("Speed and distance", UiKit.choice("drive/units", [["kmh", "Kilometres"], ["mph", "Miles"]]))
 	_row("Gearbox", UiKit.choice("drive/gearbox", GEARBOXES), "A clutch pedal needs a wheel with three pedals. Electric vehicles have no gears.")
 	_row("Engine can stall", UiKit.toggle("drive/allow_stall"), "Only with the clutch pedal.")
+	_row("Hold on hills", UiKit.toggle("drive/hill_hold"), "An automatic stays put when stopped with nothing pressed.")
 	_heading("Driving aids")
 	_row("Anti-lock brakes", UiKit.slider("drive/abs", 0.0, 1.0, 0.05), "Stops the wheels locking under hard braking.")
 	_row("Traction control", UiKit.slider("drive/tc", 0.0, 1.0, 0.05), "Stops the driven wheels spinning.")

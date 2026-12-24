@@ -9,6 +9,8 @@ var driver: PlayerDriver
 var rig: CameraRig
 var hud: Hud
 var audio: DriveAudio
+var nav: Navigator
+var acts: Activities
 var options: Dictionary = {}
 var paused := false
 ## Headlights follow the light outside until the driver switches them by hand.
@@ -42,6 +44,25 @@ func start(opts: Dictionary) -> void:
 		audio.name = "Audio"
 		audio.session = self
 		add_child(audio)
+	hud.world = world
+	if world is World:
+		nav = Navigator.new()
+		nav.name = "Navigator"
+		nav.world = world
+		nav.driver = driver
+		add_child(nav)
+		acts = Activities.new()
+		acts.name = "Activities"
+		acts.world = world
+		acts.driver = driver
+		acts.nav = nav
+		add_child(acts)
+		acts.message.connect(hud.say)
+		acts.chime.connect(func() -> void:
+			if audio != null:
+				audio.play_once("chime", 0.5, 1.0, "Ambient"))
+		hud.nav = nav
+		hud.acts = acts
 	driver.message.connect(hud.say)
 	driver.recover_point = world.recover
 	Controls.action.connect(_on_action)
@@ -74,6 +95,9 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 	hud.driver = driver
 	if audio != null:
 		audio.attach(vehicle)
+	if nav != null:
+		nav.vehicle = vehicle
+		acts.attach(vehicle)
 	if world.has_method("set_player"):
 		world.set_player(vehicle, driver)
 	Settings.put_base("drive/vehicle", id)

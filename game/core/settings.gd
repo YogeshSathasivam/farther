@@ -26,6 +26,7 @@ const DEFAULTS: Dictionary = {
 	"drive/gearbox": "auto", # auto, manual, manual_clutch
 	"drive/allow_stall": false,
 	"drive/steer_assist": true,
+	"drive/hill_hold": true,
 	"drive/camera": 0,
 	"drive/vehicle": "coupe",
 	"drive/paint": -1, # -1 = the colour it left the factory in

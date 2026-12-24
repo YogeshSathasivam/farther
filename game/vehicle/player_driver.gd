@@ -70,10 +70,41 @@ func apply_settings() -> void:
 		abs_level *= float(a["abs"])
 		tc_level *= float(a["tc"])
 		esc_level *= float(a["esc"])
+	# While autodrive looks after the speed it also changes gear.
+	if autodrive_on and auto_mode() != "lane":
+		mode = "auto"
 	var allow_stall: bool = Settings.v("drive/allow_stall") and mode == "manual_clutch"
 	vehicle.apply_settings(abs_level, tc_level, esc_level, mode == "auto", mode != "manual_clutch", allow_stall)
 	if mode == "auto":
 		vehicle.sim.set_drive_mode(-1 if reversing else 1)
+	if autodrive != null:
+		autodrive.style = {"relaxed": 0.6, "normal": 0.85, "brisk": 1.1}.get(String(Settings.v("drive/autodrive_style")), 0.85)
+
+
+const AUTO_MODES := ["full", "cruise", "lane"]
+const AUTO_MODE_NAMES := {"full": "steering and speed", "cruise": "speed only, you steer", "lane": "steering only, you set the speed"}
+
+
+## What autodrive is doing: "" when off, else full, cruise or lane.
+func auto_mode() -> String:
+	if not autodrive_on or autodrive == null:
+		return ""
+	var m := String(Settings.v("drive/autodrive_mode"))
+	return m if AUTO_MODES.has(m) else "full"
+
+
+func set_autodrive(on: bool, why: String = "") -> void:
+	if on == autodrive_on:
+		return
+	autodrive_on = on and autodrive != null
+	_auto_reverse = false
+	if reversing and not autodrive_on:
+		_set_reverse(false)
+	apply_settings()
+	if autodrive_on:
+		message.emit("Autodrive on: " + AUTO_MODE_NAMES[auto_mode()])
+	else:
+		message.emit("Autodrive off" + ("" if why == "" else ": " + why))
 
 
 func gear_label() -> String:
@@ -118,13 +149,14 @@ func _on_action(name: String) -> void:
 					message.emit("Slow right down to change range")
 		"autodrive":
 			if autodrive != null:
-				autodrive_on = not autodrive_on
-				_auto_reverse = false
-				if reversing and not autodrive_on:
-					_set_reverse(false)
-				message.emit("Autodrive on" if autodrive_on else "Autodrive off")
+				set_autodrive(not autodrive_on)
 			else:
 				message.emit("Autodrive needs a road")
+		"autodrive_mode":
+			var now := String(Settings.v("drive/autodrive_mode"))
+			var next: String = AUTO_MODES[(AUTO_MODES.find(now) + 1) % AUTO_MODES.size()]
+			Settings.put_base("drive/autodrive_mode", next)
+			message.emit("Autodrive does " + AUTO_MODE_NAMES[next])
 
 
 func _set_reverse(on: bool) -> void:
@@ -166,32 +198,35 @@ func _physics_process(dt: float) -> void:
 	var hb := Controls.handbrake
 	var on_wheel := level >= Controls.Level.WHEEL
 
-	if autodrive_on and autodrive != null:
-		# Any firm input from the driver takes the car back.
-		if b > 0.3 or (on_wheel and absf(Controls.wheel_speed_deg) > 250.0) or (not on_wheel and absf(Controls.steer_request) > 0.5):
-			autodrive_on = false
-			_auto_reverse = false
-			if reversing:
-				_set_reverse(false)
-			message.emit("Autodrive off")
+	var auto := auto_mode()
+	if auto != "":
+		# A firm input on whatever autodrive is looking after takes the car back.
+		var steered := (on_wheel and absf(Controls.wheel_speed_deg) > 250.0) or (not on_wheel and absf(Controls.steer_request) > 0.5)
+		if (b > 0.3 and auto != "lane") or (steered and auto != "cruise"):
+			set_autodrive(false)
+			auto = ""
+	var cmd: Dictionary = autodrive.drive(vehicle, dt) if auto != "" else {}
 
 	# --- Steering ---
-	if autodrive_on and autodrive != null:
-		var cmd: Dictionary = autodrive.drive(vehicle, dt)
+	if auto == "full" or auto == "lane":
 		steer = move_toward(steer, cmd["steer"], dt * 2.5)
-		t = cmd["throttle"]
-		b = cmd["brake"]
-		hb = 0.0
-		c = 0.0
-		_auto_reverse = bool(cmd.get("reverse", false))
 	elif on_wheel:
 		var half_lock := lock_degrees(vehicle.spec) * 0.5
 		steer = clampf(Controls.wheel_angle_deg / half_lock, -1.0, 1.0)
 	else:
 		steer = _assisted_steer(dt, Controls.steer_request, level == Controls.Level.GAMEPAD)
+	if auto == "full" or auto == "cruise":
+		t = cmd["throttle"]
+		b = cmd["brake"]
+		c = 0.0
+		if auto == "full":
+			hb = 0.0
+			_auto_reverse = bool(cmd.get("reverse", false))
+		else:
+			_auto_reverse = false
 
 	# --- Gearbox ---
-	if not (autodrive_on and autodrive != null):
+	if auto == "" or auto == "lane":
 		if mode == "auto":
 			if level == Controls.Level.WHEEL_SHIFTER:
 				# The lever only chooses direction when the gearbox is automatic.
@@ -243,6 +278,10 @@ func _physics_process(dt: float) -> void:
 			vehicle.sim.start_engine()
 	else:
 		_stall_told = false
+
+	# An automatic holds itself on a hill when nothing is pressed, as modern ones do.
+	if mode == "auto" and auto == "" and t < 0.02 and b < 0.02 and hb < 0.02 and absf(speed) < 1.0 and Settings.v("drive/hill_hold"):
+		b = 0.35
 
 	vehicle.in_steer = steer
 	vehicle.in_throttle = t

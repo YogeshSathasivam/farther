@@ -16,6 +16,7 @@ var key := Vector3i.ZERO
 var forward := true
 var idx := 0.0
 var choices: Dictionary = {} # junction cell -> [key, forward]; shared with look-ahead copies
+var plan: Dictionary = {} # the same, for a route being followed; wins over choices and is kept when re-seated
 var wander := 0.0 # 0 always takes the straightest way on, 1 picks freely
 var seed_value := 0
 var turned_back := false
@@ -32,6 +33,7 @@ func copy() -> RoadCursor:
 	c.forward = forward
 	c.idx = idx
 	c.choices = choices
+	c.plan = plan
 	c.wander = wander
 	c.seed_value = seed_value
 	return c
@@ -195,7 +197,7 @@ func advance(metres: float) -> bool:
 
 func _take_junction() -> bool:
 	var cell := junction_ahead()
-	var pick: Array = choices.get(cell, [])
+	var pick: Array = plan.get(cell, choices.get(cell, []))
 	if pick.is_empty() or pick[0] == key or not roads.roads.has(pick[0]):
 		var dir_in := tangent()
 		var options := roads.roads_at(cell)

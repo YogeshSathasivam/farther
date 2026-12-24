@@ -58,6 +58,8 @@ func show_menu() -> void:
 	get_tree().paused = false
 	_close_pause()
 	if session != null:
+		if session.acts != null:
+			session.acts.finish()
 		session.queue_free()
 		session = null
 	Controls.enabled = false
@@ -95,11 +97,13 @@ func start_drive(opts: Dictionary) -> void:
 
 
 func _on_action(name: String) -> void:
+	if overlay != null or session == null:
+		return
+	if name in ["map", "activities", "photo"]:
+		if not get_tree().paused:
+			open_drive_screen(name)
+		return
 	if name != "menu":
-		return
-	if overlay != null:
-		return
-	if session == null:
 		return
 	if get_tree().paused:
 		_resume()
@@ -114,6 +118,8 @@ func _pause() -> void:
 	Controls.enabled = false
 	get_tree().paused = true
 	pause = PauseMenu.new()
+	if session.acts != null:
+		pause.trip_lines = session.acts.trip_lines()
 	ui.add_child(pause)
 	pause.resume.connect(_resume)
 	pause.wheel_test.connect(open_wheel_test)
@@ -145,6 +151,46 @@ func open_wheel_test() -> void:
 	screen.closed.connect(func() -> void:
 		overlay = null
 		_set_under_overlay(true))
+
+
+## Opens the map, the list of things to do or photo mode over a drive, which stands still meanwhile.
+func open_drive_screen(kind: String) -> void:
+	if overlay != null or session == null or session.nav == null:
+		if session != null and session.hud != null and session.nav == null:
+			session.hud.say("Only out in the world")
+		return
+	var screen: Control
+	match kind:
+		"map":
+			var m := MapScreen.new()
+			m.world = session.world
+			m.nav = session.nav
+			m.acts = session.acts
+			m.vehicle = session.vehicle
+			screen = m
+		"activities":
+			var a := ActivitiesMenu.new()
+			a.nav = session.nav
+			a.acts = session.acts
+			a.open_map.connect(func() -> void: open_drive_screen.call_deferred("map"))
+			a.open_photo.connect(func() -> void: open_drive_screen.call_deferred("photo"))
+			screen = a
+		"photo":
+			var ph := PhotoMode.new()
+			ph.session = session
+			screen = ph
+		_:
+			return
+	session.driver.ffb.release(Controls.wheel)
+	Controls.enabled = false
+	get_tree().paused = true
+	overlay = screen
+	ui.add_child(screen)
+	screen.connect("closed", func() -> void:
+		overlay = null
+		if pause == null:
+			Controls.enabled = true
+			get_tree().paused = false)
 
 
 func open_setup() -> void:
@@ -204,6 +250,8 @@ func _set_under_overlay(shown: bool) -> void:
 
 
 func quit_game() -> void:
+	if session != null and session.acts != null:
+		session.acts.finish()
 	Controls.stop_force()
 	Settings.save()
 	get_tree().quit()
