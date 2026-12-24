@@ -1,5 +1,5 @@
 # Builds the game for Mac and Windows and runs the automated tests on both.
-# Pushing a tag such as v1.0.0 also attaches the downloads to a draft release.
+# Pushing a tag such as v1.0.0 also puts the downloads in a draft release.
 name: Build and test
 
 on:
@@ -8,26 +8,39 @@ on:
     tags: ["v*"]
   pull_request:
 
+permissions:
+  contents: read
+
+# A newer push replaces a run that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
-  GODOT_VERSION: 4.8-stable
+  GODOT_URL: https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable
   GODOT_TEMPLATES: 4.8.stable
+  JOBS: 3 # tests side by side; GitHub's machines are small
 
 jobs:
   mac:
-    runs-on: macos-14
+    name: Mac, build and test
+    runs-on: macos-15
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Tools
         run: |
           python3 -m pip install --break-system-packages scons
-          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_macos.universal.zip"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o godot.zip "${GODOT_URL}_macos.arm64.zip"
           unzip -q godot.zip
-          echo "GODOT=$PWD/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+          echo "GODOT=$RUNNER_TEMP/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
       - name: Export templates
         run: |
-          curl -sSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o templates.tpz "${GODOT_URL}_export_templates.tpz"
           mkdir -p "$HOME/Library/Application Support/Godot/export_templates"
           unzip -q templates.tpz
           mv templates "$HOME/Library/Application Support/Godot/export_templates/${GODOT_TEMPLATES}"
@@ -37,15 +50,18 @@ jobs:
         run: tools/test_all.sh quick
       - name: Package
         run: tools/package.sh macos
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: farther-macos
           path: dist/*.dmg
+          if-no-files-found: error
 
   windows-build:
+    name: Windows, build
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive
       - name: Tools
@@ -54,12 +70,14 @@ jobs:
           sudo apt-get install -y mingw-w64 scons cmake nsis zip
           sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o godot.zip "${GODOT_URL}_linux.x86_64.zip"
           unzip -q godot.zip
-          echo "GODOT=$PWD/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+          echo "GODOT=$RUNNER_TEMP/Godot_v4.8-stable_linux.x86_64" >> "$GITHUB_ENV"
       - name: Export templates
         run: |
-          curl -sSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o templates.tpz "${GODOT_URL}_export_templates.tpz"
           mkdir -p "$HOME/.local/share/godot/export_templates"
           unzip -q templates.tpz
           mv templates "$HOME/.local/share/godot/export_templates/${GODOT_TEMPLATES}"
@@ -67,47 +85,54 @@ jobs:
         run: tools/build_native.sh windows
       - name: Package
         run: tools/package.sh windows
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: farther-windows
           path: |
             dist/*.zip
             dist/*-setup.exe
-      - uses: actions/upload-artifact@v4
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-library
           path: bin/*.dll
+          if-no-files-found: error
 
   windows-test:
+    name: Windows, test
     needs: windows-build
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: windows-library
           path: bin
       - name: Godot
         shell: bash
         run: |
-          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_win64.exe.zip"
+          TEMP_DIR="$(cygpath -u "$RUNNER_TEMP")"
+          cd "$TEMP_DIR"
+          curl -fsSL --retry 3 -o godot.zip "${GODOT_URL}_win64.exe.zip"
           unzip -q godot.zip
-          echo "GODOT=$PWD/Godot_v${GODOT_VERSION}_win64_console.exe" >> "$GITHUB_ENV"
+          echo "GODOT=$TEMP_DIR/Godot_v4.8-stable_win64_console.exe" >> "$GITHUB_ENV"
       - name: Tests
         shell: bash
         run: tools/test_all.sh quick
 
   release:
+    name: Draft release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [mac, windows-build, windows-test]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: downloads
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           draft: true
           files: |
