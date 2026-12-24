@@ -85,7 +85,14 @@ static func prepare() -> void:
 			todo.append([kind, v])
 	var made: Array = []
 	made.resize(todo.size())
-	var task := WorkerThreadPool.add_group_task(func(i: int) -> void: made[i] = TreeBuilder.build(todo[i][0], todo[i][1]), todo.size(), -1, true)
+	# One of each kind by itself first: see JobQueue for why new code must not start on many threads at once.
+	var rest: PackedInt32Array = []
+	for i in todo.size():
+		if i % TreeBuilder.VARIANTS == 0:
+			made[i] = TreeBuilder.build(todo[i][0], todo[i][1])
+		else:
+			rest.append(i)
+	var task := WorkerThreadPool.add_group_task(func(k: int) -> void: made[rest[k]] = TreeBuilder.build(todo[rest[k]][0], todo[rest[k]][1]), rest.size(), -1, true)
 	WorkerThreadPool.wait_for_group_task_completion(task)
 	for i in todo.size():
 		_parts["%s_%d" % todo[i]] = made[i]

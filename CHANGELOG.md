@@ -30,4 +30,5 @@ This will become 1.0.0, the first public release.
 - Headlights no longer white out the view on Ultra in fog or rain.
 - The game no longer hangs when it is closed while a drive is still loading. This mostly affected computers with
   few processor cores.
+- A rare crash in the first seconds of loading a drive, caused by a fault in Godot 4.8 that the game now avoids.
 - The menu music is ready sooner, and no longer holds up the other sounds for so long on slower computers.

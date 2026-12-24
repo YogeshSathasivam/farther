@@ -2,6 +2,15 @@ class_name JobQueue
 extends RefCounted
 ## Runs work on background threads, a few at a time, nearest first, and hands
 ## the results back on the main thread within a time budget per frame.
+##
+## The first jobs of each script run one at a time. Godot 4.8 notes the types of an untyped sum the first
+## time it runs, and marks the note ready just before writing it: a second thread that reads it in between
+## crashes the game. After a few jobs the notes are written and the rest can safely run side by side.
+## Work done by the native library has no such trouble.
+
+const ALONE := 12 # jobs of a script that run one at a time
+
+static var _finished: Dictionary = {} # script -> how many of its jobs have ended, up to ALONE
 
 var max_running := 4
 var _pending: Array = []
@@ -10,7 +19,9 @@ var _running := 0
 var _done: Array = []
 var _mutex := Mutex.new()
 var _tasks: Dictionary = {} # job number -> worker task id
+var _owners: Dictionary = {} # job number -> the new script it belongs to
 var _number := 0
+var _busy: Dictionary = {} # new scripts with a job running
 
 
 func _init() -> void:
@@ -36,11 +47,17 @@ func pump(budget_ms: float = 3.0) -> void:
 	if not _sorted:
 		_pending.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
 		_sorted = true
-	while _running < max_running and not _pending.is_empty():
-		var job: Array = _pending.pop_back()
+	while _running < max_running:
+		var job := _next()
+		if job.is_empty():
+			break
 		_running += 1
 		_number += 1
 		_tasks[_number] = WorkerThreadPool.add_task(_run.bind(_number, job[1], job[2]))
+		var script := _new_script(job[1])
+		if script != null:
+			_owners[_number] = script
+			_busy[script] = true
 	var start := Time.get_ticks_usec()
 	while true:
 		_mutex.lock()
@@ -51,11 +68,33 @@ func pump(budget_ms: float = 3.0) -> void:
 		_running -= 1
 		WorkerThreadPool.wait_for_task_completion(_tasks[item[2]]) # it has ended; this lets go of it
 		_tasks.erase(item[2])
+		if _owners.has(item[2]):
+			var script: Script = _owners[item[2]]
+			_finished[script] = int(_finished.get(script, 0)) + 1
+			_busy.erase(script)
+			_owners.erase(item[2])
 		var from := Time.get_ticks_usec()
 		(item[0] as Callable).call(item[1])
 		FrameProbe.note(String((item[0] as Callable).get_method()), from)
 		if (Time.get_ticks_usec() - start) > budget_ms * 1000.0:
 			break
+
+
+## Takes the first job whose script is free, or nothing.
+func _next() -> Array:
+	for i in range(_pending.size() - 1, -1, -1):
+		var job: Array = _pending[i]
+		if _busy.is_empty() or not _busy.has(_new_script(job[1])):
+			_pending.remove_at(i)
+			return job
+	return []
+
+
+## The script that does the work, if it still has to run alone. Nothing for the native library.
+func _new_script(work: Callable) -> Script:
+	var object := work.get_object()
+	var script: Script = object if object is Script else (object.get_script() if object != null else null)
+	return script if script != null and int(_finished.get(script, 0)) < ALONE else null
 
 
 ## Blocks until everything queued has been delivered. For loading screens.
@@ -73,6 +112,8 @@ func finish() -> void:
 	for number: int in _tasks:
 		WorkerThreadPool.wait_for_task_completion(_tasks[number])
 	_tasks.clear()
+	_owners.clear()
+	_busy.clear()
 	_done.clear()
 	_running = 0
 
