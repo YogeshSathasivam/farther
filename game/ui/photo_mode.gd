@@ -1,8 +1,7 @@
 class_name PhotoMode
-extends Control
-## The drive stands still and the camera is free to move for a picture.
-
-signal closed
+extends UiScreen
+## The drive stands still and the camera is free to move for a picture. A panel with the
+## lens, the light and the time of day opens beside it.
 
 const MAX_REACH := 80.0
 
@@ -10,22 +9,21 @@ var session: DriveSession
 var camera := Camera3D.new()
 var _yaw := 0.0
 var _pitch := 0.0
+var _roll := 0.0
 var _fov := 55.0
 var _blur := false
-var _help := true
+var _clean := false # nothing on the screen but the picture
 var _looking := false
-var _label: Label
+var _panel: PanelContainer
 var _saved := ""
 var _saved_time := 0.0
+var _flash := 0.0
 var _busy := false
 var _was_camera: Camera3D
-var _old_dof := false
 
 
-func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
-	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+func _build() -> void:
+	_slide = Vector2.ZERO
 	_was_camera = session.rig.camera
 	camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	session.add_child(camera)
@@ -40,13 +38,41 @@ func _ready() -> void:
 	_yaw = e.y
 	camera.make_current()
 	session.hud.hidden_for_photo = true
-	_label = UiKit.label("", false, 15)
-	_label.position = Vector2(20, 16)
-	_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_label.add_theme_constant_override("outline_size", 5)
-	_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	add_child(_label)
+	var rows := UiKit.vbox(3)
+	rows.custom_minimum_size.x = UiKit.px(440.0)
+	rows.add_child(UiRow.span("Lens", "", func() -> Variant: return _fov, func(v: float) -> void: _fov = v, 12.0, 100.0, 2.0, func(v: float) -> String: return "%d mm" % int(round(12.0 / tan(deg_to_rad(v * 0.5))))))
+	rows.add_child(UiRow.choice("Blur the distance", "", func() -> Variant: return _blur, func(v: Variant) -> void: _blur = v, [[false, "Off"], [true, "On"]]))
+	rows.add_child(UiRow.span("Tilt", "", func() -> Variant: return _roll, func(v: float) -> void: _roll = v, -45.0, 45.0, 1.0, func(v: float) -> String: return "%.0f°" % v))
+	if _atmos() != null:
+		rows.add_child(UiRow.span("Time of day", "", func() -> Variant: return float(_atmos().time_hours), _set_time, 0.0, 23.75, 0.25, UiKit.clock_text))
+	_panel = UiKit.panel(rows)
+	_panel.visible = false
+	add_child(_panel)
+	if UiNav.me != null:
+		UiNav.me.device_changed.connect(_hints)
+	_hints()
 	_apply_blur()
+
+
+func _hints() -> void:
+	if _panel.visible:
+		hints.show_items([["sides", "CHANGE"], ["y", "CLOSE PANEL"], ["back", "CLOSE PANEL"]])
+	elif UiNav.device == "pad":
+		hints.show_items([["key:L", "MOVE"], ["key:R", "LOOK"], ["key:LT key:RT", "DOWN AND UP"], ["accept", "TAKE PICTURE"], ["y", "LENS AND LIGHT"], ["x", "HIDE THIS"], ["back", "DRIVE ON"]])
+	else:
+		hints.show_items([["key:W key:A key:S key:D", "MOVE"], ["key:Q key:E", "DOWN AND UP"], ["arrows", "LOOK"], ["accept", "TAKE PICTURE"], ["key:F", "LENS AND LIGHT"], ["key:H", "HIDE THIS"], ["back", "DRIVE ON"]])
+
+
+func _place() -> void:
+	if _panel != null:
+		_panel.position = Vector2(size.x - edge() - _panel.size.x, size.y - 90.0 - _panel.size.y)
+
+
+func _set_time(hours: float) -> void:
+	var a := _atmos()
+	if a != null:
+		a.time_hours = fposmod(hours, 24.0)
+		a._update(0.0)
 
 
 func _atmos() -> Node:
@@ -69,13 +95,31 @@ func _apply_blur() -> void:
 
 
 func close() -> void:
+	if leaving:
+		return
 	_blur = false
 	_apply_blur()
 	session.hud.hidden_for_photo = false
 	_was_camera.make_current()
 	camera.queue_free()
-	closed.emit()
-	queue_free()
+	super.close()
+
+
+func _open_panel(open: bool) -> void:
+	UiKit.sound("select" if open else "back")
+	_panel.visible = open
+	_hints()
+	if open:
+		_panel.reset_size()
+		_place()
+		(_panel.get_child(0).get_child(0) as Control).grab_focus()
+
+
+func back() -> void:
+	if _panel.visible:
+		_open_panel(false)
+	else:
+		super.back()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -91,37 +135,51 @@ func _gui_input(event: InputEvent) -> void:
 		_pitch = clampf(_pitch - event.relative.y * 0.004, -1.5, 1.5)
 
 
-func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
-		return
-	var handled := true
-	match event.physical_keycode:
-		KEY_ESCAPE, KEY_P:
-			close()
-		KEY_SPACE, KEY_ENTER:
-			take()
-		KEY_F:
-			_blur = not _blur
-		KEY_H:
-			_help = not _help
-		KEY_T, KEY_G:
-			var a := _atmos()
-			if a != null:
-				a.time_hours = fposmod(float(a.time_hours) + (0.25 if event.physical_keycode == KEY_T else -0.25), 24.0)
-				a._update(0.0)
-		_:
-			handled = false
-	if handled:
-		get_viewport().set_input_as_handled()
+func _button(event: InputEvent) -> bool:
+	if event.is_action_pressed("menu_y"):
+		_open_panel(not _panel.visible)
+	elif _panel.visible:
+		return false
+	elif event.is_action_pressed("ui_accept"):
+		take()
+	elif event.is_action_pressed("menu_x") or (event is InputEventKey and event.pressed and event.physical_keycode == KEY_H):
+		_clean = not _clean
+		hints.visible = not _clean
+	elif event is InputEventKey and event.pressed and not event.echo and event.is_action("photo"):
+		back()
+	else:
+		return false
+	return true
+
+
+func _key(code: Key) -> float:
+	return float(Input.is_physical_key_pressed(code))
 
 
 func _process(dt: float) -> void:
-	if not is_instance_valid(camera) or not camera.is_inside_tree():
+	if leaving or not is_instance_valid(camera) or not camera.is_inside_tree():
 		return
-	var move := Vector3(float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)), float(Input.is_physical_key_pressed(KEY_E)) - float(Input.is_physical_key_pressed(KEY_Q)), float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W)))
-	_yaw += (float(Input.is_physical_key_pressed(KEY_LEFT)) - float(Input.is_physical_key_pressed(KEY_RIGHT))) * dt * 1.2
-	_pitch = clampf(_pitch + (float(Input.is_physical_key_pressed(KEY_UP)) - float(Input.is_physical_key_pressed(KEY_DOWN))) * dt * 0.9, -1.5, 1.5)
-	var basis := Basis.from_euler(Vector3(_pitch, _yaw, 0.0), EULER_ORDER_YXZ)
+	if session.visual != null and session.visual.driver != null:
+		# Nobody wants a picture of the inside of the driver's helmet.
+		var head := session.visual.global_transform * (session.visual.spec["seat"] as Vector3)
+		session.visual.driver.visible = head.distance_to(camera.global_position) > 0.75
+	var move := Vector3.ZERO
+	var look := Vector2.ZERO
+	if not _panel.visible:
+		move = Vector3(_key(KEY_D) - _key(KEY_A), _key(KEY_E) - _key(KEY_Q), _key(KEY_S) - _key(KEY_W))
+		look = Vector2(_key(KEY_LEFT) - _key(KEY_RIGHT), _key(KEY_UP) - _key(KEY_DOWN))
+		var pad := Controls.gamepad
+		if pad >= 0:
+			var l := Vector2(Input.get_joy_axis(pad, JOY_AXIS_LEFT_X), Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y))
+			var r := Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y))
+			if l.length() > 0.15:
+				move += Vector3(l.x, 0.0, l.y)
+			if r.length() > 0.15:
+				look -= r
+			move.y += Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT)
+	_yaw += look.x * dt * 1.2
+	_pitch = clampf(_pitch + look.y * dt * 0.9, -1.5, 1.5)
+	var basis := Basis.from_euler(Vector3(_pitch, _yaw, deg_to_rad(_roll)), EULER_ORDER_YXZ)
 	var speed := 14.0 if Input.is_physical_key_pressed(KEY_SHIFT) else 4.0
 	var pos := camera.global_position + basis * move * speed * dt
 	var car := session.vehicle.global_position
@@ -133,12 +191,31 @@ func _process(dt: float) -> void:
 	camera.fov = _fov
 	_apply_blur()
 	_saved_time = maxf(0.0, _saved_time - dt)
-	var text := ""
-	if _help and not _busy:
-		text = "Photo mode\nW A S D move, Q and E down and up, Shift faster.  Drag or arrow keys to look.  Mouse wheel to zoom.\nT and G change the time of day.  F blurs the distance.  H hides this.  Space takes the picture.  Escape goes back."
-	if _saved_time > 0.0 and not _busy:
-		text += ("\n" if text != "" else "") + _saved
-	_label.text = text
+	_flash = maxf(0.0, _flash - dt * 3.0)
+	queue_redraw()
+
+
+func _draw() -> void:
+	if _busy:
+		return
+	if not _clean:
+		draw_polygon(PackedVector2Array([Vector2(0, size.y - 120), Vector2(size.x, size.y - 120), size, Vector2(0, size.y)]), PackedColorArray([Color(UiKit.INK, 0.0), Color(UiKit.INK, 0.0), Color(UiKit.INK, 0.8), Color(UiKit.INK, 0.8)]))
+		# Corners and thirds, to compose with.
+		var m := 44.0
+		for c: Array in [[Vector2(m, m), 1, 1], [Vector2(size.x - m, m), -1, 1], [Vector2(m, size.y - m - 46.0), 1, -1], [Vector2(size.x - m, size.y - m - 46.0), -1, -1]]:
+			draw_polyline(PackedVector2Array([(c[0] as Vector2) + Vector2(34.0 * c[1], 0), c[0], (c[0] as Vector2) + Vector2(0, 34.0 * c[2])]), Color(UiKit.TEXT, 0.8), 2.0)
+		for i: float in [1.0 / 3.0, 2.0 / 3.0]:
+			draw_line(Vector2(size.x * i, m), Vector2(size.x * i, size.y - m - 46.0), Color(1, 1, 1, 0.13), 1.0)
+			draw_line(Vector2(m, size.y * i), Vector2(size.x - m, size.y * i), Color(1, 1, 1, 0.13), 1.0)
+		UiIcons.draw(self, "camera", Vector2(m + 34.0, m + 32.0), 28.0, UiKit.ACCENT)
+		UiKit.write_mid(self, "bold", m + 60.0, m + 32.0, "PHOTO MODE", UiKit.fs(18), UiKit.TEXT)
+	if _saved_time > 0.0:
+		var w := UiKit.text_width("strong", _saved, UiKit.fs(16)) + 40.0
+		draw_rect(Rect2((size.x - w) * 0.5, 52.0, w, 40.0), Color(UiKit.INK, 0.8))
+		draw_rect(Rect2((size.x - w) * 0.5, 90.0, w, 2.0), UiKit.ACCENT)
+		UiKit.write_mid(self, "strong", 0.0, 72.0, _saved, UiKit.fs(16), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+	if _flash > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, _flash * 0.7))
 
 
 ## Saves the view without any writing on it.
@@ -146,9 +223,13 @@ func take() -> void:
 	if _busy:
 		return
 	_busy = true
-	_label.text = ""
-	await RenderingServer.frame_post_draw
-	await RenderingServer.frame_post_draw
+	visible = false
+	if DisplayServer.window_can_draw():
+		await RenderingServer.frame_post_draw
+		await RenderingServer.frame_post_draw
+	else:
+		RenderingServer.force_draw(false)
+		RenderingServer.force_draw(false)
 	var img := get_viewport().get_texture().get_image()
 	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	if dir == "" or Settings.sandbox:
@@ -161,4 +242,6 @@ func take() -> void:
 	var err := img.save_png(path)
 	_saved = ("Saved to " + path) if err == OK else "The picture could not be saved to " + dir
 	_saved_time = 6.0
+	_flash = 1.0
+	visible = true
 	_busy = false

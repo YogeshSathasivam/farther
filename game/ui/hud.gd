@@ -1,7 +1,19 @@
 class_name Hud
 extends Control
-## Driving display: speed, gear, revs, driving aids, the small map, directions,
-## the clock and whatever activity is going on.
+## The driving display. Each part is its own layer, drawn again only when what it shows
+## has changed: the dial, the small map, directions, messages, the activity going on,
+## the name of the country being entered and the tips of a first drive.
+
+const TIPS := [
+	[["key:throttle", "key:brake"], ["key:RT", "key:LT"], "Accelerate and brake"],
+	[["key:steer_left", "key:steer_right"], ["key:L"], "Steer"],
+	[["key:handbrake"], ["key:A"], "Handbrake"],
+	[["key:camera"], ["key:Y"], "Change the view"],
+	[["key:autodrive"], ["key:↓"], "Let the car drive itself"],
+	[["key:map"], ["key:→"], "Map: choose somewhere to go"],
+	[["key:menu"], ["key:START"], "Pause, settings and photo mode"],
+]
+const TIP_TIME := 7.0
 
 var vehicle: Vehicle
 var driver: PlayerDriver
@@ -11,312 +23,665 @@ var acts: Activities
 var show_inputs := false
 var show_fps := false
 var info_lines: PackedStringArray = []
-var hidden_for_photo := false
+var hidden_for_photo := false: # at once, because the display does not run while the game is paused
+	set(value):
+		hidden_for_photo = value
+		visible = not value
 
 var _message := ""
 var _message_time := 0.0
-var _font: Font
-var _smooth_rpm := 0.0
+var _message_age := 0.0
 var _calm := 0.0
 var _fade := 1.0
 var _last_speed := 0.0
 var _last_gear := ""
-var _map_range := 280.0
+var _smooth_rpm := 0.0
+var _smooth_power := 0.0
+var _u := 1.0 # size of everything, from the text scale
+var _set := {} # the settings the display follows, read when one changes
+var _known: Vehicle # the vehicle the dial was made for
+var _marks: PackedStringArray = [] # numbers round the dial
+var _top_rpm := 7000.0
+var _electric := false
+
+var _dial := ColorRect.new()
+var _dial_mat := ShaderMaterial.new()
+var _numbers := Control.new()
+var _speed := Control.new()
+var _lamps := Control.new()
+var _limit := Control.new()
+var _map: HudMap
+var _status := Control.new()
+var _route := Control.new()
+var _toast := Control.new()
+var _activity := Control.new()
+var _place := Control.new()
+var _inputs := Control.new()
+var _tip := Control.new()
+var _corner := Control.new()
+
+var _shown_speed := -1
+var _shown_gear := ""
+var _lamp_state := ""
+var _limit_state := -1
+var _status_text := ""
+var _status_wait := 0.0
+var _route_text := ""
+var _toast_drawn := false
+var _act_drawn := false
+var _place_name := ""
+var _place_next := ""
+var _place_hold := 0.0
+var _place_age := 99.0
+var _place_line := ""
+var _tip_at := -1
+var _tip_age := 0.0
+var _corner_text := ""
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_font = ThemeDB.fallback_font
-	show_inputs = Settings.v("ui/input_display")
+	_dial_mat.shader = load("res://game/ui/shaders/hud_dial.gdshader")
+	_dial.material = _dial_mat
+	var parts := [[_dial, Callable()], [_numbers, _draw_numbers], [_speed, _draw_speed], [_lamps, _draw_lamps], [_limit, _draw_limit], [_status, _draw_status],
+		[_route, _draw_route], [_toast, _draw_toast], [_activity, _draw_activity], [_place, _draw_place], [_inputs, _draw_inputs], [_tip, _draw_tip], [_corner, _draw_corner]]
+	for p: Array in parts:
+		var c: Control = p[0]
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(c)
+		if (p[1] as Callable).is_valid():
+			c.draw.connect(p[1])
+	_read_settings()
+	show_inputs = bool(_set["input_display"])
+	Settings.changed.connect(func(key: String) -> void:
+		if key.begins_with("ui/") or key == "drive/units":
+			_read_settings()
+			_lay_out())
+	resized.connect(_lay_out)
+	if (bool(Settings.v("ui/first_run")) and not Settings.sandbox) or Args.has("hints"):
+		_tip_at = 0
+	_lay_out()
+
+
+func _read_settings() -> void:
+	for key: String in ["hud", "minimap", "input_display", "hud_auto_hide", "speed_limit", "clock", "route_hints", "colour_safe"]:
+		_set[key] = Settings.v("ui/" + key)
+	_set["mph"] = Settings.v("drive/units") == "mph"
+	_u = 0.3 + 0.7 * float(Settings.v("ui/text_scale"))
+	_shown_speed = -1
 
 
 func say(text: String, seconds: float = 3.5) -> void:
+	if text != _message or _message_time <= 0.0:
+		_message_age = 0.0
 	_message = text
 	_message_time = seconds
 	_calm = 0.0
 
 
-func _process(dt: float) -> void:
-	_message_time = maxf(0.0, _message_time - dt)
-	if vehicle != null and is_instance_valid(vehicle):
-		_smooth_rpm = lerpf(_smooth_rpm, vehicle.rpm, clampf(dt * 14.0, 0.0, 1.0))
-		# Calm: steady speed, same gear, nothing to report.
-		var speed := vehicle.speed
-		var gear := driver.gear_label() if driver != null else ""
-		var busy := absf(speed - _last_speed) > 1.2 or gear != _last_gear or _message_time > 0.0 or absf(speed) < 2.0
-		busy = busy or vehicle.out[Vehicle.O_ABS] > 0.5 or vehicle.out[Vehicle.O_TC] > 0.5 or vehicle.out[Vehicle.O_ESC] > 0.5
-		busy = busy or (acts != null and acts.current != "") or (nav != null and nav.has_route and nav.turn_dist < 400.0)
-		_last_speed = lerpf(_last_speed, speed, clampf(dt * 2.0, 0.0, 1.0))
-		_last_gear = gear
-		_calm = 0.0 if busy else _calm + dt
-		var want := 0.22 if (Settings.v("ui/hud_auto_hide") and _calm > 6.0) else 1.0
-		_fade = move_toward(_fade, want, dt * (0.5 if want < _fade else 4.0))
-		_map_range = lerpf(_map_range, 240.0 + absf(speed) * 5.0, clampf(dt * 1.5, 0.0, 1.0))
-	queue_redraw()
-
-
-func _text(pos: Vector2, text: String, size: int, colour: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
-	draw_string(_font, pos + Vector2(1, 1), text, align, width, size, Color(0, 0, 0, 0.55 * colour.a))
-	draw_string(_font, pos, text, align, width, size, colour)
+## Everything in its corner; the sides come in on very wide screens.
+func _lay_out() -> void:
+	var side := maxf(36.0, (size.x - 2300.0) * 0.5)
+	var d := 296.0 * _u
+	_dial.size = Vector2(d, d)
+	_dial.position = Vector2(size.x - side - d + 8.0, size.y - d * 0.93 - 14.0)
+	for c: Control in [_numbers, _speed, _lamps]:
+		c.position = _dial.position + _dial.size * 0.5
+	_limit.position = _dial.position + Vector2(-34.0 * _u, d * 0.73)
+	var r := 112.0 * _u
+	if _map != null:
+		_map.lay_out(Vector2(side + r, size.y - 34.0 - r), r, _u)
+	var beside := side + (r * 2.0 + 22.0 * _u if _map != null and _set["minimap"] else 0.0)
+	_status.position = Vector2(beside, size.y - 34.0)
+	_route.position = Vector2(size.x * 0.5, 26.0)
+	_toast.position = Vector2(size.x * 0.5, 126.0 * _u)
+	_activity.position = Vector2(size.x - side, 34.0)
+	_place.position = Vector2(maxf(side, 60.0), 150.0 * _u)
+	_inputs.position = Vector2(size.x * 0.5, size.y - 40.0)
+	_tip.position = Vector2(size.x * 0.5, size.y - 170.0 * _u)
+	_corner.position = Vector2(side, 30.0)
+	for c: Control in [_numbers, _speed, _lamps, _limit, _status, _route, _toast, _activity, _place, _inputs, _tip, _corner]:
+		c.queue_redraw()
 
 
 func _warn() -> Color:
-	return Color(1.0, 0.85, 0.25) if Settings.v("ui/colour_safe") else Color(1.0, 0.75, 0.2)
+	return Color(1.0, 0.85, 0.25) if _set["colour_safe"] else UiKit.ACCENT
 
 
 func _alert() -> Color:
-	return Color(0.35, 0.65, 1.0) if Settings.v("ui/colour_safe") else Color(1.0, 0.2, 0.15)
+	return Color(0.35, 0.65, 1.0) if _set["colour_safe"] else Color(1.0, 0.2, 0.15)
 
 
-func _draw() -> void:
+## Words that can be read over snow as well as over night.
+func _words(c: Control, kind: String, at: Vector2, text: String, px: float, colour: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
+	var f := UiKit.font(kind)
+	var s := int(px * _u)
+	c.draw_string_outline(f, at, text, align, width, s, int(maxf(3.0, 5.0 * _u)), Color(UiKit.INK, 0.5 * colour.a))
+	c.draw_string(f, at, text, align, width, s, colour)
+
+
+# --- Every frame ---
+
+func _process(dt: float) -> void:
 	if hidden_for_photo:
 		return
-	var s := size
-	var scale_f := clampf(s.y / 900.0, 0.7, 2.0) * float(Settings.v("ui/text_scale"))
-	var route_on: bool = nav != null and (nav.has_route or nav.planning) and Settings.v("ui/route_hints")
-	if _message_time > 0.0:
-		var a := clampf(_message_time, 0.0, 1.0)
-		var w := _font.get_string_size(_message, HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 * scale_f)).x
-		var rect := Rect2(Vector2((s.x - w) * 0.5 - 18, (124 if route_on else 60) * scale_f), Vector2(w + 36, 40 * scale_f))
-		draw_rect(rect, Color(0.04, 0.05, 0.06, 0.72 * a))
-		_text(Vector2(rect.position.x + 18, rect.position.y + 28 * scale_f), _message, int(22 * scale_f), Color(1, 1, 1, a))
-	if show_fps:
-		_text(Vector2(16, 26), "%d fps" % Engine.get_frames_per_second(), 16, Color(1, 1, 1, 0.85))
-	for i in info_lines.size():
-		_text(Vector2(16, 50 + i * 20), info_lines[i], 15, Color(1, 1, 1, 0.85))
-	if vehicle == null or not is_instance_valid(vehicle) or not Settings.v("ui/hud"):
+	_step_toast(dt)
+	_step_corner()
+	var there := vehicle != null and is_instance_valid(vehicle)
+	var on: bool = there and _set["hud"]
+	for c: Control in [_dial, _numbers, _speed, _lamps]:
+		c.visible = on
+	if not there:
 		return
-	var fade := _fade
-
-	if route_on:
-		_draw_route(s, scale_f)
-	_draw_status(s, scale_f, fade)
-	if Settings.v("ui/minimap") and world is World:
-		_draw_minimap(s, scale_f, maxf(fade, 0.45))
-
-	# Speed and gear, bottom right.
-	var origin := Vector2(s.x - 300 * scale_f, s.y - 150 * scale_f)
-	var mph: bool = Settings.v("drive/units") == "mph"
-	var speed := vehicle.speed_kmh() * (0.621371 if mph else 1.0)
-	_text(origin + Vector2(0, 70 * scale_f), "%d" % int(round(speed)), int(84 * scale_f), Color(1, 1, 1, fade), HORIZONTAL_ALIGNMENT_RIGHT, 190 * scale_f)
-	_text(origin + Vector2(198 * scale_f, 70 * scale_f), "mph" if mph else "km/h", int(18 * scale_f), Color(1, 1, 1, 0.7 * fade))
-	var gear := driver.gear_label() if driver != null else str(vehicle.gear)
-	_text(origin + Vector2(198 * scale_f, 40 * scale_f), gear, int(34 * scale_f), Color(1.0, 0.82, 0.3, fade))
-
-	# Speed limit, as the sign at the roadside shows it.
-	if Settings.v("ui/speed_limit") and nav != null and nav.on_road and nav.cursor.valid():
-		var limit := nav.cursor.speed_limit()
-		var shown := int(round(limit * 0.621371 / 5.0)) * 5 if mph else int(round(limit / 10.0)) * 10
-		var c := origin + Vector2(-58 * scale_f, 34 * scale_f)
-		var over := vehicle.speed_kmh() > limit * 1.1 + 3.0
-		var rr := 27.0 * scale_f
-		draw_circle(c, rr, Color(0.96, 0.96, 0.96, fade))
-		draw_arc(c, rr - 2.5 * scale_f, 0.0, TAU, 40, Color(0.85, 0.1, 0.1, fade), 5.0 * scale_f, true)
-		draw_string(_font, c + Vector2(-rr, 8 * scale_f), str(shown), HORIZONTAL_ALIGNMENT_CENTER, rr * 2.0, int(22 * scale_f), Color(0.05, 0.05, 0.05, fade))
-		if over:
-			# Over the limit: a ring round the sign, not just a colour change.
-			draw_arc(c, rr + 5.0 * scale_f, 0.0, TAU, 40, Color(_warn(), fade), 3.0 * scale_f, true)
-
-	# Rev bar.
-	var redline: float = vehicle.spec["redline_rpm"]
-	var bar := Rect2(origin + Vector2(0, 86 * scale_f), Vector2(270 * scale_f, 9 * scale_f))
-	draw_rect(bar, Color(0, 0, 0, 0.45 * fade))
-	var frac := clampf(_smooth_rpm / redline, 0.0, 1.0)
-	var colour := Color(0.95, 0.95, 0.95)
-	if frac > 0.93:
-		colour = _alert()
-	elif frac > 0.82:
-		colour = _warn()
-	colour.a = fade
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x * frac, bar.size.y)), colour)
-	draw_rect(Rect2(bar.position + Vector2(bar.size.x * 0.93, -2), Vector2(2, bar.size.y + 4)), Color(1, 1, 1, 0.9 * fade))
-	if not vehicle.spec.get("electric", false):
-		_text(bar.position + Vector2(0, 28 * scale_f), "%d rpm" % (int(_smooth_rpm / 50.0) * 50), int(14 * scale_f), Color(1, 1, 1, 0.6 * fade))
-
-	# Lamps for the driving aids.
-	var lamps := [["ABS", vehicle.out[Vehicle.O_ABS] > 0.5], ["TC", vehicle.out[Vehicle.O_TC] > 0.5], ["ESC", vehicle.out[Vehicle.O_ESC] > 0.5]]
-	if driver != null and driver.low_range:
-		lamps.append(["LOW", true])
-	if driver != null and driver.autodrive_on:
-		lamps.append([{"full": "AUTO", "cruise": "CRUISE", "lane": "LANE"}.get(driver.auto_mode(), "AUTO"), true])
-	var x := bar.position.x + 110 * scale_f
-	for lamp: Array in lamps:
-		var on: bool = lamp[1]
-		_text(Vector2(x, bar.position.y + 28 * scale_f), lamp[0], int(14 * scale_f), Color(_warn(), 1.0) if on else Color(1, 1, 1, 0.22 * fade))
-		x += 44 * scale_f
-
-	# Input and force display.
+	if vehicle != _known:
+		_meet_vehicle()
+	_step_calm(dt)
+	if on:
+		_step_dial(dt)
+		_step_lamps()
+	_step_limit(on)
+	_step_map(dt, on)
+	_step_status(dt, on)
+	_step_route()
+	_step_activity()
+	_step_place(dt)
+	_step_tips(dt)
+	_inputs.visible = show_inputs
 	if show_inputs:
-		var lift := (250.0 * scale_f) if Settings.v("ui/minimap") else 0.0
-		var base := Vector2(24, s.y - 130 * scale_f - lift)
-		var names := ["Throttle", "Brake", "Clutch"]
-		var values := [vehicle.in_throttle, vehicle.in_brake, vehicle.in_clutch]
-		var safe: bool = Settings.v("ui/colour_safe")
-		var colours := [Color(0.35, 0.65, 1.0) if safe else Color(0.3, 0.9, 0.4), Color(1.0, 0.6, 0.1) if safe else Color(0.95, 0.3, 0.25), Color(0.8, 0.8, 0.85) if safe else Color(0.4, 0.6, 1.0)]
-		for i in 3:
-			var r := Rect2(base + Vector2(i * 26 * scale_f, 0), Vector2(18 * scale_f, 80 * scale_f))
-			draw_rect(r, Color(0, 0, 0, 0.45))
-			var h: float = r.size.y * values[i]
-			draw_rect(Rect2(r.position + Vector2(0, r.size.y - h), Vector2(r.size.x, h)), colours[i])
-			_text(r.position + Vector2(0, r.size.y + 16 * scale_f), names[i].substr(0, 1), int(13 * scale_f), Color(1, 1, 1, 0.6))
-		var sr := Rect2(base + Vector2(90 * scale_f, 30 * scale_f), Vector2(180 * scale_f, 10 * scale_f))
-		draw_rect(sr, Color(0, 0, 0, 0.45))
-		draw_rect(Rect2(sr.position + Vector2(sr.size.x * (0.5 + vehicle.in_steer * 0.5) - 3, -3), Vector2(6, sr.size.y + 6)), Color.WHITE)
-		_text(sr.position + Vector2(0, -8 * scale_f), "Steering", int(13 * scale_f), Color(1, 1, 1, 0.6))
-		if driver != null and Controls.has_wheel():
-			var fr := Rect2(base + Vector2(90 * scale_f, 66 * scale_f), Vector2(180 * scale_f, 10 * scale_f))
-			draw_rect(fr, Color(0, 0, 0, 0.45))
-			var f := driver.ffb.force
-			var clipping := driver.ffb.clipping > 0.3
-			draw_rect(Rect2(fr.position + Vector2(fr.size.x * 0.5, 0), Vector2(fr.size.x * 0.5 * f, fr.size.y)).abs(), _alert() if clipping else _warn())
-			_text(fr.position + Vector2(0, -8 * scale_f), "Wheel force" + ("  at its limit" if clipping else ""), int(13 * scale_f), Color(1, 1, 1, 0.6))
-		_text(base + Vector2(0, -14 * scale_f), Controls.level_name(), int(13 * scale_f), Color(1, 1, 1, 0.6))
+		_inputs.queue_redraw()
 
 
-## Clock, weather and place at the top left; the activity at the top right.
-func _draw_status(s: Vector2, scale_f: float, fade: float) -> void:
-	if Settings.v("ui/clock") and world != null and "atmosphere" in world and world.atmosphere != null:
-		var atmos: Node = world.atmosphere
-		var temp := float(atmos.temperature)
-		var temp_text := "%d°F" % int(round(temp * 1.8 + 32.0)) if Settings.v("drive/units") == "mph" else "%d°C" % int(round(temp))
-		var line := "%s   %s   %s" % [atmos.clock(), atmos.describe(), temp_text]
-		if world.has_method("describe"):
-			line += "   " + world.describe(vehicle.global_position)
-		_text(Vector2(18 * scale_f, (30 + (22 if show_fps else 0) + info_lines.size() * 20) * scale_f), line, int(16 * scale_f), Color(1, 1, 1, 0.8 * fade))
-	if acts != null:
-		var lines := acts.status_lines()
-		for i in lines.size():
-			var big := i == 0
-			_text(Vector2(s.x - 520 * scale_f, (40 + i * 30) * scale_f), lines[i], int((24 if big else 18) * scale_f), Color(1, 1, 1, 0.95) if big else Color(1, 1, 1, 0.8), HORIZONTAL_ALIGNMENT_RIGHT, 500 * scale_f)
+## Dims the display on a steady cruise, if the player wants that.
+func _step_calm(dt: float) -> void:
+	var speed := vehicle.speed
+	var gear := driver.gear_label() if driver != null else str(vehicle.gear)
+	var busy := absf(speed - _last_speed) > 1.2 or gear != _last_gear or _message_time > 0.0 or absf(speed) < 2.0
+	busy = busy or vehicle.out[Vehicle.O_ABS] > 0.5 or vehicle.out[Vehicle.O_TC] > 0.5 or vehicle.out[Vehicle.O_ESC] > 0.5
+	busy = busy or (acts != null and acts.current != "") or (nav != null and nav.has_route and nav.turn_dist < 400.0)
+	_last_speed = lerpf(_last_speed, speed, clampf(dt * 2.0, 0.0, 1.0))
+	_last_gear = gear
+	_calm = 0.0 if busy else _calm + dt
+	var want := 0.25 if (_set["hud_auto_hide"] and _calm > 6.0) else 1.0
+	_fade = move_toward(_fade, want, dt * (0.5 if want < _fade else 4.0))
+	for c: CanvasItem in [_dial, _numbers, _speed, _lamps, _limit, _status]:
+		c.modulate.a = _fade
 
 
-## Directions for the route: an arrow, how far to the junction, what to do there, how far to go.
-func _draw_route(s: Vector2, scale_f: float) -> void:
-	var text := "Working out the way…"
-	var sub := ""
-	var way := 0
-	if nav.has_route:
-		text = nav.turn
-		way = nav.turn_way
-		if nav.turn_dist > 15.0 and way != 3:
-			text = "%s   %s" % [Activities.distance_text(nav.turn_dist), nav.turn]
-		sub = "%s to %s" % [Activities.distance_text(nav.remaining), nav.dest_name]
-	var w := maxf(_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, int(24 * scale_f)).x, _font.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1, int(15 * scale_f)).x)
-	var rect := Rect2(Vector2((s.x - w) * 0.5 - 70 * scale_f, 18 * scale_f), Vector2(w + 96 * scale_f, 76 * scale_f))
-	draw_rect(rect, Color(0.04, 0.05, 0.06, 0.74))
-	draw_rect(Rect2(rect.position, Vector2(5 * scale_f, rect.size.y)), UiKit.ACCENT)
-	var c := rect.position + Vector2(38 * scale_f, 38 * scale_f)
-	var u := 15.0 * scale_f
-	var white := Color.WHITE
-	if nav.has_route:
-		match way:
-			-1, 1:
-				var f := float(way)
-				draw_polyline(PackedVector2Array([c + Vector2(-f * u * 0.5, u), c + Vector2(-f * u * 0.5, -u * 0.3), c + Vector2(f * u * 0.6, -u * 0.3)]), white, 4.0 * scale_f, true)
-				draw_colored_polygon(PackedVector2Array([c + Vector2(f * u * 1.2, -u * 0.3), c + Vector2(f * u * 0.45, -u * 0.95), c + Vector2(f * u * 0.45, u * 0.35)]), white)
-			2:
-				draw_circle(c, u * 0.9, white)
-				draw_circle(c, u * 0.45, Color(0.04, 0.05, 0.06))
-			3:
-				draw_arc(c + Vector2(0, -u * 0.2), u * 0.6, PI, TAU, 16, white, 4.0 * scale_f, true)
-				draw_line(c + Vector2(u * 0.6, -u * 0.2), c + Vector2(u * 0.6, u), white, 4.0 * scale_f, true)
-				draw_colored_polygon(PackedVector2Array([c + Vector2(-u * 0.6, u * 0.75), c + Vector2(-u * 1.2, -u * 0.05), c + Vector2(0, -u * 0.05)]), white)
-			_:
-				draw_line(c + Vector2(0, u), c + Vector2(0, -u * 0.4), white, 4.0 * scale_f, true)
-				draw_colored_polygon(PackedVector2Array([c + Vector2(0, -u * 1.2), c + Vector2(-u * 0.7, -u * 0.3), c + Vector2(u * 0.7, -u * 0.3)]), white)
-	_text(rect.position + Vector2(74 * scale_f, 34 * scale_f), text, int(24 * scale_f), white)
-	_text(rect.position + Vector2(74 * scale_f, 60 * scale_f), sub, int(15 * scale_f), Color(1, 1, 1, 0.7))
+# --- The dial ---
+
+func _meet_vehicle() -> void:
+	_known = vehicle
+	_electric = vehicle.spec.get("electric", false)
+	var red := float(vehicle.spec["redline_rpm"])
+	_marks.clear()
+	if _electric:
+		_dial_mat.set_shader_parameter("majors", 10.0)
+		_dial_mat.set_shader_parameter("zero", 0.3)
+		_dial_mat.set_shader_parameter("red_from", 2.0)
+	else:
+		_top_rpm = ceilf((red * 1.04) / 1000.0) * 1000.0
+		for i in int(_top_rpm / 1000.0) + 1:
+			_marks.append(str(i))
+		_dial_mat.set_shader_parameter("majors", _top_rpm / 1000.0)
+		_dial_mat.set_shader_parameter("zero", 0.0)
+		_dial_mat.set_shader_parameter("red_from", red / _top_rpm)
+	_dial_mat.set_shader_parameter("hot", _alert())
+	_dial_mat.set_shader_parameter("fill_neg", Color(0.35, 0.65, 1.0) if _set["colour_safe"] else UiKit.GOOD)
+	_numbers.queue_redraw()
+	_shown_speed = -1
+	_lamp_state = ""
 
 
-func _map_point(wx: float, wz: float, px: float, pz: float, right: Vector2, fwd: Vector2, k: float) -> Vector2:
-	var rel := Vector2(wx - px, wz - pz)
-	return Vector2(rel.dot(right), -rel.dot(fwd)) * k
+func _step_dial(dt: float) -> void:
+	if _electric:
+		var push := float(vehicle.out[Vehicle.O_THROTTLE])
+		var back := 0.0
+		if absf(vehicle.speed) > 1.5 and push < 0.03:
+			back = clampf(0.45 + vehicle.in_brake * 0.55, 0.0, 1.0) * clampf(absf(vehicle.speed) / 8.0, 0.0, 1.0)
+		_smooth_power = lerpf(_smooth_power, push - back, clampf(dt * 9.0, 0.0, 1.0))
+		_dial_mat.set_shader_parameter("value", 0.3 + _smooth_power * (0.7 if _smooth_power > 0.0 else 0.3))
+	else:
+		_smooth_rpm = lerpf(_smooth_rpm, vehicle.rpm, clampf(dt * 18.0, 0.0, 1.0))
+		var red := float(vehicle.spec["redline_rpm"])
+		_dial_mat.set_shader_parameter("value", clampf(_smooth_rpm / _top_rpm, 0.0, 1.0))
+		# The shift light flashes quickly when it is time to change up.
+		var near := _smooth_rpm > red * 0.955
+		_dial_mat.set_shader_parameter("alight", 1.0 if near and fmod(Time.get_ticks_msec() / 1000.0, 0.13) < 0.075 else (0.35 if near else 0.0))
+		_dial_mat.set_shader_parameter("boost", clampf(vehicle.out[Vehicle.O_BOOST], 0.0, 1.0) if float(vehicle.spec.get("turbo_gain", 0.0)) > 0.0 else -1.0)
+	var now := int(round(vehicle.speed_kmh() * (0.621371 if _set["mph"] else 1.0)))
+	if now != _shown_speed or _last_gear != _shown_gear:
+		_shown_speed = now
+		_shown_gear = _last_gear
+		_speed.queue_redraw()
 
 
-## A round map that turns with the car: roads, the route, places, other vehicles.
-func _draw_minimap(s: Vector2, scale_f: float, fade: float) -> void:
-	var w: World = world
-	var r := 108.0 * scale_f
-	var centre := Vector2(26 * scale_f + r, s.y - 26 * scale_f - r)
-	draw_circle(centre, r + 3.0, Color(0, 0, 0, 0.35 * fade))
-	draw_circle(centre, r, Color(0.09, 0.11, 0.1, 0.9 * fade))
-	var xf := vehicle.global_transform
-	var fwd := Vector2(-xf.basis.z.x, -xf.basis.z.z)
-	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector2(0, -1)
-	var right := Vector2(-fwd.y, fwd.x)
-	var px := xf.origin.x + w.origin_x
-	var pz := xf.origin.z + w.origin_z
-	var k := r / _map_range
-	var reach := _map_range + 110.0
-	var on_route := {}
-	if nav != null and nav.has_route:
-		for l: Dictionary in nav.route:
-			on_route[l["key"]] = true
-	var zone_key := Vector3i(0, 0, -1)
-	var zone_span: Array = []
-	if acts != null and nav != null and nav.on_road:
-		zone_span = acts.zone_of(nav.cursor.key)
-		zone_key = nav.cursor.key
-	var line := PackedVector2Array()
-	for key: Vector3i in w.roads.roads:
-		var rec: Dictionary = w.roads.roads[key]
-		var mids: PackedFloat64Array = rec["mids"]
-		var d: Dictionary = rec["data"]
-		var pts: PackedFloat64Array = d["points"]
-		var n: int = rec["n"]
-		var cls := int(d["cls"])
-		var col := Color(0.95, 0.95, 0.92, 0.9 * fade) if cls < 2 else Color(0.75, 0.66, 0.5, 0.85 * fade)
-		var width := (3.2 if cls == 0 else (2.4 if cls == 1 else 1.8)) * scale_f
-		if on_route.has(key):
-			col = Color(UiKit.ACCENT, fade)
-			width = 4.5 * scale_f
-		for sec in mids.size() / 2:
-			if absf(mids[sec * 2] - px) > reach or absf(mids[sec * 2 + 1] - pz) > reach:
-				continue
-			line.clear()
-			var i0 := sec * RoadStreamer.SECTION
-			var i1 := mini(i0 + RoadStreamer.SECTION, n - 1)
-			for i in range(i0, i1 + 1, 2):
-				var p := _map_point(pts[i * 2], pts[i * 2 + 1], px, pz, right, fwd, k)
-				line.append(centre + (p if p.length() <= r else p.normalized() * r))
-			if (i1 - i0) % 2 == 1:
-				var p := _map_point(pts[i1 * 2], pts[i1 * 2 + 1], px, pz, right, fwd, k)
-				line.append(centre + (p if p.length() <= r else p.normalized() * r))
-			if line.size() >= 2:
-				draw_polyline(line, col, width, true)
-			if key == zone_key and not zone_span.is_empty() and i1 >= int(zone_span[0]) and i0 <= int(zone_span[1]):
-				line.clear()
-				for j in range(maxi(i0, int(zone_span[0])), mini(i1, int(zone_span[1])) + 1, 2):
-					var p := _map_point(pts[j * 2], pts[j * 2 + 1], px, pz, right, fwd, k)
-					if p.length() <= r:
-						line.append(centre + p)
-				if line.size() >= 2:
-					draw_polyline(line, Color(0.8, 0.45, 1.0, fade), 4.0 * scale_f, true)
-	# Places.
-	for cell: Vector2i in w.roads.nodes:
-		var node: Dictionary = w.roads.nodes[cell]
-		if not node.get("exists", false) or not Navigator.is_place(int(node["type"])):
-			continue
-		var p := _map_point(float(node["x"]), float(node["z"]), px, pz, right, fwd, k)
-		if p.length() < r - 8.0:
-			draw_circle(centre + p, (3.0 + int(node["type"])) * scale_f, Color(1, 1, 1, 0.9 * fade))
-			_text(centre + p + Vector2(8 * scale_f, 4 * scale_f), PlaceNames.name_for(int(w.gen.get_seed()), cell), int(12 * scale_f), Color(1, 1, 1, 0.85 * fade))
-	# Other vehicles.
-	if w.traffic != null:
-		for car: Node3D in w.traffic.cars:
-			var p := _map_point(car.global_position.x, car.global_position.z, xf.origin.x, xf.origin.z, right, fwd, k)
-			if p.length() < r - 3.0:
-				draw_circle(centre + p, 2.4 * scale_f, Color(0.55, 0.8, 1.0, 0.9 * fade))
-	# Where the route ends: on the map, or on its rim in that direction.
-	if nav != null and nav.has_route:
-		var p := _map_point(nav.dest_x, nav.dest_z, px, pz, right, fwd, k)
-		if p.length() > r - 6.0:
-			p = p.normalized() * (r - 6.0)
-		draw_circle(centre + p, 6.5 * scale_f, Color(UiKit.ACCENT, fade))
-		draw_circle(centre + p, 3.0 * scale_f, Color(0.1, 0.1, 0.1, fade))
-	# North, and the car.
-	var north := Vector2(Vector2(0, -1).dot(right), -Vector2(0, -1).dot(fwd)) * (r - 11.0 * scale_f)
-	_text(centre + north + Vector2(-5 * scale_f, 5 * scale_f), "N", int(13 * scale_f), Color(1, 1, 1, 0.8 * fade))
-	draw_colored_polygon(PackedVector2Array([centre + Vector2(0, -9) * scale_f, centre + Vector2(6, 7) * scale_f, centre + Vector2(0, 3.5) * scale_f, centre + Vector2(-6, 7) * scale_f]), Color(1, 1, 1, maxf(fade, 0.8)))
-	draw_arc(centre, r, 0.0, TAU, 64, Color(1, 1, 1, 0.25 * fade), 1.5 * scale_f, true)
+func _draw_numbers() -> void:
+	var r := 148.0 * _u * 0.655
+	if _electric:
+		for m: Array in [[0.0, "REGEN"], [0.3, "0"], [0.65, "50"], [1.0, "100"]]:
+			_number_at(float(m[0]), m[1], r, 13.0 if m[1] != "REGEN" else 11.0, UiKit.TEXT)
+		return
+	var red := float(vehicle.spec["redline_rpm"]) if vehicle != null else 9e9
+	for i in _marks.size():
+		_number_at(float(i) / maxf(_marks.size() - 1, 1), _marks[i], r, 17.0, _alert() if i * 1000.0 >= red - 1.0 else UiKit.TEXT)
+
+
+func _number_at(share: float, text: String, r: float, px: float, colour: Color) -> void:
+	var a := deg_to_rad(-130.0 + 260.0 * share)
+	var at := Vector2(sin(a), -cos(a)) * r
+	UiKit.write_mid(_numbers, "num", at.x - 30.0 * _u, at.y, text, int(px * _u), Color(colour, 0.9), HORIZONTAL_ALIGNMENT_CENTER, 60.0 * _u)
+
+
+func _draw_speed() -> void:
+	if _shown_speed < 0:
+		return
+	var w := 200.0 * _u
+	_words(_speed, "num_wide", Vector2(-w * 0.5 - 2.0, 24.0 * _u), str(_shown_speed), 64.0, UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, w)
+	UiKit.write_mid(_speed, "strong", -w * 0.5, 45.0 * _u, "mph" if _set["mph"] else "km/h", int(15.0 * _u), Color(UiKit.TEXT, 0.75), HORIZONTAL_ALIGNMENT_CENTER, w)
+	var g := _shown_gear
+	_words(_speed, "num_wide", Vector2(-w * 0.5, -39.0 * _u), g, 27.0, UiKit.ACCENT_HI, HORIZONTAL_ALIGNMENT_CENTER, w)
+
+
+# --- Lamps round the dial ---
+
+## vehicle.indicator is -1 left, 1 right, 2 both, 0 none, once the vehicle has it.
+func _step_lamps() -> void:
+	var o := vehicle.out
+	var ind: Variant = vehicle.get("indicator")
+	var way := int(ind) if ind != null else 0
+	var lit := way != 0 and vehicle.indicator_lit
+	var wipers: Variant = vehicle.get("wipers")
+	var state := "%d%d%d%d%d%d%s%s" % [int(o[Vehicle.O_ABS] > 0.5), int(o[Vehicle.O_TC] > 0.5), int(o[Vehicle.O_ESC] > 0.5), int(vehicle.in_handbrake > 0.1), way if lit else 0, int(wipers != null and float(wipers) > 0.0), "L" if driver != null and driver.low_range else "", driver.auto_mode() if driver != null and driver.autodrive_on else ""]
+	if state != _lamp_state:
+		_lamp_state = state
+		_lamps.set_meta("way", way if lit else 0)
+		_lamps.set_meta("wipers", wipers != null and float(wipers) > 0.0)
+		_lamps.queue_redraw()
+
+
+func _draw_lamps() -> void:
+	if vehicle == null or not is_instance_valid(vehicle):
+		return
+	var o := vehicle.out
+	var x := -57.0 * _u
+	for l: Array in [["ABS", Vehicle.O_ABS], ["TC", Vehicle.O_TC], ["ESC", Vehicle.O_ESC]]:
+		var on: bool = o[int(l[1])] > 0.5
+		var box := Rect2(x, 104.0 * _u, 35.0 * _u, 18.0 * _u)
+		if on:
+			_lamps.draw_rect(box, _warn())
+		UiKit.write_mid(_lamps, "bold", box.position.x, box.get_center().y, l[0], int(12.0 * _u), UiKit.INK if on else Color(UiKit.TEXT, 0.55), HORIZONTAL_ALIGNMENT_CENTER, box.size.x)
+		x += 40.0 * _u
+	var way: int = _lamps.get_meta("way", 0)
+	var green := Color(0.35, 0.65, 1.0) if _set["colour_safe"] else Color(0.3, 0.95, 0.45)
+	for side: int in [-1, 1]:
+		if way == side or way == 2:
+			var c := Vector2(side * 52.0, -49.0) * _u
+			_lamps.draw_colored_polygon(PackedVector2Array([c + Vector2(side * 13, 0) * _u, c + Vector2(0, -11) * _u, c + Vector2(0, -5) * _u, c + Vector2(-side * 11, -5) * _u, c + Vector2(-side * 11, 5) * _u, c + Vector2(0, 5) * _u, c + Vector2(0, 11) * _u]), green)
+	if vehicle.in_handbrake > 0.1:
+		UiIcons.draw(_lamps, "handbrake", Vector2(0, 76.0 * _u), 28.0 * _u, _alert())
+	elif _lamps.get_meta("wipers", false):
+		UiIcons.draw(_lamps, "wiper", Vector2(0, 76.0 * _u), 24.0 * _u, UiKit.TEXT)
+	# What is driving or changing the car, as plates over the dial.
+	var chips: PackedStringArray = []
+	if driver != null and driver.autodrive_on:
+		chips.append({"full": "AUTODRIVE", "cruise": "CRUISE", "lane": "LANE KEEPING"}.get(driver.auto_mode(), "AUTODRIVE"))
+	if driver != null and driver.low_range:
+		chips.append("LOW RANGE")
+	var y := -168.0 * _u
+	for t in chips:
+		var w := UiKit.text_width("bold", t, int(14.0 * _u)) + 26.0 * _u
+		_lamps.draw_rect(Rect2(-w * 0.5, y - 12.0 * _u, w, 24.0 * _u), UiKit.PLATE)
+		_lamps.draw_rect(Rect2(-w * 0.5, y + 10.0 * _u, w, 3.0 * _u), UiKit.ACCENT)
+		UiKit.write_mid(_lamps, "bold", -w * 0.5, y - 1.0, t, int(14.0 * _u), UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, w)
+		y -= 32.0 * _u
+
+
+## The speed limit, as the sign at the roadside shows it. Over it, a ring appears round the sign.
+func _step_limit(on: bool) -> void:
+	var state := 0
+	if on and _set["speed_limit"] and nav != null and nav.on_road and nav.cursor.valid():
+		var limit := nav.cursor.speed_limit()
+		state = int(round(limit * 0.621371 / 5.0)) * 5 if _set["mph"] else int(round(limit / 10.0)) * 10
+		if vehicle.speed_kmh() > limit * 1.1 + 3.0:
+			state += 1000
+	if state != _limit_state:
+		_limit_state = state
+		_limit.queue_redraw()
+
+
+func _draw_limit() -> void:
+	if _limit_state <= 0:
+		return
+	var over := _limit_state >= 1000
+	var r := 25.0 * _u
+	if over:
+		_limit.draw_arc(Vector2.ZERO, r + 6.0 * _u, 0.0, TAU, 48, _warn(), 3.5 * _u, true)
+	_limit.draw_circle(Vector2.ZERO, r, Color(0.8, 0.08, 0.08), true, -1.0, true)
+	_limit.draw_circle(Vector2.ZERO, r - 5.0 * _u, Color(0.97, 0.97, 0.96), true, -1.0, true)
+	UiKit.write_mid(_limit, "bold", -r, 0.0, str(_limit_state % 1000), int(20.0 * _u), UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0)
+
+
+# --- Map, place and time ---
+
+func _step_map(dt: float, on: bool) -> void:
+	if _map == null:
+		if not (world is World) or nav == null:
+			return
+		_map = HudMap.new()
+		_map.hud = self
+		add_child(_map)
+		move_child(_map, 0)
+		_lay_out()
+	_map.visible = _set["minimap"] and on
+	if _map.visible:
+		_map.modulate.a = maxf(_fade, 0.5)
+		_map.step(dt)
+
+
+func _step_status(dt: float, on: bool) -> void:
+	_status_wait -= dt
+	if _status_wait > 0.0:
+		return
+	_status_wait = 0.5
+	var text := ""
+	if on and _set["clock"] and world != null and "atmosphere" in world and world.atmosphere != null:
+		var t := float(world.atmosphere.temperature)
+		text = "%s\n%s   %s" % [world.atmosphere.clock(), world.atmosphere.describe(), ("%d°F" % int(round(t * 1.8 + 32.0))) if _set["mph"] else "%d°C" % int(round(t))]
+	if text != _status_text:
+		_status_text = text
+		_status.queue_redraw()
+
+
+func _draw_status() -> void:
+	if _status_text == "":
+		return
+	_words(_status, "num", Vector2(0, -20.0 * _u), _status_text.get_slice("\n", 0), 25.0, UiKit.TEXT)
+	_words(_status, "strong", Vector2(0, 0), _status_text.get_slice("\n", 1), 15.0, Color(UiKit.TEXT, 0.85))
+
+
+## The name of the country, large, when the drive starts and when it changes for good.
+func _step_place(dt: float) -> void:
+	if world == null or not world.has_method("describe"):
+		return
+	_place_hold -= dt
+	if _place_hold <= 0.0:
+		_place_hold = 0.5
+		var here := String(world.call("describe", vehicle.global_position)).to_upper()
+		if here != _place_name:
+			# Twice running, so the edge of a region does not flicker between names.
+			if here == _place_next or _place_name == "":
+				_place_name = here
+				_place_age = 0.0
+				_place_line = "%s   %s" % [world.atmosphere.clock(), world.atmosphere.describe()] if "atmosphere" in world and world.atmosphere != null else ""
+			else:
+				_place_hold = 2.0
+			_place_next = here
+	if _place_age < 6.0:
+		_place_age += dt
+		_place.queue_redraw()
+
+
+func _draw_place() -> void:
+	if _place_age >= 5.6 or not _set["hud"]:
+		return
+	var a := smoothstep(0.2, 0.9, _place_age) * (1.0 - smoothstep(4.6, 5.5, _place_age))
+	var grow := 1.0 - pow(1.0 - clampf(_place_age / 1.1, 0.0, 1.0), 3.0)
+	var w := maxf(UiKit.text_width("wide", _place_name, int(54.0 * _u)) + 40.0, 330.0 * _u)
+	_place.draw_line(Vector2(0, 0), Vector2(w * grow, 0), Color(UiKit.TEXT, 0.7 * a), 2.0)
+	var sun := Vector2(w * grow, 0)
+	_place.draw_circle(sun, 13.0 * _u, Color(UiKit.ACCENT, 0.25 * a), true, -1.0, true)
+	_place.draw_circle(sun, 5.0 * _u, Color(UiKit.ACCENT_HI, a), true, -1.0, true)
+	_words(_place, "wide", Vector2(-3.0 - (1.0 - grow) * 24.0, -14.0 * _u), _place_name, 54.0, Color(UiKit.TEXT, a))
+	_words(_place, "strong", Vector2(0, 28.0 * _u), _place_line, 17.0, Color(UiKit.TEXT, a * 0.9))
+
+
+# --- Directions ---
+
+func _step_route() -> void:
+	var text := ""
+	if nav != null and _set["route_hints"]:
+		if nav.has_route:
+			var how_far := Activities.distance_text(nav.turn_dist) if nav.turn_dist > 15.0 and nav.turn_way != 3 else ""
+			text = "%d|%s|%s|%s" % [nav.turn_way, how_far, nav.turn, ("%s to %s" % [Activities.distance_text(nav.remaining), nav.dest_name]) if nav.turn_way != 2 else ""]
+		elif nav.planning:
+			text = "9||Working out the way|"
+	if text != _route_text:
+		_route_text = text
+		_route.queue_redraw()
+
+
+func _draw_route() -> void:
+	if _route_text == "":
+		return
+	var p := _route_text.split("|")
+	var h := 74.0 * _u
+	var far_w := UiKit.write_units(_route, 0.0, 0.0, p[1], int(30.0 * _u), UiKit.TEXT, true) + 20.0 * _u if p[1] != "" else 0.0
+	var fit := maxf(far_w + UiKit.text_width("strong", p[2], int(20.0 * _u)), UiKit.text_width("body", p[3], int(15.0 * _u)))
+	var w := h + 18.0 * _u + fit + 26.0 * _u
+	var x := -w * 0.5
+	_route.draw_rect(Rect2(x, 0, w, h), Color(UiKit.INK, 0.8))
+	_route.draw_rect(Rect2(x, 0, h, h), UiKit.ACCENT)
+	_draw_turn(Vector2(x + h * 0.5, h * 0.5), int(p[0]))
+	var tx := x + h + 18.0 * _u
+	var line_y := (27.0 if p[3] != "" else 37.0) * _u
+	UiKit.write_units(_route, tx, line_y, p[1], int(30.0 * _u), UiKit.TEXT)
+	UiKit.write_mid(_route, "strong", tx + far_w, line_y, p[2], int(20.0 * _u), UiKit.TEXT)
+	UiKit.write_mid(_route, "body", tx, 56.0 * _u, p[3], int(15.0 * _u), UiKit.DIM)
+
+
+func _draw_turn(c: Vector2, way: int) -> void:
+	var u := 17.0 * _u
+	var w := 6.0 * _u
+	var ink := UiKit.INK
+	match way:
+		-1, 1:
+			var f := float(way)
+			_route.draw_polyline(PackedVector2Array([c + Vector2(-f * u * 0.6, u * 1.1), c + Vector2(-f * u * 0.6, -u * 0.3), c + Vector2(f * u * 0.5, -u * 0.3)]), ink, w, true)
+			_route.draw_colored_polygon(PackedVector2Array([c + Vector2(f * u * 1.35, -u * 0.3), c + Vector2(f * u * 0.4, -u * 1.1), c + Vector2(f * u * 0.4, u * 0.5)]), ink)
+		2:
+			UiIcons.draw(_route, "pin", c, u * 2.5, ink)
+		3:
+			_route.draw_arc(c + Vector2(0, -u * 0.25), u * 0.65, PI, TAU, 20, ink, w, true)
+			_route.draw_line(c + Vector2(u * 0.65, -u * 0.25), c + Vector2(u * 0.65, u * 1.1), ink, w, true)
+			_route.draw_colored_polygon(PackedVector2Array([c + Vector2(-u * 0.65, u * 0.9), c + Vector2(-u * 1.4, -u * 0.1), c + Vector2(u * 0.1, -u * 0.1)]), ink)
+		9:
+			UiIcons.draw(_route, "route", c, u * 2.3, ink)
+		_:
+			_route.draw_line(c + Vector2(0, u * 1.2), c + Vector2(0, -u * 0.4), ink, w, true)
+			_route.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -u * 1.35), c + Vector2(-u * 0.8, -u * 0.35), c + Vector2(u * 0.8, -u * 0.35)]), ink)
+
+
+# --- Messages ---
+
+func _step_toast(dt: float) -> void:
+	if _message_time > 0.0:
+		_message_time = maxf(0.0, _message_time - dt)
+		_message_age += dt
+		_toast.queue_redraw()
+		_toast_drawn = true
+	elif _toast_drawn:
+		_toast_drawn = false
+		_toast.queue_redraw()
+
+
+func _draw_toast() -> void:
+	if _message_time <= 0.0:
+		return
+	var a := clampf(_message_time / 0.35, 0.0, 1.0)
+	var open := 1.0 - pow(1.0 - clampf(_message_age / 0.28, 0.0, 1.0), 3.0)
+	var px := int(19.0 * _u)
+	var tw := UiKit.text_width("strong", _message, px)
+	while tw > size.x * 0.8 and px > 11:
+		px -= 1
+		tw = UiKit.text_width("strong", _message, px)
+	var w := (tw + 48.0 * _u) * open
+	var h := 40.0 * _u
+	_toast.draw_rect(Rect2(-w * 0.5, 0, w, h), Color(UiKit.INK, 0.82 * a))
+	_toast.draw_rect(Rect2(-w * 0.5, h - 2.5 * _u, w, 2.5 * _u), Color(UiKit.ACCENT, a))
+	if open > 0.75:
+		UiKit.write_mid(_toast, "strong", -tw * 0.5, h * 0.5 - 1.0, _message, px, Color(UiKit.TEXT, a * (open - 0.75) * 4.0))
+
+
+# --- Activities ---
+
+func _step_activity() -> void:
+	var on := acts != null and (acts.current != "" or acts.drift_score > 60.0 or acts.drift_show > 0.0 or not acts.zone.is_empty() or not acts.lap.is_empty())
+	if on or _act_drawn:
+		_activity.queue_redraw()
+	_act_drawn = on
+
+
+func _draw_activity() -> void:
+	if acts == null:
+		return
+	var y := 0.0
+	if acts.current == "trial":
+		if float(acts.trial["countdown"]) > 0.5:
+			_draw_countdown(float(acts.trial["countdown"]) - 0.5)
+		else:
+			y = _draw_trial()
+	elif acts.current == "delivery":
+		var d := acts.delivery
+		y = _card(y, "box", "DELIVERY", String(d.get("name", "")), String(d["cargo"]).left(1).to_upper() + String(d["cargo"]).substr(1), Activities.clock(float(d["time"])) if d["state"] != "planning" else "...", -1.0)
+	if not acts.lap.is_empty():
+		var l := acts.lap
+		var best := float(l["best"])
+		var last := float(l["last"])
+		var running := float(l["time"]) >= 0.0
+		var line := ("Best %s" % Activities.clock(best)) if best > 0.0 else ("First lap" if running else "Cross the line to start")
+		y = _card(y, "stopwatch", "LAP %d" % (int(l["count"]) + 1), line, ("Last %s" % Activities.clock(last)) if last > 0.0 else String(l["name"]), Activities.clock(maxf(float(l["time"]), 0.0)), float(l["share"]) if running else 0.0)
+	if not acts.zone.is_empty():
+		var best := float(acts.zone["best"])
+		var total := float(acts.zone["total"]) + acts.drift_score
+		y = _card(y, "star", "DRIFT ZONE", "Best %d" % int(best) if best > 0.0 else "No score yet", "", str(int(total)), clampf(total / best, 0.0, 1.0) if best > 0.0 else -1.0)
+	if acts.drift_score > 60.0 or acts.drift_show > 0.0:
+		var live := acts.drift_score > 60.0
+		var n := str(int(acts.drift_score if live else acts.drift_last))
+		var at := Vector2(size.x * 0.5 - _activity.position.x, size.y * 0.27 - _activity.position.y)
+		var c := UiKit.ACCENT_HI if live else UiKit.TEXT
+		_words(_activity, "num_wide", at + Vector2(-200.0 * _u, 0), n, 56.0, c, HORIZONTAL_ALIGNMENT_CENTER, 400.0 * _u)
+		_words(_activity, "bold", at + Vector2(-200.0 * _u, 26.0 * _u), "SLIDE" if live else "SLIDE SCORED", 16.0, UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, 400.0 * _u)
+
+
+## A plate at the top right: icon, name, two lines and one large figure. share draws a line of progress.
+func _card(y: float, icon: String, head: String, line: String, sub: String, figure: String, share: float) -> float:
+	var w := 380.0 * _u
+	var h := 84.0 * _u
+	var x := -w
+	_activity.draw_rect(Rect2(x, y, w, h), Color(UiKit.INK, 0.78))
+	_activity.draw_rect(Rect2(x, y, 4.0 * _u, h), UiKit.ACCENT)
+	UiIcons.draw(_activity, icon, Vector2(x + 34.0 * _u, y + h * 0.5), 34.0 * _u, UiKit.ACCENT_HI)
+	var tx := x + 66.0 * _u
+	var fw := UiKit.text_width("num", figure, int(34.0 * _u))
+	var room := w - 66.0 * _u - fw - 34.0 * _u
+	UiKit.write_mid(_activity, "bold", tx, y + 19.0 * _u, head, int(14.0 * _u), UiKit.ACCENT_HI)
+	UiKit.write_mid(_activity, "strong", tx, y + (42.0 if sub != "" else 50.0) * _u, line, int(18.0 * _u), UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, room)
+	if sub != "":
+		UiKit.write_mid(_activity, "body", tx, y + 64.0 * _u, sub, int(14.0 * _u), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
+	UiKit.write_mid(_activity, "num", -fw - 18.0 * _u, y + h * 0.5, figure, int(34.0 * _u), UiKit.TEXT)
+	if share >= 0.0:
+		_activity.draw_rect(Rect2(x, y + h - 4.0 * _u, w, 4.0 * _u), Color(1, 1, 1, 0.15))
+		_activity.draw_rect(Rect2(x, y + h - 4.0 * _u, w * share, 4.0 * _u), UiKit.ACCENT)
+	return y + h + 8.0 * _u
+
+
+func _draw_trial() -> float:
+	var t := acts.trial
+	var done := 1.0 - clampf(float(t["left"]) / maxf(float(t["length"]), 1.0), 0.0, 1.0)
+	var best := float(t["best"])
+	return _card(0.0, "stopwatch", "TIME TRIAL", "%s to go" % Activities.distance_text(float(t["left"])), "Best %s" % Activities.clock(best) if best > 0.0 else "First run", Activities.clock(float(t["time"])), done)
+
+
+func _draw_countdown(left: float) -> void:
+	var at := Vector2(size.x * 0.5 - _activity.position.x, size.y * 0.42 - _activity.position.y)
+	var part := fmod(left, 1.0)
+	var px := 150.0 + 50.0 * part * part
+	_words(_activity, "num_wide", at + Vector2(-300.0 * _u, 0), str(int(ceil(left))), px, Color(UiKit.ACCENT_HI, clampf(part * 3.0, 0.3, 1.0)), HORIZONTAL_ALIGNMENT_CENTER, 600.0 * _u)
+
+
+# --- Tips for a first drive ---
+
+func _step_tips(dt: float) -> void:
+	if _tip_at < 0:
+		return
+	_tip_age += dt
+	if _tip_at == 0 and _tip_age > 2.5 and vehicle.speed_kmh() > 25.0:
+		_tip_age = maxf(_tip_age, TIP_TIME)
+	if _tip_age > TIP_TIME + 0.4:
+		_tip_age = 0.0
+		_tip_at += 1
+		if _tip_at >= TIPS.size():
+			_tip_at = -1
+			if not Settings.sandbox:
+				Settings.put_base("ui/first_run", false)
+	_tip.queue_redraw()
+
+
+func _draw_tip() -> void:
+	if _tip_at < 0:
+		return
+	var a := smoothstep(0.3, 0.7, _tip_age) * (1.0 - smoothstep(TIP_TIME, TIP_TIME + 0.35, _tip_age))
+	var row: Array = TIPS[_tip_at]
+	var pad := UiNav.device == "pad"
+	var px := int(20.0 * _u)
+	var g := 32.0 * _u
+	var labels: Array = []
+	var total := UiKit.text_width("strong", row[2], px) + 18.0 * _u
+	for k: String in row[1 if pad else 0]:
+		var name := k if pad else "key:" + Controls.key_text(k.substr(4)).get_slice(" or ", 0)
+		labels.append(name)
+		total += maxf(UiKit.text_width("bold", name.substr(4).to_upper(), int(g * 0.56)) + g * 0.5, g) + 6.0 * _u
+	_tip.modulate.a = a
+	_tip.draw_rect(Rect2(-total * 0.5 - 22.0 * _u, -28.0 * _u, total + 44.0 * _u, 56.0 * _u), Color(UiKit.INK, 0.78))
+	var x := -total * 0.5
+	for name: String in labels:
+		x += UiNav.draw_glyph(_tip, x, 0.0, name, g) + 6.0 * _u
+	UiKit.write_mid(_tip, "strong", x + 12.0 * _u, 0.0, row[2], px, UiKit.TEXT)
+
+
+# --- Pedals, steering and figures for checking ---
+
+func _step_corner() -> void:
+	var text := ("%d fps" % Engine.get_frames_per_second()) if show_fps else ""
+	for l in info_lines:
+		text += ("\n" if text != "" else "") + l
+	if text != _corner_text:
+		_corner_text = text
+		_corner.queue_redraw()
+
+
+func _draw_corner() -> void:
+	var y := 14.0 * _u
+	for l in _corner_text.split("\n", false):
+		_words(_corner, "strong", Vector2(0, y), l, 15.0, UiKit.TEXT)
+		y += 21.0 * _u
+
+
+func _draw_inputs() -> void:
+	if vehicle == null or not is_instance_valid(vehicle):
+		return
+	var w := 400.0 * _u
+	var h := 92.0 * _u
+	var x := -w * 0.5
+	var y := -h
+	_inputs.draw_rect(Rect2(x, y, w, h), Color(UiKit.INK, 0.72))
+	var safe: bool = _set["colour_safe"]
+	var pedals := [["T", vehicle.in_throttle, Color(0.35, 0.65, 1.0) if safe else UiKit.GOOD], ["B", vehicle.in_brake, Color(1.0, 0.6, 0.1) if safe else UiKit.BAD], ["C", vehicle.in_clutch, Color(0.8, 0.8, 0.85)]]
+	for i in 3:
+		var r := Rect2(x + (16.0 + i * 28.0) * _u, y + 12.0 * _u, 20.0 * _u, 54.0 * _u)
+		_inputs.draw_rect(r, Color(1, 1, 1, 0.12))
+		var part := r.size.y * float(pedals[i][1])
+		_inputs.draw_rect(Rect2(r.position.x, r.end.y - part, r.size.x, part), pedals[i][2])
+		UiKit.write_mid(_inputs, "bold", r.position.x, r.end.y + 13.0 * _u, pedals[i][0], int(12.0 * _u), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+	var bx := x + 116.0 * _u
+	var bw := w - 134.0 * _u
+	UiKit.write_mid(_inputs, "body", bx, y + 16.0 * _u, "Steering", int(13.0 * _u), UiKit.DIM)
+	UiKit.write_mid(_inputs, "body", bx, y + 16.0 * _u, Controls.level_name(), int(13.0 * _u), UiKit.DIM, HORIZONTAL_ALIGNMENT_RIGHT, bw)
+	_inputs.draw_rect(Rect2(bx, y + 28.0 * _u, bw, 7.0 * _u), Color(1, 1, 1, 0.14))
+	_inputs.draw_rect(Rect2(bx + bw * (0.5 + vehicle.in_steer * 0.5) - 3.0 * _u, y + 24.0 * _u, 6.0 * _u, 15.0 * _u), UiKit.TEXT)
+	if driver != null and Controls.has_wheel():
+		var clipping := driver.ffb.clipping > 0.3
+		UiKit.write_mid(_inputs, "body", bx, y + 54.0 * _u, "Wheel force" + (", at its limit" if clipping else ""), int(13.0 * _u), UiKit.DIM)
+		_inputs.draw_rect(Rect2(bx, y + 66.0 * _u, bw, 7.0 * _u), Color(1, 1, 1, 0.14))
+		_inputs.draw_rect(Rect2(bx + bw * 0.5, y + 66.0 * _u, bw * 0.5 * driver.ffb.force, 7.0 * _u).abs(), _alert() if clipping else _warn())
