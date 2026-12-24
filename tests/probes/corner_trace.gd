@@ -1,5 +1,5 @@
 extends SceneTree
-## Prints tyre loads and forces in a steady corner. Usage: -s tests/corner_trace.gd -- supercar 0.25
+## Prints tyre loads and forces in a steady corner. Usage: -s tests/probes/corner_trace.gd -- supercar 0.25
 
 func _initialize() -> void:
 	_run.call_deferred()

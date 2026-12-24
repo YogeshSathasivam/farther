@@ -88,7 +88,65 @@ func _run() -> void:
 	v.in_steer = 0.5
 	await _wait(3.0)
 	check(session.effects.marks_laid > laid + 10, "a locked slide lays skid marks (%d pieces)" % (session.effects.marks_laid - laid))
+	await _through(session, "pieces", "fence")
+	await _through(session, "bush", "bush")
 	_end()
+
+
+## In farmland: straight through the nearest thing of a kind.
+func _through(session: DriveSession, kind: String, what: String) -> void:
+	var world: World = session.world
+	var v: Vehicle = session.vehicle
+	world.options["start"] = 5
+	v.place(world.get_spawn())
+	for i in 6:
+		world.settle()
+		await _wait(0.5)
+	var here := v.global_position
+	var best: Dictionary = {}
+	var at := Vector3.INF
+	for it: Dictionary in world.knock.items:
+		if not it.has(kind) or (kind == "pieces" and (it["pieces"] as Array).size() < 2) or not is_instance_valid(it["mmi"]) or not (it["mmi"] as Node).is_inside_tree():
+			continue
+		var p: Vector3 = (it["mmi"] as Node3D).global_transform * (it["local"] as Vector3)
+		if p.distance_to(here) < at.distance_to(here):
+			at = p
+			best = it
+	check(not best.is_empty(), "there is a %s to drive through" % what)
+	if best.is_empty():
+		return
+	var along: Vector3 = best["half"] if best.has("half") else Vector3.RIGHT
+	var dir := Vector3(-along.z, 0.0, along.x).normalized()
+	var from := at - dir * 7.0
+	from.y = world.gen.height(from.x + world.origin_x, from.z + world.origin_z) + 0.5
+	v.place(Transform3D(Basis.looking_at(dir, Vector3.UP), from))
+	v.linear_velocity = dir * 15.0
+	v.in_handbrake = 0.0
+	v.in_brake = 0.0
+	v.in_steer = 0.0
+	v.in_throttle = 0.4
+	if Args.has("verbose"):
+		print("    %s at %v, car from %v, %.0f m from the road start, forward %v" % [what, at, from, at.distance_to(here), dir])
+	var before := world.knock.knocked
+	var most := 0
+	var approach := 0.0 # speed on the last step before it broke
+	var after := 0.0 # and a tenth of a second later
+	var since := 0
+	for i in int(1.2 * Engine.physics_ticks_per_second):
+		if since == 0:
+			approach = v.linear_velocity.length()
+		await get_tree().physics_frame
+		if world.knock.knocked > before:
+			since += 1
+			if since == Engine.physics_ticks_per_second / 10:
+				after = v.linear_velocity.length()
+		if Args.has("verbose") and i % 15 == 0:
+			print("    car %v speed %.1f" % [v.global_position, v.linear_velocity.length()])
+		most = maxi(most, world.knock.loose.size())
+	check(world.knock.knocked > before, "driving into the %s breaks it (%d knocks)" % [what, world.knock.knocked - before])
+	if kind == "pieces":
+		check(most >= 4, "and its boards fly apart (%d loose pieces)" % most)
+	check(after > approach * 0.85 and v.linear_velocity.length() > 5.0, "the car carries on: %.0f km/h before, %.0f after" % [approach * 3.6, after * 3.6])
 
 
 func _end() -> void:

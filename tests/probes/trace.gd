@@ -1,5 +1,5 @@
 extends SceneTree
-## Prints a launch trace for one vehicle. Usage: -s tests/trace.gd -- coupe 0 1
+## Prints a launch trace for one vehicle. Usage: -s tests/probes/trace.gd -- coupe 0 1
 
 func _initialize() -> void:
 	_run.call_deferred()

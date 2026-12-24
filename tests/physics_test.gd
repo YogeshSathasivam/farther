@@ -39,6 +39,7 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	v.place(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.15, 0.0)))
 	await _wait(2.0)
 	var r := {"id": id, "wet": wet, "snow": snow}
+	r["rest_yaw"] = absf(rad_to_deg(v.global_transform.basis.get_euler().y))
 	r["rest_height"] = v.global_position.y
 	r["rest_speed"] = v.linear_velocity.length()
 
@@ -117,10 +118,32 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	return r
 
 
+## Pulls away on a tilted road with nobody steering. The car must go where it points.
+func _test_tilt(id: String, degrees: float) -> Dictionary:
+	var v := Vehicle.new()
+	root.add_child(v)
+	v.setup(id)
+	v.apply_settings(1.0, 1.0, 1.0, true, true, false)
+	v.place(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.4, 0.0)))
+	var start := v.global_position
+	await _wait(3.0)
+	var crept := start.distance_to(v.global_position)
+	v.in_throttle = 1.0
+	var worst := 0.0
+	for i in 240:
+		await physics_frame
+		worst = maxf(worst, absf(rad_to_deg(v.global_transform.basis.get_euler().y)))
+	v.queue_free()
+	await physics_frame
+	return {"id": id, "crept": crept, "yaw": worst, "tilt": degrees}
+
+
 func _run() -> void:
 	await process_frame
 	_make_ground(0)
-	var ids := VehicleSpecs.ORDER
+	var ids := VehicleSpecs.ORDER.duplicate()
+	if Args.has("vehicle"):
+		ids.assign([Args.text("vehicle")]) # one at a time, so all of them can be run side by side
 	var failures := 0
 	print("vehicle      cond  0-100s  top km/h  brake m  lat g  rest m")
 	for id in ids:
@@ -141,6 +164,17 @@ func _run() -> void:
 			failures += 1
 		if dry["rest_speed"] > 0.05:
 			print("FAIL does not sit still: ", dry["id"], " ", dry["rest_speed"])
+			failures += 1
+	for b in root.get_children():
+		if b is StaticBody3D:
+			b.rotation.z = deg_to_rad(3.5)
+	await physics_frame
+	await physics_frame
+	for id in ids:
+		var r := await _test_tilt(id, 3.5)
+		print("%-12s on a 3.5 degree cross-slope: crept %.3f m at rest, turned %.2f degrees pulling away" % [id, r["crept"], r["yaw"]])
+		if r["crept"] > 0.05 or r["yaw"] > 1.3:
+			print("FAIL slides or turns by itself on a tilted road: ", id)
 			failures += 1
 	print("PHYSICS TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
 	quit(1 if failures > 0 else 0)

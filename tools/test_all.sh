@@ -1,34 +1,60 @@
 #!/bin/sh
 # Runs every automated test and reports which passed. A script error anywhere counts as a failure.
-# Usage: tools/test_all.sh [quick]
+# Usage: tools/test_all.sh [quick]      JOBS=4 tools/test_all.sh   (how many run side by side)
 cd "$(dirname "$0")/.."
 MINUTES=3
 [ "$1" = "quick" ] && MINUTES=1
-FAILED=0
+JOBS="${JOBS:-5}"
+T="$(mktemp -d)"
+N=0
 run() {
 	NAME="$1"; shift
-	OUT="$(tools/godot_run.sh 900 --headless "$@" 2>&1)"
-	if echo "$OUT" | grep -q "PASSED" && ! echo "$OUT" | grep -q "SCRIPT ERROR\|FAILED\|TIMED OUT"; then
-		echo "pass  $NAME"
+	N=$((N + 1))
+	FILE="$T/$(printf '%02d' $N)"
+	echo "$NAME" > "$FILE.name"
+	while [ "$(ls "$T" | grep -c '\.busy$')" -ge "$JOBS" ]; do sleep 0.3; done
+	touch "$FILE.busy"
+	( "$@" > "$FILE.out" 2>&1; rm "$FILE.busy" ) &
+}
+godot() { tools/godot_run.sh 900 --headless "$@"; }
+physics() { tools/physics_all.sh; }
+
+physics_table() { OUT="$(physics)"; echo "$OUT"; echo "$OUT" | grep -q "did not pass" || echo "PASSED"; }
+run "vehicle physics, every vehicle, dry wet snow" physics_table
+wait
+run "same world from the same number" godot -s tests/determinism_test.gd
+run "smooth roads, no gaps between pieces" godot res://tests/surface_test.tscn
+run "problem report" godot -s tests/report_test.gd
+run "sound" godot res://tests/audio_test.tscn
+run "every menu screen" godot --fixed-fps 60 res://tests/ui_test.tscn
+for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar"; do
+	set -- $c
+	run "sits still and goes straight, start $1, $2" godot --fixed-fps 60 res://tests/straight_test.tscn -- --start=$1 --vehicle=$2
+done
+run "simulated steering wheel" godot --fixed-fps 30 res://tests/wheel_sim_test.tscn
+run "wheel set-up steps" godot --fixed-fps 30 res://tests/wheel_setup_test.tscn
+run "open-road drive, hills" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=0
+run "open-road drive, mountains in rain" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=2 --wet
+run "open-road drive, snow, pickup" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=5 --snow --vehicle=pickup
+run "town drive" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6
+run "traffic, realistic" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=realistic
+run "traffic, rush hour in a city" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=rush_hour --start=7
+run "traffic, roadworks on most roads" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$((MINUTES * 2)) --preset=realistic --roadworks=1 --density=0.8
+run "autodrive lane keeping and cruise" godot --fixed-fps 30 res://tests/modes_test.tscn
+run "routes, deliveries and time trials" godot --fixed-fps 30 res://tests/activities_test.tscn -- --minutes=12
+run "knock-over signs, fences and skid marks" godot --fixed-fps 30 res://tests/knock_test.tscn
+run "through a tunnel both ways" godot --fixed-fps 30 res://tests/tunnel_test.tscn
+run "airfield, quarry and circuit" godot --fixed-fps 30 res://tests/landmark_test.tscn
+wait
+FAILED=0
+for F in "$T"/*.name; do
+	OUT="${F%.name}.out"
+	if grep -q "PASSED" "$OUT" && ! grep -q "SCRIPT ERROR\|FAILED\|TIMED OUT\|did not pass" "$OUT"; then
+		echo "pass  $(cat "$F")"
 	else
-		echo "FAIL  $NAME"
-		echo "$OUT" | grep "FAIL\|SCRIPT ERROR\|at: \|TIMED OUT" | head -8 | sed 's/^/        /'
+		echo "FAIL  $(cat "$F")"
+		grep "FAIL\|SCRIPT ERROR\|at: \|TIMED OUT\|did not pass" "$OUT" | head -8 | sed 's/^/        /'
 		FAILED=$((FAILED + 1))
 	fi
-}
-run "same world from the same number" -s tests/determinism_test.gd
-run "problem report" -s tests/report_test.gd
-run "vehicle physics, six vehicles, dry wet snow" --fixed-fps 30 -s tests/physics_test.gd
-run "simulated steering wheel" --fixed-fps 30 res://tests/wheel_sim_test.tscn
-run "wheel set-up steps" --fixed-fps 30 res://tests/wheel_setup_test.tscn
-run "open-road drive, hills" --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=0
-run "open-road drive, mountains in rain" --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=2 --wet
-run "open-road drive, snow, pickup" --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=5 --snow --vehicle=pickup
-run "town drive" --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6
-run "traffic, realistic" --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=realistic
-run "traffic, rush hour in a city" --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=rush_hour --start=7
-run "traffic, roadworks on most roads" --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$((MINUTES * 2)) --preset=realistic --roadworks=1 --density=0.8
-run "autodrive lane keeping and cruise" --fixed-fps 30 res://tests/modes_test.tscn
-run "routes, deliveries and time trials" --fixed-fps 30 res://tests/activities_test.tscn -- --minutes=12
-run "knock-over signs and skid marks" --fixed-fps 30 res://tests/knock_test.tscn
-if [ "$FAILED" -eq 0 ]; then echo "ALL TESTS PASSED"; else echo "$FAILED TEST(S) FAILED"; exit 1; fi
+done
+if [ "$FAILED" -eq 0 ]; then echo "ALL TESTS PASSED"; else echo "$FAILED TEST(S) FAILED; logs in $T"; exit 1; fi

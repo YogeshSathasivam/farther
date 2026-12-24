@@ -1,6 +1,6 @@
 extends SceneTree
 ## Times the world generator and draws overview maps into tests/output.
-##   godot --headless --path . -s tests/world_probe.gd
+##   godot --headless --path . -s tests/probes/world_probe.gd
 
 func _initialize() -> void:
 	var gen := WorldGen.new()

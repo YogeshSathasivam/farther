@@ -51,6 +51,8 @@ func _run() -> void:
 		if i % 30 == 0:
 			var s: Array = world.gen.surface_at(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
 			worst = maxf(worst, absf(float(s[2])))
+			if Args.has("trace"):
+				print("    t=%.1f off=%.1f kmh=%.0f steer=%.2f slip=%.2f" % [i / 120.0, float(s[2]), v.speed_kmh(), v.in_steer, v.wheel_value(0, 5)])
 	var here := v.global_position + Vector3(world.origin_x, 0.0, world.origin_z)
 	var road: Dictionary = world.gen.nearest_road(here.x, here.z, 60.0)
 	check(d.auto_mode() == "lane", "lane keeping stays on while only the pedals are used")
