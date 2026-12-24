@@ -1,0 +1,540 @@
+class_name Career
+extends RefCounted
+## The driver's working life: money, experience, ratings, licences, vehicles with what is fitted to them, a
+## record of each day and medals. There is one, kept in a file that is written whole and then swapped in, with
+## the one before it beside it. Nothing here is touched in free drive.
+
+signal changed
+
+const VERSION := 1
+const PATH := "user://career.json"
+const DAYS_KEPT := 60
+const LOG_KEPT := 40
+
+static var _me: Career
+static var _path := ""
+
+var path := PATH
+var fresh := true # nothing has been done in it yet
+var trouble := "" # what to tell the player about a file that could not be read
+
+var money := Economy.START_MONEY
+var xp := 0
+var ratings := {} # trade -> [stars, jobs]
+var licences: Array[String] = ["car"]
+var vehicles := {} # id -> {given, fitted: {part: step}, fuel, km}
+var active := "hatchback" # the vehicle of one's own that is driven
+var day := 1
+var clock := 8.5 # hour of the day
+var home_seed := 0 # the number of the world it takes place in; 0 until the first drive
+var at := {} # where the last drive ended: {x, z, fx, fz}
+var days := [] # [{day, income, fuel, repairs, fines, bought, jobs, km}], the newest last
+var log := [] # [{day, clock, text, amount}], the newest last
+var stats := {}
+var medals := {} # challenge id -> [medal 1..3, points]
+var seen := {} # hints and first times: name -> true
+var bill := 0.0 # knocks between jobs, not paid yet
+var _dirty := false
+
+
+# --- The one career ---
+
+static func me() -> Career:
+	if _me == null:
+		_me = Career.new()
+		_me.path = where()
+		_me.load_file()
+	return _me
+
+
+## Automated runs and tests have a file of their own, new every time.
+static func where() -> String:
+	if _path == "":
+		_path = PATH
+		if Settings.sandbox:
+			_path = "user://career_try_%d.json" % OS.get_process_id()
+			_sweep()
+			_remove(_path)
+	return _path
+
+
+## Files left by automated runs that have ended.
+static func _sweep() -> void:
+	for f in DirAccess.get_files_at("user://"):
+		if f.begins_with("career_try_") and Time.get_unix_time_from_system() - FileAccess.get_modified_time("user://" + f) > 7200.0:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://" + f))
+
+
+static func _remove(p: String) -> void:
+	for end: String in ["", ".bak", ".new"]:
+		if FileAccess.file_exists(p + end):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p + end))
+
+
+## Forgets the one in use, so that it is read from its file again. For tests.
+static func let_go() -> void:
+	_me = null
+
+
+## Takes away the file of an automated run.
+static func tidy_up() -> void:
+	if Settings.sandbox and _path != "" and _path != PATH:
+		_remove(_path)
+	_me = null
+
+
+## Everything from the beginning. The old file stays beside it once as career.json.old.
+func start_again() -> void:
+	if FileAccess.file_exists(path):
+		_copy(path, path + ".old")
+	var clean := Career.new()
+	_take(clean._give())
+	fresh = true
+	trouble = ""
+	_dirty = true
+	save()
+	changed.emit()
+
+
+func _init() -> void:
+	vehicles["hatchback"] = _new_vehicle(true)
+	for trade: String in Economy.TRADES:
+		ratings[trade] = [4.0, 0]
+
+
+static func _new_vehicle(given: bool) -> Dictionary:
+	return {"given": given, "fitted": {}, "fuel": 1.0, "km": 0.0}
+
+
+# --- Money ---
+
+func today() -> Dictionary:
+	if days.is_empty() or int(days[-1]["day"]) != day:
+		days.append({"day": day, "income": 0, "fuel": 0, "repairs": 0, "fines": 0, "bought": 0, "jobs": 0, "km": 0.0})
+		while days.size() > DAYS_KEPT:
+			days.pop_front()
+	return days[-1]
+
+
+func _write(kind: String, amount: int, text: String) -> void:
+	var t := today()
+	t[kind] = int(t[kind]) + absi(amount)
+	if text != "":
+		log.append({"day": day, "clock": clock, "text": text, "amount": amount})
+		while log.size() > LOG_KEPT:
+			log.pop_front()
+	money = maxi(money + amount, 0)
+	fresh = false
+	_dirty = true
+	changed.emit()
+
+
+func earn(amount: int, text: String) -> void:
+	_write("income", maxi(amount, 0), text)
+	count("earned", maxi(amount, 0))
+
+
+## Pays for something if there is enough. kind: fuel, repairs, fines, bought.
+func spend(amount: int, kind: String, text: String) -> bool:
+	if amount > money:
+		return false
+	_write(kind, -maxi(amount, 0), text)
+	return true
+
+
+## Pays what can be paid, and the rest is let go. Returns what was paid.
+func spend_what_there_is(amount: int, kind: String, text: String) -> int:
+	var paid := clampi(amount, 0, money)
+	if paid > 0:
+		_write(kind, -paid, text)
+	return paid
+
+
+## Knocks between jobs are put on a bill, paid when the drive ends or the next job is done.
+func settle_bill() -> int:
+	var due := roundi(bill)
+	bill = 0.0
+	return spend_what_there_is(mini(due, maxi(money / 4, 0)), "repairs", "Repairs") if due > 0 else 0
+
+
+# --- Experience and ratings ---
+
+func level() -> int:
+	return Economy.level_of(xp)
+
+
+## How far to the next level, 0 to 1.
+func level_share() -> float:
+	var l := level()
+	var from := Economy.xp_for(l)
+	return clampf(float(xp - from) / float(Economy.xp_for(l + 1) - from), 0.0, 1.0)
+
+
+func rating(trade: String) -> float:
+	return float((ratings.get(trade, [4.0, 0]) as Array)[0])
+
+
+func jobs_done(trade: String = "") -> int:
+	if trade != "":
+		return int((ratings.get(trade, [4.0, 0]) as Array)[1])
+	var n := 0
+	for t: String in ratings:
+		n += int(ratings[t][1])
+	return n
+
+
+## Books a finished job. what: {trade, stars, total, xp, km, title}. Returns the new level if one was reached, else 0.
+func finish_job(what: Dictionary) -> int:
+	var before := level()
+	var trade: String = what["trade"]
+	var r: Array = ratings.get(trade, [4.0, 0])
+	ratings[trade] = [Economy.new_rating(float(r[0]), int(r[1]), float(what["stars"])), int(r[1]) + 1]
+	xp += maxi(int(what["xp"]), 0)
+	earn(int(what["total"]), String(what["title"]))
+	today()["jobs"] = int(today()["jobs"]) + 1
+	count("jobs")
+	count("jobs_" + trade)
+	count("job_km", float(what.get("km", 0.0)))
+	if float(what["stars"]) >= 4.8:
+		count("perfect")
+	most("best_pay", float(what["total"]))
+	settle_bill()
+	save()
+	return level() if level() > before else 0
+
+
+## A job given up: a small mark, and nothing to pay.
+func drop_job(trade: String, mark: float = 0.06) -> void:
+	var r: Array = ratings.get(trade, [4.0, 0])
+	ratings[trade] = [clampf(float(r[0]) - mark, 1.0, 5.0), int(r[1])]
+	fresh = false
+	_dirty = true
+	changed.emit()
+
+
+# --- Licences ---
+
+func has_licence(id: String) -> bool:
+	return licences.has(id)
+
+
+## Why a licence cannot be had yet, or "" if it can.
+func licence_wait(id: String) -> String:
+	var l: Dictionary = Economy.LICENCES[id]
+	if has_licence(id):
+		return "You have it"
+	if level() < int(l["level"]):
+		return "From level %d" % int(l["level"])
+	if money < int(l["price"]):
+		return "%s more needed" % Economy.money(int(l["price"]) - money)
+	return ""
+
+
+func buy_licence(id: String) -> bool:
+	if licence_wait(id) != "" or not spend(int(Economy.LICENCES[id]["price"]), "bought", "%s licence" % Economy.LICENCES[id]["name"]):
+		return false
+	licences.append(id)
+	save()
+	changed.emit()
+	return true
+
+
+# --- Vehicles ---
+
+func owns(id: String) -> bool:
+	return vehicles.has(id)
+
+
+func fitted(id: String, part: String) -> int:
+	if not owns(id):
+		return 0
+	return int((vehicles[id]["fitted"] as Dictionary).get(part, 0))
+
+
+## Why a vehicle cannot be bought yet, or "".
+func buy_wait(id: String) -> String:
+	if owns(id):
+		return "You have one"
+	var licence := Economy.licence_of(id)
+	if not has_licence(licence):
+		return "Needs the %s licence" % String(Economy.LICENCES[licence]["name"]).to_lower()
+	var price := Economy.vehicle_price(id)
+	if money < price:
+		return "%s more needed" % Economy.money(price - money)
+	return ""
+
+
+func buy(id: String) -> bool:
+	if buy_wait(id) != "" or not spend(Economy.vehicle_price(id), "bought", VehicleSpecs.get_spec(id)["name"]):
+		return false
+	vehicles[id] = _new_vehicle(false)
+	active = id
+	count("bought")
+	save()
+	changed.emit()
+	return true
+
+
+func sell_price(id: String) -> int:
+	return Economy.sell_price(id, vehicles[id]["fitted"], bool(vehicles[id]["given"])) if owns(id) else 0
+
+
+## Sells a vehicle. The last one with a car licence stays: there must be something to drive.
+func sell(id: String) -> bool:
+	if sell_wait(id) != "":
+		return false
+	var got := sell_price(id)
+	vehicles.erase(id)
+	if active == id:
+		active = vehicles.keys()[0]
+	_write("income", got, "Sold the %s" % VehicleSpecs.get_spec(id)["name"])
+	save()
+	return true
+
+
+func sell_wait(id: String) -> String:
+	if not owns(id):
+		return "Not yours"
+	return "It is the only one you have" if vehicles.size() < 2 else ""
+
+
+## Why the next step of an upgrade cannot be had, or "".
+func upgrade_wait(id: String, part: String) -> String:
+	if not owns(id):
+		return "Not yours"
+	var step := fitted(id, part) + 1
+	if step > Economy.upgrade_steps(part):
+		return "As good as it gets"
+	var price := Economy.upgrade_price(id, part, step)
+	return "%s more needed" % Economy.money(price - money) if money < price else ""
+
+
+func upgrade(id: String, part: String) -> bool:
+	if upgrade_wait(id, part) != "":
+		return false
+	var step := fitted(id, part) + 1
+	if not spend(Economy.upgrade_price(id, part, step), "bought", "%s for the %s" % [Economy.UPGRADES[part]["name"], VehicleSpecs.get_spec(id)["model"]]):
+		return false
+	(vehicles[id]["fitted"] as Dictionary)[part] = step
+	save()
+	changed.emit()
+	return true
+
+
+## A vehicle of one's own as it is with everything fitted to it.
+func spec_of(id: String) -> Dictionary:
+	return Upgrades.apply(VehicleSpecs.get_spec(id), vehicles[id]["fitted"] if owns(id) else {})
+
+
+# --- What was done ---
+
+func count(what: String, by: float = 1.0) -> void:
+	stats[what] = float(stats.get(what, 0.0)) + by
+	_dirty = true
+
+
+func most(what: String, value: float) -> bool:
+	if value <= float(stats.get(what, 0.0)):
+		return false
+	stats[what] = value
+	_dirty = true
+	return true
+
+
+func stat(what: String) -> float:
+	return float(stats.get(what, 0.0))
+
+
+func drove(id: String, metres: float) -> void:
+	if owns(id):
+		vehicles[id]["km"] = float(vehicles[id]["km"]) + metres / 1000.0
+	today()["km"] = float(today()["km"]) + metres / 1000.0
+	count("km", metres / 1000.0)
+	fresh = false
+
+
+## Keeps the better of an old and a new medal. Returns what the medal is worth, only for a better one than before.
+func medal(id: String, which: int, points: float) -> int:
+	var old: Array = medals.get(id, [0, 0.0])
+	var better := which > int(old[0])
+	medals[id] = [maxi(which, int(old[0])), maxf(points, float(old[1]))]
+	_dirty = true
+	var worth := 0
+	if better:
+		for m in range(int(old[0]) + 1, which + 1):
+			worth += [0, 60, 90, 150][m]
+	return worth
+
+
+## True the first time something is asked for by this name.
+func first(what: String) -> bool:
+	if seen.has(what):
+		return false
+	seen[what] = true
+	_dirty = true
+	return true
+
+
+## The hour as the drive has it; past midnight a new day begins. Returns true then.
+func tell_time(hours: float) -> bool:
+	var next := hours < clock - 12.0
+	clock = hours
+	if next:
+		day += 1
+		today()
+		_dirty = true
+	return next
+
+
+# --- The file ---
+
+func _give() -> Dictionary:
+	return {"version": VERSION, "money": money, "xp": xp, "ratings": ratings, "licences": licences, "vehicles": vehicles, "active": active, "day": day, "clock": clock,
+		"home_seed": home_seed, "at": at, "days": days, "log": log, "stats": stats, "medals": medals, "seen": seen, "bill": bill, "fresh": fresh}
+
+
+## Takes what a file said, one thing at a time. Whatever is missing or makes no sense is left as it was at the start.
+func _take(d: Dictionary) -> void:
+	money = clampi(int(_num(d.get("money"), Economy.START_MONEY)), 0, 999999999)
+	xp = clampi(int(_num(d.get("xp"), 0.0)), 0, 99999999)
+	day = clampi(int(_num(d.get("day"), 1.0)), 1, 999999)
+	clock = clampf(_num(d.get("clock"), 8.5), 0.0, 23.999)
+	home_seed = int(_num(d.get("home_seed"), 0.0))
+	bill = clampf(_num(d.get("bill"), 0.0), 0.0, 100000.0)
+	fresh = bool(d.get("fresh", false)) if d.get("fresh") is bool else false
+	ratings = {}
+	var r := _dict(d.get("ratings"))
+	for trade: String in Economy.TRADES:
+		var pair: Array = r[trade] if r.get(trade) is Array and (r[trade] as Array).size() >= 2 else [4.0, 0]
+		ratings[trade] = [clampf(_num(pair[0], 4.0), 1.0, 5.0), maxi(int(_num(pair[1], 0.0)), 0)]
+	licences = ["car"]
+	for l: Variant in _list(d.get("licences")):
+		if l is String and Economy.LICENCES.has(l) and not licences.has(l):
+			licences.append(l)
+	vehicles = {}
+	var owned := _dict(d.get("vehicles"))
+	for id: Variant in owned:
+		if not (id is String and VehicleSpecs.ORDER.has(id) and owned[id] is Dictionary):
+			continue
+		var v := _new_vehicle(bool(owned[id].get("given", false)) if owned[id].get("given") is bool else false)
+		v["fuel"] = clampf(_num(owned[id].get("fuel"), 1.0), 0.0, 1.0)
+		v["km"] = maxf(_num(owned[id].get("km"), 0.0), 0.0)
+		var parts := _dict(owned[id].get("fitted"))
+		for part: String in Economy.UPGRADES:
+			var step := clampi(int(_num(parts.get(part), 0.0)), 0, Economy.upgrade_steps(part))
+			if step > 0:
+				v["fitted"][part] = step
+		vehicles[id] = v
+	if vehicles.is_empty():
+		vehicles["hatchback"] = _new_vehicle(true)
+	active = String(d["active"]) if d.get("active") is String and vehicles.has(d["active"]) else String(vehicles.keys()[0])
+	at = {}
+	var spot := _dict(d.get("at"))
+	if spot.has("x") and spot.has("z"):
+		at = {"x": _num(spot["x"], 0.0), "z": _num(spot["z"], 0.0), "fx": _num(spot.get("fx"), 0.0), "fz": _num(spot.get("fz"), -1.0)}
+	days = []
+	for one: Variant in _list(d.get("days")):
+		if one is Dictionary:
+			var clean := {"day": maxi(int(_num(one.get("day"), 1.0)), 1), "km": maxf(_num(one.get("km"), 0.0), 0.0)}
+			for k: String in ["income", "fuel", "repairs", "fines", "bought", "jobs"]:
+				clean[k] = maxi(int(_num(one.get(k), 0.0)), 0)
+			days.append(clean)
+	days = days.slice(-DAYS_KEPT)
+	log = []
+	for one: Variant in _list(d.get("log")):
+		if one is Dictionary and one.get("text") is String:
+			log.append({"day": int(_num(one.get("day"), 1.0)), "clock": _num(one.get("clock"), 0.0), "text": String(one["text"]).left(120), "amount": int(_num(one.get("amount"), 0.0))})
+	log = log.slice(-LOG_KEPT)
+	stats = {}
+	var s := _dict(d.get("stats"))
+	for k: Variant in s:
+		if k is String:
+			stats[k] = _num(s[k], 0.0)
+	medals = {}
+	var m := _dict(d.get("medals"))
+	for k: Variant in m:
+		if k is String and m[k] is Array and (m[k] as Array).size() >= 2:
+			medals[k] = [clampi(int(_num(m[k][0], 0.0)), 0, 3), clampf(_num(m[k][1], 0.0), 0.0, 200.0)]
+	seen = {}
+	var h := _dict(d.get("seen"))
+	for k: Variant in h:
+		if k is String:
+			seen[k] = true
+
+
+static func _num(v: Variant, fallback: float) -> float:
+	if (v is float or v is int) and is_finite(float(v)):
+		return float(v)
+	return fallback
+
+
+static func _dict(v: Variant) -> Dictionary:
+	return v if v is Dictionary else {}
+
+
+static func _list(v: Variant) -> Array:
+	return v if v is Array else []
+
+
+## Reads the file, or the one before it if this one is damaged. A file nobody can read is set aside, never deleted.
+func load_file() -> void:
+	trouble = ""
+	var main := _read(path)
+	if not main.is_empty():
+		_take(main)
+		if int(_num(main.get("version"), 0.0)) > VERSION:
+			_copy(path, path + ".newer")
+		return
+	var spoiled := FileAccess.file_exists(path)
+	if spoiled:
+		_copy(path, path + ".damaged")
+	var before := _read(path + ".bak")
+	if not before.is_empty():
+		_take(before)
+		trouble = "Your career file was damaged. The copy from just before it is in use." if spoiled else ""
+		_dirty = true
+		return
+	if spoiled:
+		trouble = "Your career file could not be read, so this is a new start. The old file was kept."
+
+
+## What a file holds, or {} if it is not there or not a career.
+static func _read(p: String) -> Dictionary:
+	if not FileAccess.file_exists(p):
+		return {}
+	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null:
+		return {}
+	var text := f.get_as_text()
+	f.close()
+	var json := JSON.new()
+	if json.parse(text) != OK or not json.data is Dictionary:
+		return {}
+	var d: Dictionary = json.data
+	return d if d.has("version") and d.has("money") else {}
+
+
+## Writes everything to a new file, checks it, and only then puts it in the place of the old one.
+func save(force: bool = false) -> bool:
+	if not _dirty and not force:
+		return true
+	var text := JSON.stringify(_give(), "\t")
+	var f := FileAccess.open(path + ".new", FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(text)
+	f.flush()
+	var bad := f.get_error() != OK
+	f.close()
+	if bad or _read(path + ".new").is_empty():
+		return false
+	if not _read(path).is_empty():
+		_copy(path, path + ".bak")
+	if DirAccess.rename_absolute(ProjectSettings.globalize_path(path + ".new"), ProjectSettings.globalize_path(path)) != OK:
+		return false
+	_dirty = false
+	return true
+
+
+static func _copy(from: String, to: String) -> void:
+	DirAccess.copy_absolute(ProjectSettings.globalize_path(from), ProjectSettings.globalize_path(to))
