@@ -54,9 +54,16 @@ func _layout() -> void:
 func _process(dt: float) -> void:
 	dt = minf(dt, 0.05)
 	_time += dt
-	_shown = lerpf(_shown, progress, 1.0 - exp(-dt * 5.0))
+	# Never back, never in jumps.
+	_shown = minf(maxf(_shown, lerpf(_shown, progress, 1.0 - exp(-dt * 4.0))), _shown + dt * 0.55)
 	_line.go(lerpf(size.x * 0.03, size.x * 0.97, _shown), true)
 	queue_redraw()
+
+
+## Waits until the sun has caught up with what has been done.
+func arrived() -> void:
+	while _shown < 0.985:
+		await get_tree().process_frame
 
 
 ## Goes away over a moment, showing the road.

@@ -6,6 +6,8 @@ extends Node3D
 const MAX_LOD := 7
 const BASE := 128.0
 
+const AROUND: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+
 var gen: WorldGen
 var world: World
 var jobs: JobQueue
@@ -171,17 +173,24 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 
 ## Builds the ground right around a point straight away, so a car can be put there.
 func prime(fx: float, fz: float) -> void:
+	while not prime_step(fx, fz):
+		pass
+
+
+## Builds one piece of the land under and round a place at once, the nearest first. True when all are there.
+func prime_step(fx: float, fz: float) -> bool:
 	var ix := int(floor(fx / BASE))
 	var iz := int(floor(fz / BASE))
-	for dz in range(-1, 2):
-		for dx in range(-1, 2):
-			var key := Vector3i(0, ix + dx, iz + dz)
-			if chunks.has(key) and chunks[key]["state"] == 1:
-				continue
-			chunks[key] = {"state": 0}
-			_wanted[key] = 0.0
-			_deliver(_build(key), key)
-	_dirty = true
+	for d: Vector2i in AROUND:
+		var key := Vector3i(0, ix + d.x, iz + d.y)
+		if chunks.has(key) and chunks[key]["state"] == 1:
+			continue
+		chunks[key] = {"state": 0}
+		_wanted[key] = 0.0
+		_deliver(_build(key), key)
+		_dirty = true
+		return false
+	return true
 
 
 func shift_origin() -> void:

@@ -63,20 +63,22 @@ var _thunder: Callable
 
 func _ready() -> void:
 	_rng.randomize()
-	time_hours = Args.number("time", float(Settings.v("world/time")))
-	time_speed = float(Settings.v("world/time_speed"))
-	season = String(Settings.v("world/season"))
-	if Args.has("season"):
+	# A world can be asked for an hour, weather and season of its own, as the one behind the title is.
+	var own: Dictionary = world.options if world != null and "options" in world else {}
+	time_hours = float(own.get("time", Args.number("time", float(Settings.v("world/time")))))
+	time_speed = float(own.get("time_speed", Settings.v("world/time_speed")))
+	season = String(own.get("season", Settings.v("world/season")))
+	if Args.has("season") and not own.has("season"):
 		season = Args.text("season")
 	if not SEASONS.has(season):
 		season = "summer"
-	var want := Args.text("weather", String(Settings.v("world/weather")))
+	var want := String(own.get("weather", Args.text("weather", String(Settings.v("world/weather")))))
 	dynamic_weather = want == "dynamic"
 	weather = want if STATES.has(want) else "fair"
 	if want == "cloudy":
 		weather = "cloudy"
 	state = STATES[weather].duplicate()
-	if Args.has("time") or Args.has("shots"):
+	if (Args.has("time") or Args.has("shots")) and not own.has("time"):
 		time_speed = Args.number("time-speed", 0.0)
 		if dynamic_weather:
 			dynamic_weather = false
@@ -95,12 +97,13 @@ func _ready() -> void:
 		print("atmosphere: time %s, %s, sun %s, light energy %.2f colour %s visible %s, daylight %.2f" % [clock(), weather, sun_dir, light.light_energy, light.light_color, light.visible, daylight])
 
 
-func _build_sky() -> void:
-	var world_env := WorldEnvironment.new()
-	env = Environment.new()
-	var sky := Sky.new()
-	sky_material = ShaderMaterial.new()
-	sky_material.shader = load("res://game/shaders/sky.gdshader")
+static var _pattern: ImageTexture
+
+
+## The noise that clouds are made from. It takes a fifth of a second, so Stock makes it ahead of time.
+static func cloud_pattern() -> ImageTexture:
+	if _pattern != null:
+		return _pattern
 	var noise := FastNoiseLite.new()
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	noise.frequency = 0.012
@@ -109,7 +112,17 @@ func _build_sky() -> void:
 	noise.seed = 7
 	var img := noise.get_seamless_image(512, 512, false, false, 0.2)
 	img.generate_mipmaps()
-	sky_material.set_shader_parameter("noise_tex", ImageTexture.create_from_image(img))
+	_pattern = ImageTexture.create_from_image(img)
+	return _pattern
+
+
+func _build_sky() -> void:
+	var world_env := WorldEnvironment.new()
+	env = Environment.new()
+	var sky := Sky.new()
+	sky_material = ShaderMaterial.new()
+	sky_material.shader = load("res://game/shaders/sky.gdshader")
+	sky_material.set_shader_parameter("noise_tex", cloud_pattern())
 	dome = CloudDome.new()
 	dome.name = "CloudDome"
 	add_child(dome)

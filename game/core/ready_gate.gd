@@ -1,0 +1,136 @@
+class_name ReadyGate
+extends RefCounted
+## Decides when the loading screen may go: when every part of the world says it is there, every camera
+## view has been drawn once (so that no shader is left to translate on the road), and the frames have been
+## coming evenly for about a second. It never waits for ever.
+
+const LONGEST := 40.0 # seconds, after which the drive begins whatever is missing
+const EVEN_FRAMES := 50
+## What is said while each part is still missing, and how much of the bar it is worth.
+const PARTS := {
+	"roads": ["Laying out the roads", 1.5], "land": ["Shaping the land", 2.5], "the rest": ["Building towns, planting trees", 4.0],
+	"traffic": ["Letting the traffic out", 1.0], "people": ["Waking the people", 0.8], "reflections": ["Polishing the car", 0.3],
+}
+const VIEWS_WORTH := 1.4
+const EVEN_WORTH := 0.9
+
+var share := 0.0
+var saying := ""
+var missing: Array[String] = [] # what had not finished when time ran out
+var waited := 0.0
+
+static var compiled_at_lift := {} # see compilations()
+
+
+## Shaders translated so far. "draw" are the ones that hold up a frame; the others are made
+## while loading or on other threads.
+static func compilations() -> Dictionary:
+	return {
+		"canvas": int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_CANVAS)),
+		"mesh": int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_MESH)),
+		"surface": int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE)),
+		"draw": int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW)),
+		"special": int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION)),
+	}
+
+
+## Shaders translated since the loading screen last went away.
+static func since_lift() -> Dictionary:
+	var now := compilations()
+	for key: String in now:
+		now[key] = int(now[key]) - int(compiled_at_lift.get(key, 0))
+	return now
+
+
+## Waits until a drive is ready to be seen. told is called every frame with (share, what is being done).
+func wait(session: DriveSession, told: Callable) -> void:
+	var tree := session.get_tree()
+	var world: World = session.world as World
+	var began := Time.get_ticks_msec()
+	var quiet := 0
+	while world != null:
+		var report := world.ready_report()
+		var total := VIEWS_WORTH + EVEN_WORTH
+		var done := 0.0
+		saying = "Nearly there"
+		missing.clear()
+		for what: String in report:
+			var part: Array = PARTS.get(what, ["Getting ready: " + what, 0.5])
+			total += float(part[1])
+			done += float(part[1]) * float(report[what])
+			if float(report[what]) < 1.0:
+				if missing.is_empty():
+					saying = part[0]
+				missing.append(what)
+		share = maxf(share, done / total)
+		told.call(share, saying)
+		# Parts ask for more work as others arrive, so all of it has to stay finished for a while.
+		quiet = quiet + 1 if missing.is_empty() else 0
+		if quiet >= 30 or _over(began):
+			break
+		await tree.process_frame
+		if not is_instance_valid(session) or not session.is_inside_tree():
+			return
+	var from := share
+	await _look_everywhere(session, func(u: float) -> void:
+		share = maxf(share, lerpf(from, 0.93, u))
+		told.call(share, "Trying every view"))
+	if not is_instance_valid(session) or not session.is_inside_tree():
+		return
+	# Even frames: none much longer than usual for a while.
+	from = share
+	var times: Array[float] = []
+	var last := Time.get_ticks_usec()
+	var even := 0
+	while even < EVEN_FRAMES and not _over(began):
+		await tree.process_frame
+		if not is_instance_valid(session) or not session.is_inside_tree():
+			return
+		var now := Time.get_ticks_usec()
+		times.append((now - last) / 1000.0)
+		last = now
+		if times.size() > 90:
+			times.pop_front()
+		var sorted := times.duplicate()
+		sorted.sort()
+		var usual: float = sorted[sorted.size() / 2]
+		even = even + 1 if times[-1] < maxf(usual * 1.7, usual + 7.0) else even / 3
+		share = maxf(share, lerpf(from, 1.0, float(even) / EVEN_FRAMES))
+		told.call(share, "Steadying the picture")
+	waited = (Time.get_ticks_msec() - began) / 1000.0
+	compiled_at_lift = compilations()
+	if Args.has("warm-log"):
+		print("ready after %.1f s%s, shaders so far %s" % [waited, "" if missing.is_empty() else ", without " + ", ".join(missing), compiled_at_lift])
+
+
+func _over(began: int) -> bool:
+	return Time.get_ticks_msec() - began > LONGEST * 1000.0
+
+
+## Draws the drive from every camera the player can choose, ahead, behind and to the sides, with
+## and without its lamps, with the display on: all behind the loading screen.
+func _look_everywhere(session: DriveSession, told: Callable) -> void:
+	var tree := session.get_tree()
+	var rig := session.rig
+	var mode := rig.mode
+	var lamps := session.visual.lights_on
+	var auto := session.auto_lights
+	session.auto_lights = false
+	session.hud.hidden_for_photo = false
+	var count := CameraRig.MODES.size()
+	for i in count:
+		for turn in 4:
+			if not is_instance_valid(session) or not session.is_inside_tree():
+				return
+			rig.preview(i, turn * PI * 0.5)
+			session.visual.set_lights((turn + i) % 2 == 0)
+			await tree.process_frame
+			told.call((i + (turn + 1) / 4.0) / count)
+	if not is_instance_valid(session) or not session.is_inside_tree():
+		return
+	rig.preview(mode, 0.0)
+	session.visual.set_lights(lamps)
+	session.auto_lights = auto
+	session.hud.hidden_for_photo = true
+	await tree.process_frame
+	await tree.process_frame

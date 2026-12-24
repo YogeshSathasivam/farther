@@ -184,6 +184,24 @@ func moving_count() -> int:
 	return n
 
 
+var filling := false # behind the loading screen, when cars may appear close by
+var _fill_tries := 0
+
+
+## Fills the roads while nobody is looking, and says how full they are, 0 to 1.
+func ready_share() -> float:
+	if player == null or not is_instance_valid(player):
+		return 0.0
+	var want := _target_count()
+	if moving_count() >= want or _fill_tries >= 60:
+		return 1.0
+	_fill_tries += 1
+	filling = true
+	_manage()
+	filling = false
+	return minf(float(moving_count()) / maxf(want, 1.0), 0.99)
+
+
 func _physics_process(dt: float) -> void:
 	if player == null or not is_instance_valid(player):
 		return
@@ -1250,6 +1268,8 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	var c := RoadCursor.new()
 	c.roads = world.roads
 	var near_limit := 250.0 + absf(player.speed) * 4.0
+	if filling:
+		near_limit = 60.0
 	if _debug_near:
 		near_limit = 45.0
 	var behind := false

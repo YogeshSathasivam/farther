@@ -5,6 +5,7 @@ extends Node3D
 ## by moving the scene's origin along with the player.
 
 const SHIFT := 1024.0
+const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["landmarks", "res://game/world/landmarks.gd"]]
 const BIOME_NAMES := ["Hills", "Forest", "Mountains", "Desert", "Coast", "Farmland", "Town"]
 
 var options: Dictionary = {}
@@ -41,20 +42,40 @@ var _verbose_timer := 1.0
 
 
 func _ready() -> void:
+	if not bool(options.get("in_slices", false)):
+		for step in build_steps():
+			step.call()
+
+
+## Everything that has to be made for a new world, in order. A drive started from the menus
+## calls these a few at a time (options.in_slices), so that the loading screen never stands still.
+func build_steps() -> Array[Callable]:
+	var steps: Array[Callable] = [_build_ground, _build_roads]
+	for part: Array in PARTS:
+		steps.append(_build_part.bind(String(part[0]), String(part[1])))
+	steps.append(_build_rest)
+	return steps
+
+
+func _build_ground() -> void:
 	# Places can be chosen on the command line, for checks and screenshots.
-	for key: String in ["start", "x", "z", "along", "seed"]:
-		if Args.has(key) and not options.has(key):
-			options[key] = Args.number(key, 0.0)
+	if not bool(options.get("own_place", false)):
+		for key: String in ["start", "x", "z", "along", "seed"]:
+			if Args.has(key) and not options.has(key):
+				options[key] = Args.number(key, 0.0)
 	gen = WorldGen.new()
 	gen.set_seed(int(options.get("seed", Settings.v("world/seed"))))
-	gen.set_hilliness(float(Settings.v("world/hilliness")))
-	gen.set_road_twist(float(Settings.v("world/road_twist")))
+	gen.set_hilliness(float(options.get("hilliness", Settings.v("world/hilliness"))))
+	gen.set_road_twist(float(options.get("road_twist", Settings.v("world/road_twist"))))
 	terrain = TerrainStreamer.new()
 	terrain.name = "Terrain"
 	terrain.gen = gen
 	terrain.world = self
 	terrain.jobs = jobs
 	add_child(terrain)
+
+
+func _build_roads() -> void:
 	roads = RoadStreamer.new()
 	roads.name = "Roads"
 	roads.gen = gen
@@ -67,13 +88,19 @@ func _ready() -> void:
 	knock.world = self
 	add_child(knock)
 	shifted.append(knock.shift)
-	for part: Array in [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["landmarks", "res://game/world/landmarks.gd"]]:
-		if ResourceLoader.exists(part[1]):
-			var node: Node = load(part[1]).new()
-			node.name = String(part[0]).capitalize()
-			node.set("world", self)
-			set(part[0], node)
-			add_child(node)
+
+
+func _build_part(part: String, path: String) -> void:
+	if (options.get("without", []) as Array).has(part) or not ResourceLoader.exists(path):
+		return
+	var node: Node = load(path).new()
+	node.name = part.capitalize()
+	node.set("world", self)
+	set(part, node)
+	add_child(node)
+
+
+func _build_rest() -> void:
 	if atmosphere == null:
 		_build_plain_sky()
 	car_probe = CarProbe.new()
@@ -85,6 +112,58 @@ func _ready() -> void:
 	Settings.changed.connect(func(key: String) -> void:
 		if key == "" or key.begins_with("graphics/"):
 			_apply_probe())
+	add_ready("land", _land_ready)
+	add_ready("roads", _roads_ready)
+	add_ready("the rest", _work_ready)
+	if traffic != null and traffic.has_method("ready_share"):
+		add_ready("traffic", traffic.ready_share)
+	if car_probe.enabled:
+		add_ready("reflections", car_probe.ready_share)
+
+
+# ---------- is it all there? ----------
+
+var _ready_checks := {} # name -> function that gives 0..1
+var _work_most := 1.0
+
+
+## Another part of the game (traffic, people, ...) adds a function that says how much of it is in place,
+## 0 to 1. The loading screen stays until every one of them says 1, or time runs out.
+func add_ready(what: String, check: Callable) -> void:
+	_ready_checks[what] = check
+
+
+## How far each part has got, 0 to 1.
+func ready_report() -> Dictionary:
+	var out := {}
+	for what: String in _ready_checks:
+		var check: Callable = _ready_checks[what]
+		out[what] = clampf(float(check.call()), 0.0, 1.0) if check.is_valid() else 1.0
+	return out
+
+
+func is_ready() -> bool:
+	for share: float in ready_report().values():
+		if share < 1.0:
+			return false
+	return true
+
+
+func _land_ready() -> float:
+	return terrain.ready_share()
+
+
+func _roads_ready() -> float:
+	return roads.ready_share()
+
+
+## Houses, trees, grass, signs and the rest all come through the queue.
+func _work_ready() -> float:
+	if not jobs.busy():
+		return 1.0
+	var left := float(jobs.pending_count())
+	_work_most = maxf(_work_most, left)
+	return minf(1.0 - left / _work_most, 0.99)
 
 
 ## Cars mirror their surroundings from High upwards; below that they mirror the sky alone.
@@ -146,7 +225,7 @@ func set_player(v: Vehicle, d: PlayerDriver) -> void:
 			part.set_player(v, d)
 
 
-func _road_transform(hit: Dictionary, facing: Vector3) -> Transform3D:
+func _road_spot(hit: Dictionary, facing: Vector3) -> Dictionary:
 	var tangent := Vector3(float(hit["tx"]), 0.0, float(hit["tz"]))
 	if facing.length() > 0.01 and facing.dot(tangent) < 0.0:
 		tangent = -tangent
@@ -157,24 +236,72 @@ func _road_transform(hit: Dictionary, facing: Vector3) -> Transform3D:
 	var lane := float(hit["half_width"]) * 0.5 * RoadCursor.side
 	var wx := float(hit["x"]) + right.x * lane
 	var wz := float(hit["z"]) + right.z * lane
-	_prime(wx, wz)
-	var y := gen.surface_at(wx, wz)[6] + 0.12
-	return Transform3D(Basis.looking_at(tangent, Vector3.UP), to_local_pos(wx, y + 0.45, wz))
+	return {"x": wx, "z": wz, "facing": tangent, "road": true, "lift": 0.57}
 
 
+## Makes the ground and roads round a place at once.
 func _prime(wx: float, wz: float) -> void:
-	focus_x = wx
-	focus_z = wz
-	_recentre(wx, wz)
-	_apply_shift()
-	roads.prime(wx, wz)
-	terrain.prime(wx, wz)
-	for part in [tunnels, landmarks]:
+	for step in _prime_steps(wx, wz):
+		step.call()
+
+
+func _prime_steps(wx: float, wz: float) -> Array[Callable]:
+	var steps: Array[Callable] = [func() -> void:
+		focus_x = wx
+		focus_z = wz
+		_recentre(wx, wz)
+		_apply_shift(),
+		roads.prime.bind(wx, wz)]
+	for i in TerrainStreamer.AROUND.size():
+		steps.append(terrain.prime_step.bind(wx, wz))
+	for part: Node in [tunnels, landmarks]:
 		if part != null:
-			part.refresh()
+			steps.append(part.refresh)
+	return steps
+
+
+## The same without holding up a frame, for behind a loading screen or a black picture.
+func prime_slowly(wx: float, wz: float) -> void:
+	await Slices.run(self, _prime_steps(wx, wz))
+
+
+## Finds a place without making it: work that can be done on a thread. what is "spawn", "recover" or "teleport".
+## The place is a dictionary for stand(), which wants the ground there to have been made.
+func find_spot(what: String, at: Transform3D = Transform3D.IDENTITY, facing: Vector3 = Vector3.ZERO, reach: float = 300.0) -> Dictionary:
+	match what:
+		"spawn":
+			return _spawn_spot()
+		"recover":
+			return _recover_spot(at)
+	return _teleport_spot(at.origin.x, at.origin.z, facing, reach)
+
+
+## Goes to a place found by find_spot() with the work spread over frames.
+func arrive(spot: Dictionary) -> Transform3D:
+	await prime_slowly(spot["x"], spot["z"])
+	return stand(spot)
 
 
 func get_spawn() -> Transform3D:
+	return _go(_spawn_spot())
+
+
+func _go(spot: Dictionary) -> Transform3D:
+	_prime(spot["x"], spot["z"])
+	return stand(spot)
+
+
+## Where a vehicle goes at a place whose ground is there.
+func stand(spot: Dictionary) -> Transform3D:
+	if spot.has("site"):
+		landmarks.told = spot["site"]
+	var x: float = spot["x"]
+	var z: float = spot["z"]
+	var y: float = spot["y"] if spot.has("y") else (gen.surface_at(x, z)[6] if bool(spot.get("road", false)) else gen.height(x, z))
+	return Transform3D(Basis.looking_at(spot["facing"], Vector3.UP), to_local_pos(x, y + float(spot["lift"]), z))
+
+
+func _spawn_spot() -> Dictionary:
 	var want := int(options.get("start", Settings.v("world/start")))
 	var near_x := float(options.get("x", 0.0))
 	var near_z := float(options.get("z", 0.0))
@@ -183,10 +310,10 @@ func get_spawn() -> Transform3D:
 		var site := Landmarks.find(gen, near_x, near_z, {9: Landmarks.CIRCUIT, 10: Landmarks.AIRFIELD, 11: Landmarks.QUARRY}[want])
 		if not site.is_empty():
 			var from := Landmarks.start_of(site)
+			var spot := {"x": float(from[0]), "z": float(from[1]), "facing": from[2], "y": float(site["y"]), "lift": 0.6}
 			if landmarks != null:
-				landmarks.told = site
-			_prime(from[0], from[1])
-			return Transform3D(Basis.looking_at(from[2], Vector3.UP), to_local_pos(from[0], float(site["y"]) + 0.6, from[1]))
+				spot["site"] = site
+			return spot
 		want = -1
 	var s := gen.find_spawn(near_x, near_z, want)
 	var hit: Dictionary = {}
@@ -214,16 +341,19 @@ func get_spawn() -> Transform3D:
 				i += 1
 			hit = gen.nearest_road(pts[i * 2], pts[i * 2 + 1], 50.0)
 			if hit.get("found", false) and facing != Vector3.ZERO:
-				return _road_transform(hit, facing)
+				return _road_spot(hit, facing)
 	if hit.is_empty() or not hit.get("found", false):
 		hit = gen.nearest_road(near_x, near_z, 4000.0)
 	if not hit.get("found", false):
-		_prime(near_x, near_z)
-		return Transform3D(Basis.IDENTITY, to_local_pos(near_x, gen.height(near_x, near_z) + 1.0, near_z))
-	return _road_transform(hit, Vector3.ZERO)
+		return {"x": near_x, "z": near_z, "facing": Vector3.FORWARD, "lift": 1.0}
+	return _road_spot(hit, Vector3.ZERO)
 
 
 func recover(xf: Transform3D) -> Transform3D:
+	return _go(_recover_spot(xf))
+
+
+func _recover_spot(xf: Transform3D) -> Dictionary:
 	var wx := xf.origin.x + origin_x
 	var wz := xf.origin.z + origin_z
 	var hit := gen.nearest_road(wx, wz, 1500.0)
@@ -238,26 +368,27 @@ func recover(xf: Transform3D) -> Transform3D:
 				best = i
 		var at := line[best]
 		var way := (line[(best + 1) % line.size()] - at).normalized()
-		_prime(at.x, at.y)
-		return Transform3D(Basis.looking_at(Vector3(way.x, 0.0, way.y), Vector3.UP), to_local_pos(at.x, float(site["y"]) + 0.6, at.y))
+		return {"x": at.x, "z": at.y, "facing": Vector3(way.x, 0.0, way.y), "y": float(site["y"]), "lift": 0.6}
 	if not hit.get("found", false):
-		_prime(wx, wz)
 		facing.y = 0.0
 		facing = facing.normalized() if facing.length() > 0.01 else Vector3.FORWARD
-		return Transform3D(Basis.looking_at(facing, Vector3.UP), to_local_pos(wx, gen.height(wx, wz) + 1.0, wz))
-	return _road_transform(hit, facing)
+		return {"x": wx, "z": wz, "facing": facing, "lift": 1.0}
+	return _road_spot(hit, facing)
 
 
 ## A place to put a vehicle near a world position: on the nearest road if
 ## there is one close by, otherwise on the ground. Faces the given way.
 func teleport(wx: float, wz: float, facing: Vector3 = Vector3.ZERO, road_reach: float = 300.0) -> Transform3D:
+	return _go(_teleport_spot(wx, wz, facing, road_reach))
+
+
+func _teleport_spot(wx: float, wz: float, facing: Vector3, road_reach: float) -> Dictionary:
 	var hit := gen.nearest_road(wx, wz, road_reach) if road_reach > 0.0 else {}
 	if hit.get("found", false):
-		return _road_transform(hit, facing)
-	_prime(wx, wz)
+		return _road_spot(hit, facing)
 	if facing.length() < 0.01:
 		facing = Vector3.FORWARD
-	return Transform3D(Basis.looking_at(facing.normalized(), Vector3.UP), to_local_pos(wx, gen.height(wx, wz) + 0.8, wz))
+	return {"x": wx, "z": wz, "facing": facing.normalized(), "lift": 0.8}
 
 
 ## Height of the ground or road at a point in the scene.

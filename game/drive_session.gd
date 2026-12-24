@@ -22,7 +22,49 @@ var _turned_in := false
 var _tell_wait := 0.0
 
 
+## Builds the drive at once. The menus use start_slowly() instead.
 func start(opts: Dictionary) -> void:
+	for step in _steps(opts):
+		step.call()
+	spawn_vehicle(opts.get("vehicle", Settings.v("drive/vehicle")), world.get_spawn())
+
+
+## Builds the drive a little in every frame, for behind a loading screen. told is called with the share done.
+func start_slowly(opts: Dictionary, told: Callable = Callable()) -> void:
+	var say := func(share: float) -> void:
+		if told.is_valid():
+			told.call(share)
+	opts["in_slices"] = true
+	process_mode = Node.PROCESS_MODE_DISABLED
+	var steps := _steps(opts)
+	if world is World:
+		steps = steps.slice(0, 1) + (world as World).build_steps() + steps.slice(1)
+	var all: Array[Callable] = []
+	for i in steps.size():
+		all.append(steps[i])
+		all.append(say.bind(0.5 * float(i + 1) / float(steps.size())))
+	await Slices.run(self, all)
+	if not is_inside_tree():
+		return
+	var spot := Transform3D.IDENTITY
+	if world is World:
+		var found: Dictionary = await Slices.on_thread(get_tree(), (world as World).find_spot.bind("spawn"))
+		if not is_inside_tree():
+			return
+		say.call(0.7)
+		spot = await (world as World).arrive(found)
+	else:
+		spot = world.get_spawn()
+	if not is_inside_tree():
+		return
+	say.call(0.9)
+	await get_tree().process_frame
+	spawn_vehicle(opts.get("vehicle", Settings.v("drive/vehicle")), spot)
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	say.call(1.0)
+
+
+func _steps(opts: Dictionary) -> Array[Callable]:
 	options = opts
 	var kind: String = opts.get("scene", "world")
 	if kind == "track" or not ResourceLoader.exists("res://game/world/world.gd"):
@@ -31,8 +73,10 @@ func start(opts: Dictionary) -> void:
 		world = load("res://game/world/world.gd").new()
 		world.options = opts
 	world.name = "World"
-	add_child(world)
+	return [add_child.bind(world), _build_controls, _build_sound, _build_guides, _connect_up]
 
+
+func _build_controls() -> void:
 	driver = PlayerDriver.new()
 	driver.name = "Driver"
 	add_child(driver)
@@ -41,15 +85,22 @@ func start(opts: Dictionary) -> void:
 	add_child(rig)
 	var layer := CanvasLayer.new()
 	layer.name = "HudLayer"
+	layer.visible = false # until there is a vehicle to show
 	add_child(layer)
 	hud = Hud.new()
 	layer.add_child(hud)
+	hud.world = world
+
+
+func _build_sound() -> void:
 	if DisplayServer.get_name() != "headless":
 		audio = DriveAudio.new()
 		audio.name = "Audio"
 		audio.session = self
 		add_child(audio)
-	hud.world = world
+
+
+func _build_guides() -> void:
 	if world is World:
 		nav = Navigator.new()
 		nav.name = "Navigator"
@@ -68,6 +119,9 @@ func start(opts: Dictionary) -> void:
 				audio.play_once("chime", 0.5, 1.0, "Ambient"))
 		hud.nav = nav
 		hud.acts = acts
+
+
+func _connect_up() -> void:
 	effects = VehicleEffects.new()
 	effects.name = "Effects"
 	effects.world = world
@@ -78,7 +132,6 @@ func start(opts: Dictionary) -> void:
 	driver.recover_point = world.recover
 	Controls.action.connect(_on_action)
 	Controls.level_changed.connect(func(_l: int) -> void: hud.say("Controls: " + Controls.level_name()))
-	spawn_vehicle(opts.get("vehicle", Settings.v("drive/vehicle")), world.get_spawn())
 
 
 func spawn_vehicle(id: String, xf: Transform3D) -> void:
@@ -106,6 +159,7 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 	Settings.set_vehicle(id)
 	driver.attach(vehicle)
 	rig.attach(vehicle)
+	(hud.get_parent() as CanvasLayer).visible = true
 	hud.vehicle = vehicle
 	hud.driver = driver
 	if audio != null:

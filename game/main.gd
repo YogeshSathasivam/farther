@@ -45,6 +45,8 @@ func _ready() -> void:
 		music.now_playing.connect(func(text: String) -> void:
 			if session != null and session.hud != null:
 				session.hud.say(text, 5.0))
+	if not Args.has("scene") and DisplayServer.get_name() != "headless":
+		Stock.begin(String(Settings.base("drive/vehicle")))
 	if Args.has("scene"):
 		start_drive({"scene": Args.text("scene"), "vehicle": Args.text("vehicle", Settings.v("drive/vehicle"))})
 	else:
@@ -137,53 +139,82 @@ func _show_loading(opts: Dictionary) -> void:
 	ui.add_child(loading)
 
 
-## Starts a drive from the menus: a loading screen covers the building of the world, and
-## the car is held until the country around it is there.
+## Starts a drive from the menus: a loading screen covers the building of the world, piece by piece,
+## and stays until everything is there and running evenly.
 func begin_drive(opts: Dictionary) -> void:
 	if loading != null:
 		return
-	if DisplayServer.get_name() == "headless":
+	if DisplayServer.get_name() == "headless" and not Args.has("slowly"):
 		start_drive(opts)
 		return
 	_show_loading(opts)
-	loading.modulate.a = 0.0
-	loading.stage = "Laying out the roads"
-	var fade := create_tween()
-	fade.tween_property(loading, "modulate:a", 1.0, 0.3)
-	await fade.finished
-	loading.progress = 0.2
-	await get_tree().create_timer(0.25).timeout
-	start_drive(opts)
+	var here := loading
+	here.modulate.a = 0.0
+	here.stage = "Setting off"
+	graphics.active = false
 	Controls.enabled = false
+	var fade := create_tween()
+	fade.tween_property(here, "modulate:a", 1.0, 0.35).set_trans(Tween.TRANS_SINE)
+	await fade.finished
+	await _leave_menus()
+	Stock.begin(String(opts.get("vehicle", Settings.v("drive/vehicle"))))
+	while not Stock.ready():
+		here.progress = Stock.share * 0.18
+		here.stage = "Unpacking"
+		await get_tree().process_frame
+	session = _new_session()
+	here.stage = "Finding a road"
+	await session.start_slowly(opts, func(share: float) -> void:
+		here.progress = lerpf(0.18, 0.34, share))
 	session.driver.active = false
 	session.hud.hidden_for_photo = true
-	loading.progress = 0.45
-	loading.stage = "Growing the country"
-	var jobs: Variant = session.world.get("jobs")
-	var most := 1.0
-	var from := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - from < 25000:
-		await get_tree().process_frame
-		if session == null or loading == null:
-			return
-		var left := float(jobs.pending_count()) if jobs != null else 0.0
-		most = maxf(most, left)
-		loading.progress = maxf(loading.progress, lerpf(0.45, 1.0, 1.0 - left / most))
-		# A moment at least, so shaders and the first shadows are ready too.
-		if left <= 0.0 and Time.get_ticks_msec() - from > 1200:
-			break
-	loading.progress = 1.0
-	loading.stage = "Ready"
-	await get_tree().create_timer(0.35).timeout
-	if session == null or loading == null:
-		return
-	loading.finish()
+	graphics.drive_started()
+	var gate := ReadyGate.new()
+	await gate.wait(session, func(share: float, what: String) -> void:
+		here.progress = lerpf(0.34, 1.0, share)
+		here.stage = what)
+	here.progress = 1.0
+	here.stage = "Ready"
+	await here.arrived()
+	here.finish()
 	loading = null
+	Stock.let_go()
 	session.hud.hidden_for_photo = false
 	session.driver.active = true
 	Controls.enabled = true
+	graphics.active = true
+	graphics.message = session.hud.say
 
 
+## Puts away what was on the screen before a drive, without holding up a frame.
+func _leave_menus() -> void:
+	if overlay != null:
+		overlay.queue_free()
+		overlay = null
+	if menu != null:
+		menu.queue_free()
+		menu = null
+	get_tree().paused = false
+	await get_tree().process_frame
+	if showroom != null:
+		var room := showroom
+		showroom = null
+		await Slices.clear(room)
+	if session != null:
+		var old := session
+		session = null
+		await Slices.clear(old)
+
+
+func _new_session() -> DriveSession:
+	var s := DriveSession.new()
+	s.name = "Session"
+	s.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(s)
+	return s
+
+
+## Starts a drive at once, with nothing to cover it: for checks from the command line.
 func start_drive(opts: Dictionary) -> void:
 	if overlay != null:
 		overlay.queue_free()
@@ -196,10 +227,8 @@ func start_drive(opts: Dictionary) -> void:
 	if showroom != null:
 		showroom.queue_free()
 		showroom = null
-	session = DriveSession.new()
-	session.name = "Session"
-	session.process_mode = Node.PROCESS_MODE_PAUSABLE
-	add_child(session)
+	Stock.wait()
+	session = _new_session()
 	session.start(opts)
 	Controls.enabled = true
 	get_tree().paused = false
@@ -394,6 +423,10 @@ func quit_game() -> void:
 	Controls.stop_force()
 	Settings.save()
 	get_tree().quit()
+
+
+func _exit_tree() -> void:
+	Stock.stop()
 
 
 func _notification(what: int) -> void:

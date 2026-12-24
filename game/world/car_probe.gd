@@ -75,6 +75,10 @@ func _ready() -> void:
 	RenderingServer.call_on_render_thread(_make_cube)
 
 
+func ready_share() -> float:
+	return clampf(_ready_sides / 6.0, 0.0, 1.0) if enabled and _rd != null else 1.0
+
+
 ## Uses the game's sky, but none of its costly effects.
 func set_sky(env: Environment, sun: DirectionalLight3D) -> void:
 	if _camera == null:

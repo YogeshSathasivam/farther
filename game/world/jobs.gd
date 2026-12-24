@@ -21,6 +21,7 @@ var _mutex := Mutex.new()
 var _tasks: Dictionary = {} # job number -> worker task id
 var _owners: Dictionary = {} # job number -> the new script it belongs to
 var _number := 0
+var _closed := false
 var _busy: Dictionary = {} # new scripts with a job running
 
 
@@ -31,6 +32,8 @@ func _init() -> void:
 ## Lower priority numbers run first. work runs on a thread and returns a
 ## value; deliver runs on the main thread with that value.
 func add(priority: float, work: Callable, deliver: Callable) -> void:
+	if _closed:
+		return
 	_pending.append([priority, work, deliver])
 	_sorted = false
 
@@ -103,6 +106,19 @@ func drain() -> void:
 		pump(1000.0)
 		if busy():
 			OS.delay_msec(2)
+
+
+## Drops what has not begun and takes nothing new. What is running goes on; quiet() says when it has ended.
+func cancel() -> void:
+	_closed = true
+	_pending.clear()
+
+
+func quiet() -> bool:
+	for number: int in _tasks:
+		if not WorkerThreadPool.is_task_completed(_tasks[number]):
+			return false
+	return true
 
 
 ## Drops what has not begun and waits for the rest. Godot can hang while closing if work is still

@@ -84,6 +84,17 @@ func prime(fx: float, fz: float) -> void:
 	_update_junctions(fx, fz)
 
 
+## How many of the cells of roads round the player are known.
+func ready_share() -> float:
+	if cells.is_empty():
+		return 0.0
+	var n := 0
+	for cell: Vector2i in cells:
+		if int(cells[cell]) == 1:
+			n += 1
+	return float(n) / cells.size()
+
+
 func update(fx: float, fz: float, dt: float) -> void:
 	_timer -= dt
 	if _timer > 0.0:

@@ -12,7 +12,16 @@ static func _linear(c: Color) -> Vector3:
 	return Vector3(l.r, l.g, l.b)
 
 
+static var _means := {} # picture -> its average colour, which takes long to work out
+
+
 static func _mean_of(tex: Texture2D) -> Vector3:
+	if not _means.has(tex.resource_path):
+		_means[tex.resource_path] = _work_mean(tex)
+	return _means[tex.resource_path]
+
+
+static func _work_mean(tex: Texture2D) -> Vector3:
 	var img := tex.get_image()
 	if img == null:
 		return Vector3(0.3, 0.3, 0.3)

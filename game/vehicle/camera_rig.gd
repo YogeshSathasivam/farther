@@ -97,6 +97,14 @@ func set_mode(m: int) -> void:
 	Settings.put("drive/camera", m)
 
 
+## Shows a view for a moment without making it the player's choice: the loading screen draws each once.
+func preview(m: int, turn: float) -> void:
+	mode = m
+	_peek = turn
+	_peek_wait = 0.2 if turn != 0.0 else 0.0
+	_snap = true
+
+
 func attach(v: Vehicle) -> void:
 	vehicle = v
 	snap()

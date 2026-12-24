@@ -156,6 +156,8 @@ func _process(_dt: float) -> void:
 		_save_shot(shot_index)
 	if quit_at >= 0.0 and time >= quit_at and shot_index >= shots.size():
 		Controls.stop_force()
+		if Args.has("warm-log") and not ReadyGate.compiled_at_lift.is_empty():
+			print("shaders since the drive was shown: ", ReadyGate.since_lift())
 		if Args.has("material-kinds"):
 			MaterialKinds.gather(get_tree().root, Args.text("material-kinds"))
 		get_tree().quit()
