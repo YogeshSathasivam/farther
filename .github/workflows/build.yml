@@ -156,9 +156,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: downloads
-      - uses: softprops/action-gh-release@v3
-        with:
-          draft: true
-          files: |
-            downloads/farther-macos/*
-            downloads/farther-windows/*
+      - name: Draft, unless this version is already out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG already has a release: leaving it alone"
+          else
+            gh release create "$TAG" --draft --verify-tag --title "Farther ${TAG#v}" --notes "See CHANGELOG.md" \
+              downloads/farther-macos/* downloads/farther-windows/*
+          fi
