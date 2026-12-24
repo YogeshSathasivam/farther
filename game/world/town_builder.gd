@@ -6,7 +6,7 @@ extends RefCounted
 
 const STEP := 6.0
 const STOREY := 3.0
-# Layers of the wall sheet and of the roof sheet (see tools/build_buildings.py).
+# Layers of the wall sheet and of the roof sheet (see tools/art/build_buildings.py).
 const BRICK := 0
 const CONCRETE := 1
 const PLASTER := 2
@@ -71,6 +71,41 @@ class Surf:
 		return arr
 
 
+## Plain sheets of asphalt or paint: only places matter, the shader works from the world position.
+class Sheet:
+	var verts := PackedVector3Array()
+
+	func quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+		if (b - a).cross(c - a).y > 0.0: # clockwise from above
+			verts.append_array([a, c, b, a, d, c])
+		else:
+			verts.append_array([a, b, c, a, c, d])
+
+	func arrays() -> Array:
+		if verts.is_empty():
+			return []
+		var n := verts.size()
+		var normals := PackedVector3Array()
+		normals.resize(n)
+		normals.fill(Vector3.UP)
+		var uv := PackedVector2Array()
+		uv.resize(n)
+		var uv2 := PackedVector2Array()
+		uv2.resize(n)
+		uv2.fill(Vector2(100.0, 1.0)) # as wide as can be: no edge to crumble
+		var colors := PackedColorArray()
+		colors.resize(n)
+		colors.fill(Color(0.0, 0.0, 1.0, 1.0))
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = verts
+		arr[Mesh.ARRAY_NORMAL] = normals
+		arr[Mesh.ARRAY_TEX_UV] = uv
+		arr[Mesh.ARRAY_TEX_UV2] = uv2
+		arr[Mesh.ARRAY_COLOR] = colors
+		return arr
+
+
 ## Position, direction and height of a road at a point between its samples.
 static func road_at(d: Dictionary, f: float) -> Dictionary:
 	var pts: PackedFloat64Array = d["points"]
@@ -103,10 +138,13 @@ static func build(gen: WorldGen, d: Dictionary, i0: int, i1: int, kind: int, see
 	var walls := Surf.new()
 	var roofs := Surf.new()
 	var ground := Surf.new()
+	var tar := Sheet.new()
+	var paint := Sheet.new()
 	var boxes: Array = []
 	var lamps := PackedFloat32Array()
 	var signs: Array = []
 	var spots: Array = []
+	var trees := PackedFloat32Array() # street trees: x, y, z, size
 	var ground_faces := PackedVector3Array()
 	var paved := kind == 2 or kind == 3
 	# Which end the settlement's own junction is at, and how far from it this stretch begins.
@@ -142,6 +180,10 @@ static func build(gen: WorldGen, d: Dictionary, i0: int, i1: int, kind: int, see
 						if (i - from) % 5 == 2 and (((i - from) / 5) % 2 == 0) == (side > 0.0):
 							var lp: Vector3 = here[0] + here[1] * (hw + PARK_W + 0.35) + Vector3(0.0, KERB, 0.0)
 							lamps.append_array([lp.x, lp.y, lp.z, atan2(-right.x, -right.y)])
+						elif kind == 3 and (i - from) % 5 == 4 or kind == 2 and (i - from) % 10 == 8:
+							# Trees in the pavement between the lamps.
+							var tp: Vector3 = here[0] + here[1] * (hw + PARK_W + 0.75) + Vector3(0.0, KERB, 0.0)
+							trees.append_array([tp.x, tp.y, tp.z, 0.5 + 0.12 * fposmod(tp.x * 7.31 + tp.z * 3.7, 1.0)])
 						# A place to park in each gap between lamps.
 						var r_spot := rng.randf()
 						if not prev.is_empty() and (i - from) % 5 != 2:
@@ -149,7 +191,12 @@ static func build(gen: WorldGen, d: Dictionary, i0: int, i1: int, kind: int, see
 							var along := Vector3(float(r["tx"]), 0.0, float(r["tz"])) * side * drive_side
 							spots.append([mid, along, r_spot, rng.randf()])
 				if not prev.is_empty() and not here.is_empty():
-					_paving(ground, ground_faces, prev, here, hw)
+					_paving(ground, tar, ground_faces, prev, here, hw)
+					# A line across the parking strip between every two places.
+					var tick: Vector3 = here[0] + Vector3(0.0, 0.036, 0.0)
+					var r_out: Vector3 = here[1]
+					var on := Vector3(-r_out.z, 0.0, r_out.x) * 0.05
+					paint.quad(tick + r_out * (hw + 0.35) - on, tick + r_out * (hw + PARK_W - 0.1) - on, tick + r_out * (hw + PARK_W - 0.1) + on, tick + r_out * (hw + 0.35) + on)
 				prev = here
 
 	# Buildings, lot by lot, down each side.
@@ -251,11 +298,11 @@ static func build(gen: WorldGen, d: Dictionary, i0: int, i1: int, kind: int, see
 				signs.append([Vector3(q.x - ax, s[6], q.y - az), Vector3(-travel.x, 0.0, -travel.y), text])
 
 	var mid := road_at(d, float(i0 + i1) * 0.5)
-	return {"ox": ax, "oz": az, "walls": walls.arrays(), "roofs": roofs.arrays(), "ground": ground.arrays(), "ground_faces": ground_faces, "boxes": boxes, "lamps": lamps, "signs": signs, "spots": spots, "kind": kind, "mx": float(mid["x"]), "mz": float(mid["z"])}
+	return {"ox": ax, "oz": az, "walls": walls.arrays(), "roofs": roofs.arrays(), "ground": ground.arrays(), "tar": tar.arrays(), "paint": paint.arrays(), "ground_faces": ground_faces, "boxes": boxes, "lamps": lamps, "signs": signs, "spots": spots, "trees": trees, "kind": kind, "mx": float(mid["x"]), "mz": float(mid["z"])}
 
 
 ## Parking strip, kerb and pavement between two road points on one side.
-static func _paving(ground: Surf, faces: PackedVector3Array, a: Array, b: Array, hw: float) -> void:
+static func _paving(ground: Surf, tar: Sheet, faces: PackedVector3Array, a: Array, b: Array, hw: float) -> void:
 	var pa: Vector3 = a[0]
 	var pb: Vector3 = b[0]
 	var ra: Vector3 = a[1]
@@ -272,6 +319,10 @@ static func _paving(ground: Surf, faces: PackedVector3Array, a: Array, b: Array,
 		var v1 := pa + ra * float(c1[0]) + up * float(c1[1])
 		var v2 := pb + rb * float(c1[0]) + up * float(c1[1])
 		var v3 := pb + rb * float(c0[0]) + up * float(c0[1])
+		if k == 0:
+			tar.quad(v0, v1, v2, v3)
+			faces.append_array([v0, v2, v1, v0, v3, v2])
+			continue
 		var flat := absf(float(c0[1]) - float(c1[1])) < 0.001
 		var nrm := up if flat else (-ra if float(c1[1]) > float(c0[1]) else ra)
 		var shade := float(c1[2])
@@ -279,6 +330,133 @@ static func _paving(ground: Surf, faces: PackedVector3Array, a: Array, b: Array,
 		ground.quad(v0, v1, v2, v3, nrm, Vector2(ua, float(c0[0])), Vector2(ua, float(c1[0])), Vector2(ub, float(c1[0])), Vector2(ub, float(c0[0])), col, Vector4(PAVING, 0.0, 0.0, 2.0 if shade < 0.5 else 1.5))
 		if k < 5:
 			faces.append_array([v0, v2, v1, v0, v3, v2])
+
+
+## Where the streets of a town or city meet: rounded corners with kerbs and paving, asphalt up to
+## them, zebra crossings and stop lines. arms: [road data, whether it starts here] for every street.
+static func square(gen: WorldGen, info: Dictionary, arms: Array, kind: int, drive_side: float) -> Dictionary:
+	var ground := Surf.new()
+	var tar := Sheet.new()
+	var paint := Sheet.new()
+	var faces := PackedVector3Array()
+	var trees := PackedFloat32Array()
+	var lamps := PackedFloat32Array()
+	var ox := float(info["x"])
+	var oz := float(info["z"])
+	var radius := float(info["radius"])
+	var skip := int(ceil((radius + 9.0) / STEP)) # where the streets' own paving begins
+	var list: Array[Dictionary] = []
+	for arm: Array in arms:
+		var d: Dictionary = arm[0]
+		var pts: PackedFloat64Array = d["points"]
+		var n := pts.size() / 2
+		if n < skip + 3:
+			return {"empty": true}
+		var a := 0 if arm[1] else n - 1
+		var b := 4 if arm[1] else n - 5
+		var out := Vector2(pts[b * 2] - pts[a * 2], pts[b * 2 + 1] - pts[a * 2 + 1])
+		list.append({"d": d, "starts": arm[1], "n": n, "gap": out.length() / 4.0, "angle": out.angle(), "hw": float(d["half_width"]), "reach": 0.0})
+	list.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p["angle"] < q["angle"])
+	# A point on an arm: metres from the middle, metres towards the next street round.
+	var at := func(arm: Dictionary, along: float, lat: float) -> Vector3:
+		var f := along / float(arm["gap"])
+		var r := road_at(arm["d"], f if arm["starts"] else float(arm["n"]) - 1.0 - f)
+		var t := Vector2(float(r["tx"]), float(r["tz"])) * (1.0 if arm["starts"] else -1.0)
+		return Vector3(float(r["x"]) - ox - t.y * lat, float(r["y"]), float(r["z"]) - oz + t.x * lat)
+	for k in list.size():
+		var a := list[k]
+		var b := list[(k + 1) % list.size()]
+		var turn := fposmod(float(b["angle"]) - float(a["angle"]), TAU)
+		if list.size() == 1:
+			break
+		var ea := float(a["hw"]) + PARK_W
+		var eb := float(b["hw"]) + PARK_W
+		var sa := skip * float(a["gap"])
+		var sb := skip * float(b["gap"])
+		# How far out along each street the two kerb lines would cross, and from there the rounding.
+		var sharp := turn < deg_to_rad(155.0)
+		var ca := (eb + ea * cos(turn)) / sin(turn) if sharp else 0.0
+		var cb := (ea + eb * cos(turn)) / sin(turn) if sharp else 0.0
+		var ta := clampf(ca + 6.0, 6.0, sa - 1.0)
+		var tb := clampf(cb + 6.0, 6.0, sb - 1.0)
+		a["next"] = ta
+		b["prev"] = tb
+		var kerb := PackedVector3Array()
+		var edge := PackedVector3Array() # the road edge opposite each kerb point
+		var steps := 4
+		for i in steps:
+			var s := lerpf(sa, ta, float(i) / steps)
+			kerb.append(at.call(a, s, ea))
+			edge.append(at.call(a, s, float(a["hw"]) - 0.05))
+		var k0: Vector3 = at.call(a, ta, ea)
+		var k2: Vector3 = at.call(b, tb, -eb)
+		var k1: Vector3 = at.call(a, ca, ea) if sharp else (k0 + k2) * 0.5
+		var e0: Vector3 = at.call(a, ta, float(a["hw"]) - 0.05)
+		var e2: Vector3 = at.call(b, tb, -float(b["hw"]) + 0.05)
+		var e1: Vector3 = at.call(a, maxf(ca - PARK_W, 0.0), float(a["hw"]) - 0.05) if sharp else (e0 + e2) * 0.5
+		for i in 11:
+			var u := i / 10.0
+			kerb.append(k0.lerp(k1, u).lerp(k1.lerp(k2, u), u))
+			edge.append(e0.lerp(e1, minf(u * 2.0, 1.0)).lerp(e2, maxf(u * 2.0 - 1.0, 0.0)))
+		for i in steps:
+			var s := lerpf(tb, sb, float(i + 1) / steps)
+			kerb.append(at.call(b, s, -eb))
+			edge.append(at.call(b, s, -float(b["hw"]) + 0.05))
+		# Which way is away from the road at each point; the ends match the streets' own paving.
+		var m := kerb.size()
+		var away := PackedVector3Array()
+		for i in m:
+			var t := kerb[mini(i + 1, m - 1)] - kerb[maxi(i - 1, 0)]
+			away.append(Vector3(t.z, 0.0, -t.x).normalized())
+			if away[i].dot(kerb[i] - edge[i]) < 0.0:
+				away[i] = -away[i]
+		var deep := PackedFloat32Array()
+		for i in m:
+			var u := float(i) / (m - 1)
+			deep.append(PAVE_W + 15.0 * pow(sin(PI * u), 0.6) * (1.0 if kind == 3 else 0.7))
+		var up := Vector3.UP
+		for i in m - 1:
+			tar.quad(edge[i] + up * 0.03, kerb[i] + up * 0.03, kerb[i + 1] + up * 0.03, edge[i + 1] + up * 0.03)
+			faces.append_array([edge[i] + up * 0.03, kerb[i] + up * 0.03, kerb[i + 1] + up * 0.03, edge[i] + up * 0.03, kerb[i + 1] + up * 0.03, edge[i + 1] + up * 0.03])
+			var rows := [[0.0, 0.0, 0.03, 1.25], [0.0, 0.0, KERB, 1.25], [0.16, 0.16, KERB, 1.25], [0.16, 0.16, KERB, 1.0], [deep[i], deep[i + 1], KERB, 1.0], [deep[i], deep[i + 1], -0.6, 0.8]]
+			for j in rows.size() - 1:
+				if j == 2:
+					continue
+				var p: Array = rows[j]
+				var q: Array = rows[j + 1]
+				var v0 := kerb[i] + away[i] * float(p[0]) + up * float(p[2])
+				var v1 := kerb[i] + away[i] * float(q[0]) + up * float(q[2])
+				var v2 := kerb[i + 1] + away[i + 1] * float(q[1]) + up * float(q[2])
+				var v3 := kerb[i + 1] + away[i + 1] * float(p[1]) + up * float(p[2])
+				var nrm := up if absf(float(p[2]) - float(q[2])) < 0.001 else (-away[i] if j == 0 else away[i])
+				var shade := float(q[3])
+				var uv := func(v: Vector3) -> Vector2: return Vector2(v.x, v.z + (v.y if nrm != up else 0.0))
+				ground.quad(v0, v1, v2, v3, nrm, uv.call(v0), uv.call(v1), uv.call(v2), uv.call(v3), Color(shade, shade, shade * 0.98), Vector4(PAVING, 0.0, 0.0, 1.5))
+				if j < 4:
+					faces.append_array([v0, v2, v1, v0, v3, v2])
+		# A lamp on the corner and, where there is room, a tree behind it.
+		var mid := m / 2
+		var post := kerb[mid] + away[mid] * 0.4 + up * KERB
+		lamps.append_array([post.x, post.y, post.z, atan2(-away[mid].x, -away[mid].z)])
+		var bed := kerb[mid] + away[mid] * 4.2 + up * KERB
+		trees.append_array([bed.x, bed.y, bed.z, 0.55])
+	# Crossings, and a line to stop at behind each.
+	for arm in list:
+		var hw := float(arm["hw"])
+		var z0 := radius - 1.4
+		var left := -(hw + PARK_W - 0.3) if float(arm.get("prev", 99.0)) < z0 + 0.5 else -hw + 0.1
+		var right := hw + PARK_W - 0.3 if float(arm.get("next", 99.0)) < z0 + 0.5 else hw - 0.1
+		var lat := left + 0.1
+		while lat + 0.5 < right:
+			var h := 0.02 if absf(lat + 0.25) < hw - 0.3 else 0.042
+			paint.quad(at.call(arm, z0, lat) + Vector3.UP * h, at.call(arm, z0, lat + 0.5) + Vector3.UP * h, at.call(arm, z0 + 2.8, lat + 0.5) + Vector3.UP * h, at.call(arm, z0 + 2.8, lat) + Vector3.UP * h)
+			lat += 1.0
+		if list.size() >= 3:
+			# Those coming in keep to the other side from those going out.
+			var l0 := -drive_side * 0.12
+			var l1 := -drive_side * (hw - 0.3)
+			paint.quad(at.call(arm, radius + 2.4, l0) + Vector3.UP * 0.02, at.call(arm, radius + 2.4, l1) + Vector3.UP * 0.02, at.call(arm, radius + 2.75, l1) + Vector3.UP * 0.02, at.call(arm, radius + 2.75, l0) + Vector3.UP * 0.02)
+	return {"ox": ox, "oz": oz, "walls": [], "roofs": [], "ground": ground.arrays(), "tar": tar.arrays(), "paint": paint.arrays(), "ground_faces": faces, "boxes": [], "lamps": lamps, "signs": [], "spots": [], "trees": trees, "kind": kind}
 
 
 ## What to put on the next plot.
@@ -305,10 +483,11 @@ static func _choose(kind: int, central: float, rng: RandomNumberGenerator) -> Di
 			lot["chimney"] = rng.randf() < 0.5
 		3: # city: blocks, taller towards the middle
 			var floors := 3 + int(rng.randf() * 3.0 + central * central * 9.0 * rng.randf_range(0.5, 1.0))
-			lot = {"w": rng.randf_range(13.0, 24.0), "depth": rng.randf_range(13.0, 18.0), "storeys": floors, "wall": [CONCRETE, CONCRETE, BRICK, PLASTER, PLASTER, STONE][rng.randi() % 6], "roof": PAVING, "flat": true}
+			lot = {"w": rng.randf_range(13.0, 24.0), "depth": rng.randf_range(13.0, 18.0), "storeys": floors, "wall": [CONCRETE, BRICK, PLASTER, PLASTER, PLASTER, YELLOW, BRICK, CONCRETE, PLASTER, STONE][rng.randi() % 10], "roof": PAVING, "flat": true}
 			lot["setback"] = PARK_W + PAVE_W + 0.25
 			lot["gap"] = 0.0 if rng.randf() < 0.8 else rng.randf_range(4.0, 8.0)
 			lot["plant"] = rng.randf() < 0.6
+			lot["shops"] = true
 		_: # farm: the house first, then the barn
 			lot = {"w": rng.randf_range(10.0, 12.0), "depth": 7.5, "storeys": 2, "wall": [PLASTER, STONE, BRICK][rng.randi() % 3], "roof": TILES if rng.randf() < 0.5 else SLATE, "pitch": 0.7, "setback": rng.randf_range(11.0, 13.0), "gap": 11.0, "chimney": true}
 			if rng.randf() < 0.5:
@@ -365,6 +544,12 @@ static func _building(walls: Surf, roofs: Surf, c: Vector3, a: Vector3, o: Vecto
 		var t0 := Vector3(p0.x, y1, p0.z)
 		var t1 := Vector3(p1.x, y1, p1.z)
 		wall_surf.quad(b0, b1, t1, t0, normals[k], Vector2(0.0, base_y - c.y), Vector2(length, base_y - c.y), Vector2(length, y1 - c.y), Vector2(0.0, y1 - c.y), tint, cu)
+	if storeys >= 2 and flat:
+		_front_trim(walls, corners[0], a, -o, w, y1, storeys, rng)
+	if storeys >= 3 and flat and seed_w > 0.35 and seed_w < 0.72:
+		_balconies(walls, corners[0], a, -o, w, c.y, storeys, seed_w)
+	if storeys >= 2 and bool(lot.get("shops", false)):
+		_awnings(roofs, corners[0], a, -o, w, c.y, seed_w, rng)
 	var roof_layer: int = lot["roof"]
 	var roof_tint := Color(1.0, 1.0, 1.0) * rng.randf_range(0.85, 1.05)
 	var top := y1
@@ -420,6 +605,62 @@ static func _building(walls: Surf, roofs: Surf, c: Vector3, a: Vector3, o: Vecto
 		_box(walls, roofs, cc, a, o, 0.6, 0.6, rise * 0.4 + 0.9, BRICK, Color(0.85, 0.8, 0.8))
 		top = yr + 0.9
 	return top
+
+
+## A slab standing out from the street front: from `left` along the wall, `y0` to `y1` high.
+static func _slab(surf: Surf, left: Vector3, a: Vector3, out: Vector3, w: float, y0: float, y1: float, jut: float, layer: int, tint: Color) -> void:
+	var l0 := Vector3(left.x, y0, left.z)
+	var l1 := Vector3(left.x, y1, left.z)
+	var r := a * w
+	var o := out * jut
+	var cu := Vector4(layer, w, 0.0, 0.5)
+	surf.quad(l0 + o, l0 + o + r, l1 + o + r, l1 + o, out, Vector2(0.0, y0), Vector2(w, y0), Vector2(w, y1), Vector2(0.0, y1), tint, cu)
+	surf.quad(l1, l1 + r, l1 + r + o, l1 + o, Vector3.UP, Vector2(0.0, 0.0), Vector2(w, 0.0), Vector2(w, jut), Vector2(0.0, jut), tint, cu)
+	surf.quad(l0, l0 + r, l0 + r + o, l0 + o, Vector3.DOWN, Vector2(0.0, 0.0), Vector2(w, 0.0), Vector2(w, jut), Vector2(0.0, jut), tint * 0.7, cu)
+	surf.quad(l0, l0 + o, l1 + o, l1, -a, Vector2(0.0, y0), Vector2(jut, y0), Vector2(jut, y1), Vector2(0.0, y1), tint, cu)
+	surf.quad(l0 + r, l0 + r + o, l1 + r + o, l1 + r, a, Vector2(0.0, y0), Vector2(jut, y0), Vector2(jut, y1), Vector2(0.0, y1), tint, cu)
+
+
+## Cornice under the parapet, and a string course above the ground floor.
+static func _front_trim(walls: Surf, left: Vector3, a: Vector3, out: Vector3, w: float, top: float, storeys: int, rng: RandomNumberGenerator) -> void:
+	var pale := Color(1.25, 1.22, 1.16) * rng.randf_range(0.85, 1.05)
+	_slab(walls, left, a, out, w, top - 0.55, top - 0.2, 0.32, CONCRETE, pale)
+	_slab(walls, left, a, out, w, top - 0.2, top + 0.06, 0.45, CONCRETE, pale)
+	if storeys >= 3:
+		var foot := top - 0.35 - storeys * STOREY - 0.25
+		_slab(walls, left, a, out, w, foot + STOREY - 0.02, foot + STOREY + 0.2, 0.14, CONCRETE, pale)
+
+
+## Balconies in one or two columns up the front: a slab and a solid railing.
+static func _balconies(walls: Surf, left: Vector3, a: Vector3, out: Vector3, w: float, floor_y: float, storeys: int, seed_w: float) -> void:
+	# The same bays as the windows (see building.gdshader).
+	var bays := maxf(1.0, floorf(w / lerpf(2.5, 3.3, seed_w)))
+	var bay := w / bays
+	for which: int in ([1, int(bays) - 2] if bays >= 5.0 else [int(bays) / 2]):
+		for level in range(1, storeys):
+			var at := left + a * (bay * which + 0.25)
+			var y := floor_y + level * STOREY + 0.62
+			_slab(walls, at, a, out, bay - 0.5, y, y + 0.13, 1.0, CONCRETE, Color(1.1, 1.1, 1.1))
+			_slab(walls, at + out * 0.94, a, out, bay - 0.5, y + 0.13, y + 0.78, 0.06, CONCRETE, Color(0.5, 0.52, 0.55))
+
+
+## Sloping cloth awnings over some of the shop windows.
+static func _awnings(roofs: Surf, left: Vector3, a: Vector3, out: Vector3, w: float, floor_y: float, seed_w: float, rng: RandomNumberGenerator) -> void:
+	var bays := maxf(1.0, floorf(w / lerpf(2.5, 3.3, seed_w)))
+	var bay := w / bays
+	var cloth: Color = [Color(0.75, 0.12, 0.1), Color(0.1, 0.32, 0.2), Color(0.12, 0.2, 0.42), Color(1.4, 1.3, 1.1), Color(0.8, 0.5, 0.12)][rng.randi() % 5]
+	for i in int(bays):
+		if i == int(floorf(bays * 0.5)) or rng.randf() > 0.55:
+			continue
+		var p0 := left + a * (bay * i + 0.15)
+		p0.y = floor_y + 2.75
+		var p1 := p0 + a * (bay - 0.3)
+		var d := out * 1.15 + Vector3(0.0, -0.5, 0.0)
+		var n := (Vector3.UP + out * 0.45).normalized()
+		var cu := Vector4(PAVING, 0.0, 0.0, 1.95)
+		for side: float in [1.0, -1.0]:
+			roofs.quad(p0, p1, p1 + d, p0 + d, n * side, Vector2.ZERO, Vector2(bay, 0.0), Vector2(bay, 1.2), Vector2(0.0, 1.2), cloth if side > 0.0 else cloth * 0.6, cu)
+			roofs.quad(p0 + d, p1 + d, p1 + d + Vector3(0.0, -0.22, 0.0), p0 + d + Vector3(0.0, -0.22, 0.0), out * side, Vector2.ZERO, Vector2(bay, 0.0), Vector2(bay, 0.2), Vector2(0.0, 0.2), cloth, cu)
 
 
 ## A plain box standing on a point: chimneys and roof plant.

@@ -15,6 +15,8 @@ var world: World
 var player: Vehicle
 var runs := {} # id -> record of one built-up stretch
 var by_road := {} # road key -> [ids]
+var squares := {} # junction cell -> record of where the streets of a town meet
+var paint_material: ShaderMaterial
 var wall_material: ShaderMaterial
 var shop_material: ShaderMaterial
 var roof_material: ShaderMaterial
@@ -33,6 +35,8 @@ func _ready() -> void:
 	wall_material = _material(shader, "walls", 0.0)
 	shop_material = _material(shader, "walls", 1.0)
 	roof_material = _material(shader, "roofs", 0.0)
+	paint_material = ShaderMaterial.new()
+	paint_material.shader = load("res://game/shaders/street_paint.gdshader")
 	_build_lamp()
 	world.roads.road_added = _on_road_added
 	world.roads.road_removed = _on_road_removed
@@ -179,6 +183,10 @@ func _on_shift(delta: Vector3) -> void:
 		var run: Dictionary = runs[id]
 		if run["node"] != null:
 			(run["node"] as Node3D).position = Vector3(float(run["ox"]) - world.origin_x, 0.0, float(run["oz"]) - world.origin_z)
+	for cell: Vector2i in squares:
+		var run: Dictionary = squares[cell]
+		if run["node"] != null:
+			(run["node"] as Node3D).position = Vector3(float(run["ox"]) - world.origin_x, 0.0, float(run["oz"]) - world.origin_z)
 	for l in _lights:
 		l.position += delta
 
@@ -208,15 +216,83 @@ func _process(dt: float) -> void:
 			world.jobs.add(dist + 200.0, TownBuilder.build.bind(world.gen, d, int(run["i0"]), int(run["i1"]), int(run["kind"]), seed_value, RoadCursor.side), _deliver.bind(id))
 		elif run["state"] == 2 and dist > DROP_DIST:
 			_unload(id)
+	_update_squares(px, pz)
 	_update_night()
 	if player != null and is_instance_valid(player):
 		_update_parked()
 
 
+## Trees along the pavement: the same trees as in the woods, cut smaller.
+func _plant_trees(trees: PackedFloat32Array, node: Node3D, body: StaticBody3D) -> void:
+	var rows: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array()]
+	for i in range(0, trees.size(), 4):
+		var p := Vector3(trees[i], trees[i + 1] - 0.1, trees[i + 2])
+		var s := trees[i + 3]
+		var h := absi(hash(Vector2(p.x, p.z)))
+		var r1 := float(h % 1000) / 1000.0
+		var r2 := float((h >> 10) % 900) / 1000.0
+		var c := cos(r1 * TAU) * s * 0.9
+		var sn := sin(r1 * TAU) * s * 0.9
+		var which := 1 if h % 3 > 0 else 3
+		var row := PackedFloat32Array([c, 0.0, sn, p.x, 0.0, s, 0.0, p.y, -sn, 0.0, c, p.z, r1, r2, (which + 0.5) / TreeBuilder.VARIANTS, 0.0])
+		rows[0 if which == 1 else 1].append_array(row)
+		var col := CollisionShape3D.new()
+		var shape := CylinderShape3D.new()
+		shape.radius = 0.22
+		shape.height = 4.0
+		col.shape = shape
+		col.position = p + Vector3(0.0, 2.0, 0.0)
+		body.add_child(col)
+	for k in 2:
+		if rows[k].is_empty():
+			continue
+		node.add_child(Scatter._multimesh(rows[k], Flora.near_mesh("broadleaf", [1, 3][k]), true))
+		node.add_child(Scatter._multimesh(rows[k], Flora.impostor("broadleaf"), true))
+
+
+## The meeting place of a town's streets, once every street there is known.
+func _update_squares(px: float, pz: float) -> void:
+	for cell: Vector2i in world.roads.nodes:
+		var info: Dictionary = world.roads.nodes[cell]
+		if squares.has(cell) or not info.get("exists", false) or int(info["type"]) < 2 or int(info["type"]) > 3:
+			continue
+		var dist := Vector2(float(info["x"]) - px, float(info["z"]) - pz).length()
+		if dist > LOAD_DIST:
+			continue
+		var expected := 0
+		for dir in 4:
+			expected += int(world.gen.has_road(cell.x, cell.y, dir))
+			expected += int(world.gen.has_road(cell.x - RoadStreamer.DI[dir], cell.y - RoadStreamer.DJ[dir], dir))
+		var arms: Array = []
+		for arm: Array in world.roads.roads_at(cell):
+			arms.append([world.roads.get_data(arm[0]), arm[1]])
+		if arms.size() < expected or arms.size() < 2:
+			continue
+		squares[cell] = {"state": 1, "node": null, "lamps": PackedVector3Array(), "x": float(info["x"]), "z": float(info["z"])}
+		world.jobs.add(dist + 150.0, TownBuilder.square.bind(world.gen, info, arms, int(info["type"]), RoadCursor.side), _deliver_square.bind(cell))
+	var drop: Array[Vector2i] = []
+	for cell: Vector2i in squares:
+		var run: Dictionary = squares[cell]
+		if run["state"] == 2 and Vector2(float(run["x"]) - px, float(run["z"]) - pz).length() > DROP_DIST:
+			drop.append(cell)
+	for cell in drop:
+		if squares[cell]["node"] != null:
+			(squares[cell]["node"] as Node3D).queue_free()
+		squares.erase(cell)
+
+
+func _deliver_square(result: Dictionary, cell: Vector2i) -> void:
+	if squares.has(cell):
+		_put_up(result, squares[cell])
+
+
 func _deliver(result: Dictionary, id: int) -> void:
 	if not runs.has(id) or runs[id]["state"] != 1:
 		return
-	var run: Dictionary = runs[id]
+	_put_up(result, runs[id])
+
+
+func _put_up(result: Dictionary, run: Dictionary) -> void:
 	run["state"] = 2
 	if result.get("empty", false):
 		return
@@ -238,6 +314,18 @@ func _deliver(result: Dictionary, id: int) -> void:
 		mi.material_override = part[1]
 		if not part[2]:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(mi)
+	for part: Array in [["tar", world.roads.junction_material], ["paint", paint_material]]:
+		if (result[part[0]] as Array).is_empty():
+			continue
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, result[part[0]])
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = part[1]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if part[0] == "paint":
+			mi.visibility_range_end = 260.0
 		node.add_child(mi)
 	# Things to bump into.
 	var body := StaticBody3D.new()
@@ -276,6 +364,7 @@ func _deliver(result: Dictionary, id: int) -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mmi)
 	run["lamps"] = lamp_points
+	_plant_trees(result["trees"], node, body)
 	node.add_child(body)
 	var faces: PackedVector3Array = result["ground_faces"]
 	if faces.size() > 0:
@@ -370,8 +459,8 @@ func _update_night() -> void:
 	# Real light from the few lamps nearest the car.
 	var here := player.global_position + Vector3(world.origin_x, 0.0, world.origin_z) - player.global_transform.basis.z * 14.0
 	var best: Array = []
-	for id: int in runs:
-		var pts: PackedVector3Array = runs[id]["lamps"]
+	for run: Dictionary in runs.values() + squares.values():
+		var pts: PackedVector3Array = run["lamps"]
 		for p in pts:
 			var d2 := Vector2(p.x - here.x, p.z - here.z).length_squared()
 			if d2 < 14400.0:

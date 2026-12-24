@@ -17,11 +17,15 @@ var atmosphere: Node
 var scatter: Node
 var traffic: Node
 var towns: Node
+var roadside: Node
+var tunnels: Node
+var landmarks: Node
 var knock: Knockables
 var origin_x := 0.0
 var origin_z := 0.0
 var wetness := 0.0
 var snow_cover := 0.0
+var car_probe: CarProbe # what the player's car mirrors; hidden below High
 var player: Vehicle
 var driver: PlayerDriver
 var focus_x := 0.0
@@ -63,7 +67,7 @@ func _ready() -> void:
 	knock.world = self
 	add_child(knock)
 	shifted.append(knock.shift)
-	for part: Array in [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"]]:
+	for part: Array in [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["landmarks", "res://game/world/landmarks.gd"]]:
 		if ResourceLoader.exists(part[1]):
 			var node: Node = load(part[1]).new()
 			node.name = String(part[0]).capitalize()
@@ -72,6 +76,22 @@ func _ready() -> void:
 			add_child(node)
 	if atmosphere == null:
 		_build_plain_sky()
+	car_probe = CarProbe.new()
+	car_probe.name = "CarProbe"
+	add_child(car_probe)
+	if atmosphere != null:
+		car_probe.set_sky(atmosphere.env, atmosphere.light)
+	_apply_probe()
+	Settings.changed.connect(func(key: String) -> void:
+		if key == "" or key.begins_with("graphics/"):
+			_apply_probe())
+
+
+## Cars mirror their surroundings from High upwards; below that they mirror the sky alone.
+func _apply_probe() -> void:
+	var on := ["low", "medium"].find(String(Settings.v("graphics/preset"))) < 0
+	if car_probe.enabled != on:
+		car_probe.enabled = on
 
 
 func _build_water() -> void:
@@ -118,6 +138,7 @@ func set_player(v: Vehicle, d: PlayerDriver) -> void:
 	knock.vehicle = v
 	player = v
 	driver = d
+	car_probe.target = v
 	if d != null:
 		d.autodrive = Autodrive.new(self)
 	for part in [atmosphere, scatter, traffic, towns]:
@@ -148,12 +169,25 @@ func _prime(wx: float, wz: float) -> void:
 	_apply_shift()
 	roads.prime(wx, wz)
 	terrain.prime(wx, wz)
+	for part in [tunnels, landmarks]:
+		if part != null:
+			part.refresh()
 
 
 func get_spawn() -> Transform3D:
 	var want := int(options.get("start", Settings.v("world/start")))
 	var near_x := float(options.get("x", 0.0))
 	var near_z := float(options.get("z", 0.0))
+	if want >= 9 and want <= 11:
+		# 9 a race circuit, 10 an airfield, 11 a quarry: start inside it.
+		var site := Landmarks.find(gen, near_x, near_z, {9: Landmarks.CIRCUIT, 10: Landmarks.AIRFIELD, 11: Landmarks.QUARRY}[want])
+		if not site.is_empty():
+			var from := Landmarks.start_of(site)
+			if landmarks != null:
+				landmarks.told = site
+			_prime(from[0], from[1])
+			return Transform3D(Basis.looking_at(from[2], Vector3.UP), to_local_pos(from[0], float(site["y"]) + 0.6, from[1]))
+		want = -1
 	var s := gen.find_spawn(near_x, near_z, want)
 	var hit: Dictionary = {}
 	if not s.is_empty():
@@ -194,6 +228,18 @@ func recover(xf: Transform3D) -> Transform3D:
 	var wz := xf.origin.z + origin_z
 	var hit := gen.nearest_road(wx, wz, 1500.0)
 	var facing := -xf.basis.z
+	# On a race circuit: back onto the track, facing the way it is raced.
+	var site: Dictionary = landmarks.inside(wx, wz) if landmarks != null else {}
+	if not site.is_empty() and int(site["kind"]) == Landmarks.CIRCUIT:
+		var line := Landmarks.line_of(site)
+		var best := 0
+		for i in line.size():
+			if line[i].distance_squared_to(Vector2(wx, wz)) < line[best].distance_squared_to(Vector2(wx, wz)):
+				best = i
+		var at := line[best]
+		var way := (line[(best + 1) % line.size()] - at).normalized()
+		_prime(at.x, at.y)
+		return Transform3D(Basis.looking_at(Vector3(way.x, 0.0, way.y), Vector3.UP), to_local_pos(at.x, float(site["y"]) + 0.6, at.y))
 	if not hit.get("found", false):
 		_prime(wx, wz)
 		facing.y = 0.0
@@ -214,8 +260,21 @@ func teleport(wx: float, wz: float, facing: Vector3 = Vector3.ZERO, road_reach: 
 	return Transform3D(Basis.looking_at(facing.normalized(), Vector3.UP), to_local_pos(wx, gen.height(wx, wz) + 0.8, wz))
 
 
+## Height of the ground or road at a point in the scene.
+func ground_at(pos: Vector3) -> float:
+	return gen.surface_at(pos.x + origin_x, pos.z + origin_z)[6]
+
+
 func surface_at(pos: Vector3) -> int:
 	return int(gen.surface_at(pos.x + origin_x, pos.z + origin_z)[0])
+
+
+## How enclosed a place is: 0 in the open, 1 well inside a tunnel.
+func space_at(pos: Vector3) -> float:
+	var s := gen.surface_at(pos.x + origin_x, pos.z + origin_z)
+	if s[10] < 0.0 or pos.y > s[6] + 7.0 or pos.y < s[6] - 3.0:
+		return 0.0
+	return smoothstep(-2.0, 16.0, s[10])
 
 
 func puddle_at(pos: Vector3) -> float:
@@ -298,6 +357,9 @@ func update_focus(pos: Vector3, vel: Vector3, dt: float) -> void:
 
 func _process(dt: float) -> void:
 	jobs.pump(2.5)
+	var cam := get_viewport().get_camera_3d()
+	if cam != null:
+		RenderingServer.global_shader_parameter_set("eye_pos", cam.global_position)
 	if _verbose:
 		_verbose_timer -= dt
 		if _verbose_timer <= 0.0:
@@ -314,4 +376,7 @@ func _process(dt: float) -> void:
 func settle() -> void:
 	terrain.update(focus_x, focus_z)
 	roads.update(focus_x, focus_z, 1.0)
+	for part in [tunnels, landmarks]:
+		if part != null:
+			part.refresh()
 	jobs.drain()
