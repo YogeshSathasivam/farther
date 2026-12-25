@@ -144,8 +144,9 @@ func _work(s: Dictionary) -> Dictionary:
 	if kind == VIEW or kind == CAFE:
 		# Open to the road all along.
 		var wide := float(s["half_u"]) - 2.0
-		_drive(kit, s, y0, z0, front, wide, wide, 12, PLAIN)
-		kit.slab(-wide, wide, front, 4.4 if kind == VIEW else front + 12.0, PLAIN)
+		var level := front + 6.0 # up to here it slopes gently from the road's height to its own
+		_drive(kit, s, y0, z0, level, wide, wide, 12, PLAIN)
+		kit.slab(-wide, wide, level, 4.4 if kind == VIEW else front + 12.0, PLAIN)
 	else:
 		_drive(kit, s, y0, z0, front, 5.2, 2.6, 4, TRAP)
 		kit.slab(-8.5, 8.5, front, front + 9.5, TRAP)
