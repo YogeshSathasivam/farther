@@ -13,6 +13,10 @@ var autodrive_on := false
 var reversing := false
 var steer := 0.0
 var low_range := false
+## A lorry's twelve gears are six in two ranges, like the places of a gear lever: which one is in, and which one has
+## been chosen for the next move of the lever or press of the clutch.
+var high_range := false
+var range_wanted := false
 var mode := "auto" # gearbox mode in effect
 var recover_point: Callable # world can supply a safe transform near a position
 var reset_by: Callable # does a reset with the jump hidden; without it the jump is seen
@@ -20,7 +24,9 @@ var reset_by: Callable # does a reset with the jump hidden; without it the jump 
 var _reverse_hold := 0.0
 var _auto_reverse := false
 var _flipped_time := 0.0
-var _last_shifter := 0
+var _last_shifter := UNKNOWN
+var _clutch_for := 0.0 # seconds the clutch has been down
+var _lever_off := 0.0 # seconds the gearbox has not been in the gear the lever is in
 var _stall_told := false
 var _holding := false # keeping to a straight line with nothing pressed
 var _hold_yaw := 0.0
@@ -36,12 +42,17 @@ var _held_way := 0.0
 var _wheel_speed := 0.0 # how fast the wheel is being turned on keys, a stick or autodrive, degrees a second
 
 
+const UNKNOWN := -99 # where the lever is has yet to be looked at
+const A_RANGE := 6 # gears
+
+
 func _ready() -> void:
 	process_physics_priority = -50
 	Controls.action.connect(_on_action)
 	Controls.level_changed.connect(func(_l: int) -> void: apply_settings())
+	Controls.wheel_changed.connect(apply_settings)
 	Settings.changed.connect(func(key: String) -> void:
-		if key.begins_with("drive/"):
+		if key.begins_with("drive/") or key.begins_with("wheel/range"):
 			apply_settings())
 
 
@@ -50,16 +61,25 @@ func _ready() -> void:
 static func lock_degrees(spec: Dictionary) -> float:
 	var own := int(Settings.v("drive/steer_rotation"))
 	var lock := float(own) if own > 0 else float(spec["lock_to_lock_deg"])
-	if Controls.level < Controls.Level.WHEEL:
-		return clampf(lock, 90.0, 2000.0)
-	var physical := SimWheel.RANGE_DEG if Controls.wheel_is_simulated else float(Settings.v("wheel/range"))
-	return clampf(minf(lock, physical), 90.0, 2000.0)
+	if Controls.level >= Controls.Level.WHEEL:
+		lock = minf(lock, Controls.most_range())
+	return clampf(lock, 90.0, 2600.0)
+
+
+## How much steering a wheel turned by a share of the lock gives. middle is how quickly the car answers round the
+## centre, 0.5 to 1.5: below 1 calmer there and quicker further out, above 1 the other way. Full lock stays full lock.
+static func answer(share: float, middle: float) -> float:
+	var x := clampf(share, -1.0, 1.0)
+	return middle * x + (1.0 - middle) * x * x * x
 
 
 func attach(v: Vehicle) -> void:
 	vehicle = v
 	reversing = false
 	low_range = false
+	high_range = false
+	range_wanted = false
+	_last_shifter = UNKNOWN
 	steer = 0.0
 	_wheel_speed = 0.0
 	_holding = false
@@ -96,6 +116,9 @@ func apply_settings() -> void:
 	vehicle.apply_settings(abs_level, tc_level, esc_level, mode == "auto", mode != "manual_clutch", allow_stall)
 	if mode == "auto":
 		vehicle.sim.set_drive_mode(-1 if reversing else 1)
+	else:
+		_last_shifter = UNKNOWN
+	Controls.match_range(lock_degrees(vehicle.spec))
 	if autodrive != null:
 		autodrive.style = {"relaxed": 0.6, "normal": 0.85, "brisk": 1.1}.get(String(Settings.v("drive/autodrive_style")), 0.85)
 
@@ -137,6 +160,8 @@ func gear_label() -> String:
 		return "R"
 	if vehicle.gear == 0:
 		return "N"
+	if two_ranges() and Controls.level == Controls.Level.WHEEL_SHIFTER:
+		return "%d%s" % [(vehicle.gear - 1) % A_RANGE + 1, "H" if vehicle.gear > A_RANGE else "L"]
 	return str(vehicle.gear)
 
 
@@ -149,19 +174,35 @@ func _on_action(name: String) -> void:
 				if absf(vehicle.speed) < 2.0 and reversing:
 					_set_reverse(false)
 			elif Controls.level != Controls.Level.WHEEL_SHIFTER:
-				vehicle.sim.shift_up()
+				if not _jump_range():
+					vehicle.sim.shift_up()
+			elif two_ranges():
+				choose_range(true) # the lever has the gears, so the paddles have the ranges
 		"shift_down":
 			if mode == "auto":
 				if absf(vehicle.speed) < 2.0 and not reversing and Controls.level >= Controls.Level.WHEEL:
 					_set_reverse(true)
 			elif Controls.level != Controls.Level.WHEEL_SHIFTER:
-				vehicle.sim.shift_down()
+				if not _jump_range():
+					vehicle.sim.shift_down()
+			elif two_ranges():
+				choose_range(false)
 		"reset":
 			if reset_by.is_valid():
 				reset_by.call()
 			else:
 				recover()
+		"range":
+			if two_ranges():
+				choose_range(not range_wanted)
+			elif vehicle.spec.has("low_range_ratio"):
+				_on_action("low_range")
+			else:
+				message.emit("This vehicle has one range of gears")
 		"low_range":
+			if two_ranges() and mode != "auto" and absf(vehicle.speed) > 1.2:
+				choose_range(not range_wanted) # on the move there is nothing to hitch
+				return
 			if vehicle.spec.has("hitch") and _hitch():
 				return
 			if vehicle.spec.has("low_range_ratio"):
@@ -202,6 +243,108 @@ func _hitch() -> bool:
 	return false
 
 
+## Whether the gears are twice six, as in a lorry.
+func two_ranges() -> bool:
+	return vehicle != null and not vehicle.spec.get("electric", false) and (vehicle.spec["gears"] as Array).size() > A_RANGE
+
+
+## Chooses the high or the low range. Like the switch on a real gear lever it only says what is wanted: the change is
+## made with the next move of the lever or the next press of the clutch, or without a lever at the next gear change.
+func choose_range(high: bool) -> void:
+	if mode == "auto":
+		message.emit("The automatic gearbox changes range by itself")
+		return
+	range_wanted = high
+	var name := "High range" if high else "Low range"
+	if high == high_range:
+		message.emit(name)
+	elif Controls.level != Controls.Level.WHEEL_SHIFTER:
+		message.emit(name + " at the next gear change")
+	elif mode == "manual_clutch":
+		message.emit(name + ": press the clutch or move the lever")
+	else:
+		message.emit(name + ": move the lever")
+
+
+## What the range is doing, for the display: "" when there is nothing to say.
+func range_text() -> String:
+	if low_range:
+		return "LOW RANGE"
+	if not two_ranges() or mode == "auto":
+		return ""
+	if range_wanted != high_range:
+		return "HIGH RANGE NEXT" if range_wanted else "LOW RANGE NEXT"
+	if Controls.level == Controls.Level.WHEEL_SHIFTER:
+		return "HIGH RANGE" if high_range else "LOW RANGE"
+	return ""
+
+
+## Without a lever: the first gear change after a range was chosen goes to the same gear of the other six.
+func _jump_range() -> bool:
+	if not two_ranges() or range_wanted == high_range or vehicle.gear < 1:
+		return false
+	if mode == "manual_clutch" and Controls.clutch < 0.55:
+		message.emit("Press the clutch to change range")
+		return true
+	var to := vehicle.gear + (A_RANGE if range_wanted else -A_RANGE)
+	if _too_fast(to):
+		return true
+	high_range = range_wanted
+	vehicle.sim.set_gear(to)
+	return true
+
+
+## Refuses a range the engine could not follow. The one that is in stays.
+func _too_fast(to: int) -> bool:
+	var ratio := float(vehicle.spec["gears"][to - 1]) * float(vehicle.spec["final_drive"])
+	if absf(vehicle.speed) / float(vehicle.spec["wheel_radius"]) * ratio * 60.0 / TAU < float(vehicle.spec["redline_rpm"]) * 1.05:
+		return false
+	range_wanted = high_range
+	message.emit("Too fast for the low range")
+	return true
+
+
+## The gear the lever's place stands for. Places this gearbox does not have, and reverse while rolling forwards, are neutral.
+func lever_gear(place: int) -> int:
+	if place < 0:
+		return -1 if vehicle.speed < 2.0 else 0
+	var g := place + (A_RANGE if place > 0 and two_ranges() and high_range else 0)
+	return g if g <= (vehicle.spec["gears"] as Array).size() else 0
+
+
+## Follows a lever with a place for each gear.
+func _use_lever(dt: float, clutch: float) -> void:
+	var place := Controls.shifter_gear
+	var moved := place != _last_shifter
+	var first := _last_shifter == UNKNOWN
+	var before := _clutch_for
+	_clutch_for = _clutch_for + dt if clutch > 0.55 else 0.0
+	var pressed := _clutch_for > 0.02 and before <= 0.02 # a moment late, so that the gearbox knows of it too
+	_last_shifter = place
+	var range_changed := false
+	if two_ranges():
+		if range_wanted != high_range and (moved or place == 0 or (clutch > 0.6 and mode == "manual_clutch")):
+			if place < 1 or not _too_fast(place + (A_RANGE if range_wanted else 0)):
+				high_range = range_wanted
+				range_changed = true
+	var want := lever_gear(place)
+	if moved and not first and want == 0 and place != 0:
+		message.emit("Stop before you put it in reverse" if place < 0 else "This gearbox has %d gears" % (vehicle.spec["gears"] as Array).size())
+	if want == vehicle.gear:
+		_lever_off = 0.0
+		if want > 0 and two_ranges() and not Settings.v("ui/told_range"):
+			Settings.put_base("ui/told_range", true)
+			message.emit("Twelve gears: six low, six high. The paddles or %s choose which, for the next change" % Controls.key_text("range"))
+		return
+	_lever_off += dt
+	if first and mode == "manual_clutch" and _clutch_for == 0.0 and want != 0:
+		vehicle.sim.set_gear(0)
+		message.emit("Press the clutch to put it in gear")
+	elif moved or pressed or range_changed or (_lever_off > 1.0 and (_clutch_for > 0.02 or mode != "manual_clutch")):
+		_lever_off = 0.0 # asked again now and then: it may not have gone in the first time
+		vehicle.sim.set_gear(want)
+
+
 func _set_reverse(on: bool) -> void:
 	reversing = on
 	vehicle.sim.set_drive_mode(-1 if on else 1)
@@ -224,6 +367,7 @@ func recover() -> void:
 ## Stands the vehicle somewhere, stopped and in first gear.
 func put(xf: Transform3D) -> void:
 	vehicle.place(xf)
+	_last_shifter = UNKNOWN
 	reversing = false
 	_holding = false
 	steer = 0.0
@@ -266,8 +410,7 @@ func _physics_process(dt: float) -> void:
 		steer = _turn_wheel(dt, aim, absf(speed), 1.5, 0.3)
 	elif on_wheel:
 		# A real wheel is the driver's own hands: straight through, nothing added.
-		var half_lock := lock_degrees(vehicle.spec) * 0.5
-		steer = clampf(Controls.wheel_angle_deg / half_lock, -1.0, 1.0)
+		steer = answer(Controls.wheel_angle_deg / (lock_degrees(vehicle.spec) * 0.5), float(Settings.v("wheel/middle")))
 		_wheel_speed = 0.0
 	else:
 		steer = _assisted_steer(dt, Controls.steer_request, level == Controls.Level.GAMEPAD)
@@ -300,6 +443,9 @@ func _physics_process(dt: float) -> void:
 		if mode == "auto":
 			if level == Controls.Level.WHEEL_SHIFTER:
 				# The lever only chooses direction when the gearbox is automatic.
+				if Controls.shifter_gear > 1 and not vehicle.spec.get("electric", false) and not Settings.v("ui/told_lever"):
+					Settings.put_base("ui/told_lever", true)
+					message.emit("To use the gear lever, set the gearbox to Manual + clutch in Settings, Driving")
 				if Controls.shifter_gear == -1 and not reversing and absf(speed) < 2.0:
 					_set_reverse(true)
 				elif Controls.shifter_gear > 0 and reversing and absf(speed) < 2.0:
@@ -327,11 +473,13 @@ func _physics_process(dt: float) -> void:
 					t = b
 					b = swap
 		elif level == Controls.Level.WHEEL_SHIFTER:
-			if Controls.shifter_gear != _last_shifter:
-				_last_shifter = Controls.shifter_gear
-				vehicle.sim.set_gear(Controls.shifter_gear)
+			_use_lever(dt, c if mode == "manual_clutch" else 0.0)
+			reversing = vehicle.gear < 0
 		else:
 			reversing = vehicle.gear < 0
+			if two_ranges() and vehicle.gear > 0 and vehicle.gear > A_RANGE != high_range and range_wanted == high_range:
+				high_range = not high_range # changed gear past the middle
+				range_wanted = high_range
 	elif _auto_reverse != reversing:
 		if absf(speed) < 2.5:
 			_set_reverse(_auto_reverse)
@@ -356,6 +504,8 @@ func _physics_process(dt: float) -> void:
 	if mode == "auto" and auto == "" and t < 0.02 and b < 0.02 and hb < 0.02 and absf(speed) < 1.0 and Settings.v("drive/hill_hold"):
 		b = 0.35
 
+	vehicle.rim_angle = deg_to_rad(Controls.wheel_angle_deg) if on_wheel and auto != "full" and auto != "lane" else NAN
+	vehicle.gear_name = gear_label() if two_ranges() and mode != "auto" else ""
 	vehicle.in_steer = steer
 	vehicle.in_throttle = t
 	vehicle.in_brake = b

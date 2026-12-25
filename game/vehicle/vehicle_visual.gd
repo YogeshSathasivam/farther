@@ -474,4 +474,4 @@ func _physics_process(_dt: float) -> void:
 	_lamp("reverse", 5.0 if vehicle.gear < 0 or (vehicle.speed < -0.3 and vehicle.in_throttle > 0.0) else 0.0)
 	if steering_wheel != null:
 		_steer_was = _steer_now
-		_steer_now = vehicle.in_steer * deg_to_rad((PlayerDriver.lock_degrees(spec) if is_player else float(spec["lock_to_lock_deg"])) * 0.5)
+		_steer_now = vehicle.rim_angle if is_finite(vehicle.rim_angle) else vehicle.in_steer * deg_to_rad((PlayerDriver.lock_degrees(spec) if is_player else float(spec["lock_to_lock_deg"])) * 0.5)

@@ -30,6 +30,7 @@ const KEYS := {
 	"look_right": [KEY_X],
 	"look_back": [KEY_B],
 	"low_range": [KEY_G],
+	"range": [KEY_SHIFT],
 	"photo": [KEY_P],
 	"hud": [KEY_F1],
 	"next_vehicle": [KEY_V],
@@ -45,7 +46,7 @@ const KEYS := {
 	"wipers": [KEY_I],
 }
 
-const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "full_beam", "autodrive", "map", "menu", "low_range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode", "indicator_left", "indicator_right", "hazards", "wipers"]
+const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "full_beam", "autodrive", "map", "menu", "low_range", "range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode", "indicator_left", "indicator_right", "hazards", "wipers"]
 
 var level: int = Level.KEYBOARD
 var enabled := true
@@ -91,7 +92,10 @@ func _ready() -> void:
 	bind_keys()
 	Settings.changed.connect(func(key: String) -> void:
 		if key.begins_with("keys/"):
-			bind_keys())
+			bind_keys()
+		elif key == "wheel/has_shifter" or key == "controls/level":
+			shifter_seen = shifter_seen or Settings.v("wheel/has_shifter") == "yes"
+			_update_level())
 	if ClassDB.class_exists("WheelDevice"):
 		_native = WheelDevice.new()
 	_scan_devices()
@@ -217,6 +221,48 @@ func has_wheel() -> bool:
 	return wheel != null
 
 
+## Degrees the player's wheel turns from stop to stop just now: as the wheel says, or else as the player says.
+func wheel_range() -> float:
+	var told: float = wheel.get_range() if wheel != null else 0.0
+	return told if told > 0.0 else float(Settings.v("wheel/range"))
+
+
+## The most it can turn, whatever it has been set to for one vehicle.
+func most_range() -> float:
+	var most := float(Settings.v("wheel/range"))
+	return minf(most, 900.0) if sets_range() else most
+
+
+## Whether the game can set the wheel's rotation itself.
+func sets_range() -> bool:
+	return wheel != null and bool(wheel_info.get("sets_range", false))
+
+
+## Has the wheel stop where a vehicle's steering does, if it is one whose rotation can be set. A little is left over,
+## so that the last of the lock is still felt as the vehicle's own.
+func match_range(lock: float) -> void:
+	if sets_range():
+		wheel.set_range(minf(lock + 20.0, most_range()) if Settings.v("wheel/range_by_game") else most_range())
+
+
+const RANGES := [180.0, 270.0, 360.0, 450.0, 540.0, 720.0, 900.0, 1080.0, 1440.0, 1800.0, 2160.0, 2520.0]
+
+
+## Works out a wheel's rotation while it is held exactly half a turn from the middle. 0 if it was not turned, or if it
+## stops before that.
+func range_at_half_turn() -> float:
+	var axes: PackedFloat32Array = wheel.get_axes() if wheel != null else PackedFloat32Array()
+	var i := int(Settings.v("wheel/steer_axis"))
+	var share := absf(axes[i]) if i < axes.size() else 0.0
+	if share < 0.12 or share > 0.985:
+		return 0.0
+	var degrees := 360.0 / share
+	for r: float in RANGES:
+		if absf(degrees / r - 1.0) < 0.05: # nobody stops at exactly half a turn
+			return r
+	return roundf(degrees / 10.0) * 10.0
+
+
 func _axis_index(key: String, win_default: int, other_default: int) -> int:
 	var idx: int = Settings.v(key)
 	if idx >= 0:
@@ -338,9 +384,10 @@ func _read_wheel(dt: float) -> void:
 	if axes.size() != _axis_seen.size():
 		_axis_seen.resize(axes.size())
 	var steer_axis: int = Settings.v("wheel/steer_axis")
-	var range_deg: float = Settings.v("wheel/range")
-	if wheel_is_simulated:
-		range_deg = SimWheel.RANGE_DEG
+	if wheel_is_simulated and not sim_wheel.sets_range:
+		# It is whatever wheel the player says they have, unless a test says otherwise.
+		sim_wheel.range_deg = sim_wheel.really if sim_wheel.really > 0.0 else float(Settings.v("wheel/range"))
+	var range_deg := wheel_range()
 	var s := axes[steer_axis] if steer_axis < axes.size() else 0.0
 	var dz: float = Settings.v("wheel/steer_deadzone")
 	if dz > 0.0:
@@ -358,7 +405,7 @@ func _read_wheel(dt: float) -> void:
 	var map := {
 		"shift_up": "wheel/btn_shift_up", "shift_down": "wheel/btn_shift_down", "camera": "wheel/btn_camera",
 		"lights": "wheel/btn_lights", "reset": "wheel/btn_reset", "menu": "wheel/btn_menu",
-		"autodrive": "wheel/btn_autodrive", "low_range": "wheel/btn_low_range",
+		"autodrive": "wheel/btn_autodrive", "low_range": "wheel/btn_low_range", "range": "wheel/btn_range",
 		"indicator_left": "wheel/btn_indicator_left", "indicator_right": "wheel/btn_indicator_right", "wipers": "wheel/btn_wipers",
 	}
 	var is_wheel_level := level == Level.WHEEL or level == Level.WHEEL_SHIFTER

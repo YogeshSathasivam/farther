@@ -5,12 +5,15 @@ extends RefCounted
 ## The rim has mass and friction and is turned by the force feedback the game
 ## sends and by "hands" (a target angle and how firmly it is held).
 
-const RANGE_DEG := 900.0
+const RANGE_DEG := 900.0 # as it comes
 const MAX_TORQUE := 2.1 # Nm at full force, as on the real wheel
 const RIM_INERTIA := 0.03 # kg m2, wheel plus motor
 const RIM_FRICTION := 0.2 # Nm, the gear train's own drag
 const RIM_VISCOUS := 0.0006 # Nm per degree per second
 
+var range_deg := RANGE_DEG # from stop to stop
+var really := 0.0 # when set: how far it truly turns, whatever the player has told the game
+var sets_range := false # like the wheels whose rotation the game can set
 var angle_deg := 0.0
 var velocity := 0.0 # degrees per second
 var hands_target_deg := 0.0
@@ -73,6 +76,7 @@ func get_info() -> Dictionary:
 		"open": connected, "name": "Simulated G29 (no hardware)", "vendor": 0x046d, "product": 0xc24f,
 		"axes": 4, "buttons": 25, "hats": 1, "ffb": true, "ffb_constant": true, "ffb_damper": true,
 		"ffb_friction": true, "ffb_spring": true, "ffb_gain": true, "simulated": true,
+		"sets_range": sets_range, "range": range_deg if sets_range else 0.0,
 	}
 
 
@@ -80,7 +84,7 @@ func get_info() -> Dictionary:
 ## accelerator, brake, clutch. Pedals rest at +1 and read -1 when pressed.
 func get_axes() -> PackedFloat32Array:
 	return PackedFloat32Array([
-		clampf(angle_deg / (RANGE_DEG * 0.5), -1.0, 1.0),
+		clampf(angle_deg / (range_deg * 0.5), -1.0, 1.0),
 		1.0 - 2.0 * throttle, 1.0 - 2.0 * brake, 1.0 - 2.0 * clutch,
 	])
 
@@ -95,6 +99,22 @@ func get_buttons() -> PackedByteArray:
 
 func get_hat(_index: int) -> int:
 	return hat
+
+
+func can_set_range() -> bool:
+	return connected and sets_range
+
+
+## Sets how far it turns; the real one does the same and reads its new full travel from then on.
+func set_range(degrees: float) -> bool:
+	if not can_set_range():
+		return false
+	range_deg = clampf(degrees, 40.0, 900.0)
+	return true
+
+
+func get_range() -> float:
+	return range_deg if sets_range else 0.0
 
 
 func ffb_available() -> bool:
@@ -148,7 +168,7 @@ func simulate(dt: float) -> void:
 	for i in steps:
 		# Positive force turns the rim clockwise (to the right).
 		var torque := ffb_force * ffb_gain * MAX_TORQUE
-		var pos := angle_deg / (RANGE_DEG * 0.5)
+		var pos := angle_deg / (range_deg * 0.5)
 		torque -= (pos - ffb_spring_centre) * ffb_spring * MAX_TORQUE * 4.0
 		torque -= velocity * (RIM_VISCOUS + ffb_damper * 0.003)
 		# Hands: a spring and damper pulling the rim to where the driver wants it.
@@ -164,7 +184,7 @@ func simulate(dt: float) -> void:
 			new_velocity -= signf(new_velocity) * friction_dv
 		velocity = new_velocity
 		angle_deg += velocity * h
-		var limit := RANGE_DEG * 0.5
+		var limit := range_deg * 0.5
 		if absf(angle_deg) > limit:
 			angle_deg = clampf(angle_deg, -limit, limit)
 			velocity = 0.0

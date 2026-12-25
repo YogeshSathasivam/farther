@@ -13,6 +13,8 @@ const STEPS := [
 	["shifter", "Move the gear lever into 1st, then into reverse"],
 	["force_right", "Hold the wheel lightly. It will push one way for a moment."],
 	["force_feel", "The wheel will now shake gently, then spring to the centre."],
+	["half_turn", "Turn the wheel until it is upside down, exactly half a turn, hold it there and press any button on it"],
+	["range", "Press the button you want for the high and low gears of a lorry"],
 ]
 
 var step := -1
@@ -133,6 +135,9 @@ func _pulse(value: float) -> void:
 
 
 func _begin_step(i: int) -> void:
+	if i < STEPS.size() and STEPS[i][0] == "half_turn" and Controls.sets_range():
+		results["half_turn"] = "not needed, the wheel says %.0f degrees" % Controls.wheel_range()
+		i += 1
 	step = i
 	for c in _step_buttons.get_children():
 		c.queue_free()
@@ -150,8 +155,8 @@ func _begin_step(i: int) -> void:
 		_axis_min = _baseline.duplicate()
 		_axis_max = _baseline.duplicate()
 	var key: String = STEPS[i][0]
-	if key in ["clutch", "shift_up", "shift_down", "shifter"]:
-		_step_buttons.add_child(UiKit.button("I don't have this: skip", func() -> void:
+	if key in ["clutch", "shift_up", "shift_down", "shifter", "half_turn", "range"]:
+		_step_buttons.add_child(UiKit.button("Leave it as it is" if key in ["half_turn", "range"] else "I don't have this: skip", func() -> void:
 			results[key] = "skipped"
 			if key == "shifter":
 				Settings.put("wheel/has_shifter", "no")
@@ -216,6 +221,9 @@ func _process(dt: float) -> void:
 		else:
 			wheel.ffb_set_force(0.0)
 			wheel.ffb_set_spring(0.18, 0.0)
+	elif step >= 0 and STEPS[step][0] == "half_turn":
+		wheel.ffb_set_force(0.0)
+		wheel.ffb_set_spring(0.0, 0.0) # nothing pulls it away while it is held upside down
 	elif step < 0 or STEPS[step][0] not in ["force_right", "force_feel"]:
 		wheel.ffb_set_force(0.0)
 		wheel.ffb_set_spring(0.18, 0.0)
@@ -278,6 +286,20 @@ func _on_button(i: int) -> void:
 		Settings.put("wheel/btn_" + key, i)
 		results[key] = "button %d" % i
 		_note("%s is button %d" % ["Shift up" if key == "shift_up" else "Shift down", i])
+		_begin_step(step + 1)
+	elif key == "half_turn":
+		var found := Controls.range_at_half_turn()
+		if found > 0.0:
+			Settings.put("wheel/range", int(found))
+			results[key] = "%.0f degrees from stop to stop" % found
+			_note("Your wheel turns %.0f° from stop to stop" % found)
+			_begin_step(step + 1)
+		else:
+			_note("That did not work. Turn it exactly half a turn from the middle, or leave it and set the figure in Settings, Wheel.")
+	elif key == "range":
+		Settings.put("wheel/btn_range", i)
+		results[key] = "button %d" % i
+		_note("High and low gears are on button %d" % i)
 		_begin_step(step + 1)
 	elif key == "shifter":
 		if _gear1 < 0:

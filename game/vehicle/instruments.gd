@@ -176,6 +176,8 @@ class Face extends Control:
 	func _gear(v: VehicleVisual) -> String:
 		if v.spec.get("electric", false):
 			return "R" if _g() < 0 else "D"
+		if car != null and car.gear_name != "":
+			return car.gear_name
 		return "R" if _g() < 0 else ("N" if _g() == 0 else str(_g()))
 
 	func _dial(c: Vector2, r: float, value: float, most: float, step: float, labels: int, red: float, unit: String, scale_by := 1.0) -> void:

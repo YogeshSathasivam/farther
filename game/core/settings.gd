@@ -57,7 +57,9 @@ const DEFAULTS: Dictionary = {
 	"mouse/speed": 1.0,
 	"mouse/invert": false,
 	"mouse/return": true, # the view glides back to the road when the mouse is left alone on the move
-	"wheel/range": 900,
+	"wheel/range": 900, # degrees the player's own wheel turns from stop to stop
+	"wheel/range_by_game": true, # set that to suit each vehicle, on wheels that let us
+	"wheel/middle": 1.0, # how quickly the car answers near the middle of the wheel; 1 = evenly all the way
 	"wheel/ffb_gain": 0.7,
 	"wheel/ffb_invert": false,
 	"wheel/ffb_road": 0.6,
@@ -85,6 +87,7 @@ const DEFAULTS: Dictionary = {
 	"wheel/btn_look_left": 7,
 	"wheel/btn_look_right": 6,
 	"wheel/btn_low_range": 0,
+	"wheel/btn_range": -1, # high or low range of a lorry's gears; with a gear lever the paddles do it too
 	"wheel/btn_indicator_left": 20,
 	"wheel/btn_indicator_right": 19,
 	"wheel/btn_wipers": 23,
@@ -141,6 +144,8 @@ const DEFAULTS: Dictionary = {
 	"ui/map_colours": "auto", # auto, day, night
 	"ui/input_display": false,
 	"ui/first_run": true,
+	"ui/told_range": false, # how a lorry's two ranges of gears work
+	"ui/told_lever": false, # that a gear lever needs the manual gearbox
 	"ui/hud_auto_hide": false,
 	"ui/speed_limit": true,
 	"ui/clock": true,
@@ -170,6 +175,7 @@ const DEFAULTS: Dictionary = {
 	"keys/look_right": 0,
 	"keys/look_back": 0,
 	"keys/low_range": 0,
+	"keys/range": 0,
 	"keys/photo": 0,
 	"keys/hud": 0,
 	"keys/next_vehicle": 0,

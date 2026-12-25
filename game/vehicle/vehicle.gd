@@ -12,6 +12,11 @@ var in_throttle := 0.0
 var in_brake := 0.0
 var in_clutch := 0.0
 var in_handbrake := 0.0
+## How far the player's own steering wheel is turned, radians, right is positive. NAN when there is none: then the
+## wheel on screen turns with in_steer.
+var rim_angle := NAN
+## What the gear is called on the dash, when that is not just its number.
+var gear_name := ""
 ## -1 left, 1 right, 2 both, 0 off.
 var indicator := 0
 ## True while the indicator lamps are lit, so everything that shows them flashes together.

@@ -409,7 +409,7 @@ func _step_lamps() -> void:
 	var way := int(ind) if ind != null else 0
 	var lit := way != 0 and vehicle.indicator_lit
 	var wipers: Variant = vehicle.get("wipers")
-	var state := "%d%d%d%d%d%d%s%s" % [int(o[Vehicle.O_ABS] > 0.5), int(o[Vehicle.O_TC] > 0.5), int(o[Vehicle.O_ESC] > 0.5), int(vehicle.in_handbrake > 0.1), way if lit else 0, int(wipers != null and float(wipers) > 0.0), "L" if driver != null and driver.low_range else "", driver.auto_mode() if driver != null and driver.autodrive_on else ""]
+	var state := "%d%d%d%d%d%d%s%s" % [int(o[Vehicle.O_ABS] > 0.5), int(o[Vehicle.O_TC] > 0.5), int(o[Vehicle.O_ESC] > 0.5), int(vehicle.in_handbrake > 0.1), way if lit else 0, int(wipers != null and float(wipers) > 0.0), driver.range_text() if driver != null else "", driver.auto_mode() if driver != null and driver.autodrive_on else ""]
 	if state != _lamp_state:
 		_lamp_state = state
 		_lamps.set_meta("way", way if lit else 0)
@@ -443,8 +443,8 @@ func _draw_lamps() -> void:
 	var chips: PackedStringArray = []
 	if driver != null and driver.autodrive_on:
 		chips.append({"full": "AUTODRIVE", "cruise": "CRUISE", "lane": "LANE KEEPING"}.get(driver.auto_mode(), "AUTODRIVE"))
-	if driver != null and driver.low_range:
-		chips.append("LOW RANGE")
+	if driver != null and driver.range_text() != "":
+		chips.append(driver.range_text())
 	var y := -168.0 * _u
 	for t in chips:
 		var w := UiKit.text_width("bold", t, int(14.0 * _u)) + 26.0 * _u

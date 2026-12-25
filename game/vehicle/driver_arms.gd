@@ -318,6 +318,7 @@ static func _gate(gear: int) -> Vector2:
 		return Vector2.ZERO
 	if gear < 0:
 		return Vector2(1.0, -1.0)
+	gear = (gear - 1) % 6 + 1 # a lorry's upper six are in the same places as its lower six
 	return Vector2(clampf(float((gear - 1) / 2) - 1.0, -1.0, 1.0), 1.0 if gear % 2 == 1 else -1.0)
 
 

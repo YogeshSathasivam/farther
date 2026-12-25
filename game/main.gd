@@ -35,6 +35,9 @@ func _ready() -> void:
 		ui.add_child(UiPictures.new())
 	if Args.has("sim-wheel"):
 		Controls.use_simulated_wheel(true)
+		Controls.sim_wheel.hands_target_deg = Args.number("sim-wheel", 0.0) # --sim-wheel=130 holds it at 130 degrees
+		Controls.sim_wheel.shifter_gear = int(Args.number("sim-gear", 0.0))
+		Controls.sim_wheel.clutch = Args.number("sim-clutch", 0.0)
 	_apply_display()
 	var pointer := Pointer.new()
 	pointer.name = "Pointer"

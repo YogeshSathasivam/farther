@@ -73,6 +73,7 @@ for t in box flatbed tanker container; do
 done
 run "autodrive hauls a full trailer" godot --fixed-fps 30 res://tests/haul_test.tscn -- --minutes=$MINUTES
 run "simulated steering wheel" godot --fixed-fps 30 res://tests/wheel_sim_test.tscn
+run "wheel rotation and gear lever, every vehicle" godot --fixed-fps 30 res://tests/lever_test.tscn
 run "wheel set-up steps" godot --fixed-fps 30 res://tests/wheel_setup_test.tscn
 run "open-road drive, hills" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=0
 run "open-road drive, mountains in rain" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=2 --wet

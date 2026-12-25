@@ -13,7 +13,7 @@ const ACTION_NAMES := {
 	"handbrake": "Handbrake", "shift_up": "Gear up", "shift_down": "Gear down", "camera": "Change view",
 	"reset": "Back on the road", "lights": "Headlights", "full_beam": "Full beam", "horn": "Horn", "autodrive": "Autodrive on or off",
 	"autodrive_mode": "Autodrive mode", "map": "Map", "activities": "Things to do", "menu": "Pause",
-	"look_left": "Look left", "look_right": "Look right", "look_back": "Look behind", "low_range": "Low range, or hitch a trailer",
+	"look_left": "Look left", "look_right": "Look right", "look_back": "Look behind", "low_range": "Low range, or hitch a trailer", "range": "Lorry: high or low gears",
 	"photo": "Photo mode", "hud": "Input display", "next_vehicle": "Next vehicle", "time_forward": "Move time on",
 	"weather_next": "Next weather", "music": "Music play or pause", "music_next": "Next song",
 	"indicator_left": "Indicate left", "indicator_right": "Indicate right", "hazards": "Hazard lights", "wipers": "Wipers",
@@ -25,6 +25,10 @@ const SEASONS := [["spring", "Spring"], ["summer", "Summer"], ["autumn", "Autumn
 const TRAFFIC_PRESETS := [["empty", "Empty roads"], ["relaxed", "Relaxed"], ["realistic", "Realistic"], ["rush_hour", "Rush hour"], ["chaos", "Chaos"]]
 
 var _vehicle := ""
+var _measure: UiRow # the line that measures the wheel
+var _reading := false # waiting for the wheel to be held upside down
+var _held: PackedByteArray = []
+var _shown := Vector3.ZERO # what the picture of the wheels was last drawn with
 
 
 func _init() -> void:
@@ -64,6 +68,8 @@ func _reset_page() -> void:
 	else:
 		for section: String in SECTIONS[name]:
 			Settings.reset_section(section)
+		if name == "Wheel":
+			Settings.put_base("drive/steer_rotation", 0)
 	UiKit.sound("back")
 	_said = "This page is back to how the game came."
 	_refresh()
@@ -123,7 +129,7 @@ func _page_vehicle() -> void:
 		_refresh(), names))
 	var blank := Callable()
 	var percent := func(v: float) -> String: return "%.0f%%" % (v * 100.0)
-	_own(UiRow.span("Steering rotation", "How far the wheel turns from lock to lock. Never more than the wheel itself can turn.", blank, blank, 180.0, 1500.0, 10.0, func(v: float) -> String: return "%.0f°" % v), "drive/steer_rotation")
+	_own(UiRow.span("Steering rotation", "How far a steering wheel turns from full left to full right in this vehicle. Never more than your own wheel can turn.", blank, blank, 180.0, 1800.0, 10.0, func(v: float) -> String: return "%.0f°" % v), "drive/steer_rotation")
 	_own(UiRow.span("Force strength", "How hard a steering wheel pulls in this vehicle.", blank, blank, 0.0, 1.0, 0.05, percent), "wheel/ffb_gain")
 	_own(UiRow.span("Key steering speed", "How quickly the wheels turn when you hold a key.", blank, blank, 0.5, 1.6, 0.05, percent), "controls/key_steer_speed")
 	_own(UiRow.span("Anti-lock brakes", "Stops the wheels locking under hard braking.", blank, blank, 0.0, 1.0, 0.05, percent), "drive/abs")
@@ -163,12 +169,23 @@ func _page_controls() -> void:
 
 func _page_wheel() -> void:
 	_note = ("Connected: %s." % Controls.wheel_name) if Controls.has_wheel() else "No steering wheel found. Plug one in and it is picked up within a couple of seconds."
-	_note += "\n\nForce feedback was built against a simulated wheel and is still to be confirmed on a real one. Start low."
+	_note += " Force feedback was built against a simulated wheel and is still to be confirmed on a real one: start low."
 	_add(UiRow.action("Wheel test and set-up", "See what the wheel sends, walk through setting it up, and try its forces.", "Open", func() -> void:
 		open_wheel_test.emit()
 		close()))
-	_add(UiRow.slider("Wheel rotation", "wheel/range", 180.0, 1080.0, 10.0, "Set this to the rotation chosen in the wheel's own software. A Logitech G29 is 900°.", "%.0f°", 1.0))
-	_add(UiRow.setting("Has an H-shifter", "wheel/has_shifter", [["auto", "Find out"], ["yes", "Yes"], ["no", "No"]]))
+	_heading("ROTATION")
+	var own := "How far your own wheel turns, from stop to stop: the figure in the wheel's own software. A Logitech G29 is 900°."
+	if Controls.sets_range():
+		_add(UiRow.slider("Your wheel turns", "wheel/range", 180.0, 900.0, 10.0, own + " This wheel tells the game, so leave it at 900° unless you want less.", "%.0f°", 1.0))
+		_add(UiRow.toggle("Stops where the car's does", "wheel/range_by_game", "The game sets how far your wheel turns, so that it stops where the steering of each vehicle stops."))
+	else:
+		_add(UiRow.slider("Your wheel turns", "wheel/range", 180.0, 2520.0, 10.0, own + " The game cannot read or set it on this wheel: the two must be the same, or the wheel on screen turns further or less than yours.", "%.0f°", 1.0))
+		_measure = _add(UiRow.action("Measure it", "Finds the figure above. Let the wheel stand in the middle, choose this line and turn your wheel until it is upside down: exactly half a turn. Hold it there and press any button on it.", "Measure", _measuring))
+	_add(_rotation_row("Turns in the car", func() -> int: return int(Settings.base("drive/steer_rotation")), func(v: int) -> void: Settings.put_base("drive/steer_rotation", v), "How far you turn from full left to full right. As in life, each vehicle keeps its own: about 900° in a car, more in a lorry. Fewer degrees make every vehicle quicker to steer."))
+	_add(UiRow.span("Answer near the middle", "How quickly the car answers when the wheel is only just turned. Below 100% it is calmer on a straight road, above it is keener. Full lock stays where it is.", func() -> Variant: return float(Settings.base("wheel/middle")), func(v: float) -> void: Settings.put_base("wheel/middle", v), 0.5, 1.5, 0.05, func(v: float) -> String: return "%.0f%%" % (v * 100.0)))
+	(_list.get_child(-1) as UiRow).resetter = func() -> void: Settings.put_base("wheel/middle", 1.0)
+	_heading("GEAR LEVER")
+	_add(UiRow.setting("Has an H-shifter", "wheel/has_shifter", [["auto", "Find out"], ["yes", "Yes"], ["no", "No"]], "Six gears and reverse. It needs the gearbox set to Manual or Manual + clutch. A lorry has twelve gears, six low and six high: the paddles choose which six, for the next change."))
 	_heading("FORCE FEEDBACK")
 	_add(UiRow.slider("Strength", "wheel/ffb_gain", 0.0, 1.0, 0.05, "How hard the wheel pulls overall."))
 	_add(UiRow.slider("Road feel", "wheel/ffb_road", 0.0, 1.0, 0.05, "Surface texture, kerbs and tyre scrub."))
@@ -183,6 +200,135 @@ func _page_wheel() -> void:
 	_add(UiRow.setting("Accelerator the wrong way round", "wheel/throttle_invert", turned, "Turn on if the car accelerates with the pedal up."))
 	_add(UiRow.setting("Brake the wrong way round", "wheel/brake_invert", turned))
 	_add(UiRow.setting("Clutch the wrong way round", "wheel/clutch_invert", turned))
+
+
+## A choice of degrees, with 0 for as the vehicle is built.
+func _rotation_row(name: String, get_it: Callable, set_it: Callable, about: String) -> UiRow:
+	var list: Array = [[0, "As each vehicle"]]
+	for d: int in [180, 270, 360, 450, 540, 630, 720, 810, 900, 1080, 1260, 1440, 1800]:
+		list.append([d, "%d°" % d])
+	var now := int(get_it.call())
+	if not list.any(func(x: Array) -> bool: return x[0] == now):
+		list.append([now, "%d°" % now])
+		list.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var r := UiRow.choice(name, about, get_it, set_it, list)
+	r.resetter = func() -> void: set_it.call(0)
+	return r
+
+
+## The first press begins, and the next one, or any button on the wheel, takes the reading.
+func _measuring() -> void:
+	if not Controls.has_wheel():
+		_said = "Plug the wheel in first."
+	elif not _reading:
+		_reading = true
+		_held = Controls.wheel.get_buttons()
+		if UiNav.me != null:
+			UiNav.me.wheel_navigates = false
+		_measure.action_text = "Take it now"
+		_said = "Turn the wheel until it is upside down, hold it there and press any button on it."
+	else:
+		_end_measuring()
+		var found := Controls.range_at_half_turn()
+		if found > 0.0:
+			Settings.put_base("wheel/range", int(found))
+			_said = "Your wheel turns %.0f°." % found
+			for c in _list.get_children():
+				c.queue_redraw()
+		else:
+			_said = "That did not work. Turn it exactly half a turn from the middle. If it stops before that, it turns 360° or less: set the figure by hand."
+	_side.queue_redraw()
+
+
+func _end_measuring() -> void:
+	_reading = false
+	if UiNav.me != null:
+		UiNav.me.wheel_navigates = true
+	if _measure != null and is_instance_valid(_measure):
+		_measure.action_text = "Measure"
+		_measure.queue_redraw()
+
+
+func show_page(i: int) -> void:
+	if _reading:
+		_end_measuring()
+	super.show_page(i)
+
+
+func close() -> void:
+	if _reading:
+		_end_measuring()
+	super.close()
+
+
+func _process(_dt: float) -> void:
+	if leaving or String(PAGES[page]) != "Wheel":
+		return
+	if _reading and Controls.has_wheel():
+		var now: PackedByteArray = Controls.wheel.get_buttons()
+		for i in mini(now.size(), _held.size()):
+			if now[i] == 1 and _held[i] == 0:
+				_held = now
+				_measuring()
+				return
+		_held = now
+	var see := Vector3(Controls.wheel_angle_deg, _car_lock(), Controls.most_range())
+	if see != _shown:
+		_shown = see
+		_side.queue_redraw()
+
+
+## Degrees from lock to lock that the wheel in the car has with the player's own.
+func _car_lock() -> float:
+	var own := int(Settings.for_vehicle(_vehicle, "drive/steer_rotation"))
+	return minf(float(own) if own > 0 else float(VehicleSpecs.get_spec(_vehicle)["lock_to_lock_deg"]), Controls.most_range())
+
+
+## On the page for the wheel, a picture stands above the words: the player's wheel, the wheel in the car and its front
+## wheels, all as they are this moment.
+func _draw_side() -> void:
+	if String(PAGES[page]) != "Wheel":
+		super._draw_side()
+		return
+	var w := _side.size.x
+	var r := clampf(w * 0.15, 44.0, 78.0)
+	var y := r + 34.0
+	var angle := Controls.wheel_angle_deg if Controls.has_wheel() else 0.0
+	var lock := _car_lock()
+	_draw_rim(Vector2(w * 0.21, y), r, angle, Controls.most_range(), "Yours")
+	_draw_rim(Vector2(w * 0.62, y), r, angle, lock, String(VehicleSpecs.get_spec(_vehicle)["name"]))
+	# The front wheels, seen from above.
+	var turned := PlayerDriver.answer(angle / (lock * 0.5), float(Settings.base("wheel/middle")))
+	var road := turned * deg_to_rad(float(VehicleSpecs.get_spec(_vehicle)["max_steer_deg"]))
+	var x := w * 0.91
+	_side.draw_line(Vector2(x - 24.0, y), Vector2(x + 24.0, y), Color(1, 1, 1, 0.3), 3.0, true)
+	for side: float in [-1.0, 1.0]:
+		_side.draw_set_transform(Vector2(x + side * 24.0, y), road)
+		_side.draw_rect(Rect2(-6.0, -18.0, 12.0, 36.0), UiKit.ACCENT if absf(turned) > 0.995 else UiKit.TEXT)
+	_side.draw_set_transform(Vector2.ZERO)
+	UiKit.write_mid(_side, "num", x - 45.0, y + r + 24.0, "%.0f°" % absf(rad_to_deg(road)), UiKit.fs(17), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, 90.0)
+	_side.draw_set_transform(Vector2(0, y + r + 54.0))
+	super._draw_side()
+	_side.draw_set_transform(Vector2.ZERO)
+
+
+## A steering wheel as it is turned, how far it goes marked round it, and the degrees written under it.
+func _draw_rim(mid: Vector2, r: float, angle: float, most: float, name: String) -> void:
+	var half := deg_to_rad(most * 0.5)
+	var turn := deg_to_rad(angle)
+	UiKit.write_mid(_side, "bold", mid.x - r * 1.5, mid.y - r - 24.0, name.to_upper(), UiKit.fs(13), UiKit.ACCENT_HI, HORIZONTAL_ALIGNMENT_CENTER, r * 3.0)
+	# How much of the way to the stop has been used: a line round the rim that fills on the side it is turned to.
+	_side.draw_arc(mid, r + 8.0, 0.0, TAU, 72, Color(1, 1, 1, 0.12), 3.0, true)
+	var used := clampf(turn / half, -1.0, 1.0)
+	if absf(used) > 0.004:
+		_side.draw_arc(mid, r + 8.0, -PI * 0.5, -PI * 0.5 + used * PI, 48, UiKit.ACCENT, 3.0, true)
+	_side.draw_arc(mid, r, 0.0, TAU, 72, Color(1, 1, 1, 0.55), 9.0, true)
+	_side.draw_arc(mid, r, turn - PI * 0.5 - 0.14, turn - PI * 0.5 + 0.14, 8, UiKit.ACCENT, 9.0, true)
+	for a: float in [0.0, PI * 0.5, PI]:
+		var v := Vector2(cos(a + turn), sin(a + turn))
+		_side.draw_line(mid + v * r * 0.2, mid + v * (r - 4.0), Color(1, 1, 1, 0.45), 6.0, true)
+	_side.draw_circle(mid, r * 0.24, Color(0.6, 0.62, 0.65), true, -1.0, true)
+	UiKit.write_mid(_side, "num", mid.x - r * 1.5, mid.y + r + 24.0, "%+.0f° of %.0f°" % [clampf(angle, -most * 0.5, most * 0.5), most], UiKit.fs(15), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, r * 3.0)
 
 
 func _seed_row() -> UiRow:
