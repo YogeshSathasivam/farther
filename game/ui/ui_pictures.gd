@@ -31,6 +31,7 @@ var _cam: Camera3D
 var _car: Vehicle
 var _now: Array = []
 var _wait := 0
+var _posing := false # a vehicle is being put in front of the camera
 
 
 ## The photograph for a kind of start, or null when it has not been taken.
@@ -122,22 +123,36 @@ func _process(_dt: float) -> void:
 			_car = null
 			get_tree().call_group("vehicle_pictures", "queue_redraw")
 		return
-	if _queue.is_empty():
+	if _posing or _queue.is_empty():
 		return
 	var id: String = _queue[0][0]
 	var path := "res://assets/vehicles/%s.glb" % id
 	if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return
 	_now = _queue.pop_front()
+	_posing = true
+	# In pieces: a whole vehicle in one frame would hold up the menu.
+	await Slices.run(self, [_bring.bind(id), _dress.bind(id), _aim], 1.0)
+	_posing = false
+	_wait = 5
+
+
+func _bring(id: String) -> void:
 	_car = Vehicle.new()
 	_view.add_child(_car)
 	_car.setup(id)
 	_car.freeze = true
 	_car.set_physics_process(false)
 	_car.rest_pose()
+
+
+func _dress(id: String) -> void:
 	var look := VehicleVisual.new()
 	_car.add_child(look)
 	look.setup(_car, VehicleSpecs.paint_colour(id))
+
+
+func _aim() -> void:
 	var h := float(_car.spec["height"])
 	var l := float(_car.spec["length"])
 	# Every vehicle at the same scale, so a truck looks like a truck; only the tallest is shrunk to fit.
@@ -146,4 +161,3 @@ func _process(_dt: float) -> void:
 	_cam.rotation_degrees = Vector3(0, 90, 0)
 	_cam.far = 40.0
 	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	_wait = 5
