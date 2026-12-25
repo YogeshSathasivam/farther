@@ -79,6 +79,7 @@ func _vehicle(id: String) -> void:
 	await _stand()
 	await _rotation(id)
 	await _gears(id)
+	await _shift_key(id)
 	driver.queue_free()
 	car.queue_free()
 	await get_tree().process_frame
@@ -261,3 +262,32 @@ func _ranges(id: String) -> void:
 	Controls.action.emit("range")
 	await _move(1)
 	check(not driver.high_range and car.gear == 1, id + ": and back")
+
+
+## Without a lever the range key, Shift, is only ever touched by accident: nothing is said and nothing changes.
+func _shift_key(id: String) -> void:
+	Settings.put("controls/level", "keyboard")
+	Settings.put_base("drive/gearbox", "auto")
+	driver.apply_settings()
+	await _stand()
+	said.clear()
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_SHIFT
+	key.keycode = KEY_SHIFT
+	key.pressed = true
+	get_viewport().push_input(key)
+	await wait(0.2)
+	check(Controls.level == Controls.Level.KEYBOARD and said.is_empty() and not driver.low_range and not driver.range_wanted, "%s: Shift alone says and does nothing on keys (%s)" % [id, said])
+	key = InputEventKey.new()
+	key.physical_keycode = KEY_L
+	key.keycode = KEY_L
+	key.meta_pressed = true
+	key.pressed = true
+	var heard: Array[String] = []
+	var hear := func(what: String) -> void: heard.append(what)
+	Controls.action.connect(hear)
+	get_viewport().push_input(key)
+	await wait(0.05)
+	Controls.action.disconnect(hear)
+	check(heard.is_empty(), "%s: a shortcut of the system is not for the car (%s)" % [id, heard])
+	Settings.put("controls/level", "auto")

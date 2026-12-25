@@ -215,12 +215,11 @@ func _on_action(name: String) -> void:
 			else:
 				recover()
 		"range":
-			if two_ranges():
+			# Shift is easily touched, for a screenshot for example: it says and does nothing where it has no use.
+			if two_ranges() and (mode != "auto" or Controls.level == Controls.Level.WHEEL_SHIFTER):
 				choose_range(not range_wanted)
-			elif vehicle.spec.has("low_range_ratio"):
+			elif vehicle.spec.has("low_range_ratio") and Controls.level == Controls.Level.WHEEL_SHIFTER:
 				_on_action("low_range")
-			else:
-				message.emit("This vehicle has one range of gears")
 		"low_range":
 			if two_ranges() and mode != "auto" and absf(vehicle.speed) > 1.2:
 				choose_range(not range_wanted) # on the move there is nothing to hitch

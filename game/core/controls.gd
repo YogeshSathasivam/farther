@@ -476,6 +476,8 @@ func enabled_for(name: String) -> bool:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.meta_pressed or event.ctrl_pressed and not event.keycode == KEY_CTRL:
+			return # a shortcut of the system, such as a screenshot, is not meant for the car
 		for name: String in PRESS_ACTIONS:
 			if event.is_action(name) and enabled_for(name):
 				# Sequential shifting from the keyboard is for when there is no H-shifter in charge.
