@@ -287,7 +287,8 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			}
 		}
 	}
-	// Skirts hide the cracks between chunks of different detail.
+	// Skirts hide the cracks between chunks of different detail. Over a tunnel they are too short to
+	// reach down into it, and there is none across its open mouth, from the roof down to the road.
 	float skirt = (float)(step * 1.5 + 1.0);
 	int32_t sbase = V * V;
 	auto add_skirt = [&](int side) {
@@ -296,7 +297,8 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			int j = side == 0 ? 0 : (side == 1 ? k : (side == 2 ? N : k));
 			int32_t src = j * V + i;
 			int32_t dst = sbase + side * V + k;
-			vw[dst] = vw[src] - Vector3(0.0f, skirt, 0.0f);
+			const bool roof = lod <= 1 && portal[(size_t)(j + 1) * R + (i + 1)] == 2;
+			vw[dst] = vw[src] - Vector3(0.0f, roof ? std::min(skirt, 1.0f) : skirt, 0.0f);
 			nw[dst] = nw[src];
 			uw[dst] = uw[src];
 			u2w[dst] = u2w[src];
@@ -311,7 +313,12 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			int32_t a = j0 * V + i0, b = j1 * V + i1;
 			int32_t c = sbase + side * V + k, d = c + 1;
 			bool flip = side == 0 || side == 1;
-			if (flip) {
+			const bool roof0 = portal[(size_t)(j0 + 1) * R + (i0 + 1)] == 2, roof1 = portal[(size_t)(j1 + 1) * R + (i1 + 1)] == 2;
+			if (roof0 != roof1 && open_quad(std::min(i0, N - 1), std::min(j0, N - 1))) {
+				for (int n = 0; n < 6; n++) {
+					iw[ii++] = a;
+				}
+			} else if (flip) {
 				iw[ii++] = a;
 				iw[ii++] = c;
 				iw[ii++] = b;
