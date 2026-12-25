@@ -95,7 +95,7 @@ func _world(s: int, reach: int) -> void:
 					if TownPlan.in_gate(doors, at[0], at[2]):
 						blocked += 1
 						if Args.has("verbose"):
-							print("      sign %s in a gate at %.0f, %.0f" % [at[4], at[0], at[2]])
+							print("      sign %s in a gate at %.0f, %.0f, facing %s: %s" % [at[4], at[0], at[2], at[3], doors.filter(func(g: Array) -> bool: return (g[0] as Vector2).distance_to(Vector2(at[0], at[2])) < 60.0)])
 			# Every house, by the nearest road in this cell.
 			for l: Dictionary in cell["lots"]:
 				houses += 1

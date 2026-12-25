@@ -95,6 +95,16 @@ func _cell(cell: Vector2i) -> Array:
 					looked += 1
 					if _on_tar(p) and not _on_isle(p) and _on_tar(p + Vector2(DEEP, 0.0)) and _on_tar(p - Vector2(DEEP, 0.0)) and _on_tar(p + Vector2(0.0, DEEP)) and _on_tar(p - Vector2(0.0, DEEP)):
 						hits.append(p)
+	# Tarmac also runs on under a pavement at a corner: only what the plan calls road counts, and traffic drives by the plan.
+	var ask := PackedFloat64Array()
+	for p: Vector2 in hits:
+		ask.append_array([p.x + mid.x, p.y + mid.y])
+	var planned := gen.on_tarmac(ask, -DEEP)
+	var drawn := hits
+	hits = []
+	for i in drawn.size():
+		if planned[i]:
+			hits.append(drawn[i])
 	# One line for all that lie together.
 	var out: Array = []
 	var groups: Array = []

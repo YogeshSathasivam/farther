@@ -86,9 +86,16 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 			_town_signs(gen, tiles, d, drive_side)
 			_farms(gen, tiles, d, cell)
 	# No sign in the way into a yard. The name of a street has another one at its other end, a limit moves a little.
-	var gates := gates_of(cell)
+	var gates: Array = []
+	var known: Array = []
 	for t: Dictionary in tiles.values():
 		for s: Array in t["signs"]:
+			# A road may run on into the next cell, whose own list has the yards there.
+			for corner: Vector2 in [Vector2(-50.0, -50.0), Vector2(50.0, -50.0), Vector2(-50.0, 50.0), Vector2(50.0, 50.0)]:
+				var there := Vector2i(floori((float(s[0]) + corner.x) / 3000.0), floori((float(s[2]) + corner.y) / 3000.0))
+				if not known.has(there):
+					known.append(there)
+					gates.append_array(gates_of(gen.get_cell(there.x, there.y)))
 			if String(s[4]).is_valid_int() and in_gate(gates, s[0], s[2]):
 				for step: float in [5.0, -5.0, 9.0, -9.0, 14.0, -14.0, 20.0, -20.0, 28.0, -28.0, 38.0, -38.0]:
 					var to: Vector3 = Vector3(s[0], 0.0, s[2]) + (s[3] as Vector3) * step
