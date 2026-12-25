@@ -894,6 +894,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		hit.target = natural + (h - natural) / hit.weight;
 	}
 	site_query(x, z, natural, widen, owner >= 0, hit);
+	town_ground(x, z, hit);
 }
 
 double WorldGen::height_nolock(double x, double z, double widen, RoadHit *out_hit) const {

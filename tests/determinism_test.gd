@@ -16,7 +16,7 @@ func check(ok: bool, what: String) -> void:
 func _fingerprint(world_seed: int, backwards: bool) -> Dictionary:
 	var gen := WorldGen.new()
 	gen.set_seed(world_seed)
-	var out := {"heights": 0, "nodes": 0, "roads": 0, "scatter": 0, "grass": 0, "map": 0, "sites": 0, "road_count": 0}
+	var out := {"heights": 0, "nodes": 0, "roads": 0, "scatter": 0, "grass": 0, "map": 0, "sites": 0, "streets": 0, "lots": 0, "street_mesh": 0, "road_count": 0}
 	var cells: Array = []
 	for cj in range(-3, 4):
 		for ci in range(-3, 4):
@@ -27,6 +27,9 @@ func _fingerprint(world_seed: int, backwards: bool) -> Dictionary:
 	var nodes: Array = []
 	var roads: Array = []
 	var sites: Array = []
+	var streets: Array = []
+	var lots: Array = []
+	var meshes: Array = []
 	for cell: Vector2i in cells:
 		var n: Dictionary = gen.get_node(cell.x, cell.y)
 		nodes.append([cell, n.get("exists", false), n.get("x", 0.0), n.get("z", 0.0), n.get("type", -1)])
@@ -38,6 +41,15 @@ func _fingerprint(world_seed: int, backwards: bool) -> Dictionary:
 				var s: Dictionary = gen.get_site(cell.x, cell.y, dir)
 				if not s.is_empty():
 					sites.append([cell, dir, var_to_bytes(s), gen.height(float(s["x"]) + float(s["vx"]) * 40.0, float(s["z"]) + float(s["vz"]) * 40.0)])
+		var all: Dictionary = gen.get_cell(cell.x, cell.y)
+		for k: int in all["roads"]:
+			var r: Dictionary = gen.get_road(cell.x, cell.y, k)
+			streets.append([cell, k, hash(var_to_bytes(r))])
+		all.erase("roads")
+		lots.append([cell, hash(var_to_bytes(all))])
+		var squares: PackedInt32Array = gen.get_street_tiles(cell.x, cell.y)
+		if squares.size() > 0:
+			meshes.append([cell, hash(var_to_bytes(gen.build_street_tile(cell.x, cell.y, squares[0], squares[1], 1, 1.0)))])
 		for k in 6:
 			var x := cell.x * 3000.0 + k * 431.7
 			var z := cell.y * 3000.0 + k * 277.3
@@ -47,6 +59,12 @@ func _fingerprint(world_seed: int, backwards: bool) -> Dictionary:
 	nodes.sort()
 	roads.sort()
 	sites.sort()
+	streets.sort()
+	lots.sort()
+	meshes.sort()
+	out["streets"] = hash(streets)
+	out["lots"] = hash(lots)
+	out["street_mesh"] = hash(meshes)
 	out["sites"] = hash(sites)
 	out["heights"] = hash(heights)
 	out["nodes"] = hash(nodes)
@@ -69,9 +87,9 @@ func _init() -> void:
 	var b := _fingerprint(20261224, true)
 	var c := _fingerprint(777, false)
 	print("World 20261224: %d roads among 49 cells" % a["road_count"])
-	for part: String in ["heights", "nodes", "roads", "scatter", "grass", "map", "sites"]:
+	for part: String in ["heights", "nodes", "roads", "scatter", "grass", "map", "sites", "streets", "lots", "street_mesh"]:
 		check(a[part] == b[part], "%s are the same each time, in any order" % part)
-	for part: String in ["heights", "nodes", "roads", "map", "sites"]:
+	for part: String in ["heights", "nodes", "roads", "map", "sites", "streets", "lots", "street_mesh"]:
 		check(a[part] != c[part], "%s differ in another world" % part)
 	print("DETERMINISM TEST PASSED" if failures == 0 else "DETERMINISM TEST FAILED (%d)" % failures)
 	quit(1 if failures > 0 else 0)

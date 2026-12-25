@@ -23,6 +23,7 @@ physics_table() { OUT="$(physics)"; echo "$OUT"; echo "$OUT" | grep -q "did not 
 run "vehicle physics, every vehicle, dry wet snow" physics_table
 wait
 run "same world from the same number" godot -s tests/determinism_test.gd
+run "streets, lots and junctions fit together" godot -s tests/network_test.gd
 run "smooth roads, no gaps between pieces" godot res://tests/surface_test.tscn
 run "problem report" godot -s tests/report_test.gd
 run "sound" godot res://tests/audio_test.tscn

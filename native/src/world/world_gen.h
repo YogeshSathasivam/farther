@@ -174,6 +174,7 @@ public:
 		const Settlement *place = nullptr; // the settlement this ground was shaped for
 		double share = 0.0; // how much say it has, 0 to 1
 		const town::Lot *lot = nullptr; // the lot this is on
+		int town = 0; // ground in a settlement: 1 lawns and gardens, 2 paved or trodden, where nothing grows
 		const Site *site = nullptr; // a site this ground belongs to or borders on
 		double site_out = 1e9; // metres outside its level ground, negative within
 		double paved_out = 1e9; // metres from its paving, negative on it
@@ -263,6 +264,7 @@ private:
 	static void settle_ends(Road &r, double ease);
 	void add_farms(Road &r) const;
 	void make_cell(int64_t ci, int64_t cj, Cell &out) const;
+	void town_ground(double x, double z, RoadHit &hit) const;
 	void place_query(double x, double z, double base, double widen, RoadHit &hit, double &land) const;
 	const NodeInfo *find_node(int64_t ci, int64_t cj, int64_t k) const;
 	static Dictionary node_dict(const NodeInfo &n);

@@ -393,6 +393,8 @@ class Yard:
 		w = float(l["w"])
 		d = float(l["d"])
 		var where := int(l["district"])
+		if where in [2, 3, 4] and not use in [LotUse.PARK, LotUse.HOUSE, LotUse.BUS_STOP, LotUse.TAXI_RANK]:
+			_slab(0.0, 0.6, w + 0.6, d + 1.8) # paved from the street to the yard behind
 		match use:
 			LotUse.HOUSE:
 				_house(where)

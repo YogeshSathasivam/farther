@@ -231,7 +231,7 @@ func _take_junction() -> bool:
 			probe.roads = roads
 			probe.key = k
 			probe.forward = o[1]
-			probe.idx = 3.0 if o[1] else float(roads.roads[k]["n"]) - 4.0
+			probe.idx = minf(3.0, float(roads.roads[k]["n"]) - 1.0) if o[1] else maxf(float(roads.roads[k]["n"]) - 4.0, 0.0)
 			var straight := probe.tangent().dot(dir_in)
 			var score := straight
 			if wander > 0.0:

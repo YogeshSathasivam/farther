@@ -828,6 +828,51 @@ void WorldGen::place_query(double x, double z, double base, double widen, RoadHi
 	}
 }
 
+// What the ground of a settlement is covered with. Comes last in road_query.
+void WorldGen::town_ground(double x, double z, RoadHit &hit) const {
+	const bool by_street = hit.road && hit.road->in_town && hit.dist < hit.road->wide() + 45.0;
+	if (!by_street && (!hit.place || hit.share < 0.6)) {
+		return;
+	}
+	hit.town = 1;
+	const int district = hit.lot ? hit.lot->district : (by_street ? hit.road->district : (int)town::OPEN);
+	const bool centre = district == town::TOWN_CENTRE || district == town::CITY_CENTRE || district == town::OLD;
+	if (hit.junction || (by_street && hit.dist < hit.road->wide() + 0.25)) {
+		hit.town = 2;
+	} else if (hit.lot) {
+		switch (hit.lot->use) {
+			case town::HOUSE:
+			case town::PARK:
+			case town::BARN:
+			case town::CHURCH:
+				break;
+			case town::TERRACE:
+			case town::APARTMENTS:
+			case town::SCHOOL:
+			case town::HOSPITAL:
+				hit.town = centre ? 2 : 1;
+				break;
+			default:
+				hit.town = 2;
+		}
+	} else if (centre || district == town::INDUSTRY) {
+		hit.town = by_street && hit.dist < hit.road->wide() + 9.0 ? 2 : 1;
+	}
+	if (hit.town == 2) {
+		return;
+	}
+	// The rounded corners of junctions, which reach past the streets' own pavements.
+	auto it = node_buckets.find(key(ifloor(x / BUCKET), ifloor(z / BUCKET)));
+	if (it != node_buckets.end()) {
+		for (const NodeInfo *n : it->second) {
+			if (n->district > 0 && (x - n->x) * (x - n->x) + (z - n->z) * (z - n->z) < (std::max((double)n->radius, (double)n->core) + 1.5) * (std::max((double)n->radius, (double)n->core) + 1.5)) {
+				hit.town = 2;
+				return;
+			}
+		}
+	}
+}
+
 // ---------------------------------------------------------------------------
 // For the game
 // ---------------------------------------------------------------------------
