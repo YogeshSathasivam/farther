@@ -1,7 +1,7 @@
 extends Node
 ## Nobody is on a carriageway away from a crossing: looked at in five towns, from streets all over each, while the
 ## player's car drives through.
-##   godot --headless --fixed-fps 30 res://tests/people_roads_test.tscn -- [--verbose] [--places=6 looks at in each town] [--seconds=14]
+##   godot --headless --fixed-fps 30 res://tests/people_roads_test.tscn -- [--verbose] [--places=6 looks at in each town] [--seconds=14] [--town=0 for one of the five] [--time=15] [--weather=fair|rain|snow] [--season=summer]
 
 const DT := 1.0 / 30.0
 const TOWNS := [[7, 0.0, 0.0], [6, 0.0, 0.0], [7, 30000.0, 9000.0], [6, -20000.0, 14000.0], [8, 8000.0, -16000.0]] # kind of start, and near where
@@ -24,8 +24,9 @@ func check(ok: bool, what: String) -> void:
 
 func _run() -> void:
 	await get_tree().process_frame
-	for town: Array in TOWNS:
-		await _town(town)
+	for i in TOWNS.size():
+		if int(Args.number("town", i)) == i:
+			await _town(TOWNS[i])
 	print("PASSED" if failed == 0 else "FAILED: %d" % failed)
 	get_tree().quit(mini(failed, 1))
 
@@ -33,7 +34,7 @@ func _run() -> void:
 func _town(town: Array) -> void:
 	var session := DriveSession.new()
 	get_tree().root.add_child(session)
-	session.start({"scene": "world", "vehicle": "hatchback", "seed": 20261224, "start": town[0], "x": town[1], "z": town[2], "time": 15.0, "weather": "fair", "season": "summer"})
+	session.start({"scene": "world", "vehicle": "hatchback", "seed": 20261224, "start": town[0], "x": town[1], "z": town[2], "time": Args.number("time", 15.0), "weather": Args.text("weather", "fair"), "season": Args.text("season", "summer")})
 	var world: World = session.world
 	world.atmosphere.set("dynamic_weather", false)
 	var people := world.people as People
@@ -83,6 +84,7 @@ func _town(town: Array) -> void:
 					continue
 				on_road += 1
 				_tell("somebody on the road, %.1f m in, %.1f m from a crossing, busy '%s', doing %d, way %s, on crossing %d, with %s, at %.1f %.1f" % [off, cross, p.busy, doing, _name(people.walkways, p.way), p.on_crossing, p.with != null, at[0], at[2]], "%s %d" % [p.busy, id])
+	check(looks > 0, "%s: people were there to look at" % place.get("name", "?"))
 	check(on_road == 0, "%s: %d of %d looks found somebody on a carriageway away from a crossing (%d more had jumped clear of a car)" % [place.get("name", "?"), on_road, looks, close])
 	check(ways_out.is_empty(), "%s: %d pavements lead over a carriageway" % [place.get("name", "?"), ways_out.size()])
 	check(phones == 0, "%s: %d looks found somebody crossing with a phone in the hand" % [place.get("name", "?"), phones])
