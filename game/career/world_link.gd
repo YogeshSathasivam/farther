@@ -32,11 +32,41 @@ func _reachable(f: Dictionary) -> bool:
 	return (f["road"] as Vector3i) != Vector3i.ZERO or float(f["along"]) > 0.0
 
 
+## Yards with a fence and one gate: metres from the end of the front to the middle of the gate.
+const GATED := {"depot": 7.5, "bus_depot": 7.75}
+
+
+## The gate of a yard: [a point inside, the gate, a point outside], from the middle of the world.
+static func gate(f: Dictionary) -> PackedVector2Array:
+	var yaw := float(f["yaw"])
+	var out := Vector2(sin(yaw), cos(yaw))
+	var along := Vector2(-out.y, out.x)
+	var at := Vector2(float(f["x"]), float(f["z"])) + along * (float(f["w"]) * 0.5 - float(GATED[f["kind"]])) + out * float(f["d"]) * 0.5
+	return PackedVector2Array([at - out * 15.0, at, at + out * 5.0])
+
+
+## The way out of the yard that a point is in, for autodrive; empty if it is in none.
+func way_out(x: float, z: float) -> PackedVector2Array:
+	for f: Dictionary in places.facilities_near(x, z, 110.0, GATED.keys()):
+		var yaw := float(f["yaw"])
+		var out := Vector2(sin(yaw), cos(yaw))
+		var rel := Vector2(x - float(f["x"]), z - float(f["z"]))
+		if absf(rel.dot(out)) < float(f["d"]) * 0.5 + 1.0 and absf(rel.dot(Vector2(-out.y, out.x))) < float(f["w"]) * 0.5:
+			return gate(f)
+	return PackedVector2Array()
+
+
 func facility_spots(x: float, z: float, reach: float, kinds: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for f: Dictionary in places.facilities_near(x, z, reach, kinds):
 		if _reachable(f):
 			var s := spot(f)
+			if GATED.has(s["kind"]):
+				# One drives to the gate, which is not in the middle.
+				var g := gate(f)
+				s["x"] = g[1].x
+				s["z"] = g[1].y
+				s["along"] = maxf(float(f["along"]) + int(f["side"]) * (float(f["w"]) * 0.5 - float(GATED[s["kind"]])), 0.0)
 			s["dist"] = f["dist"]
 			out.append(s)
 	return out

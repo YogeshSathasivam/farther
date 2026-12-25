@@ -50,6 +50,7 @@ var _asked := 0.0 # seconds until the way is asked for again
 var _tries := 0
 var _kerb := {}
 var _room_wait := 0.0
+var _yard_wait := 0.0
 var _wait := 0.0
 var _told := ""
 var _begun := false
@@ -219,6 +220,16 @@ func _stop(s: Dictionary, dt: float) -> void:
 		return
 	var v := duty.vehicle
 	var far := _far(spot)
+	if s.get("yard", false) and far < 130.0:
+		# Whoever drives in through the gate has arrived, without a stop at the kerb.
+		_yard_wait -= dt
+		if _yard_wait <= 0.0:
+			_yard_wait = 0.4
+			var w := duty.where()
+			if not duty.link.way_out(w.x, w.y).is_empty():
+				duty.nav.clear_route()
+				next()
+				return
 	if far > NEAR + 60.0:
 		if not _kerb.is_empty() and riders.is_empty():
 			_kerb = {}

@@ -7,7 +7,7 @@ var failures := 0
 var session: DriveSession
 var said: Array[String] = []
 var _idle := 0
-var _idle := 0
+
 
 func _ready() -> void:
 	_run.call_deferred()
