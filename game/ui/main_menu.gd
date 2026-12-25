@@ -42,6 +42,8 @@ func _backdrop() -> void:
 	add_child(_side_shade)
 	_shade = UiKit.shade(Color(UiKit.INK, 0.0), Color(UiKit.INK, 0.82), Vector2(0, 0.58), Vector2(0, 1))
 	add_child(_shade)
+	for s: TextureRect in [_top_shade, _side_shade, _shade]:
+		s.show_behind_parent = true # under the words, not over them
 
 
 func _build() -> void:
