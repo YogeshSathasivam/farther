@@ -81,6 +81,11 @@ void vertex() {
 			keep *= smoothstep(0.52, 0.3, abs(fract(along.y / 0.9) - 0.5));
 		}
 	}
+	// Tall stalks right before the lens would hide everything, unless the view is from inside the car.
+	vec3 eye = in_car(CAMERA_POSITION_WORLD);
+	if (dist < 3.0 && (abs(eye.x) > car_half.x || abs(eye.z) > car_half.z)) {
+		keep *= mix(0.25, 1.0, smoothstep(1.0, 2.6, length(origin.xz - CAMERA_POSITION_WORLD.xz)));
+	}
 	// Shorter beside the road, like a mown verge.
 	VERTEX.y *= keep * (crop > 0.01 ? 1.0 : 0.85) * mix(1.0, 0.5, smoothstep(0.05, 0.6, INSTANCE_CUSTOM.w));
 	// Mown and stunted tufts are smaller all round, not squashed.
