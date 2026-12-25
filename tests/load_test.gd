@@ -98,16 +98,23 @@ func _run() -> void:
 	var shown := 0.0
 	var back := false
 	var white := -1.0
+	var held := false # a picture that nobody holds any more is drawn as a white box
+	var seen := DisplayServer.get_name() != "headless" # without a window there is no picture to look at
 	while main.loading != null and Time.get_ticks_msec() - began < 60000:
 		await get_tree().process_frame
 		if main.loading != null:
 			back = back or main.loading._shown < shown - 0.0001
 			shown = main.loading._shown
-			if white < 0.0 and shown > 0.97:
-				white = _white(main.loading.logo_rect())
+			if shown > 0.97:
+				var logo := main.loading.get("_logo") as Texture2D
+				held = logo != null and logo.get_width() > 0 and ResourceLoader.has_cached(logo.resource_path)
+				if white < 0.0 and seen:
+					white = _white(main.loading.logo_rect())
 	check(main.loading == null, "the loading screen lifted after %.1f s" % ((Time.get_ticks_msec() - began) / 1000.0))
 	_even("loading")
-	check(white > 0.03 and white < 0.7, "the name is still a name at the end of loading, not a white box: %.2f of it is white" % white)
+	check(held, "the loading screen still holds the picture of the name at the end")
+	if seen:
+		check(white > 0.03 and white < 0.7, "the name is still a name at the end of loading, not a white box: %.2f of it is white" % white)
 	check(not back and shown > 0.95, "the bar only went forward, to the end")
 	var s: DriveSession = main.session
 	check(s != null and Controls.enabled, "the drive has begun")
