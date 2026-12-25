@@ -17,6 +17,8 @@ them.
 8. [Testing, and when it is handed over](#8-testing-and-when-it-is-handed-over)
 9. [Limits worth knowing](#9-limits-worth-knowing)
 10. [Checklist of everything you asked for](#10-checklist-of-everything-you-asked-for)
+11. [Your notes from the first try](#11-your-notes-from-the-first-try-25-december)
+12. [Your notes on the pictures](#12-your-notes-on-the-pictures-25-december-evening)
 
 ---
 
@@ -372,3 +374,18 @@ been looked at in the game itself.
 | [ ] | 9. Autodrive drove straight over a roundabout | Autodrive and traffic follow every roundabout and junction |
 | [ ] | 10. The wheel's rotation should be adjustable | Rotation in degrees for your own wheel and for the car's, by hand or by itself, with a picture that shows both turning |
 | [ ] | 11. The career must be flawless, varied, interesting and realistic | More kinds of jobs for each trade, people and firms with names, a reputation that opens better work, and every kind run from offer to pay in tests |
+
+## 12. Your notes on the pictures (25 December, evening)
+
+You looked at 24 pictures of the work in progress. These are required for 2.0.0: without them the version is not complete.
+They come before anything new; steady running and driving feel come first of all.
+
+| Done | Your note | What will be done, and how it is checked |
+|---|---|---|
+| [ ] | 1. Cars look slightly detached from the road, above all in snow and rain | A soft dark contact shadow under the body and at each tyre in every light, also when the sky is grey, the road wet or white; tyres that sit in the snow and press the water aside; body and wheels that visibly work on their springs over bumps, under braking and in bends. Checked with close pictures of all 13 vehicles, the traffic and the trailers on dry, wet and snowy road, by day and night, and by measuring the gap between tyre and drawn road |
+| [ ] | 2. Cities are less convincing than nature | More distinct outlines of buildings (stepped towers, gables, corner towers, domes, set-back tops, roofs with chimneys, tanks and masts), so that no two streets have the same skyline, and more at street level: shop fronts with depth, doors, signs, awnings, entrances, bins, bikes, planters, kiosks, stairs. Without losing the frame rate: checked with pictures side by side before and after, and with the cost in milliseconds |
+| [ ] | 3. Career and dealer screens need hierarchy, larger vehicles and clear comparisons | A large picture of the vehicle, one main thing on each page, a comparison of the one you look at with the one you own (speed, pull, load, tank, running cost, which jobs it opens), and a moment that rewards you: job paid, licence passed, vehicle bought, level reached |
+| [ ] | 4. The gate to release is a whole career journey | For every trade, one test drives it all in one go: accept a job, load or collect passengers, find the way, finish, earn the money, save, quit the game, start it again and go on from there, also when quitting in the middle of the job. Car, taxi, box truck, lorry and bus must each pass, or 2.0.0 is not handed over |
+| [ ] | 5. Steady running and driving feel before new features | No new features. 60 pictures a second, smooth steering, working junctions and safe career saves are measured in the last round and shown to you as figures |
+| [ ] | 6. Free drive stays apart from the career | Free drive keeps every vehicle, has no money and changes nothing in the career; a test holds it |
+| [ ] | 7. The Windows test on GitHub sometimes does not know WheelDevice | Cause proven in a clean copy, one single import that must succeed before tests start side by side, all physics and wheel tests passing, none skipped, the physics unchanged. No release until this is verified |
