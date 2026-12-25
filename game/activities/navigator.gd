@@ -11,6 +11,7 @@ signal places_so_far(list: Array) # the nearest ones, while find_places is still
 signal landmarks_found(list: Array)
 
 const PROFILES := {"car": 0, "bus": 1, "truck": 2}
+const TURN_COST := {"car": 45.0, "bus": 600.0, "truck": 600.0} # seconds that turning round in the road counts for
 
 var world: World
 var vehicle: Vehicle
@@ -57,8 +58,6 @@ var _plan_for_autodrive: Dictionary = {}
 var _leads_on := false # the route was asked for with autodrive on, so it does not begin by turning round
 var yard := {} # {road, along} of the gate, when the next route begins inside a depot; used once
 var _gate := {} # the same for the route being followed, until it is on the road
-const TURN_COST := {"car": 45.0, "bus": 600.0, "truck": 600.0} # seconds that turning round in the road counts for
-
 var replans := 0 # times a new way had to be found after leaving the route
 var replan_reason := ""
 
@@ -345,7 +344,7 @@ func _go(dest: Dictionary) -> void:
 		key = begin["road"]
 		at = float(begin["along"])
 	# Autodrive does not turn round in the road, so its routes always lead on from here. Something long can hardly do it.
-	var turn_cost: float = 1.0e6 if (driver != null and driver.autodrive_on) else TURN_COST[dest["profile"]]
+	var turn_cost: float = 1.0e6 if (driver != null and driver.autodrive_on) else float(TURN_COST[dest["profile"]])
 	if not begin.is_empty():
 		turn_cost = 0.0 # out of a gate one may turn either way
 	_leads_on = driver != null and driver.autodrive_on
