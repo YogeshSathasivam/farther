@@ -50,6 +50,7 @@ func wait(session: DriveSession, told: Callable) -> void:
 	var world: World = session.world as World
 	var began := Time.get_ticks_msec()
 	var quiet := 0
+	var since_quiet := 0
 	while world != null:
 		var report := world.ready_report()
 		Stages.watch(report)
@@ -67,9 +68,15 @@ func wait(session: DriveSession, told: Callable) -> void:
 				missing.append(what)
 		share = maxf(share, done / total)
 		told.call(share, saying)
-		# Parts ask for more work as others arrive, so all of it has to stay finished for a while.
-		quiet = quiet + 1 if missing.is_empty() else 0
-		if quiet >= 30 or _over(began):
+		# Parts ask for more work as others arrive, so all of it has to stay finished for a while. A few small jobs
+		# do not count: in a city there is one every second, and at a low frame rate the wait would never end.
+		if missing.is_empty() or world.nearly_ready():
+			quiet += 1
+			if quiet == 1:
+				since_quiet = Time.get_ticks_msec()
+		else:
+			quiet = 0
+		if quiet >= 30 or (quiet >= 6 and Time.get_ticks_msec() - since_quiet > 700) or _over(began):
 			break
 		await tree.process_frame
 		if not is_instance_valid(session) or not session.is_inside_tree():
@@ -100,7 +107,7 @@ func wait(session: DriveSession, told: Callable) -> void:
 				await tree.process_frame
 				if not is_instance_valid(session) or not session.is_inside_tree():
 					return
-				quiet = quiet + 1 if world.is_ready() else 0
+				quiet = quiet + 1 if world.nearly_ready() else 0
 			world.jobs.hurry = false
 		await _look_everywhere(session, func(_u: float) -> void: told.call(share, "Trying every view"))
 		if not is_instance_valid(session) or not session.is_inside_tree():

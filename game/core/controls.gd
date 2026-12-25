@@ -116,7 +116,8 @@ func key_text(name: String) -> String:
 	var parts: PackedStringArray = []
 	for ev in InputMap.action_get_events(name):
 		if ev is InputEventKey:
-			parts.append(OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(ev.physical_keycode)) if DisplayServer.get_name() != "headless" else OS.get_keycode_string(ev.physical_keycode))
+			var key := OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(ev.physical_keycode)) if DisplayServer.get_name() != "headless" else OS.get_keycode_string(ev.physical_keycode)
+			parts.append(";" if key == "Semicolon" else key)
 	return " or ".join(parts)
 
 
