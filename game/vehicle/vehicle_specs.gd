@@ -10,7 +10,7 @@ extends RefCounted
 ## "axles", for those with more than two or with two tyres a side: see axles() below.
 
 ## The camper, bus and lorry below join this list when their models are finished.
-const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "classic", "taxi", "truck", "lorry"]
+const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "classic", "taxi", "truck", "bus", "lorry"]
 
 const SPECS: Dictionary = {
 	"hatchback": {
@@ -332,14 +332,14 @@ const SPECS: Dictionary = {
 		"tyre_mu": 0.84, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.1, "tyre_relax_length": 0.9, "tyre_load_sens": 0.07,
 		"ride_freq_front": 1.2, "ride_freq_rear": 1.3, "damping_ratio": 0.62, "travel_up": 0.10, "travel_down": 0.11,
 		"arb_front": 150000.0, "arb_rear": 190000.0,
-		"cda": 4.7, "cda_side": 28.0, "cp_height": 0.35, "cp_forward": 0.1, "max_steer_deg": 48.0, "steer_ratio": 20.0, "lock_to_lock_deg": 1800.0,
+		"cda": 4.7, "cda_side": 28.0, "cp_height": 0.35, "cp_forward": 0.1, "max_steer_deg": 48.0, "steer_ratio": 20.0, "lock_to_lock_deg": 1500.0,
 		"ffb_ref": 26.0, "power_steering": 0.85,
 		"sound": {"layout": "i6", "fuel": "diesel", "level": 1.20, "exhaust": 0.8, "intake": 0.5, "mech": 0.75, "pipe": 3.4, "muffle": 0.68, "bright": 0.2, "drive": 0.35, "body": [58.0, 138.0, 330.0], "airbox": 84.0, "roughness": 0.4, "uneven": 0.3, "clatter": 0.55, "turbo": 0.7, "cabin": 44.0, "insulation": 0.55, "air": 0.8, "beeper": 1100.0},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.72, 2.02, -4.32), "dial_kmh": 120.0, "paint": Color(0.66, 0.07, 0.06), "bonnet_cam": Vector3(0.0, 2.25, -5.52), "eye_pitch": -0.15,
 		"look": {"rim": "rim_hgv_front", "rim_rear": "rim_hgv_rear", "rim_colour": Color(0.55, 0.56, 0.57), "sidewall": 0.205, "blocky": 0.15, "finish": 1, "stripe": Color(0.80, 0.78, 0.73), "roof": 0, "trim": Color(0.05, 0.13, 0.22), "accent": "rubber", "gauges": "heavy"},
 		"roll_centre": 0.40,
-		"measured": {"top": 112.0, "t100": 34.0, "brake": 54.0, "lat_g": 0.62}, # from tests/physics_test.gd
+		"measured": {"top": 118.0, "t100": 32.9, "brake": 48.5, "lat_g": 0.79}, # from tests/physics_test.gd
 	},
 	"lorry": {
 		"name": "Karrow Meridian 510", "make": "Karrow", "model": "Meridian 510", "kind": "Lorry",

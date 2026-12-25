@@ -199,7 +199,7 @@ def bus(S):
         pieces.append(P)
 
     return {
-        "front": S["overhang"], "house_from": -.05, "house_end": 0.0, "body_height": 2.98, "two_tone": False, "net": .022, "light_h": .040,
+        "front": S["overhang"], "house_from": -.05, "house_end": 0.0, "body_height": 2.98, "two_tone": False, "net": .022, "light_h": .044,
         "open": [dict(name=k, poly=p, kind="plug", at=float(p[:, 0].mean()), z=(.34, 2.44), sides=(1,), edge="gloss_black") for k, p in leaf.items()],
         "top": [(-.2, .945), (12.2, .945)], "crown": [(0, 0), (12.2, 0)],
         "plan": [(-.1, 1.245), (.4, 1.268), (1.0, 1.272), (11.2, 1.272), (12.1, 1.262)],
@@ -225,7 +225,7 @@ def bus(S):
                      "floor": .34, "feet": .80, "rise": [(7.35, .36)], "ceil": 2.70, "net": .030, "door": .070, "cabin_back": 11.15 - y0 - S["seat"][2], "back_lean": 0.0,
                      "walls": {"body": "bus_panel", "liner": "bus_ceiling", "carpet": "bus_floor"},
                      "seats": "comfort", "seat_w": .255, "seat_tall": .64, "eye_drop": .74, "dash": .52, "dash_z": 1.52, "dash_deep": .66, "dash_tall": .40, "dash_span": (-1.30, -.22), "wrap": .35,
-                     "hood_h": .085, "hood_w": .250, "cluster_h": .078, "wheel_r": .232, "wheel_tilt": 62, "wheel_drop": .44, "wheel_fwd": .36, "flat_bottom": False, "spokes": 4, "spoke_h": .016, "hub": .062, "paddles": False, "grip": .0155,
+                     "hood_h": .085, "hood_w": .250, "cluster_h": .078, "wheel_r": .228, "wheel_tilt": 54, "wheel_drop": .43, "wheel_fwd": .345, "flat_bottom": False, "spokes": 4, "spoke_h": .016, "hub": .062, "paddles": False, "grip": .0155,
                      "screen": (-.325, .045, .075, .050, 14, 24), "strip": .165, "strip_h": .016, "vents": [(-1.08, .050, .030)], "knobs": (-1.14, -1.06), "knob_z": .235, "buttons": 0, "fit": bus_fit},
     }
 
@@ -370,8 +370,8 @@ def bus_fit(c, P, pieces):
     # The driver's fan, sun blind and the locker over the windscreen.
     f = lambda X, Y, Z: smax(box(X, Y, Z, (0, y0 - .52, 2.60), (1.10, .24, .15), .04), b.house(X, Y, Z) + .035, .01)
     solid(P, "bus_ceiling", f, (-1.15, y0 - .80, 2.40), (1.15, y0 - .20, 2.78), .030, relax=1)
-    brick(P, "liner", (-1.02, y0 - .335, 2.25), (-.10, y0 - .325, 2.46), .003)
-    tube(P, "metal", [(-1.03, y0 - .33, 2.25), (-.09, y0 - .33, 2.25)], .008, 6)
+    brick(P, "liner", (-.96, y0 - .385, 2.25), (-.10, y0 - .375, 2.46), .003)
+    tube(P, "metal", [(-.97, y0 - .38, 2.25), (-.09, y0 - .38, 2.25)], .008, 6)
     # A round mirror so the driver can see the passengers.
     f = lambda X, Y, Z: box(X, *turn(Y, Z, y0 - .60, 2.30, 14), (-.02, 0, 0), (.17, .012, .075), .012)
     solid(P, "in_black", f, (-.22, y0 - .68, 2.18), (.18, y0 - .52, 2.42), .012, relax=0)
