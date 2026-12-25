@@ -1,7 +1,7 @@
 extends Node
 ## Whenever the dark is lifted after the player has been taken somewhere, the ground that is drawn must be the
 ## finished one: streets cut into it, and the ground, the drawn road and the solid road at the same height. Then
-## it goes down a road into a town at 250 km/h and looks whether the ground ahead is always finished in time.
+## it goes down a road into a town or city at 250 km/h and looks whether the ground ahead is always finished in time.
 ##   tools/godot_run.sh 150 --windowed --resolution 1280x720 res://tests/ground_test.tscn -- [--slow] [--short]
 ## Without a window (--headless) it needs --slowly, or there is no curtain to test.
 ## With --slow only four threads are left to the game and the picture stands still again and again.
@@ -210,7 +210,7 @@ func _cities(w: World, most: int) -> PackedVector2Array:
 			for j in range(-r, r + 1):
 				if maxi(absi(i), absi(j)) == r and out.size() < most:
 					var place := w.gen.get_place(i, j)
-					if int(place.get("type", 0)) == 1:
+					if int(place.get("type", 0)) == 3: # a city
 						out.append(Vector2(place["x"], place["z"]))
 	return out
 

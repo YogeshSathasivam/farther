@@ -5,6 +5,7 @@ extends Node
 
 const SEEDS := [20261224, 11, 4242]
 const CITIES := 50
+const KINDS := ["", "village", "town", "city"] # as in WorldGen.get_place()
 
 var _bad := 0
 var _checked := 0
@@ -21,25 +22,25 @@ func _ready() -> void:
 			world.gen = gen
 			var seen := [0, 0, 0, 0]
 			var ring := 0
-			while seen[1] < (CITIES if on_right > 0.0 else 8) and ring < 80:
+			while seen[3] < (CITIES if on_right > 0.0 else 8) and ring < 160:
 				for cell: Vector2i in _ring(ring):
 					var place := gen.get_place(cell.x, cell.y)
 					if place.is_empty():
 						continue
 					var kind := int(place["type"])
 					var most: int = CITIES if on_right > 0.0 else 8
-					if seen[kind] >= (most if kind == 1 else most / 3):
+					if seen[kind] >= (most if kind == 3 else most / 3):
 						continue
 					seen[kind] += 1
-					_try(world, float(place["x"]), float(place["z"]), "%s of world %d" % [["", "city", "village", "town"][kind], number])
+					_try(world, float(place["x"]), float(place["z"]), "%s of world %d" % [KINDS[kind], number])
 				ring += 1
 			var rng := RandomNumberGenerator.new()
 			rng.seed = number
 			for i in 40:
 				_try(world, rng.randf_range(-30000.0, 30000.0), rng.randf_range(-30000.0, 30000.0), "country of world %d" % number)
-			print("  world %d, driving on the %s: %d cities, %d villages, %d towns" % [number, "right" if on_right > 0.0 else "left", seen[1], seen[2], seen[3]])
+			print("  world %d, driving on the %s: %d cities, %d towns, %d villages" % [number, "right" if on_right > 0.0 else "left", seen[3], seen[2], seen[1]])
 			if on_right > 0.0:
-				_expect(seen[1] >= CITIES, "%d cities found in world %d" % [seen[1], number])
+				_expect(seen[3] >= CITIES, "%d cities found in world %d" % [seen[3], number])
 			world.free()
 	RoadCursor.side = 1.0
 	_expect(_bad == 0, "%d places, %d of them wrong; %.1f m from a junction at the least" % [_checked, _bad, _worst])
