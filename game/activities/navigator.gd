@@ -11,7 +11,6 @@ signal places_so_far(list: Array) # the nearest ones, while find_places is still
 signal landmarks_found(list: Array)
 
 const PROFILES := {"car": 0, "bus": 1, "truck": 2}
-const TURN_COST := {"car": 45.0, "bus": 600.0, "truck": 600.0} # seconds that turning round in the road counts for
 
 var world: World
 var vehicle: Vehicle
@@ -344,7 +343,7 @@ func _go(dest: Dictionary) -> void:
 		key = begin["road"]
 		at = float(begin["along"])
 	# Autodrive does not turn round in the road, so its routes always lead on from here. Something long can hardly do it.
-	var turn_cost: float = 1.0e6 if (driver != null and driver.autodrive_on) else float(TURN_COST[dest["profile"]])
+	var turn_cost: float = 1.0e6 if (driver != null and driver.autodrive_on) else (45.0 if String(dest["profile"]) == "car" else 600.0)
 	if not begin.is_empty():
 		turn_cost = 0.0 # out of a gate one may turn either way
 	_leads_on = driver != null and driver.autodrive_on

@@ -231,7 +231,7 @@ func road_km(a: Dictionary, b: Dictionary, profile: String = "car") -> float:
 	var at := float(a["along"])
 	var forward := int(a["side"]) * RoadCursor.side > 0.0
 	var side := int(b["side"]) * int(RoadCursor.side)
-	var way := gen.plan_route(from, at, forward, b["road"], float(b["along"]), side, Vector3i(0, 0, -1), int(Navigator.PROFILES[profile]), float(Navigator.TURN_COST[profile]), RoadCursor.side)
+	var way := gen.plan_route(from, at, forward, b["road"], float(b["along"]), side, Vector3i(0, 0, -1), int(Navigator.PROFILES[profile]), 45.0 if profile == "car" else 600.0, RoadCursor.side)
 	if way.has("error") or (way.get("legs", []) as Array).is_empty():
 		return -1.0
 	var first: Dictionary = way["legs"][0]
