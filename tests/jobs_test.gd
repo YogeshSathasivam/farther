@@ -151,8 +151,9 @@ func _job(trade: String) -> void:
 				for id in o.get_shape_owners():
 					var tf: Transform3D = o.global_transform * o.shape_owner_get_transform(id)
 					var shape := o.shape_owner_get_shape(id, 0)
-					if shape is BoxShape3D and tf.origin.distance_to(v.global_position) < (shape as BoxShape3D).size.length() * 0.5 + 6.0:
-						print("          box %s at %.1f, %.1f (%.1f up) turned %.0f" % [(shape as BoxShape3D).size, tf.origin.x + session.world.origin_x, tf.origin.z + session.world.origin_z, tf.origin.y - v.global_position.y, rad_to_deg(tf.basis.get_euler().y)])
+					var room := tf * shape.get_debug_mesh().get_aabb()
+					if room.size.length() < 60.0 and room.grow(1.2).intersects(AABB(v.global_position, Vector3.ZERO).grow(float(v.spec["length"]) * 0.5)):
+						print("          %s %s with its middle at %.1f, %.1f, %.1f up, in %s" % [shape.get_class(), room.size, room.get_center().x + session.world.origin_x, room.get_center().z + session.world.origin_z, room.get_center().y - v.global_position.y, o.get_parent().get_parent().name])
 			if hand != null:
 				print("        " + hand.where())
 		session.vehicle.impact.connect(hit)
