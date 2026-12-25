@@ -130,6 +130,12 @@ func _run() -> void:
 	check(version_of(app) == "1.0.0", "nothing changes before the very end")
 	UpdateMac.clear(app)
 
+	DirAccess.make_dir_recursive_absolute(work.path_join("disk"))
+	sh("hdiutil attach -readonly -nobrowse -noautoopen -mountpoint \"$2\" \"$1\"", [good, work.path_join("disk")])
+	var was_open := DirAccess.dir_exists_absolute(work.path_join("disk/Farther.app"))
+	UpdateMac.let_go(work)
+	check(was_open and not DirAccess.dir_exists_absolute(work.path_join("disk")), "a disk image it left open is closed at the next start")
+
 	# What must not get in.
 	check(UpdateMac.prepare(good, "1.0.7", app, work).contains("something else"), "another version than the one offered is refused")
 	check(UpdateMac.prepare(make_image("foreign", "1.0.1", "com.example.other"), "1.0.1", app, work).contains("something else"), "another program is refused")

@@ -121,6 +121,7 @@ func _tidy() -> void:
 func _do_tidy(app: String, running: String) -> void:
 	if app != "":
 		UpdateMac.clear(app)
+		UpdateMac.let_go(ProjectSettings.globalize_path(folder))
 	for name in DirAccess.get_files_at(folder):
 		var its := name.get_slice("-", 1)
 		if name.begins_with("Farther-") and UpdateRules.compare(its, running) <= 0:

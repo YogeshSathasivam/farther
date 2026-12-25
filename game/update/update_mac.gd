@@ -85,16 +85,13 @@ static func prepare(image: String, version: String, app: String, work: String) -
 	if DirAccess.make_dir_recursive_absolute(hold_of(app)) != OK or not AppSwap.possible_in(hold_of(app)):
 		clear(app)
 		return "Farther may not change the folder it is in."
-	if DirAccess.dir_exists_absolute(disk.path_join("Farther.app")):
-		_run("/usr/bin/hdiutil", ["detach", "-force", disk]) # left over from a time that broke off
+	let_go(work)
 	DirAccess.make_dir_recursive_absolute(disk)
 	if _run("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen", "-mountpoint", disk, image]) != 0:
 		clear(app)
 		return "The downloaded disk image could not be opened."
 	var problem := _copy(disk.path_join("Farther.app"), app)
-	if _run("/usr/bin/hdiutil", ["detach", disk]) != 0:
-		_run("/usr/bin/hdiutil", ["detach", "-force", disk])
-	DirAccess.remove_absolute(disk) # only when empty, so never the image's own files
+	let_go(work)
 	if problem == "":
 		problem = check(staged(app), app, version)
 	if problem == "" and not AppSwap.settle(staged(app)):
@@ -102,6 +99,16 @@ static func prepare(image: String, version: String, app: String, work: String) -
 	if problem != "":
 		clear(app)
 	return problem
+
+
+## Closes the disk image if it is open, also one from a time that broke off.
+static func let_go(work: String) -> void:
+	var disk := work.path_join("disk")
+	if not DirAccess.dir_exists_absolute(disk): # it is there only while an image is open
+		return
+	if _run("/usr/bin/hdiutil", ["detach", disk]) != 0:
+		_run("/usr/bin/hdiutil", ["detach", "-force", disk])
+	DirAccess.remove_absolute(disk) # only when empty, so never the image's own files
 
 
 static func _copy(from: String, app: String) -> String:
