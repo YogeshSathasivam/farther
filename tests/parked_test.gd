@@ -103,20 +103,13 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 		var way: PackedFloat32Array = made["drives"]
 		for i in range(0, way.size(), 6):
 			drives += 1
+			var before := off.size() + short.size()
 			var a := Vector3(way[i], way[i + 1], way[i + 2])
 			var b := Vector3(way[i + 3], way[i + 4], way[i + 5])
 			var road := gen.surface_at(ox + b.x, oz + b.z)
 			if absf(b.y - _land(gen, cell, ox + b.x, b.y, oz + b.z)) > 0.05 or road[1] < 0.0:
 				short.append([Vector2(ox + b.x, oz + b.z).snapped(Vector2.ONE * 0.1), snappedf(b.y - _land(gen, cell, ox + b.x, b.y, oz + b.z), 0.01)])
 			var out := (b - a) / maxi(1, int(a.distance_to(b)))
-			if Args.has("profile") and off.size() + short.size() > told:
-				told = off.size() + short.size() + 12
-				var line := ""
-				for k in range(0, int(a.distance_to(b) * 4.0) + 4):
-					var p := a + (b - a).normalized() * k * 0.25
-					var land := _land(gen, cell, ox + p.x, p.y, oz + p.z)
-					line += "%.2f:%.2f/%.2f/%.2f " % [k * 0.25, _top(kit, Vector3(p.x, land + 0.3, p.z)), land, gen.surface_at(ox + p.x, oz + p.z)[0]]
-				print("PROFILE after %d %d, to %.1f %.1f: kit/land/surface " % [off.size(), short.size(), ox + b.x, oz + b.z], line)
 			var right := Vector3(-out.z, 0.0, out.x).normalized() * 1.35
 			for k in range(3, int(a.distance_to(b))):
 				for e: float in [-1.0, 0.0, 1.0]:
@@ -125,6 +118,14 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 					var over := _top(kit, Vector3(p.x, land + 0.3, p.z)) - land
 					if over < -0.005 or over > 0.38:
 						off.append([Vector2(ox + p.x, oz + p.z).snapped(Vector2.ONE * 0.1), snappedf(over, 0.01)])
+			if Args.has("profile") and told < 8 and off.size() + short.size() > before:
+				told += 1
+				var line := ""
+				for k in range(maxi(0, int(a.distance_to(b) * 4.0) - 16), int(a.distance_to(b) * 4.0) + 6):
+					var p := a + (b - a).normalized() * k * 0.25
+					var land := _land(gen, cell, ox + p.x, p.y, oz + p.z)
+					line += "%.2f:%.2f/%.2f/%d " % [k * 0.25 - a.distance_to(b), _top(kit, Vector3(p.x, land + 0.3, p.z)) - b.y, land - b.y, gen.surface_at(ox + p.x, oz + p.z)[0]]
+				print("PROFILE after %d %d, to %.1f %.1f: kit/land/surface " % [off.size(), short.size(), ox + b.x, oz + b.z], line)
 	check(bad.is_empty() and stood > wanted / 2, "%s: of %d places %d are flat enough, %d of them on a slope, and the worst wheel is %.1f cm off%s" % [name, wanted, stood, tilted, worst * 100.0, "" if bad.is_empty() else "; %d are wrong, as %s" % [bad.size(), bad.slice(0, 5 if not Args.has("list") else 60).map(func(b: Array) -> Array: return b.slice(1))]])
 	check(short.size() <= drives / 50 and off.size() <= drives / 10, "%s: %d drives, %d end off the road%s and %d places on them are over or under the ground%s" % [name, drives, short.size(), "" if short.is_empty() else " %s" % [short.slice(0, 4)], off.size(), "" if off.is_empty() else " %s" % [off.slice(0, 5)]])
 	check(other.is_empty(), "%s: the same cars from far away, slowest square %.0f ms %s" % [name, slowest / 1000.0, other.slice(0, 3)])

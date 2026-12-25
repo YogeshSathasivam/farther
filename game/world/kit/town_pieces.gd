@@ -5,6 +5,7 @@ extends RefCounted
 
 const SOLID_LAYER := 4 # things to bump into
 
+const FEET := 12 # places looked at under a car, see BuildingKit.wheels_of
 const UNEVEN := 0.012 # a parked car's wheels may be this far off the ground, metres
 const STEEP := 0.18 # and the ground this steep under it
 
@@ -103,19 +104,26 @@ static func stand(cars: PackedFloat32Array, wheels: PackedVector3Array, tops: Pa
 		if shut_in:
 			continue
 		var y: Array[float] = []
-		for k in 4:
-			y.append(maxf(tops[i * 4 + k], ground[i * 4 + k]))
+		for k in FEET:
+			y.append(maxf(tops[i * FEET + k], ground[i * FEET + k]))
 		var left := y[0] + y[2]
 		var right := y[1] + y[3]
 		# How far off the plane through all four each wheel is: the same for each of them.
 		if absf(y[0] - y[1] - y[2] + y[3]) * 0.25 > UNEVEN:
 			continue
-		var a := wheels[i * 4]
-		var forward := a - wheels[i * 4 + 2]
-		var side := wheels[i * 4 + 1] - a
+		var a := wheels[i * FEET]
+		var forward := a - wheels[i * FEET + 2]
+		var side := wheels[i * FEET + 1] - a
 		var climb := (y[0] + y[1] - y[2] - y[3]) * 0.5
 		var lean := (right - left) * 0.5
 		if absf(climb) > STEEP * forward.length() or absf(lean) > STEEP * 0.6 * side.length():
+			continue
+		# And the wheels of a larger and a smaller car: no kerb or planter there.
+		var flat := true
+		for k in range(4, FEET):
+			var out := wheels[i * FEET + k] - a
+			flat = flat and absf(y[0] + out.dot(forward) / forward.length_squared() * climb + out.dot(side) / side.length_squared() * lean - y[k]) < UNEVEN * 1.5
+		if not flat:
 			continue
 		forward = Vector3(forward.x, climb, forward.z).normalized()
 		side = Vector3(side.x, lean, side.z).normalized()

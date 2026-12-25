@@ -95,7 +95,7 @@ float Site::under(float u, float n) const {
 	const int nu = (int)lay[0], nn = (int)lay[1];
 	const float x = std::fmin(std::fmax((u - lay[2]) / lay[4], 0.0f), nu - 1.001f), y = std::fmin(std::fmax((n - lay[3]) / lay[5], 0.0f), nn - 1.001f);
 	const int i = (int)x, k = (int)y;
-	const float *h = &lay[6 + nu * 2 + k * nu + i];
+	const float *h = &lay[6 + nu * 6 + k * nu + i];
 	const float a = h[0] + (h[1] - h[0]) * (x - i), b = h[nu] + (h[nu + 1] - h[nu]) * (x - i);
 	return a + (b - a) * (y - k);
 }
@@ -111,13 +111,19 @@ float Site::reach(float u, bool pavement) const {
 	return e[0] + (e[1] - e[0]) * (x - i);
 }
 
+float Site::edge(float u, int which) const {
+	const int nu = (int)lay[0];
+	const float x = std::fmin(std::fmax((u - lay[2]) / lay[4], 0.0f), nu - 1.001f);
+	const float *e = &lay[6 + (2 + which) * nu + (int)x];
+	return e[0] + (e[1] - e[0]) * (x - (int)x);
+}
+
 bool Site::drive(float u0, float u1, float n0, const Paint &pt, bool wheels, float stand0, float stand1) {
 	const float over = 0.045f, skirt = 0.4f, c = (u0 + u1) * 0.5f, thin = 0.012f;
 	// Out to the pavement on foot, and on wheels over it and down its kerb.
 	const float paved = reach(c, true), tarmac = reach(c, false);
 	const bool kerb = paved < tarmac - 0.3f && tarmac < 1e5f;
 	const float n1 = paved > 1e5f ? d * 0.5f : !kerb ? tarmac + 0.06f : wheels ? tarmac + 0.42f : paved + 0.04f;
-	const float street[2] = { tarmac < 1e5f ? under(u0, tarmac + 1.1f) : 0.0f, tarmac < 1e5f ? under(u1, tarmac + 1.1f) : 0.0f };
 	std::vector<float> at = { n0 };
 	const bool stands = stand1 > stand0;
 	for (float n = n0 + 1.0f; n < n1 - 0.4f; n += 1.0f) {
@@ -139,11 +145,14 @@ bool Site::drive(float u0, float u1, float n0, const Paint &pt, bool wheels, flo
 	// As high as the ground under it anywhere from side to side near each place, so that no grass comes through.
 	std::vector<float> l(at.size()), r(at.size());
 	auto top = [&](float u, float n) {
-		const float road = street[u > c + 0.01f];
+		// The grid is too wide for a kerb: there the edges say how high it is.
 		if (tarmac < 1e5f && n > tarmac) {
-			return road + thin;
+			return edge(u, kerb ? 3 : 2) + thin;
 		}
-		return kerb && n > paved - 0.01f ? road + 0.12f + thin : under(u, n) + over; // the grid is too wide for a kerb
+		if (kerb && n > paved - 0.01f) {
+			return edge(u, 0) + (edge(u, 1) - edge(u, 0)) * std::fmin((n - paved) / (tarmac - paved), 1.0f) + thin;
+		}
+		return under(u, n) + over;
 	};
 	for (size_t i = 0; i < at.size(); i++) {
 		l[i] = top(u0, at[i]);
@@ -1189,6 +1198,41 @@ void open_side(Site &s, const Frame &w, float len, float v0, float first, int fl
 			float a = len * luck.f(0.38f, 0.45f), v = (j ? v0 + first + (j - 1) * each : v0) + 2.1f;
 			s.m.panel(w, a, v, a + 0.22f, v + 0.16f, Paint(SHUTTER, hex(0x8a8a84)), 0.015f);
 		}
+	}
+}
+
+void party_wall(Site &s, const Frame &w, float len, float v0, float v1, const Facade &f, int k) {
+	if (s.lod > 1 || len < 5.0f || v1 - v0 < 6.0f || !(s.middle() || s.old_quarter())) {
+		return;
+	}
+	Keep keep(s, false);
+	Rng luck = side_luck(s, k + 80);
+	const float high = v1 - v0, low = v1 - std::fmin(high * 0.55f, 7.5f), pick = luck.f();
+	if (pick < 0.35f) {
+		wall_picture(s, w, len, low, v1 - 0.3f, luck.i(8));
+	} else if (pick < 0.7f) {
+		// Small windows of bathrooms and stairs, looking over the roofs.
+		const float at = len * luck.f(0.2f, 0.32f);
+		int n = 0;
+		for (float v = v1 - 2.0f; v > low; v -= 3.0f) {
+			for (float u : { at, len - at * 1.2f }) {
+				Opening o{ u - 0.4f, v - 0.5f, u + 0.4f, v + 0.5f };
+				one_window(s, w, o, -0.02f, W_BATH, f.frame, (uint8_t)(90 + n++));
+				if (s.near()) {
+					s.m.box(w, o.u0 - 0.06f, o.v0 - 0.08f, 0, o.u1 + 0.06f, o.v0, 0.08f, f.trim, OPEN | BOTTOM);
+				}
+			}
+		}
+	} else {
+		// What is left of a house that once stood against it: its gable in another colour, and its chimney breast.
+		Paint old = luck.chance(0.5f) ? Paint(BRICK_OLD, Color(0.62f, 0.58f, 0.54f)) : Paint(RENDER, hex(0xc9bda4));
+		const float half = len * luck.f(0.3f, 0.4f), c = len * 0.5f, eaves = v0 + high * 0.55f, tip = std::fmin(eaves + half * 0.8f, v1 - 0.5f);
+		s.m.panel(w, c - half, v0, c + half, eaves, old, 0.012f);
+		s.m.tri(w.at(c - half, eaves, 0.012f), w.at(c + half, eaves, 0.012f), w.at(c, tip, 0.012f), Vector2(c - half, eaves), Vector2(c + half, eaves), Vector2(c, tip), old);
+		s.m.box(w, c - 0.55f, v0, 0, c + 0.55f, v1 + 0.9f, 0.22f, f.wall.shaded(0.9f), OPEN);
+	}
+	if (s.near()) {
+		s.m.rod(w.at(len * 0.95f, v0, 0.08f), w.at(len * 0.95f, v1 - 0.2f, 0.08f), 0.045f, 0.045f, 6, Paint(PLAIN, hex(0x3a3e3e), GLOSS));
 	}
 }
 

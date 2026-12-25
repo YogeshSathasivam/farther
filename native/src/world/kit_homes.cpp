@@ -305,6 +305,9 @@ static void body(Site &s, const Frame &w, float u0, float n0, float u1, float n1
 			}
 		} else {
 			wall(s, q, len, v0, floors, height, k % 2 ? std::fmax(bay, 3.2f) : bay, g, 0.5f, joined || (k % 2 && !side_windows));
+			if (joined) {
+				party_wall(s, q, len, v0, v0 + floors * height, g, k);
+			}
 		}
 		s.lod = near;
 	}

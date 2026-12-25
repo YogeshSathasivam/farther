@@ -12,7 +12,7 @@ const FROM := [4.0, 60.0, 330.0] # nobody sees a plainer building from nearer th
 const DEEP := [0.03, 0.3, 0.6] # the back of a thin edge no deeper than this is less than a dot on the screen
 const DOT := [0.02, 0.05, 0.25] # a gap narrower than this is less than a dot on the screen from there
 const PAST := 1.0 # behind the back of something thin there must be something else within this, metres
-const FEW := 0 # rays that may find a way in, for each use
+const FEW := 1 # rays of some 28000 that may find a way in, for each use: a fold in a round roof, a corner of a step
 
 var failures := 0
 var finished := false

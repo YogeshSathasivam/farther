@@ -216,6 +216,9 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 				wall(s, q, len, 0.0f, 1, b.ground, 3.4f, g, 0.5f, k != 2);
 			}
 			wall(s, q, len, b.ground, b.floors, b.storey, 3.4f, g, 0.0f, joined);
+			if (joined && k != 2) {
+				party_wall(s, q, len, b.ground, top, g, k);
+			}
 		}
 		s.m.panel(q, 0, top - 0.3f, len, top, g.wall);
 	}

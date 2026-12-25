@@ -286,30 +286,29 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 
 // Where the wheels of parked cars stand: front left, front right, rear left, rear right. See TownPieces.stand().
 static const float HALF_TRACK = 0.79f, HALF_BASE = 1.35f;
+static const int FEET = 12; // four wheels of a middling car, then of the largest and of a small one, which must find the same plane
 
 static void wheel_places(const float *c, Vector3 *w) {
 	const Vector3 nose(std::sin(c[3]), 0, std::cos(c[3])), right(-nose.z, 0, nose.x);
-	for (int k = 0; k < 4; k++) {
-		w[k] = Vector3(c[0], c[1], c[2]) + nose * (k < 2 ? HALF_BASE : -HALF_BASE) + right * (k % 2 ? HALF_TRACK : -HALF_TRACK);
+	for (int k = 0; k < FEET; k++) {
+		const float base = k < 4 ? HALF_BASE : k < 8 ? 1.66f : 1.22f, track = k < 4 ? HALF_TRACK : k < 8 ? 0.87f : 0.72f;
+		w[k] = Vector3(c[0], c[1], c[2]) + nose * (k % 4 < 2 ? base : -base) + right * (k % 2 ? track : -track);
 	}
 }
 
 PackedVector3Array BuildingKit::wheels_of(const PackedFloat32Array &cars) const {
 	PackedVector3Array a;
-	a.resize(cars.size() / 6 * 4);
+	a.resize(cars.size() / 6 * FEET);
 	for (int64_t i = 0; i + 5 < cars.size(); i += 6) {
-		wheel_places(cars.ptr() + i, a.ptrw() + i / 6 * 4);
+		wheel_places(cars.ptr() + i, a.ptrw() + i / 6 * FEET);
 	}
 	return a;
 }
 
 // The highest thing to stand on near the height of each point, or -1e9.
-static PackedFloat32Array tops(const Mesher &m, const PackedVector3Array &at) {
-	PackedFloat32Array best;
-	best.resize(at.size());
-	best.fill(-1e9f);
+static void tops(const Mesher &m, const PackedVector3Array &at, PackedFloat32Array &best) {
 	if (at.is_empty()) {
-		return best;
+		return;
 	}
 	// Points sorted into squares of eight metres, so that a triangle looks at few of them.
 	std::unordered_map<int64_t, std::vector<int>> by;
@@ -348,7 +347,6 @@ static PackedFloat32Array tops(const Mesher &m, const PackedVector3Array &at) {
 			}
 		}
 	}
-	return best;
 }
 
 Dictionary BuildingKit::build(const Dictionary &lot, int style, int lod) const {
@@ -399,7 +397,12 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 	if (lod < 2) {
 		const PackedVector3Array wheels = wheels_of(d["cars"]);
 		d["wheels"] = wheels;
-		d["tops"] = tops(out.solid, wheels);
+		PackedFloat32Array best;
+		best.resize(wheels.size());
+		best.fill(-1e9f);
+		tops(out.solid, wheels, best);
+		tops(out.loose, wheels, best);
+		d["tops"] = best;
 		// The same buildings one step plainer, to throw the shadows of these: a small part of the work.
 		Out plain;
 		raise_all(plain, lots, ox, oz, std::max(lod + 1, shadow_lod));

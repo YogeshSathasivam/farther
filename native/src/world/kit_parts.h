@@ -73,6 +73,7 @@ struct Site {
 	// The real ground of the lot and before it, for drives (see WorldGen::lay_of_lot). Empty far away.
 	std::vector<float> lay;
 	float under(float u, float n) const; // the ground against the level of the lot
+	float edge(float u, int which) const; // height at the back of the pavement, on the kerb, below it, in the lane
 	float reach(float u, bool pavement) const; // how far out the pavement or the carriageway begins, or 1e6
 	std::vector<Vector3> laid; // faces for wheels that lie on the ground already
 	// A strip of paving from the building to the road that lies on the ground. A car may stand on it between
@@ -209,6 +210,8 @@ void ivy(Site &s, const Frame &w, float u0, float u1, float v1, int salt);
 void stair_shaft(Site &s, const Frame &L, float u, float n0, float n1, float v0, float top, const Paint &wall_paint);
 void open_side(Site &s, const Frame &w, float len, float v0, float first, int floors, float storey, const Facade &f, int k);
 // The ground floor of a modern building's side: high windows and louvres.
+// Something to see on the upper part of a wall without windows, where the next house may be lower.
+void party_wall(Site &s, const Frame &w, float len, float v0, float v1, const Facade &f, int k);
 void service_side(Site &s, const Frame &w, float len, float height, const Paint &wall, int k);
 // Whether a chimney runs up the outside of that wall, and the chimney, once the height of the ridge is known.
 // Without one there is a window to the attic. top is where the gable begins.

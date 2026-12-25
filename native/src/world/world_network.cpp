@@ -1610,7 +1610,7 @@ double WorldGen::drawn_height(double x, double z, std::unordered_map<uint64_t, d
 	const int q = std::clamp((int)hit.along, 0, (int)r.y.size() - 2);
 	const double g = hit.along - q, most = std::max(kerb, r.wide());
 	const double edge = lerp((double)r.y[q], (double)r.y[q + 1], g) + lerp((double)r.bank[q], (double)r.bank[q + 1], g) * std::clamp(hit.lateral, -most, most);
-	return std::max(h, past <= 0.0 ? edge : r.pave > 0.05 ? edge + 0.12 : edge - (past < 0.4 ? past * 0.0875 : 0.035 + (past - 0.4) * 0.171));
+	return std::max(h, past <= 0.0 || hit.junction ? edge : r.pave > 0.05 ? edge + 0.12 : edge - (past < 0.4 ? past * 0.0875 : 0.035 + (past - 0.4) * 0.171));
 }
 
 // The same for many places at once, given round (ox, oz).
@@ -1640,7 +1640,8 @@ PackedFloat32Array WorldGen::drawn_heights(const PackedVector3Array &at, double 
 // The ground before and under a lot as one sees it, for what lies on it: a grid of heights against y with the verge
 // or the pavement in front, and for each column how far out the pavement and the carriageway begin, or 1e6.
 // Given back: columns, rows, the first column and row, the steps between them, then the two distances for each
-// column, then the heights row by row. Right along the street and out towards it, as in the building kit.
+// column, then its heights at the back of the pavement, on the kerb, below it and 0.42 m out in the lane, then the
+// heights of the grid row by row. Right along the street and out towards it, as in the building kit.
 PackedFloat32Array WorldGen::lay_of_lot(double x, double z, double y, double yaw, double w, double d) {
 	const double reach = 7.0, c = std::cos(yaw), t = std::sin(yaw);
 	ensure_region(x - w - d - reach, z - w - d - reach, x + w + d + reach, z + w + d + reach);
@@ -1649,7 +1650,7 @@ PackedFloat32Array WorldGen::lay_of_lot(double x, double z, double y, double yaw
 	const double u0 = -w * 0.5, du = w / (nu - 1), dn = 1.0, n0 = d * 0.5 - std::min(std::ceil(d), 17.0), n1 = d * 0.5 + reach;
 	const int nn = (int)std::lround((n1 - n0) / dn) + 1;
 	PackedFloat32Array out;
-	out.resize(6 + nu * 2 + nu * nn);
+	out.resize(6 + nu * 6 + nu * nn);
 	float *o = out.ptrw();
 	o[0] = (float)nu;
 	o[1] = (float)nn;
@@ -1663,28 +1664,46 @@ PackedFloat32Array WorldGen::lay_of_lot(double x, double z, double y, double yaw
 	};
 	std::unordered_map<uint64_t, double> corners;
 	for (int i = 0; i < nu; i++) {
-		double paved = 1e6, tarmac = 1e6;
-		for (double n = d * 0.5 - 1.0; n < n1 && tarmac > 1e5; n += 0.2) {
+		// 0 the lot's side, 1 on the pavement or the hard shoulder of the lane, 2 on the carriageway.
+		auto kind = [&](double n) {
 			double px, pz;
 			place(u0 + du * i, n, px, pz);
 			RoadHit hit;
 			road_query(px, pz, base_height(px, pz), 0.0, hit);
 			if (!hit.road) {
-				continue;
+				return 0;
 			}
-			if (hit.dist <= hit.road->wide() && paved > 1e5) {
-				paved = n;
-			}
-			if (hit.junction || hit.dist <= hit.road->half_width + hit.road->park) {
-				tarmac = n;
+			return hit.junction || hit.dist <= hit.road->half_width + hit.road->park ? 2 : hit.dist <= hit.road->wide() ? 1 : 0;
+		};
+		double paved = 1e6, tarmac = 1e6;
+		for (double n = d * 0.5 - 1.0; n < n1 && tarmac > 1e5; n += 0.2) {
+			const int now = kind(n);
+			for (int least = 1; least <= now; least++) {
+				double &edge = least == 1 ? paved : tarmac;
+				if (edge < 1e5) {
+					continue;
+				}
+				// To a hand's breadth: a kerb is too high to miss.
+				double before = n - 0.2, past = n;
+				for (int k = 0; k < 4; k++) {
+					const double mid = (before + past) * 0.5;
+					(kind(mid) >= least ? past : before) = mid;
+				}
+				edge = before;
 			}
 		}
 		o[6 + i] = (float)std::min(paved, tarmac);
 		o[6 + nu + i] = (float)tarmac;
+		const double edges[] = { std::min(paved, tarmac) + 0.06, tarmac - 0.06, tarmac + 0.06, tarmac + 0.42 };
+		for (int k = 0; k < 4; k++) {
+			double px, pz;
+			place(u0 + du * i, edges[k], px, pz);
+			o[6 + nu * (2 + k) + i] = edges[k] > 1e5 ? 0.0f : (float)(drawn_height(px, pz, corners) - y);
+		}
 		for (int k = 0; k < nn; k++) {
 			double px, pz;
 			place(u0 + du * i, n0 + dn * k, px, pz);
-			o[6 + nu * 2 + k * nu + i] = (float)(drawn_height(px, pz, corners) - y);
+			o[6 + nu * 6 + k * nu + i] = (float)(drawn_height(px, pz, corners) - y);
 		}
 	}
 	return out;
