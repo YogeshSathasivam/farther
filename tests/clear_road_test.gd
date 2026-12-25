@@ -76,7 +76,8 @@ func _cell(places: Places, cell: Vector2i, name: String) -> void:
 	var tiles := gen.get_street_tiles(cell.x, cell.y)
 	for i in range(0, tiles.size(), 2):
 		_draw_up(gen.build_street_tile(cell.x, cell.y, tiles[i], tiles[i + 1], 0, 1.0))
-	_try_out(name)
+	var slips := _slip_roads(roads)
+	_try_out(name, slips)
 	from = Time.get_ticks_usec()
 	var plan := TownPlan.sort_cell(gen, d, roads, 1.0)
 	var sorted_in := (Time.get_ticks_usec() - from) / 1000.0
@@ -116,18 +117,56 @@ func _why(at: Variant) -> String:
 
 
 ## A test that finds nothing proves little unless it finds what is there: a post in every junction.
-func _try_out(name: String) -> void:
+func _try_out(name: String, slips: PackedVector3Array) -> void:
 	var missed: Array = []
 	var tried := 0
 	for n: Dictionary in nodes:
 		if int(n["control"]) == 4:
-			continue # where a slip road meets a motorway: no street tile draws those
+			continue # where a slip road meets a motorway: see below
 		tried += 1
 		var out := Vector2.RIGHT * (float(n["ring"]) if int(n["control"]) == 3 else 0.0)
 		if not _look("trial", float(n["x"]) + out.x, float(n["z"]) + out.y, float(n["y"]) - 0.5, float(n["y"]) + 2.0):
 			missed.append(Vector2(float(n["x"]), float(n["z"])).round())
+	for p in slips:
+		tried += 1
+		if not _look("trial", p.x, p.z, p.y - 0.5, p.y + 2.0):
+			missed.append(Vector2(p.x, p.z).round())
 	found.clear()
-	check(missed.size() * 20 <= tried, "%s: a post in the middle of a junction is noticed, but for %d of %d %s" % [name, missed.size(), tried, missed.slice(0, 4)])
+	check(missed.size() * 20 <= tried, "%s: a post in the middle of a junction is noticed, but for %d of %d, and %d of them beside motorways %s" % [name, missed.size(), tried, slips.size(), missed.slice(0, 4)])
+
+
+## Draws up the motorways and slip roads near where they meet, which no square of streets does. Gives back for each such
+## junction places in the middle of a carriageway, 30 metres along every road there, whatever cell it belongs to.
+func _slip_roads(roads: Dictionary) -> PackedVector3Array:
+	var posts := PackedVector3Array()
+	var done := {}
+	for n: Dictionary in nodes:
+		if int(n["control"]) != 4:
+			continue
+		for arm: Array in n["arms"]:
+			var key: Vector3i = arm[0]
+			var d := gen.get_road(key.x, key.y, key.z)
+			if not d.get("exists", false) or not int(d["kind"]) in [2, 3]:
+				continue
+			if not roads.has(key) and not done.has(key):
+				d["name_of"] = key
+				lines.append(d)
+			var pts: PackedFloat64Array = d["points"]
+			var ys: PackedFloat32Array = d["y"]
+			var count := ys.size()
+			var step := float(d["length"]) / (count - 1)
+			var near := mini(int(30.0 / step), count - 1)
+			var at := near if arm[1] else count - 1 - near
+			posts.append(Vector3(pts[at * 2], ys[at], pts[at * 2 + 1]))
+			for i in range(0, count - 1, 40):
+				if done.has([key, i]) or Vector2(pts[i * 2] - float(n["x"]), pts[i * 2 + 1] - float(n["z"])).length() > 400.0:
+					continue
+				done[[key, i]] = true
+				var c := gen.build_road_section(key.x, key.y, key.z, i, mini(i + 40, count - 1), 1)
+				if not c.is_empty():
+					_draw_up({"road": c, "origin_x": c["origin_x"], "origin_z": c["origin_z"]})
+			done[key] = true
+	return posts
 
 
 ## Marks where a square of streets has tarmac, and how high it lies.
