@@ -1,0 +1,327 @@
+extends RefCounted
+## Somebody who drives well, for tests: goes along the route in the right lane, keeps to the limits and the lights,
+## takes bends and stops gently, and does it all with the keys' own inputs, not with autodrive.
+
+const EASY := 1.5 # m/s2 on the brakes
+const BEND := 1.9 # m/s2 sideways
+
+var session: DriveSession
+var path := PackedVector2Array() # world points of the lane, 2 m apart
+var pace := PackedFloat32Array() # m/s at each of them
+var lights: Array[Dictionary] = [] # {at (index of the path), node, key}
+var gate_at := -1 # the path ends in a yard
+var at := 0
+var said := ""
+
+var _route: Array = []
+var _step := -2
+var _pedal := 0.0
+var _speed := 0.0
+var _pull := 0.0
+var _start_shift := 0.0
+var _limit := PackedFloat32Array()
+
+
+func _init(s: DriveSession) -> void:
+	session = s
+
+
+func let_go() -> void:
+	Controls.script_input = {}
+
+
+func step(dt: float) -> void:
+	var duty := session.acts.duty
+	var nav := session.acts.nav
+	var v := session.vehicle
+	var job := duty.job
+	if job == null:
+		_hold()
+		return
+	if job.at != _step:
+		_step = job.at
+		path.clear()
+		_route = []
+	if nav.has_route and not nav.route.is_empty() and not is_same(nav.route, _route):
+		_route = nav.route
+		_build(job.step().get("spot", {}))
+	_buttons(duty, job)
+	if path.size() < 4 or not (job.step().get("do", "") in ["via", "stop"]):
+		_hold()
+		return
+	_drive(dt, v, job)
+
+
+func _hold() -> void:
+	_pedal = 0.0
+	Controls.script_input = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": 1.0}
+
+
+func _buttons(duty: Duty, job: Job) -> void:
+	if job.step().get("do", "") != "call" or absf(duty.vehicle.speed) > 0.3:
+		return
+	if job.use_label() == "Open the doors" or (job.use_label() == "Close the doors" and job.line == "Close the doors"):
+		duty.use()
+
+
+func _drive(dt: float, v: Vehicle, job: Job) -> void:
+	var world := session.world
+	var me := Vector2(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
+	var best := INF
+	for i in range(maxi(at - 4, 0), mini(at + 15, path.size())):
+		var d := path[i].distance_squared_to(me)
+		if d < best:
+			best = d
+			at = i
+	var want := pace[at]
+	for i in range(at, mini(at + 6, path.size())):
+		want = minf(want, pace[i])
+	var half := float(v.spec["length"]) * 0.5
+	for l: Dictionary in lights:
+		var room := (int(l["at"]) - at) * 2.0 - half - 3.5
+		if room < -2.0 or room > 90.0:
+			continue
+		var lamp := session.acts.duty.link.light(l["node"], l["key"])
+		if lamp == 0 or (lamp == 1 and room > v.speed * v.speed / 4.5):
+			want = minf(want, sqrt(2.0 * EASY * maxf(room, 0.0)))
+	# The place at the kerb, once it is known; before that, the end of the way.
+	var stop := path.size() - 1
+	var shift := 0.0
+	var kerb: Dictionary = job._kerb
+	if not kerb.is_empty() and gate_at < 0:
+		var k: Vector2 = kerb["world"]
+		var near := INF
+		for i in range(maxi(at - 10, 0), path.size()):
+			var d := path[i].distance_squared_to(k)
+			if d < near:
+				near = d
+				stop = i
+		shift = (k - path[stop]).dot(_right(stop))
+	var left := (path[stop] - me).dot(_way(stop)) if stop - at < 6 else (stop - at) * 2.0
+	want = minf(want, sqrt(2.0 * (EASY - 0.3) * maxf(left - 0.3, 0.0)))
+	# The wheel: at a point some way along the lane, moved over to the kerb at both ends.
+	var reach := clampf(v.speed * 0.55 + 3.5, 4.5, 24.0) + maxf(float(v.spec["wheelbase"]) - 3.0, 0.0) * 0.7
+	var aim := mini(at + int(ceil(reach / 2.0)), path.size() - 1)
+	var over := shift * smoothstep(42.0, 14.0, (stop - aim) * 2.0) if gate_at < 0 else 0.0
+	over += _start_shift * (1.0 - smoothstep(4.0, 34.0, aim * 2.0))
+	var spot := path[aim] + _right(aim) * over + _way(aim) * maxf(reach - (aim - at) * 2.0, 0.0)
+	var target := v.global_transform.affine_inverse() * Vector3(spot.x - world.origin_x, v.global_position.y, spot.y - world.origin_z)
+	var bend := atan(2.0 * float(v.spec["wheelbase"]) * sin(atan2(target.x, -target.z)) / maxf(Vector2(target.x, target.z).length(), 1.0))
+	var steer := clampf(bend / deg_to_rad(float(v.spec["max_steer_deg"])) / maxf(session.driver._useful_lock(absf(v.speed)), 0.02), -1.0, 1.0)
+	# The pedals: towards the pull that is wanted, never all at once.
+	_pull = lerpf(_pull, (v.speed - _speed) / dt, clampf(dt / 0.12, 0.0, 1.0))
+	_speed = v.speed
+	if want < 0.35 and absf(v.speed) < 0.5:
+		_hold()
+		return
+	var pull := clampf((want - v.speed) * 0.9, -2.1, 1.4)
+	_pedal = clampf(_pedal + (pull - _pull) * dt * 0.55, -0.7, 1.0)
+	if v.speed < 0.6 and want > 0.5:
+		_pedal = maxf(_pedal, 0.2)
+	Controls.script_input = {"throttle": maxf(_pedal, 0.0), "brake": maxf(-_pedal, 0.0), "steer": steer, "handbrake": 0.0}
+
+
+func _way(i: int) -> Vector2:
+	var a := path[maxi(i - 1, 0)]
+	var b := path[mini(i + 1, path.size() - 1)]
+	return (b - a).normalized()
+
+
+func _right(i: int) -> Vector2:
+	var w := _way(i)
+	return Vector2(-w.y, w.x)
+
+
+# --- The way, worked out from the route ---
+
+func _build(spot: Dictionary) -> void:
+	var world := session.world
+	var gen: WorldGen = world.gen
+	var v := session.vehicle
+	var link := session.acts.duty.link
+	var me := Vector2(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
+	var pts := PackedVector2Array()
+	_limit = PackedFloat32Array()
+	lights.clear()
+	gate_at = -1
+	var yard := link.yard_at(me.x, me.y)
+	if not yard.is_empty():
+		for p in link.gate(yard):
+			_put(pts, p, 4.0)
+	for i in _route.size():
+		var leg: Dictionary = _route[i]
+		var k: Vector3i = leg["key"]
+		var d: Dictionary = gen.get_road(k.x, k.y, k.z)
+		var lane := _lane(d, leg["forward"], v)
+		var p: PackedVector2Array = lane["points"]
+		var lim: PackedFloat32Array = lane["pace"]
+		var first := 0
+		if i == 0:
+			var near := INF
+			for j in p.size():
+				var far := p[j].distance_squared_to(me)
+				if far < near:
+					near = far
+					first = j
+			first = mini(first + (1 if yard.is_empty() else 3), p.size() - 1)
+		else:
+			_join(pts, gen.get_node(_route[i - 1]["to"].x, _route[i - 1]["to"].y, _route[i - 1]["to"].z), p[0], p[mini(1, p.size() - 1)] - p[0])
+		if i == 0 and not yard.is_empty():
+			_join(pts, {}, p[first], p[mini(first + 1, p.size() - 1)] - p[maxi(first - 1, 0)])
+		for j in range(first, p.size()):
+			_put(pts, p[j], lim[j])
+		if i < _route.size() - 1:
+			lights.append({"near": pts[pts.size() - 1], "node": leg["to"], "key": k})
+	# Up to the place itself, and in at the gate of a yard.
+	if not spot.is_empty():
+		var goal := Vector2(float(spot["x"]), float(spot["z"]))
+		var end := pts.size() - 1
+		var near := INF
+		for j in range(maxi(pts.size() - 400, 0), pts.size()):
+			var far := pts[j].distance_squared_to(goal)
+			if far < near:
+				near = far
+				end = j
+		if WorldLink.GATED.has(spot.get("kind", "")):
+			var f: Dictionary = {}
+			for g: Dictionary in link.places.facilities_near(goal.x, goal.y, 130.0, WorldLink.GATED.keys()):
+				if WorldLink.gate(g)[1].distance_to(goal) < 3.0:
+					f = g
+			while end > 2 and pts[end].distance_to(goal) < 17.0:
+				end -= 1
+			pts.resize(end + 1)
+			_limit.resize(end + 1)
+			if not f.is_empty():
+				var g := WorldLink.gate(f)
+				_join(pts, {}, g[1], g[0] - g[1])
+				_put(pts, g[1], 4.0)
+				_put(pts, g[0], 4.0)
+				gate_at = pts.size() - 1
+		else:
+			end = mini(end + 6, pts.size() - 1)
+			pts.resize(end + 1)
+			_limit.resize(end + 1)
+	_even(pts)
+	at = 0
+	var best := INF
+	for i in mini(path.size(), 60):
+		var far := path[i].distance_squared_to(me)
+		if far < best:
+			best = far
+			at = i
+	_start_shift = clampf((me - path[at]).dot(_right(at)), -6.0, 6.0) if yard.is_empty() else 0.0
+	_pedal = 0.0
+
+
+func _put(pts: PackedVector2Array, p: Vector2, fast: float) -> void:
+	pts.append(p)
+	_limit.append(fast)
+
+
+## The lane of one road between its junctions: {points, pace}.
+func _lane(d: Dictionary, forward: bool, v: Vehicle) -> Dictionary:
+	var raw: PackedFloat64Array = d["points"]
+	var built: PackedByteArray = d["built"]
+	var n := raw.size() / 2
+	var side := RoadCursor.side
+	var lanes := int(d["lanes"])
+	var off := float(d["half_width"]) * 0.46 if int(d["cls"]) == 2 else (float(d["lane_width"]) * (lanes * 0.5 - 0.5) if bool(d["one_way"]) else float(d["median"]) * 0.5 + float(d["lane_width"]) * (lanes - 0.5))
+	var from := float(d["a_radius" if forward else "b_radius"]) + 1.0
+	var to := float(d["length"]) - float(d["b_radius" if forward else "a_radius"]) - 1.0
+	var points := PackedVector2Array()
+	var quick := PackedFloat32Array()
+	var gone := 0.0
+	var heavy := 0.94 if float(v.spec["mass"]) < 3500.0 else 0.88
+	for j in n:
+		var q := j if forward else n - 1 - j
+		var p := Vector2(raw[q * 2], raw[q * 2 + 1])
+		var q0 := clampi(q - (1 if forward else -1), 0, n - 1)
+		var q1 := clampi(q + (1 if forward else -1), 0, n - 1)
+		var before := Vector2(raw[q0 * 2], raw[q0 * 2 + 1])
+		var way := (Vector2(raw[q1 * 2], raw[q1 * 2 + 1]) - before).normalized()
+		if j > 0:
+			gone += p.distance_to(before)
+		if gone < from or gone > to:
+			continue
+		var kind := built[mini(q, built.size() - 1)]
+		var fast := float(d["speed_limit"])
+		if kind >= 1 and kind <= 3:
+			fast = minf(fast, RoadCursor.TOWN_LIMIT)
+		points.append(p + Vector2(-way.y, way.x) * off * side)
+		quick.append(fast * heavy / 3.6)
+	if points.is_empty():
+		var m := n / 2
+		points.append(Vector2(raw[m * 2], raw[m * 2 + 1]))
+		quick.append(5.0)
+	return {"points": points, "pace": quick}
+
+
+## Through a junction: round the island of a roundabout, otherwise in one curve.
+func _join(pts: PackedVector2Array, node: Dictionary, to: Vector2, way: Vector2) -> void:
+	if pts.size() < 2:
+		return
+	var a := pts[pts.size() - 1]
+	var into := (a - pts[pts.size() - 2]).normalized()
+	way = way.normalized()
+	var ring := float(node.get("ring", 0.0))
+	if int(node.get("control", 0)) == 3 and ring > 0.0:
+		var c := Vector2(float(node["x"]), float(node["z"]))
+		var from := (a - c).angle() - RoadCursor.side * 0.45
+		var end := (to - c).angle() + RoadCursor.side * 0.45
+		var turn := fposmod((from - end) * RoadCursor.side, TAU)
+		if turn < TAU - 0.9:
+			var n := maxi(int(ceil(turn * ring / 2.5)), 1)
+			for i in n + 1:
+				_put(pts, c + Vector2.from_angle(from - RoadCursor.side * turn * i / n) * ring, 7.0)
+			return
+	var far := a.distance_to(to)
+	if far < 3.0:
+		return
+	var b := a + into * far * 0.5
+	var cross := into.cross(way)
+	if absf(cross) > 0.25:
+		var t := (to - a).cross(way) / cross
+		if t > 0.0 and t < far * 2.0:
+			b = a + into * t
+	var n := maxi(int(far / 1.5), 4)
+	for i in range(1, n):
+		var t := float(i) / n
+		_put(pts, a.lerp(b, t).lerp(b.lerp(to, t), t), 9.0 if absf(cross) > 0.25 else 14.0)
+
+
+## Points two metres apart, smoothed a little, and how fast each may be taken.
+func _even(pts: PackedVector2Array) -> void:
+	path = PackedVector2Array()
+	pace = PackedFloat32Array()
+	var marks := lights.duplicate()
+	var rest := 0.0
+	for i in range(1, pts.size()):
+		var long := pts[i - 1].distance_to(pts[i])
+		while rest < long:
+			path.append(pts[i - 1].lerp(pts[i], rest / long))
+			pace.append(minf(_limit[i - 1], _limit[i]))
+			rest += 2.0
+		rest -= long
+	for again in 3:
+		var old := path.duplicate()
+		for i in range(1, path.size() - 1):
+			path[i] = (old[i - 1] + old[i] * 2.0 + old[i + 1]) * 0.25
+	for i in range(2, path.size() - 2):
+		var turn := absf((path[i] - path[i - 2]).angle_to(path[i + 2] - path[i]))
+		if turn > 0.004:
+			pace[i] = minf(pace[i], maxf(sqrt(BEND * 4.0 / turn), 2.2))
+	for i in range(path.size() - 2, -1, -1):
+		pace[i] = minf(pace[i], sqrt(pace[i + 1] * pace[i + 1] + 2.0 * EASY * 2.0))
+	var from := 0
+	for l: Dictionary in marks:
+		var best := INF
+		var hit := from
+		for i in range(from, path.size()):
+			var d := path[i].distance_squared_to(l["near"])
+			if d < best:
+				best = d
+				hit = i
+			elif d > best + 40000.0:
+				break
+		l["at"] = hit
+		from = hit

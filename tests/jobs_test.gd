@@ -2,6 +2,9 @@ extends Node
 ## Whole jobs in the real world, unattended: a taxi trip, a parcel, a load and a bus line, each from the offer to the
 ## pay, on autodrive, with the career keeping the books in a file of its own.
 ##   godot --headless --fixed-fps 30 --path . res://tests/jobs_test.tscn -- [--only=taxi,bus] [--start=7] [--minutes=9] [--verbose]
+## With --hand somebody drives it who drives well, with the keys: then it has to earn full marks and full pay.
+
+const HandDriver := preload("res://tests/hand_driver.gd")
 
 var failures := 0
 var session: DriveSession
@@ -109,7 +112,8 @@ func _job(trade: String) -> void:
 		over[0] = true)
 	await _wait(1.0)
 	var cards := {}
-	session.driver.set_autodrive(true)
+	var hand: HandDriver = HandDriver.new(session) if Args.has("hand") else null
+	session.driver.set_autodrive(hand == null)
 	var t := 0.0
 	var limit := Args.number("minutes", 9.0) * 60.0
 	var last := 0.0
@@ -132,6 +136,8 @@ func _job(trade: String) -> void:
 		session.vehicle.impact.connect(hit)
 	while t < limit and not over[0]:
 		await get_tree().physics_frame
+		if hand != null:
+			hand.step(1.0 / Engine.physics_ticks_per_second)
 		var t0 := Time.get_ticks_usec()
 		duty._physics_process(1.0 / Engine.physics_ticks_per_second)
 		var us := Time.get_ticks_usec() - t0
@@ -156,13 +162,16 @@ func _job(trade: String) -> void:
 				duty.use_long()
 			elif duty.help.get("id", "") in ["hitch", "unhitch"]:
 				duty.use()
-			if not session.driver.autodrive_on and duty.job != null and not (duty.job.step().get("do", "") in ["dock", "hitch"]):
+			if hand == null and not session.driver.autodrive_on and duty.job != null and not (duty.job.step().get("do", "") in ["dock", "hitch"]):
 				session.driver.set_autodrive(true)
 		if session.nav.replans != replans:
 			replans = session.nav.replans
 			if Args.has("verbose"):
 				var ac: RoadCursor = session.driver.autodrive.cursor
 				print("        new way at t=%d: %s; autodrive is on %s, %.1f m beside it, going %d km/h" % [int(t), session.nav.replan_reason, ac.key, ac.follow(session.vehicle.global_position) if ac.valid() else INF, int(session.vehicle.speed_kmh())])
+		if Args.has("verbose") and session.vehicle.trailer != null and not session.vehicle.trailer.contact_monitor:
+			session.vehicle.trailer.contact_monitor = true
+			session.vehicle.trailer.max_contacts_reported = 4
 		if Args.has("verbose") and t - last > 15.0:
 			last = t
 			var a: Autodrive = session.driver.autodrive
@@ -170,8 +179,13 @@ func _job(trade: String) -> void:
 			if absf(v.speed) < 0.5 and duty.job != null and duty.job.step().get("do", "") in ["via", "stop"]:
 				var ob: Array = a.obstacle_ahead.call(v) if a.obstacle_ahead.is_valid() else []
 				print("        stands: throttle %.2f brake %.2f hand %.2f steer %.2f, %.1f m from the road, facing %.2f, ahead %s, halt %s, auto %s, frozen %s, up %.2f, touches %d" % [v.in_throttle, v.in_brake, v.in_handbrake, v.in_steer, a.cursor.follow(v.global_position) if a.cursor.valid() else INF, a.cursor.tangent().dot(-v.global_transform.basis.z) if a.cursor.valid() else 0.0, ob, a.halt, session.driver.autodrive_on, v.frozen_input, v.global_transform.basis.y.y, v.get_contact_count()])
+			if v.trailer != null and absf(v.speed) < 1.0:
+				var tx: Transform3D = v.trailer.global_transform
+				print("        lorry at %.1f, %.1f facing %.0f, trailer at %.1f, %.1f facing %.0f, it touches %s, wheel slip rear %.2f" % [v.global_position.x + session.world.origin_x, v.global_position.z + session.world.origin_z, v.global_rotation_degrees.y, tx.origin.x + session.world.origin_x, tx.origin.z + session.world.origin_z, v.trailer.global_rotation_degrees.y, v.trailer.get_colliding_bodies().map(func(b: Node) -> String: return "%s at %s" % [b.name, (b as Node3D).global_position + Vector3(session.world.origin_x, 0, session.world.origin_z)]), absf(v.out[Vehicle.O_REAR_SLIDE])])
 			print("      t=%d %.1f km to go, %s in %d m, %d km/h, step %d, kerb %.2f" % [int(t), session.nav.remaining / 1000.0, session.nav.turn, int(session.nav.turn_dist), int(session.vehicle.speed_kmh()), duty.job.at if duty.job != null else -1, session.driver.autodrive._kerb])
 	duty.set_physics_process(true)
+	if hand != null:
+		hand.let_go()
 	print("    the career takes %.3f ms a step, %.1f ms at worst, over 2 ms %d times in %d (a short loop that does nothing: %d times)" % [spent / 1000.0 / maxi(calls, 1), worst / 1000.0, over_two, calls, noise_over])
 	check(over[0] and not (ended[0] as Dictionary).is_empty(), "it is done after %d s" % int(t))
 	if (ended[0] as Dictionary).is_empty():
@@ -181,8 +195,12 @@ func _job(trade: String) -> void:
 	print("    %.1f stars, %s, %s" % [s["stars"], s["words"], s["lines"]])
 	check(int(s["total"]) > 0 and career.money == money + int(s["total"]), "it pays %s, and the money is there" % Economy.money(s["total"]))
 	check(career.xp > xp and career.jobs_done(trade) == jobs + 1, "with %d experience, and the rating is now %.2f" % [career.xp - xp, career.rating(trade)])
-	check(int(s["total"]) < int(pick["pay"]) * 1.2, "autodrive does not earn the full pay")
-	check(float(s["stars"]) > 2.5, "autodrive drives it decently")
+	if hand != null:
+		check(float(s["stars"]) >= 4.7, "somebody who drives well gets full marks")
+		check(int(s["total"]) >= int(pick["pay"]) * (0.8 if job.helped else 1.0), "and the full pay" + (", but for the helper who parked it" if job.helped else ""))
+	else:
+		check(int(s["total"]) < int(pick["pay"]) * 1.2, "autodrive does not earn the full pay")
+		check(float(s["stars"]) > 2.5, "autodrive drives it decently")
 	check(session.acts.current == "" and session.acts.job == null and not session.nav.has_route, "nothing is left over")
 	check(duty.vehicle.fuel < 0.8, "fuel was used: %.1f %s for %.1f km" % [(0.8 - duty.vehicle.fuel) * duty.fuel.tank, duty.fuel.unit(), s["km"]])
 	career.settle()

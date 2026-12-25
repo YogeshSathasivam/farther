@@ -259,6 +259,9 @@ func _discover_sites() -> void:
 
 # --- Laps of a race circuit ---
 
+var _in_yard := false # autodrive is on its way out of a depot
+
+
 func _find_circuit() -> void:
 	if world.landmarks == null:
 		return
@@ -270,6 +273,9 @@ func _find_circuit() -> void:
 		auto.way_out = Landmarks.way_out(site) if not site.is_empty() and int(site["kind"]) != Landmarks.CIRCUIT else PackedVector2Array()
 		if site.is_empty() and driver.autodrive_on and duty != null:
 			auto.way_out = duty.link.way_out(wx, wz, vehicle.trailer != null)
+			if auto.way_out.is_empty() and _in_yard:
+				duty.link.face_route(auto.cursor, nav)
+			_in_yard = not auto.way_out.is_empty()
 	if not site.is_empty() and int(site["kind"]) == Landmarks.CIRCUIT:
 		if lap.get("key") == site["key"] and lap.get("vehicle") == vehicle.spec_id:
 			if auto != null and auto.circuit.is_empty():

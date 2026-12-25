@@ -75,6 +75,24 @@ func way_out(x: float, z: float, trailer: bool = false) -> PackedVector2Array:
 	return way
 
 
+## Points somebody who comes out of a gate, square to the road, the way that the route goes. By where the nose points
+## alone it would be anybody's guess.
+func face_route(c: RoadCursor, nav: Navigator) -> void:
+	if nav == null or not nav.has_route or nav.route.is_empty():
+		return
+	var first: Dictionary = nav.route[maxi(nav.leg, 0)]
+	if not world.roads.roads.has(first["key"]):
+		return
+	var p := nav.vehicle.global_position
+	var hit := gen.nearest_road(p.x + world.origin_x, p.z + world.origin_z, 40.0)
+	if not hit.get("found", false) or hit["key"] != first["key"]:
+		return
+	c.key = first["key"]
+	c.idx = float(hit["index"]) + float(hit["t"])
+	c.forward = first["forward"]
+	c.choices.clear()
+
+
 var _leaving := false
 var _past := 1.0
 
