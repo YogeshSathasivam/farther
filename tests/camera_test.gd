@@ -8,7 +8,7 @@ const RUNS := {"stop": 80.0, "gas": 20.0, "boards": 60.0, "kerb": 40.0, "hill": 
 
 ## At 60 pictures a second: how far the picture may nod, how suddenly, and how suddenly it may bob. While the
 ## camera nodded with the body, the coupe had 1.8 under the brakes, 260 on the hill and 453 off the ramp.
-const LIMITS := {"stop": [1.1, 45.0, 14.0], "gas": [0.8, 50.0, 6.0], "boards": [0.7, 40.0, 8.0], "kerb": [1.0, 50.0, 7.0], "hill": [10.0, 280.0, 38.0], "jump": [20.0, 430.0, 65.0]}
+const LIMITS := {"stop": [1.0, 20.0, 3.0], "gas": [0.8, 50.0, 3.0], "boards": [0.7, 40.0, 8.0], "kerb": [1.0, 50.0, 7.0], "hill": [10.0, 280.0, 38.0], "jump": [20.0, 430.0, 65.0]}
 
 var failures := 0
 var session: DriveSession
@@ -101,6 +101,39 @@ func _drive(kind: String) -> Dictionary:
 	return out
 
 
+## A wall stands up behind the vehicle and goes away again; then the driver looks back.
+func _wall(id: String) -> void:
+	var v := session.vehicle
+	var home := Vector3(1100.0, 0.05, 1300.0)
+	_build("", home)
+	Controls.script_input = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": 1.0} # the brake would send it backwards
+	v.place(Transform3D(Basis.IDENTITY, home))
+	for i in int(fps * 1.5):
+		await get_tree().process_frame
+	chase.snap()
+	for i in int(fps):
+		await get_tree().process_frame
+	var free := chase.camera.global_position.z
+	var back := VehicleSpecs.body_middle(v.spec) + float(v.spec["length"]) * 0.5 + home.z
+	var wall := (free + back) * 0.5
+	_slab(Vector3(20.0, 16.0, 0.4), Vector3(home.x, 8.0, wall + 0.2))
+	for i in int(fps * 1.5):
+		await get_tree().process_frame
+	var drawn := chase.camera.global_position.z
+	_build("", home)
+	for i in int(fps * 4.0):
+		await get_tree().process_frame
+	var again := chase.camera.global_position.z
+	check(drawn < wall and again > free - 0.15 and again < free + 0.05, "%s: a wall %.1f m behind draws the camera in from %.1f to %.1f m, and it comes back to %.1f" % [id, wall - back, free - back, drawn - back, again - back])
+	Input.action_press("look_back")
+	for i in int(fps * 2.0):
+		await get_tree().process_frame
+	var ahead := chase.camera.global_position.z
+	var tilt := chase.camera.global_transform.basis.get_euler().x
+	Input.action_release("look_back")
+	check(ahead < home.z - float(v.spec["length"]) * 0.5 and absf(tilt) < 0.6, "%s: looking back, the camera stands in front of it" % id)
+
+
 func _run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -129,6 +162,8 @@ func _run() -> void:
 				check(r["nod"] < limits[0] and r["jolt"] < limits[1] and r["bob"] < limits[2] and r["tilt"] < 0.5, "%s, %s: the picture stays calm" % [id, kind])
 				if kind == "stop":
 					check(r["dive"] > (0.7 if float(session.vehicle.spec["height"]) > 2.9 else 1.3) and r["dive"] < 3.4, "%s: one can see the nose go down, and no more than that (%.1f degrees)" % [id, r["dive"]])
+		if not Args.has("table"):
+			await _wall(id)
 	if Args.has("table"):
 		print("TABLE ONLY, NOTHING CHECKED")
 		get_tree().quit(2)

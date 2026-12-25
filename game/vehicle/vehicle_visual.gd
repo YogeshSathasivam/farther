@@ -524,16 +524,26 @@ func _tip(dt: float) -> void:
 	var much: float = spec.get("show_springs", 0.45)
 	var most := deg_to_rad(1.4) * much
 	var aim := ((now - _at_rest) * much).clampf(-most, most) if grounded and _knows_rest else Vector2.ZERO
-	var camera := get_viewport().get_camera_3d()
-	if camera != null:
-		var eye := vehicle.global_transform.affine_inverse() * camera.global_position
-		if absf(eye.x) < float(spec["width"]) * 0.5 + 0.3 and absf(eye.z - VehicleSpecs.body_middle(spec)) < float(spec["length"]) * 0.5 + 0.6 and eye.y < float(spec["height"]) + 0.3:
-			aim = Vector2.ZERO
-			_tipped = Vector2.ZERO
+	if _on_board():
+		aim = Vector2.ZERO
+		_tipped = Vector2.ZERO
 	_tipped = _tipped.lerp(aim, minf(dt * 7.0, 1.0))
 	if aim == Vector2.ZERO and _tipped.length() < 0.0001:
 		_tipped = Vector2.ZERO
 	transform = Transform3D(Basis.from_euler(Vector3(_tipped.x, 0.0, _tipped.y)), Vector3.ZERO)
+
+
+## Is the picture taken from inside this vehicle? The game's own camera is asked for its view: after a long frame it is
+## metres behind the car for a moment, and by its place alone the driver would seem to be outside.
+func _on_board() -> bool:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return false
+	var rig := camera.get_parent() as CameraRig
+	if rig != null and rig.vehicle == vehicle:
+		return not rig.mode in [0, 1, CameraRig.ORBIT]
+	var eye := vehicle.global_transform.affine_inverse() * camera.global_position
+	return absf(eye.x) < float(spec["width"]) * 0.5 + 0.3 and absf(eye.z - VehicleSpecs.body_middle(spec)) < float(spec["length"]) * 0.5 + 0.6 and eye.y < float(spec["height"]) + 0.3
 
 
 func _physics_process(dt: float) -> void:

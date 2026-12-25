@@ -56,7 +56,7 @@ func _run() -> void:
 			var c := RoadCursor.new()
 			c.roads = world.roads
 			c.seat(home.origin, -home.basis.z, 60.0)
-			c.advance(6.0)
+			c.advance(Args.number("ahead", 60.0)) # away from the player's place: reflections are drawn from there, and would show the car its own lamps
 			car.cursor = c
 			car.lane = c.lane_offset()
 			car._pose(0.0, 0.01, true)
@@ -79,10 +79,12 @@ func _run() -> void:
 				v.visible = false
 				car.visible = true
 				for view: String in ["front", "side", "rear"]:
-					var from: Vector3 = mid + (b.x * (half * 1.9 + 1.8) + Vector3.UP * tall * 0.15 if view == "side" else (-b.z if view == "front" else b.z) * (half * 1.5 + 2.6) + b.x * (half * 0.6 + 1.6) + Vector3.UP * (tall * 0.45))
+					var from: Vector3 = mid + (-b.x * minf(half * 1.9 + 1.8, 6.8) + Vector3.UP * tall * 0.1 if view == "side" else (-b.z if view == "front" else b.z) * (half * 1.5 + 2.6) + b.x * (half * 0.6 + 1.6) + Vector3.UP * (tall * 0.45))
 					if view == "rear" and car.trailer != null:
 						from = mid + b.x * 6.5 + b.z * 9.0 + Vector3.UP * 1.2
 					cam.fov = 42.0
+					if view == "side": # over the other lane, before the grass, and all of it in the picture
+						cam.fov = rad_to_deg(2.0 * atan((half + 0.6) / minf(half * 1.9 + 1.8, 6.8) / 1.667))
 					await _take(cam, from, mid, "%s_%s_%s_%s_%s.png" % [out, id, paint, kind, view])
 				if Args.has("steps"): # the middle of the picture, enlarged: what is drawn there is what one sees at that distance
 					cam.fov = 60.0
