@@ -15,6 +15,8 @@ static func run(node: Node, steps: Array[Callable], budget: float = BUDGET) -> v
 		var began := Time.get_ticks_usec()
 		step.call()
 		var now := Time.get_ticks_usec()
+		if FrameProbe.on:
+			FrameProbe.note("slice " + step.get_method(), began)
 		if log_it and now - began > 6000:
 			print("slice %s %s: %.1f ms" % [step.get_method(), step.get_bound_arguments(), (now - began) / 1000.0])
 		if now - from > budget * 1000.0:
@@ -51,9 +53,11 @@ static func wake(node: Node, mode: Node.ProcessMode) -> void:
 			continue
 		var from := Time.get_ticks_usec()
 		parts[i].process_mode = modes[i] as Node.ProcessMode
+		FrameProbe.waking = parts[i].name
 		await tree.process_frame
 		if log_it and Time.get_ticks_usec() - from > 20000 and is_instance_valid(parts[i]):
 			print("woke %s: %.1f ms" % [parts[i].name, (Time.get_ticks_usec() - from) / 1000.0])
+	FrameProbe.waking = ""
 
 
 ## Runs work on a thread and gives its answer when it is done, without waiting for it in the frame.

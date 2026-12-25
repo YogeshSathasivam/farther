@@ -7,6 +7,7 @@ extends Node
 ##   --tally=8 --quit=60                 after 8 s, hide one kind of thing after another and print what each cost
 
 static var on := false
+static var waking := "" # the part of the game that is having its first turn, see Slices.wake()
 static var _parts: Dictionary = {}
 
 var limit := 25.0
@@ -20,6 +21,9 @@ var _start := 0
 var _physics_from := 0
 var _physics_ticks := 0
 var _physics_ms := 0.0
+var _tick_from := 0
+var _ticks_now := 0.0 # ms in physics scripts; the rest of the physics is the engine moving things and taking in new ones
+var _ticks_ms := 0.0
 var _process_from := 0
 var _process_ms := 0.0
 var _compiled := 0
@@ -63,6 +67,7 @@ static func _count_things() -> PackedInt64Array:
 func _physics_process(_dt: float) -> void:
 	if _physics_ticks == 0:
 		_physics_from = Time.get_ticks_usec()
+	_tick_from = Time.get_ticks_usec()
 	_physics_ticks += 1
 
 
@@ -85,22 +90,30 @@ func _process(dt: float) -> void:
 					text += ", %s %.1f" % [k, _parts[k]]
 			var things := _count_things()
 			text += ", nodes %+d, resources %+d, pictures %+.1f MB" % [things[0] - _things[0], things[1] - _things[1], (things[2] - _things[2]) / 1048576.0]
+			if waking != "":
+				text += ", first turn of %s" % waking
 			if where.is_valid():
 				text += ", " + String(where.call())
-			slow.append("%6.1f s  %5.1f ms: physics %.1f (%d ticks), scripts %.1f, drawing and waiting %.1f, new pipelines %d%s" % [_time, frame, _physics_ms, _last_ticks, _process_ms, frame - _physics_ms - _process_ms, made - _compiled, text])
+			slow.append("%6.1f s  %5.1f ms: physics %.1f (%d ticks, %.1f of it scripts), scripts %.1f, drawing and waiting %.1f, new pipelines %d%s" % [_time, frame, _physics_ms, _last_ticks, _ticks_ms, _process_ms, frame - _physics_ms - _process_ms, made - _compiled, text])
 			_compiled = made
 		else:
 			_compiled = _compilations()
 		_things = _count_things()
 		_physics_ms = physics_now
+		_ticks_ms = _ticks_now
 		_last_ticks = _physics_ticks
 	_physics_ticks = 0
+	_ticks_now = 0.0
 	_parts.clear()
 	_start = now
 	_process_from = now
 
 
 var _last_ticks := 0
+
+
+func _late_tick() -> void:
+	_ticks_now += (Time.get_ticks_usec() - _tick_from) / 1000.0
 
 
 func _late_process() -> void:
@@ -179,6 +192,10 @@ class LateProbe extends Node:
 
 	func _ready() -> void:
 		process_priority = 100000
+		process_physics_priority = 100000
 
 	func _process(_dt: float) -> void:
 		early._late_process()
+
+	func _physics_process(_dt: float) -> void:
+		early._late_tick()
