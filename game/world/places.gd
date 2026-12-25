@@ -103,6 +103,16 @@ static func with_names(world_seed: int, cell: Vector2i, d: Dictionary) -> Dictio
 				f["name"] = SIGNS[96][pick & 3]
 			_:
 				f["name"] = town
+	# A car park at motorway services is part of them. The settlements of motorways have numbers from 6 on.
+	for f: Dictionary in d["facilities"]:
+		if int(f["use"]) != LotUse.CAR_PARK or (f["id"] as Vector3i).z < 6 * 8192:
+			continue
+		var least := 200.0
+		for other: Dictionary in d["facilities"]:
+			var far := Vector2(float(other["x"]) - float(f["x"]), float(other["z"]) - float(f["z"])).length()
+			if int(other["use"]) == LotUse.SERVICES and far < least:
+				least = far
+				f["name"] = String(other["name"]) + ", car park"
 	return d
 
 

@@ -29,6 +29,7 @@ var painter := MapPainter.new()
 var route: NavRoute
 var most_rate := 60.0 # pictures a second at most
 var spent := 0.0 # milliseconds the last step took, for tests
+var spent_on := PackedFloat32Array([0, 0, 0, 0]) # of which until the end of: where on the way, what to say, the map, the names
 var _drawing := 0.0
 
 var _pic := TextureRect.new()
@@ -192,6 +193,7 @@ func step(dt: float) -> void:
 		_metres = route.progress(x, z)
 		painter.set_progress(_metres)
 	_find_road(dt)
+	spent_on[0] = (Time.get_ticks_usec() - from) / 1000.0
 	_wait -= dt
 	if _wait <= 0.0:
 		_wait = 0.1
@@ -199,6 +201,7 @@ func step(dt: float) -> void:
 			arrange() # the window has another size, and the map wants as many points
 		_read()
 		_mark_zone()
+	spent_on[1] = (Time.get_ticks_usec() - from) / 1000.0
 	# It turns with the car, a little behind it so that small corrections do not shake it.
 	var want := 0.0 if north_up() else ahead
 	_heading = want if _fresh else _heading + angle_difference(_heading, want) * (1.0 - exp(-dt * 7.0))
@@ -209,7 +212,9 @@ func step(dt: float) -> void:
 	painter.look(x, z, _mpp, _heading)
 	painter.set_night(night_of(world))
 	painter.step(dt)
+	spent_on[2] = (Time.get_ticks_usec() - from) / 1000.0
 	_names.step(dt)
+	spent_on[3] = (Time.get_ticks_usec() - from) / 1000.0
 	_car.position = painter.to_screen(x, z) * u
 	_car.rotation = angle_difference(_heading, ahead)
 	_compass.rotation = -_heading

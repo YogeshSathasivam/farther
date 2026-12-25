@@ -238,6 +238,8 @@ static func line_class(r: Dictionary) -> int:
 			return SLIP
 		4:
 			return YARD
+	if int(r.get("name_id", 0)) >= 200000:
+		return MOTORWAY # its number runs on over the bridge between two roundabouts
 	return [MAIN, SECOND, TRACK][clampi(int(r.get("cls", 1)), 0, 2)]
 
 
