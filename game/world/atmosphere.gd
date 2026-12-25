@@ -6,6 +6,7 @@ extends Node3D
 signal weather_changed(name: String)
 
 const LATITUDE := 46.0
+const MONTH := 29.53 # days from one new moon to the next
 const WEATHERS := ["clear", "fair", "cloudy", "overcast", "rain", "storm", "fog", "snow"]
 const WEATHER_NAMES := {"clear": "Clear", "fair": "Fair", "cloudy": "Cloudy", "overcast": "Overcast", "rain": "Rain", "storm": "Storm", "fog": "Fog", "snow": "Snow"}
 # cover, dark, high cloud, fog (0..1), rain, snow, wind (m/s), turbidity
@@ -35,6 +36,11 @@ var season := "summer"
 var state: Array = STATES["fair"].duplicate()
 var sun_dir := Vector3.UP
 var moon_dir := Vector3.DOWN
+var moon_age := 11.0 # days since the new moon
+var moon_lit := 1.0 # share of its face in sunlight
+var aurora := 0.0 # northern lights, 0..1
+var rainbow := 0.0
+var mist := 0.0 # morning fog lying in the valleys, 0..1
 var daylight := 1.0 # 0 night .. 1 day
 var wind := Vector3.ZERO
 var temperature := 20.0
@@ -58,6 +64,12 @@ var _cloud_offset := Vector2.ZERO
 var _next_change := 240.0
 var _rng := RandomNumberGenerator.new()
 var _flash_wait := 6.0
+var _drops := 0.0 # rain still hanging in the air after a shower
+var _night := 0 # counts the nights, so that each has its own luck
+var _look_wait := 0.0
+var _cold := 0.0 # how northern or high the land here is
+var _damp := 0.0
+var _valley := 0.0 # height of the lowest ground around
 var _thunder: Callable
 
 
@@ -82,6 +94,11 @@ func _ready() -> void:
 		time_speed = Args.number("time-speed", 0.0)
 		if dynamic_weather:
 			dynamic_weather = false
+	# The moon starts as it stands in the real sky today; pictures always get the same one.
+	if not Args.has("shots") and not Args.has("time"):
+		moon_age = fposmod((Time.get_unix_time_from_system() - 947182440.0) / 86400.0, MONTH)
+	moon_age = Args.number("moon", moon_age)
+	_night = int(_rng.randi() % 1000)
 	_build_sky()
 	_build_light()
 	_build_particles()
@@ -401,7 +418,11 @@ func _process(dt: float) -> void:
 
 
 func _update(dt: float) -> void:
-	time_hours = fposmod(time_hours + dt * time_speed / 3600.0, 24.0)
+	var days := dt * time_speed / 86400.0
+	moon_age = fposmod(moon_age + days, MONTH)
+	if time_hours < 12.0 and time_hours + days * 24.0 >= 12.0:
+		_night += 1
+	time_hours = fposmod(time_hours + days * 24.0, 24.0)
 	if dynamic_weather:
 		_next_change -= dt
 		if _next_change <= 0.0:
@@ -424,9 +445,15 @@ func _update(dt: float) -> void:
 		temperature = minf(temperature, -1.0)
 
 	sun_dir = sun_direction(time_hours, float(season_info["declination"]))
-	moon_dir = sun_direction(time_hours + 12.4, -float(season_info["declination"]) * 0.6 + 6.0)
+	# The moon runs behind the sun by its age, and where the sun will stand at that time of year.
+	var behind := moon_age / MONTH
+	var sun_at := asin(clampf(float(season_info["declination"]) / 23.44, -1.0, 1.0))
+	if season == "autumn":
+		sun_at = PI - sun_at
+	moon_dir = sun_direction(time_hours - behind * 24.0, 23.44 * sin(sun_at + behind * TAU) + 4.0)
+	moon_lit = 0.5 - 0.5 * cos(behind * TAU)
 	daylight = smoothstep(-0.1, 0.12, sun_dir.y)
-	var moonlight := smoothstep(-0.05, 0.15, moon_dir.y) * (1.0 - smoothstep(-0.14, -0.04, sun_dir.y))
+	var moonlight := smoothstep(-0.05, 0.15, moon_dir.y) * lerpf(0.12, 1.0, moon_lit) * (1.0 - smoothstep(-0.14, -0.04, sun_dir.y))
 
 	# One light serves as the sun by day and the moon by night.
 	var sun_part := smoothstep(-0.035, 0.06, sun_dir.y)
@@ -468,6 +495,9 @@ func _update(dt: float) -> void:
 	_cloud_offset += Vector2(wind.x, wind.z) * dt * 0.00045
 	RenderingServer.global_shader_parameter_set("wind_vector", Vector3(wind.x, speed * 0.1, wind.z))
 	RenderingServer.global_shader_parameter_set("season_tint", season_info["tint"])
+	RenderingServer.global_shader_parameter_set("season_now", float(SEASONS.keys().find(season)))
+
+	_update_wonders(dt, cover, through)
 
 	# Sky.
 	var fog_light := Color(0.62, 0.68, 0.76) * (0.03 + 1.05 * daylight) * lerpf(1.0, 0.45, dark)
@@ -493,14 +523,26 @@ func _update(dt: float) -> void:
 	_sky("haze", clampf(fog * 0.9 + rain * 0.25, 0.0, 1.0))
 	sky_material.set_shader_parameter("haze_color", Vector3(fog_light.r, fog_light.g, fog_light.b))
 	sky_material.set_shader_parameter("flash", flash)
+	_sky("moon_glow", lerpf(0.15, 1.0, moon_lit))
+	sky_material.set_shader_parameter("moon_lit", moon_lit)
+	sky_material.set_shader_parameter("aurora", aurora)
+	sky_material.set_shader_parameter("rainbow", rainbow)
+	var pole := Vector3(0.0, sin(deg_to_rad(LATITUDE)), cos(deg_to_rad(LATITUDE)))
+	sky_material.set_shader_parameter("star_turn", Basis(pole, time_hours / 24.0 * TAU))
 
 	# Fog: thin haze on a clear day, thick in fog and heavy rain.
 	env.fog_light_color = land_fog.linear_to_srgb()
 	env.fog_light_energy = 1.0
 	env.fog_density = 0.00006 + 0.00016 * float(state[7]) / 10.0 + fog * fog * 0.012 + rain * 0.0012 + snow * 0.002
 	env.fog_sun_scatter = 0.25 * (1.0 - cover)
-	env.fog_height = -20.0
-	env.fog_height_density = 0.0
+	# From above, morning fog fills the valleys; down in it, it is an ordinary thin fog.
+	var above := 0.0
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera != null:
+		above = camera.global_position.y - env.fog_height
+	env.fog_height = lerpf(env.fog_height, _valley + 34.0, 1.0 if dt <= 0.0 else 1.0 - exp(-dt / 12.0))
+	env.fog_height_density = 0.03 * mist * smoothstep(12.0, 70.0, above)
+	env.fog_density += 0.0024 * mist * (1.0 - smoothstep(-10.0, 45.0, above))
 	env.volumetric_fog_density = 0.0015 + fog * 0.03 + rain * 0.004
 	env.volumetric_fog_albedo = Color(0.9, 0.92, 0.95)
 	env.volumetric_fog_sky_affect = thick * 0.9 # lit mist hides the sky too
@@ -567,6 +609,46 @@ func _update(dt: float) -> void:
 			snow_particles.global_position = cam.global_position + lead * 1.6 + Vector3(0.0, 5.0, 0.0)
 			var sm: ParticleProcessMaterial = snow_particles.process_material
 			sm.gravity = Vector3(wind.x * 0.25, -0.4, wind.z * 0.25)
+
+
+## Things only seen now and then: northern lights, rainbows, and fog lying in the valleys.
+func _update_wonders(dt: float, cover: float, through: float) -> void:
+	_look_wait -= dt
+	if _look_wait <= 0.0 and world is World and is_inside_tree():
+		_look_wait = 4.0
+		var eye := get_viewport().get_camera_3d()
+		if eye != null:
+			_look_around((world as World), eye.global_position)
+	# Northern lights: dark, clear nights in cold country, on some of them.
+	var luck := fposmod(float(_night) * 0.618034, 1.0)
+	var often: float = {"winter": 0.7, "autumn": 0.4, "spring": 0.3}.get(season, 0.0)
+	var want := smoothstep(0.35, 0.6, _cold) * (1.0 if luck < often else 0.0) * lerpf(1.0, 0.7, moon_lit)
+	want *= 0.75 + 0.25 * sin(time_hours * 5.0 + luck * 20.0)
+	aurora = Args.number("aurora", want) * (1.0 - smoothstep(0.45, 0.85, cover)) * (1.0 - fog)
+	# A rainbow needs the sun behind and drops still in the air ahead.
+	_drops = maxf(rain, _drops - dt / 150.0)
+	var low := smoothstep(0.03, 0.12, sun_dir.y) * (1.0 - smoothstep(0.55, 0.68, sun_dir.y))
+	rainbow = Args.number("rainbow", smoothstep(0.1, 0.5, _drops) * smoothstep(0.3, 0.75, through)) * low * (1.0 - fog)
+	# Mist gathers in damp valleys on still nights and lifts in the morning.
+	var early := smoothstep(2.5, 5.0, time_hours) * (1.0 - smoothstep(7.5, 10.0, time_hours))
+	var calm := 1.0 - smoothstep(4.5, 7.0, float(state[6]))
+	mist = Args.number("mist", early * calm * _damp * (1.0 if season != "summer" else 0.6) * (0.4 + 0.6 * fposmod(luck * 7.0, 1.0)))
+
+
+func _look_around(w: World, eye: Vector3) -> void:
+	var x := eye.x + w.origin_x
+	var z := eye.z + w.origin_z
+	var here := w.gen.biome_at(x, z)
+	_cold = clampf(1.0 - here[5] + smoothstep(0.3, 0.8, here[2]) * 0.4, 0.0, 1.0)
+	_damp = smoothstep(0.25, 0.5, here[4]) * (1.0 - here[6])
+	var heights := PackedFloat32Array()
+	for ring in 3:
+		for k in 8:
+			var turn := TAU * (k + ring * 0.33) / 8.0
+			var far := 450.0 + 650.0 * ring
+			heights.append(w.gen.base_height(x + cos(turn) * far, z + sin(turn) * far))
+	heights.sort()
+	_valley = maxf(heights[3], 0.0)
 
 
 ## A value that both the sky and the pictures of its clouds need.

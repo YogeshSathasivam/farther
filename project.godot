@@ -83,6 +83,10 @@ season_tint={
 "type": "vec3",
 "value": Vector3(1, 1, 1)
 }
+season_now={
+"type": "float",
+"value": 1.0
+}
 eye_pos={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
