@@ -64,6 +64,17 @@ func _run() -> void:
 		m._go(at, z)
 		await _wait(3.0)
 		await _shot("z%s" % z)
+	# A level crossing and the platforms of a station, where there are any on the map.
+	var seen := {}
+	for cell: Vector2i in m.painter.store.labels.keys():
+		for l: Dictionary in m.painter.store.labels[cell]:
+			var what := "crossing" if l["what"] == "crossing" else String(l.get("kind", "")) if l["what"] == "facility" else ""
+			if what in ["crossing", "station"] and not seen.has(what):
+				seen[what] = Vector2(float(l["x"]), float(l["z"]))
+	for what: String in seen:
+		m._go(seen[what], 0.6)
+		await _wait(3.0)
+		await _shot(what)
 	m._go(Vector2(1500, 1500) if Args.has("mock") else m._me(), 3.0)
 	await _wait(3.0)
 	m.panel.choose_kind(2 if Args.has("mock") else 6)

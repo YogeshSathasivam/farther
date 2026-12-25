@@ -976,7 +976,11 @@ func _draw_corner() -> void:
 		var fill := Color(String(pair[0][0])).lerp(Color(String(pair[1][0])), painter.night)
 		var rim := Color(String(pair[0][1])).lerp(Color(String(pair[1][1])), painter.night)
 		_over.draw_line(Vector2(box.position.x + 14.0, y), Vector2(box.position.x + 44.0, y), rim, 8.0, true)
-		_over.draw_line(Vector2(box.position.x + 14.0, y), Vector2(box.position.x + 44.0, y), fill, 5.0, true)
+		if rows[i][0] == "Railway": # light dashes on a dark line, as on the map
+			for k in 3:
+				_over.draw_line(Vector2(box.position.x + 17.0 + k * 9.0, y), Vector2(box.position.x + 22.0 + k * 9.0, y), fill, 4.0, true)
+		else:
+			_over.draw_line(Vector2(box.position.x + 14.0, y), Vector2(box.position.x + 44.0, y), fill, 5.0, true)
 		UiKit.write_mid(_over, "body", box.position.x + 54.0, y, rows[i][0], UiKit.fs(14), UiKit.TEXT)
 	for i in grounds.size():
 		var y := box.position.y + 12.0 + row * (i + 0.5)

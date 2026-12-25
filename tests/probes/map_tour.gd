@@ -132,11 +132,12 @@ func _turns() -> void:
 			for step: Dictionary in steps:
 				var hint: Array = step.get("lanes", [])
 				var kind := "lanes" if not hint.is_empty() else "ring"
-				if int(step["way"]) == 2 or float(step.get("dist", 0.0)) < 200.0 or (kind == "ring" and int(step["exit"]) == 0) or int(got.get(kind, 0)) >= int(Args.number("each", 3)):
+				if int(step["way"]) == 2 or float(step.get("dist", 0.0)) < 90.0 or (kind == "ring" and int(step["exit"]) == 0) or int(got.get(kind, 0)) >= int(Args.number("each", 3)):
 					continue
 				var metre := from + float(step["dist"])
-				var at := route.at(metre - 110.0)
-				var on := route.at(metre - 100.0) - at
+				var before := 70.0 if kind == "lanes" else 110.0
+				var at := route.at(metre - before)
+				var on := route.at(metre - before + 10.0) - at
 				s.vehicle.place(s.world.teleport(at.x, at.y, Vector3(on.x, 0.0, on.y), 40.0))
 				await _wait(2.5)
 				got[kind] = int(got.get(kind, 0)) + 1
