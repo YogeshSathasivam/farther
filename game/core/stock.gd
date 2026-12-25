@@ -72,7 +72,6 @@ static func _work(vehicle: String) -> void:
 	var models: PackedStringArray = ["rims", vehicle]
 	for id: String in VehicleSpecs.ORDER:
 		models.append(id + "_lod")
-		models.append(id + "_near")
 	for id: String in models:
 		var path := "res://assets/vehicles/%s.glb" % id
 		if id != "" and ResourceLoader.exists(path):

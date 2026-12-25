@@ -15,8 +15,8 @@ void vertex() {
 	vec3 way = at / max(far, 0.01);
 	float facing = dot(normalize(mat3(MODELVIEW_MATRIX) * NORMAL), -way);
 	// Close by, the lamp itself and the picture's own bloom are enough.
-	bright = power * smoothstep(0.1, 0.95, facing) * mix(0.18, 1.0, smoothstep(12.0, 90.0, far)) * exp(-mist * far) * (1.0 - smoothstep(850.0, 1000.0, far));
-	float size = max(0.17, far * 0.0040) * (0.6 + 0.4 * COLOR.a);
+	bright = power * smoothstep(0.1, 0.95, facing) * mix(0.25, 1.0, smoothstep(12.0, 90.0, far)) * exp(-mist * far) * (1.0 - smoothstep(850.0, 1000.0, far));
+	float size = max(0.17, far * 0.0046) * (0.6 + 0.4 * COLOR.a);
 	at -= way * min(0.35, far * 0.1);
 	at.xy += (UV * 2.0 - 1.0) * size;
 	POSITION = bright > 0.002 ? PROJECTION_MATRIX * vec4(at, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);

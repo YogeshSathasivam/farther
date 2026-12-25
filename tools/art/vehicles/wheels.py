@@ -200,68 +200,89 @@ def build_wheel(S, D, pieces):
     pieces.append(p)
 
 
-def near_rim(style, seg=36):
-    """A rim for traffic close by: the real design, with a fraction of the points."""
-    p = Piece("rim")
+def light_rim(style, most=620):
+    """The outside of a rim for traffic: the real design, thinned out until it has few enough triangles."""
     f, o = rim_field(style), STYLES[style]
-    m = mesh(f, (o.get("low", -.015), -RR - .012, -RR - .012), (HW + .012, RR + .012, RR + .012), .0080, relax=1)
-    m.simplify(None, .0011, .12, 24.0, .30, times=34)
-    n = unit(gradient(f, m.v, .0015))
-    p.add("rim", m.v, n, m.t, None, shade(f, m.v, n, (.006, .02, .05), .3))
-    v, nn, t, uv = lathe([(RR + .004, -HW), (RR - .018, -HW * .6), (RR - .022, HW * .3), (RR - .007, HW * .92)], seg)
-    if (nn[:, 1] * v[:, 1]).sum() > 0:
-        nn, t = -nn, t[:, ::-1]
-    p.add("gap", v, nn, t, uv, np.full(len(v), .55))
-    v, nn, t, uv = lathe([(0, -HW * .3), (RR - .02, -HW * .3)][::-1], seg) # dark behind the spokes
-    if nn[:, 0].sum() < 0:
-        nn, t = -nn, t[:, ::-1]
-    p.add("gap", v, nn, t, uv, np.full(len(v), .5))
-    return p
+    for tol, bend in ((.0015, 34.0), (.0022, 42.0), (.0032, 52.0), (.0045, 65.0), (.0065, 80.0), (.009, 100.0)):
+        m = mesh(f, (o.get("low", -.015), -RR - .012, -RR - .012), (HW + .012, RR + .012, RR + .012), .0070, relax=2)
+        m.simplify(None, tol, .30, bend, 9.0, times=60)
+        n = unit(gradient(f, m.v, .003))
+        t = m.t[n[m.t].mean(1)[:, 0] > .22] # its face alone, in front of the dark
+        if len(t) <= most:
+            break
+    return m.v, n, t, shade(f, m.v, n, (.006, .02, .05), .3)
 
 
-def build_near_wheel(S, D, pieces):
-    R, h = S["wheel_radius"], S["wheel_width"] / 2
-    look = S["look"]
-    Rr = R - look.get("sidewall", D.get("wheel", {}).get("sidewall", .095))
-    v, n, t, uv = lathe([(Rr - .006, -h * .82), (Rr + .010, -h * .95), (Rr + (R - Rr) * .5, -h * 1.02), (R - .022, -h * .97), (R - .004, -h * .80), (R, -h * .5),
-        (R, h * .5), (R - .004, h * .80), (R - .022, h * .97), (Rr + (R - Rr) * .5, h * 1.02), (Rr + .010, h * .95), (Rr - .006, h * .82)], 40)
-    if (n[:, 1] * v[:, 1] + n[:, 2] * v[:, 2]).sum() < 0:
-        n, t = -n, t[:, ::-1]
-    grow = A([h / HW * .97, Rr / RR, Rr / RR])
-    duals = any(x.get("dual") for x in S.get("axles", []))
-    for name, style, offs in [("near_tyre", look["rim"], [0.0])] + ([("near_tyre_dual", look.get("rim_rear", look["rim"]), [h * 1.12, -h * 1.12])] if duals else []):
-        p, rm = Piece(name), near_rim(style.removeprefix("rim_"))
-        for k, off in enumerate(offs):
-            p.add("tyre", v + [off, 0, 0], n, t, uv)
-            if k == 0:
-                for mat, items in rm.parts.items():
-                    for rv, rn, ruv, ao, rt in items:
-                        p.add(mat, rv * grow + [off, 0, 0], unit(rn / grow), rt, ruv, ao)
-        pieces.append(p)
+def turned_rim(style, seg=28):
+    """The outside of a rim that is one plate with holes, for traffic: turned on a lathe, the holes laid on as dark
+    patches. As many corners as the tyre has, or the two would cut through each other. Returns (material, points, normals, triangles) for each part."""
+    o = STYLES[style]
+    face = lambda r: np.interp(r, *zip(*o["face"]))
+    edge = RR - .010
+    prof = [(r, x) for r, x in o["face"] if r < edge - .008] + [(edge, face(edge)), (edge + .001, HW - .012), (RR - .003, HW), (RR + .004, HW - .012)]
+    parts = []
+    def add(mat, prof):
+        v, n, t, _ = lathe(prof[::-1], seg)
+        if n[:, 0].sum() < 0:
+            n, t = -n, t[:, ::-1]
+        parts.append((mat, v, n, t))
+    if "dome" in o:
+        rad, tall, dome, mat = o["dome"]
+        top = o["hub_x"] + tall
+        add(mat, [(0, top), (rad * .45, top - dome * .10), (rad * .80, top - dome * .40), (rad, top - dome), (rad, face(rad) - .004)])
+        prof = [(rad, face(rad))] + [q for q in prof if q[0] > rad + .004]
+    add("rim", prof)
+    q = (np.arange(8) + .5) * np.pi / 4
+    fan = A([[0, i + 1, i] for i in range(1, 7)])
+    for h in o["holes"]:
+        w, l = (h.get("wide", 0) + h["size"]) * 1.04, (h.get("long", 0) + h["size"]) * 1.04
+        y, z = np.clip(np.cos(q) * 1.3, -1, 1) * w, h["r"] + np.clip(np.sin(q) * 1.3, -1, 1) * l
+        for k in range(h["n"]):
+            a = 2 * np.pi * k / h["n"] - h.get("at", 0)
+            v = np.stack([face(np.hypot(y, z)) + .003, y * np.cos(a) + z * np.sin(a), z * np.cos(a) - y * np.sin(a)], 1)
+            t = fan if np.cross(v[2] - v[0], v[1] - v[0])[0] > 0 else fan[:, ::-1]
+            parts.append(("gap", v, np.tile([1.0, 0, 0], (8, 1)), t))
+    if o.get("bolts", 5) >= 8:
+        for k in range(o["bolts"]):
+            a, br = 2 * np.pi * (k + .5) / o["bolts"], o["bolt_r"]
+            c, s = np.cos(a), np.sin(a)
+            e = A([[0, c, -s], [0, s, c]]) * .012
+            m = A([face(br), br * s, br * c])
+            v = np.stack([m + e[0], m + e[1], m - e[0], m - e[1], m + [.016 * o.get("nut", 1.0), 0, 0]])
+            t = A([[i, (i + 1) % 4, 4] for i in range(4)])
+            if np.cross(v[1] - v[0], v[4] - v[0])[0] < 0:
+                t = t[:, ::-1]
+            parts.append(("rim", v, unit(v - m + [.004, 0, 0]), t))
+    return parts
 
 
 def build_light_wheel(S, D, pieces):
     R, h = S["wheel_radius"], S["wheel_width"] / 2
-    Rr = R - D.get("wheel", {}).get("sidewall", .095)
-    p = Piece("lod_tyre")
-    v, n, t, uv = lathe([(Rr, -h * .9), (R - .015, -h), (R, -h * .8), (R, h * .8), (R - .015, h), (Rr, h * .9)], 20)
-    p.add("tyre", v, n, t, uv)
-    v, n, t, uv = lathe([(Rr, h * .55), (0, h * .55)], 20)
-    p.add("gap", v, n, t, uv)
-    v, n, t, uv = lathe([(Rr + .002, h * .92), (Rr - .022, h * .86)], 20)
-    p.add("rim", v, n, t, uv)
-    for k in range(5):
-        a = 2 * np.pi * k / 5
-        c, s = np.cos(a), np.sin(a)
-        q = A([[h * .62, -.035, 0], [h * .62, .035, 0], [h * .86, .045, Rr - .01], [h * .86, -.045, Rr - .01]])
-        v = np.stack([q[:, 0], q[:, 1] * c + q[:, 2] * s, -q[:, 1] * s + q[:, 2] * c], 1)
-        p.add("rim", v, np.tile([1.0, 0, 0], (4, 1)), A([[0, 1, 2], [0, 2, 3]]))
-    pieces.append(p)
-    if any(x.get("dual") for x in S.get("axles", [])):
-        q = Piece("lod_tyre_dual")
-        for mat, items in p.parts.items():
-            for v, n, uv, ao, t in items:
-                q.add(mat, v + [h * 1.12 - (h * 1.1 if mat == "rim" else 0), 0, 0], n, t, uv, ao)
-                if mat == "tyre":
-                    q.add(mat, v - [h * 1.12, 0, 0], n, t, uv, ao)
-        pieces.append(q)
+    look = S["look"]
+    Rr = R - look.get("sidewall", D.get("wheel", {}).get("sidewall", .095))
+    seg = 28
+    v, n, t, uv = lathe([(R - .03, -h), (R, -h * .80), (R, h * .80), (R - .022, h * .97), (Rr + (R - Rr) * .5, h * 1.02), (Rr - .006, h * .86)], seg)
+    if (n[:, 1] * v[:, 1] + n[:, 2] * v[:, 2]).sum() < 0:
+        n, t = -n, t[:, ::-1]
+    bv, bn, bt, buv = lathe([(0, -h * .1), (Rr - .012, -h * .1), (Rr - .004, h * .86)][::-1], seg) # dark behind the spokes
+    if bn[:, 0].sum() < 0:
+        bn, bt = -bn, bt[:, ::-1]
+    iv, i_n, it, iuv = lathe([(0, -h * .7), (R - .03, -h)], seg) # the side towards the vehicle, seen under tall ones
+    if i_n[:, 0].sum() > 0:
+        i_n, it = -i_n, it[:, ::-1]
+    grow = A([h / HW * .97, Rr / RR, Rr / RR])
+    duals = any(x.get("dual") for x in S.get("axles", []))
+    for name, style, offs in [("lod_tyre", look["rim"], [0.0])] + ([("lod_tyre_dual", look.get("rim_rear", look["rim"]), [h * 1.12, -h * 1.12])] if duals else []):
+        p = Piece(name)
+        for off in offs:
+            p.add("tyre", v + [off, 0, 0], n, t, uv)
+        p.add("gap", bv + [offs[0], 0, 0], bn, bt, buv, np.full(len(bv), .6))
+        p.add("gap", iv + [offs[-1], 0, 0], i_n, it, iuv, np.full(len(iv), .8))
+        style = style.removeprefix("rim_")
+        if "disc" in STYLES[style]:
+            for mat, rv, rn, rt in turned_rim(style):
+                p.add(mat, rv * grow + [offs[0], 0, 0], unit(rn / grow), rt)
+        else:
+            rv, rn, rt, ao = light_rim(style)
+            p.add("rim", rv * grow + [offs[0], 0, 0], unit(rn / grow), rt, None, ao)
+        pieces.append(p)

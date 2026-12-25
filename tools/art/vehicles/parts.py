@@ -103,7 +103,7 @@ def lamps(b, piece):
         piece.parts.setdefault(m, []).extend(i)
 
 
-def mirrors(b, piece):
+def mirrors(b, piece, light=False):
     o = b.D.get("mirror", {})
     if o is None:  # a vehicle that hangs its own
         return
@@ -129,7 +129,10 @@ def mirrors(b, piece):
     s.cut(lambda v: v[:, 2] - (z - hz * o.get("black_below", .35)), "gloss_black", only="body", length=.01)
     ind = lambda v: np.maximum(np.abs(v[:, 2] - (z - hz * .10)) - .0045, np.maximum(y - hy * .5 - v[:, 1], cx + hx * .1 - v[:, 0]))
     s.cut(ind, "ind_r", only="body", length=.006)
-    s.simplify(None, SMALL, .05, 14.0, .10)
+    if light:
+        s.simplify(None, .004, .20, 45.0, .60, times=40)
+    else:
+        s.simplify(None, SMALL, .05, 14.0, .10)
     n = unit(gradient(f, s.v))
     ao = shade(lambda X, Y, Z: np.minimum(f(X, Y, Z), b.outer(X, Y, Z)), s.v, n)
     half = Piece("m")
@@ -148,7 +151,7 @@ def mirrors(b, piece):
 from body import sunk  # noqa: E402  (after the helpers it needs)
 
 
-def handles(b, piece):
+def handles(b, piece, light=False):
     half = Piece("h")
     for h in b.D.get("handles", []):
         d, z = h[0], h[1]
@@ -160,6 +163,9 @@ def handles(b, piece):
             q = np.sqrt((np.maximum(np.abs(Y - y) - ln + .013, 0)) ** 2 + (Z - z) ** 2) - .014
             return smax(np.abs(s - .010) - .0075, q, .008)
         x = on_side(b, y, z)[0]
+        if light:
+            brick(half, mat, (x - .01, y - ln, z - .011), (x + .016, y + ln, z + .011), .006)
+            continue
         solid(half, mat, f, (x - .04, y - ln - .02, z - .035), (x + .05, y + ln + .02, z + .035), .0055)
         # The hollow your fingers go in.
         def g(X, Y, Z):
@@ -247,7 +253,7 @@ def exhausts(b, piece):
             piece.add("gap", v2 * m + [x * s, y - .02, z], np.tile([0, -1.0, 0], (len(v2), 1)), np.vstack([t2, t2[:, ::-1]]))
 
 
-def plates(b, piece):
+def plates(b, piece, light=False):
     for key, front in (("plate_front", True), ("plate_rear", False)):
         o = b.D.get(key)
         if not o:
@@ -257,6 +263,8 @@ def plates(b, piece):
         y = max(on_front(b, [0, .24, 0, .24], [z - .05, z - .05, z + .05, z + .05], front) * s) * s + s * (.006 + (o[2] if len(o) > 2 else 0))
         up = A([0, -np.sin(tilt) * s, np.cos(tilt)]) * .056
         quad(piece, "plate", (0, y + s * .004, z), A([-.26 * s, 0, 0]), up)
+        if light:
+            continue
         f = lambda X, Y, Z: box(X, *turn(Y, Z, y - s * .004, z, np.degrees(tilt) * s), (0, 0, 0), (.268, .006, .064), .004)
         solid(piece, "trim", f, (-.29, y - .05, z - .08), (.29, y + .05, z + .08), .012, relax=0)
 
@@ -311,14 +319,14 @@ def fin(b, piece):
     solid(piece, b.D.get("fin_mat", "paint"), f, (-.04, y - .12, z - .03), (.04, y + .1, z + .07), .006)
 
 
-def rails(b, piece):
+def rails(b, piece, light=False):
     """Roof bars."""
     for d0, d1, x in b.D.get("rails", []):
         y = np.linspace(b.y0 - d0, b.y0 - d1, 14)
         lift = np.minimum(1, np.minimum(np.arange(14), np.arange(14)[::-1]) / 1.5) * .042 - .004
         for s in (1, -1):
             z = on_top(b, np.full(14, x), y) + lift
-            tube(piece, b.D.get("rail_mat", "chrome_dark"), np.stack([np.full(14, x * s), y, z], 1), .014, 10, .75)
+            tube(piece, b.D.get("rail_mat", "chrome_dark"), np.stack([np.full(14, x * s), y, z], 1), .014, 4 if light else 10, .75)
 
 
 def towing(b, piece):

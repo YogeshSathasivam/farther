@@ -3,7 +3,6 @@ turns them into the shell with real shut lines, recessed grilles, lamps with dep
 painted border, and the cabin lining behind it."""
 import re
 import numpy as np
-import surf
 from surf import *
 
 UP = A([0, 0, 1.0])
@@ -241,8 +240,9 @@ def sunk(piece, mat, v, n, t, uv, ao, push, wall="gap", wall_ao=(.7, .35), lip=0
         piece.add(mat, v + push, n, t, uv, ao)
 
 
-def build_shell(b, h=0.017, coarse=1.0):
-    """Meshes and cuts the body. Returns the labelled skin. `coarse` loosens the cuts for distant copies."""
+def build_shell(b, h=0.017, coarse=1.0, plain=False):
+    """Meshes and cuts the body. Returns the labelled skin. `coarse` loosens the cuts for distant copies, and
+    `plain` leaves out the painted border of the glass and the second colour of the roof."""
     D = b.D
     lo, hi = (-0.1, b.y1 - 0.1, b.clear - 0.12), (b.W / 2 + 0.14, b.y0 + 0.1, b.H + 0.05)
     sk = mesh(b, lo, hi, h, half=True)
@@ -253,7 +253,7 @@ def build_shell(b, h=0.017, coarse=1.0):
         lv = D.get("under_z", b.clear + 0.05)
         sk.cut(lambda v: v[:, 2] - lv, "under", only="body", length=0.02 * coarse)
     for c in D["cuts"]:
-        if coarse > 1.5 and c[2] == "frit":
+        if plain and c[2] == "frit":
             continue
         view, poly, name = c[0], c[1], c[2]
         opt = c[3] if len(c) > 3 else {}
@@ -273,7 +273,7 @@ def build_shell(b, h=0.017, coarse=1.0):
         else:
             sk.cut(s_fn, name, only, opt.get("length", 0.011) * coarse)
     # The glasshouse can wear its own colour. "@roof" marks a change of paint without a gap.
-    if D.get("two_tone", True) and coarse < 1.5:
+    if D.get("two_tone", True) and not plain:
         sk.cut(lambda v: np.maximum(b.house(*v.T) - b.lower(*v.T), b.belt(v[:, 1]) - .035 - v[:, 2]), None, [n for n in sk.names if n.startswith("body") and "@" not in n], .02, reline=lambda old: old + "@roof")
     return sk
 
@@ -402,136 +402,147 @@ def lamp(b, out, name, v, n, t, opt):
     sunk(out["body"], opt.get("back", "lamp_dark"), v, n, t, None, np.full(len(v), .6), push, opt.get("wall", "lamp_dark"), (.8, .5))
 
 
+def flat_lamps(b, p):
+    """The lights inside every lamp as flat patches, each where the full model has it."""
+    from parts import on_front
+    for front, items in ((True, b.D.get("head_in", [])), (False, b.D.get("tail_in", []))):
+        s = 1.0 if front else -1.0
+        def put(mat, x, z, t, deep):
+            y = on_front(b, x, z, front)
+            for _ in range(30): # a corner that misses the body would land far along its side: draw it in
+                off = np.abs(y - np.median(y)) > .10
+                if not off.any():
+                    break
+                x = np.where(off, x * .994, x)
+                y = on_front(b, x, z, front)
+            v = np.stack([x, y - s * min(deep, .030), z], 1)
+            p.add(mat, v, np.tile([0, s, 0.0], (len(v), 1)), t)
+        for it in items:
+            if it[0] == "ball":
+                x, z, r = it[1:4]
+                q = np.arange(8) * np.pi / 4
+                put(it[5] if len(it) > 5 else ("headlight" if front else "taillight"), x + r * np.cos(q), z + r * np.sin(q), A([[0, i, i + 1] for i in range(1, 7)]), it[4] if len(it) > 4 else .035)
+            elif it[0] == "bar":
+                pts, r = A(it[2], float), max(it[3], .012 if it[1] == "ind_r" else .006)
+                k = np.linspace(0, len(pts) - 1, max(6, min(len(pts), 12)))
+                c = np.stack([np.interp(k, np.arange(len(pts)), pts[:, i]) for i in (0, 1)], 1)
+                d = np.gradient(c, axis=0)
+                d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+                o = np.stack([-d[:, 1], d[:, 0]], 1) * r
+                m, i = len(c), np.arange(len(c) - 1)
+                put(it[1], np.concatenate([c[:, 0] - o[:, 0], c[:, 0] + o[:, 0]]), np.concatenate([c[:, 1] - o[:, 1], c[:, 1] + o[:, 1]]),
+                    np.concatenate([np.stack([i, i + 1, i + 1 + m], 1), np.stack([i, i + 1 + m, i + m], 1)]), it[4] if len(it) > 4 else .022)
+            elif it[0] == "cells":
+                x = np.linspace(it[2], it[3], 5)
+                i = np.arange(4)
+                h = (it[5] - it[4]) * (.10 if it[7] == 1 else .03)
+                put(it[1], np.tile(x, 2), np.repeat([it[4] + h, it[5] - h], 5), np.concatenate([np.stack([i, i + 1, i + 6], 1), np.stack([i, i + 6, i + 5], 1)]), it[8] if len(it) > 8 else .03)
+
+
 def build_light(b, pieces):
-    """The copy used for traffic and parked cars: the same shape with far fewer triangles."""
-    if "cuts_left" not in b.D:
-        return light_half(b, pieces)
-    keep = b.D["cuts"]
-    light_half(b, pieces, "r")
-    b.D["cuts"] = b.D["cuts_left"]
-    other = []
-    light_half(b, other, "l")
-    b.D["cuts"] = keep
-    for m, i in other[0].parts.items():
-        pieces[0].parts.setdefault(m, []).extend(i)
-
-
-def build_near(b, pieces):
-    """The copy for traffic within a few metres: clean outlines, sunk lamps and grilles, mirrors and handles, dark windows."""
+    """The copy for traffic and parked cars. It is seen from two metres away as well as from two hundred: clean outlines,
+    sunk lamps and grilles, mirrors and plates, but dark windows, and as few triangles as that allows. The game's own
+    import thins it out further for the distance."""
     import parts
-    p = Piece("near_body")
+    p = Piece("lod_body")
     if "cuts_left" not in b.D:
-        near_half(b, p)
+        light_half(b, p)
     else:
         keep = b.D["cuts"]
-        near_half(b, p, "r")
+        light_half(b, p, "r")
         b.D["cuts"] = b.D["cuts_left"]
-        near_half(b, p, "l")
+        light_half(b, p, "l")
         b.D["cuts"] = keep
-    small = surf.SMALL, parts.SMALL
-    surf.SMALL = parts.SMALL = .0011
-    for add in (parts.lamps, parts.mirrors, parts.handles, parts.exhausts, parts.plates, parts.fin, parts.rails):
-        add(b, p)
-    surf.SMALL, parts.SMALL = small
+    parts.mirrors(b, p, True)
+    parts.plates(b, p, True)
+    parts.handles(b, p, True)
+    parts.rails(b, p, True)
     pieces.append(p)
 
 
-def near_half(b, into, side=None):
-    sk = build_shell(b, b.D.get("near_h", .022), 1.6)
-    sk.simplify(None, .0011, .32, 16.0, .16, times=40)
-    n = unit(gradient(b, sk.v, .004))
-    n[sk.v[:, 0] == 0, 0] = 0
-    n = unit(n)
+def crumbs(v, t):
+    """Which triangles belong to patches far smaller than the largest one."""
+    group = np.arange(len(v))
+    while True:
+        low = group[t].min(1)
+        was = group.copy()
+        for j in range(3):
+            np.minimum.at(group, t[:, j], low)
+        group = group[group]
+        if (group == was).all():
+            break
+    area = np.linalg.norm(np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]), axis=1)
+    size = np.bincount(group[t[:, 0]], area, len(v))
+    return size[group[t[:, 0]]] < .08 * size.max()
+
+
+def light_half(b, into, side=None):
+    # The ledge under the cabin is rounder here.
+    sharp = b.D.get("k_house")
+    b.D["k_house"] = max(sharp or .035, .06)
+    sk = build_shell(b, b.D.get("light_h", .026), 1.3, plain=True)
+    # Wheel wells are dark and mostly hidden, and plastic does not mirror the road.
+    kinds = {i: material_of(b, tidy(nm).split("@")[0])[0] for i, nm in enumerate(sk.names)}
+    ease = {"well": (9.0, 80.0), "under": (9.0, 80.0), "bed": (3.0, 50.0), "trim": (1.8, 40.0), "glass": (1.3, 26.0)}
+    sk.simplify(None, .0027, .60, 24.0, .30, times=50, loose={i: ease[m] for i, m in kinds.items() if m in ease})
     v = sk.v
-    ao = shade(lambda x, y, z: np.minimum(b(x, y, z), z), v, n)
-    names = [tidy(nm) for nm in sk.names]
+    n = unit(gradient(b, v, .014)) # the slope over a few centimetres: so few points cannot show less
+    skin = unit(gradient(b.outer, v, .030))
+    on = np.abs(b.outer(*v.T)) < .013 # round the lip of a wheel arch the paint keeps the slope of the side
+    side_n = np.where(on[:, None], skin, n)
+    for q in (n, side_n):
+        q[v[:, 0] == 0, 0] = 0
+    side_n = unit(side_n)
+    ao = shade(lambda x, y, z: np.minimum(b(x, y, z), z), v, unit(n))
+    if sharp is None:
+        del b.D["k_house"]
+    else:
+        b.D["k_house"] = sharp
     p = Piece("half")
-    # A lamp or grille cut in several patches is still one hole.
-    holes = {}
-    for i, nm in enumerate(names):
+    holes, rims = {}, []
+    for i, nm in enumerate(tidy(nm) for nm in sk.names):
         t = sk.t[sk.lab == i]
         base = nm.split("@")[0]
         mat, how, opt = material_of(b, base)
         if len(t) == 0:
             continue
-        if how in ("lamp", "grille"):
+        if how in ("lamp", "grille"):  # one cut in several patches is still one hole
             holes.setdefault(base, (mat, how, opt, []))[3].append(t)
             continue
-        if mat == "under":
-            t = t[n[t].mean(1)[:, 2] > -.8]
         if "@" in nm:
             mat = "paint_" + nm.split("@")[1]
-        p.add("glass_dark" if how == "glass" else mat, v, n, t, None, ao)
+        flat = mat in ("well", "under")
+        p.add("glass_dark" if how == "glass" else mat, v, n if flat else side_n, t, None, ao)
         if how == "panel":
-            e, w = rim(v, t, n)
-            e = e[~((v[e[:, 0], 0] == 0) & (v[e[:, 1], 0] == 0))]
-            strip(p, "gap", e, [(v + n * .0015, n), (v + n * .0015 - w * .0032, n)], [1.0, 1.0])
+            rims.append(rim(v, t, side_n))
+    # The gaps between doors, bonnet and wings are narrow dark ribbons laid along the edges, only where two panels meet.
+    if rims:
+        key = np.sort(np.concatenate([r[0] for r in rims]), axis=1)
+        _, inv, cnt = np.unique(key[:, 0].astype(np.int64) * len(v) + key[:, 1], return_inverse=True, return_counts=True)
+        at = 0
+        for er, wr in rims:
+            both = cnt[inv[at:at + len(er)]] > 1
+            at += len(er)
+            both &= ~((v[er[:, 0], 0] == 0) & (v[er[:, 1], 0] == 0))
+            if both.any():
+                strip(p, "gap", er[both], [(v + side_n * .0015, side_n), (v + side_n * .0015 - wr * .0034, side_n)], [1.0, 1.0])
     for base, (mat, how, opt, ts) in holes.items():
         t = np.concatenate(ts)
-        push = np.tile(A(opt.get("push", (0, -.035, 0) if how == "grille" else (0, -.06, 0)), float), (len(v), 1))
+        crumb = crumbs(v, t)
+        if crumb.any():  # a stray fleck beside a lamp is painted over
+            p.add("paint", v, side_n, t[crumb], None, ao)
+            t = t[~crumb]
         if how == "grille":
+            push = np.tile(A(opt.get("push", (0, -.035, 0)), float), (len(v), 1))
             sunk(p, mat, v, n, t, np.stack([v[:, 0], v[:, 2]], 1), ao * .8, push, opt.get("wall", "trim"), (.8, .35))
         else:
-            red = mat.endswith("red") or opt.get("lens", "lens") == "lens_red" or base.startswith("tail")
-            sunk(p, "lens_dark" if red else "lamp_dark", v, n, t, None, np.full(len(v), .7), push, "lens_dark" if red else "lamp_dark", (.9, .6))
+            dark = "lens_dark" if mat.endswith("red") or base.startswith("tail") else "lamp_dark"
+            push = np.tile(A(opt.get("push", (0, -.06, 0)), float), (len(v), 1))
+            # Where it wraps round the side it goes inwards instead, or it would come out behind the lamp.
+            round_ = np.abs(n[:, :1])
+            push = push * (1 - round_) - n * round_ * .008
+            sunk(p, dark, v, n, t, None, np.full(len(v), .7), push, dark, (.9, .6))
+    flat_lamps(b, p)
     sided(p, side)
     for m, i in p.parts.items():
         into.parts.setdefault(m, []).extend(i)
-
-
-def light_half(b, pieces, side=None):
-    # Netted finely enough to follow creases and arches, then thinned out. The ledge under the cabin is rounder here.
-    sharp = b.D.get("k_house")
-    b.D["k_house"] = max(sharp or .035, .06)
-    sk = build_shell(b, b.D.get("light_h", 0.030), 2.4)
-    sk.simplify(None, .0030, .45, 24.0, .30, times=45)
-    n = unit(gradient(b, sk.v, .014)) # the slope over a few centimetres: far fewer points cannot show less
-    n[sk.v[:, 0] == 0, 0] = 0
-    ao = shade(lambda x, y, z: np.minimum(b(x, y, z), z), sk.v, unit(n))
-    if sharp is None:
-        del b.D["k_house"]
-    else:
-        b.D["k_house"] = sharp
-    p = Piece("lod_body")
-    for i, nm in enumerate(sk.names):
-        t = sk.t[sk.lab == i]
-        nm = tidy(nm)
-        base = nm.split("@")[0]
-        mat, how, _ = material_of(b, base)
-        if mat == "under" and b.D.get("light_open"):  # nobody sees the flat underside of something this low and long
-            t = t[n[t].mean(1)[:, 2] > -.8]
-        if "@" in nm:
-            mat = "paint_" + nm.split("@")[1]
-        if how == "glass":
-            mat = "glass_dark"
-        elif how == "lamp":
-            mat = "taillight" if mat.endswith("red") or base.startswith("tail") else "headlight"
-        elif mat in ("grille", "well", "under"):
-            mat = "gap" if mat == "grille" else mat
-        p.add(mat, sk.v, n, t, None, ao)
-    # The gaps between doors, bonnet and wings are narrow dark ribbons laid along the edges.
-    for i, nm in enumerate(sk.names):
-        t = sk.t[sk.lab == i]
-        if len(t) and material_of(b, nm.split("@")[0])[1] == "panel":
-            e, w = rim(sk.v, t, n)
-            e = e[~((sk.v[e[:, 0], 0] == 0) & (sk.v[e[:, 1], 0] == 0))]
-            strip(p, "gap", e, [(sk.v + n * .002, n), (sk.v + n * .002 - w * .0045, n)], [1.0, 1.0])
-    # Indicators: a small patch at each corner, a hair in front of the lamp.
-    from parts import on_front
-    for front, items in ((True, b.D.get("head_in", [])), (False, b.D.get("tail_in", []))):
-        for it in items:
-            if "ind_r" not in it[:2] and not (it[0] == "ball" and "ind_r" in it[5:]):
-                continue
-            q = A([it[1:3]]) if it[0] == "ball" else A(it[2]) if it[0] == "bar" else A([(it[2], it[4]), (it[3], it[5])])
-            x, z = q.mean(0)
-            s = 1.0 if front else -1.0
-            hx, hz = .055, .018
-            at = [(x - hx, z - hz), (x + hx, z - hz), (x + hx, z + hz), (x - hx, z + hz)]
-            v = A([[px, on_front(b, px, pz, front)[0] + s * .008, pz] for px, pz in at])
-            if np.ptp(v[:, 1]) > .16: # too far round the corner to lie flat
-                v[:, 0] = np.minimum(v[:, 0], x)
-                v[:, 1] = [on_front(b, px, pz, front)[0] + s * .008 for px, pz in v[:, [0, 2]]]
-            t = A([[0, 1, 2], [0, 2, 3]])
-            p.add("ind_r", v, np.tile([0, s, 0.0], (4, 1)), t)
-    sided(p, side)
-    pieces.append(p)

@@ -1,6 +1,6 @@
 """Builds the game's vehicle models:
 
-    tools/art/build_vehicles.sh [names] [--light|--near]     (--light: only the light copies seen in traffic; --near: only those shown close by)
+    tools/art/build_vehicles.sh [names] [--light]     (--light: only the light copies seen in traffic)
 
 Reads tools/art/vehicles/specs.json (written by tools/art/dump_specs.gd, so the models match the physics)
 and writes assets/vehicles/<name>.glb."""
@@ -54,7 +54,7 @@ def main():
         t = time.time()
         spec = specs[name]
         b = bd.Body(spec, designs.ALL[name](spec))
-        if "--light" not in args and "--near" not in args:
+        if "--light" not in args:
             pieces = []
             if "--inside" not in args:
                 bd.shell(b, 0.022 if quick else b.D.get("net", 0.017), pieces)
@@ -83,25 +83,15 @@ def main():
             path = os.path.join(out, name + ".glb")
             surf.write_glb(path, pieces)
             print("%s: %d triangles, %.1f MB, %.1f s" % (name, sum(p.triangles() for p in pieces), os.path.getsize(path) / 1e6, time.time() - t))
-        near = []
-        if "--light" not in args:
-            bd.build_near(b, near)
-            if "extra" in b.D:
-                b.D["extra"](b, near, True)
-            wheels.build_near_wheel(spec, b.D, near)
-            surf.write_glb(os.path.join(out, name + "_near.glb"), near)
-            print("%s: near copy %s, %.1f s" % (name, ", ".join("%s %d" % (p.name, p.triangles()) for p in near), time.time() - t))
-            if "--count" in args:
-                print("   ", {m: sum(len(i[4]) for i in it) for m, it in near[0].parts.items()})
-        if "--near" in args:
-            continue
         light = []
         bd.build_light(b, light)
         if "extra" in b.D:
             b.D["extra"](b, light, True)
         wheels.build_light_wheel(spec, b.D, light)
         surf.write_glb(os.path.join(out, name + "_lod.glb"), light)
-        print("%s: light copy %d triangles" % (name, sum(p.triangles() for p in light)))
+        print("%s: light copy %s, %.1f s" % (name, ", ".join("%s %d" % (p.name, p.triangles()) for p in light), time.time() - t))
+        if "--count" in args:
+            print("   ", {m: sum(len(i[4]) for i in it) for m, it in light[0].parts.items()})
 
 
 main()

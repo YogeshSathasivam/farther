@@ -37,11 +37,17 @@ func _run() -> void:
 static func triangles(n: Node) -> int:
 	var sum := 0
 	for c: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
-		if c.mesh != null and not c.mesh is PrimitiveMesh:
-			for s in c.mesh.get_surface_count():
-				var a := c.mesh.surface_get_arrays(s)
-				var idx: Variant = a[Mesh.ARRAY_INDEX]
-				sum += ((idx as PackedInt32Array).size() if idx != null else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
+		sum += tris(c.mesh)
+	return sum
+
+
+static func tris(mesh: Mesh) -> int:
+	var sum := 0
+	if mesh != null and not mesh is PrimitiveMesh:
+		for s in mesh.get_surface_count():
+			var a := mesh.surface_get_arrays(s)
+			var idx: Variant = a[Mesh.ARRAY_INDEX]
+			sum += ((idx as PackedInt32Array).size() if idx != null else (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()) / 3
 	return sum
 
 
@@ -101,32 +107,23 @@ func _vehicle(id: String) -> void:
 	var root: Node3D = light["root"]
 	add_child(root)
 	var full := triangles(visual)
-	var parts: Array = light["parts"]
-	check(parts.size() == 2, id + ": traffic has a close-up copy too")
-	var near := 0
-	if parts.size() == 2:
-		var a: MeshInstance3D = parts[0]["body"]
-		var b: MeshInstance3D = parts[1]["body"]
-		check(b.visibility_range_end > 0.0 and is_equal_approx(a.visibility_range_begin, b.visibility_range_end), id + ": the close-up copy hands over to the light one")
-		check(a.get_aabb().size.distance_to(b.get_aabb().size) < 0.55, "%s: both copies are the same size (%s, %s)" % [id, a.get_aabb().size, b.get_aabb().size])
-		VehicleModel.show_brake(light, true)
-		for part: Dictionary in parts:
-			var lit := int(part["brake"]) if int(part["brake"]) >= 0 else int(part["tail"])
-			check(lit >= 0 and (part["body"] as MeshInstance3D).get_surface_override_material(lit) == VehicleModel.light_material("brake"), id + ": both copies show the brakes")
-			check((part["indicators"] as Dictionary).size() == 2, id + ": both copies have indicators")
-		var glow := VehicleModel.glow(light)
-		check(triangles(glow) == 8, "%s: its two headlamps and two rear lamps glow from afar" % id)
-		var ahead := glow.get_aabb()
-		check(absf(ahead.size.z - float(spec["length"])) < 0.9 and absf(ahead.get_center().x) < 0.01, "%s: the glow sits on the lamps (%s)" % [id, ahead])
-		glow.free()
-		for n: Node in root.find_children("*", "MeshInstance3D", true, false):
-			var one := n as MeshInstance3D
-			if one.visibility_range_end > 0.0 and one.visibility_range_end <= VehicleModel.NEAR:
-				near += triangles(one)
-		check(near < 45000, "%s: the close-up copy is not heavy (%d triangles)" % [id, near])
-	var far := triangles(root) - near
+	var part: Dictionary = light["parts"][0]
+	var body: MeshInstance3D = part["body"]
+	var lit := int(part["brake"]) if int(part["brake"]) >= 0 else int(part["tail"])
+	VehicleModel.show_brake(light, true)
+	check(lit >= 0 and body.get_surface_override_material(lit) == VehicleModel.light_material("brake"), id + ": traffic shows its brakes")
+	check(int(part["head"]) >= 0 and int(part["tail"]) >= 0 and (part["indicators"] as Dictionary).size() == 2, id + ": traffic has head and tail lamps and indicators")
+	check(body.get_aabb().size.x > float(spec["width"]) + 0.1, "%s: traffic has mirrors (%.2f m wide)" % [id, body.get_aabb().size.x])
+	var glow := VehicleModel.glow(light)
+	check(tris(glow.mesh) == 8, "%s: its two headlamps and two rear lamps glow from afar" % id)
+	var ahead := glow.get_aabb()
+	check(absf(ahead.size.z - float(spec["length"])) < 0.9 and absf(ahead.get_center().x) < 0.01, "%s: the glow sits on the lamps (%s)" % [id, ahead])
+	glow.free()
+	var wheel := tris((((light["wheels"] as Array)[0] as Node3D).get_child(0) as MeshInstance3D).mesh)
+	check(wheel > 300 and wheel < 1300, "%s: a wheel in traffic is round but light (%d triangles)" % [id, wheel])
+	var far := triangles(root)
 	check(far > 300 and far < 30000, "%s: the copy for traffic is light (%d triangles)" % [id, far])
-	print("%-10s %7d triangles, %5d in traffic, %5d close up" % [id, full, far, near])
+	print("%-10s %7d triangles, %5d in traffic, %4d a wheel" % [id, full, far, wheel])
 	root.queue_free()
 	car.queue_free()
 	await get_tree().process_frame

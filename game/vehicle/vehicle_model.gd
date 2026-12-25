@@ -241,9 +241,6 @@ static var _light := {}
 static var _light_meshes := {}
 static var _glows := {} # body mesh -> the glow of its lamps
 
-## Within this many metres traffic wears its close-up copy (not on Low, where the light one always does).
-const NEAR := 26.0
-
 
 static func light_material(mat_name: String, colour: Color = Color.WHITE) -> Material:
 	var key := mat_name if mat_name != "paint" else "paint_%s" % colour.to_html(false)
@@ -284,10 +281,8 @@ static func _light_entry(id: String) -> Dictionary:
 	if _light_meshes.has(id):
 		return _light_meshes[id]
 	var entry := {}
-	for kind: String in ["_lod", "_near"]:
-		var src := open(id + kind)
-		if src == null:
-			continue
+	var src := open(id + "_lod")
+	if src != null:
 		for node: Node in src.find_children("*", "MeshInstance3D", true, false):
 			entry[String(node.name)] = (node as MeshInstance3D).mesh
 		src.free()
@@ -318,7 +313,7 @@ static func _light_body(mesh: Mesh, id: String, colour: Color, line: Array) -> D
 	return out
 
 
-## Lights the brake lamps of a light copy, near and far alike, or puts them out.
+## Lights the brake lamps of a light copy, or puts them out.
 static func show_brake(copy: Dictionary, on: bool) -> void:
 	for part: Dictionary in copy["parts"]:
 		var body: MeshInstance3D = part["body"]
@@ -394,21 +389,13 @@ static func show_signal(copy: Dictionary, way: int) -> void:
 			(part["body"] as MeshInstance3D).set_surface_override_material(int(part["indicators"][side]), light_material("blink" if way == side or way == 2 else ("ind_l" if side < 0 else "ind_r")))
 
 
-## Hands over between a close-up part and a light one at NEAR metres, a few metres apart either way so that it never flickers.
-static func _hand_over(near: GeometryInstance3D, light_one: GeometryInstance3D) -> void:
-	near.visibility_range_end = NEAR
-	near.visibility_range_end_margin = 2.0
-	light_one.visibility_range_begin = NEAR
-	light_one.visibility_range_begin_margin = 2.0
-
-
-static func _light_wheel(mesh: Mesh, id: String, close: bool) -> MeshInstance3D:
+static func _light_wheel(mesh: Mesh, id: String) -> MeshInstance3D:
 	var w := MeshInstance3D.new()
 	w.mesh = mesh
 	for s in mesh.get_surface_count():
 		var src := mesh.surface_get_material(s)
 		var n: String = src.resource_name if src != null else ""
-		if close and n == "rim":
+		if n == "rim":
 			var key := "rim_" + id
 			if not _light.has(key):
 				_light[key] = VehicleMaterials.shiny(VehicleSpecs.SPECS[id]["look"].get("rim_colour", Color(0.4, 0.41, 0.42)), 0.22, 1.0)
@@ -419,8 +406,8 @@ static func _light_wheel(mesh: Mesh, id: String, close: bool) -> MeshInstance3D:
 	return w
 
 
-## Builds the light copy of a vehicle: {"root", "wheels", "parts"}, where parts are its bodies, the light one and,
-## above Low, the close-up one, each {"body", "head", "tail", "brake", "indicators"}, the latter
+## Builds the light copy of a vehicle: {"root", "wheels", "parts"}, where parts are its bodies (one, but a trailer may have
+## more), each {"body", "head", "tail", "brake", "indicators"}, the latter
 ## the numbers of its surfaces or -1. See show_brake(), show_signal(), lamps_out() and glow().
 static func light(id: String, colour: Color) -> Dictionary:
 	var meshes := _light_entry(id)
@@ -431,11 +418,6 @@ static func light(id: String, colour: Color) -> Dictionary:
 	var body: MeshInstance3D = parts[0]["body"]
 	Fades.far(body, 900.0, 120.0)
 	root.add_child(body)
-	var close: bool = meshes.has("near_body") and GraphicsControl.level() > 0
-	if close:
-		parts.append(_light_body(meshes["near_body"], id, colour, line))
-		_hand_over(parts[1]["body"], body)
-		root.add_child(parts[1]["body"])
 	var wheels: Array[Node3D] = []
 	var axles := VehicleSpecs.axles(spec)
 	for i in axles.size() * 2:
@@ -445,15 +427,10 @@ static func light(id: String, colour: Color) -> Dictionary:
 		var pivot := Node3D.new()
 		pivot.position = Vector3(float(axle["track"]) * (-0.5 if left else 0.5), float(spec["wheel_radius"]), axle["z"])
 		root.add_child(pivot)
-		var w := _light_wheel(meshes["lod_" + kind], id, false)
+		var w := _light_wheel(meshes["lod_" + kind], id)
 		Fades.far(w, 260.0, 50.0)
 		pivot.add_child(w)
-		if close:
-			var n := _light_wheel(meshes["near_" + kind], id, true)
-			_hand_over(n, w)
-			pivot.add_child(n)
 		if left:
-			for one: Node3D in pivot.get_children():
-				one.rotation.y = PI
+			w.rotation.y = PI
 		wheels.append(pivot)
 	return {"root": root, "wheels": wheels, "parts": parts}
