@@ -129,7 +129,10 @@ void fragment() {
 		cover[5] = max(cover[5], splat.g * smoothstep(0.56, 0.7, noise(wp.xz * 0.017 + 5.0) + (n_mid - 0.5) * 0.3) * smoothstep(0.1, 0.5, shore) * (1.0 - smoothstep(1.1, 1.7, shore)) * 0.85);
 	}
 	// Mountain snow lies in the hollows and slides off what is steep, with a crisp edge.
-	float lying = smoothstep(0.36, 0.6, splat.b * 1.15 + (n_mid - 0.5) * 0.55 + (n_fine - 0.5) * 0.25 - smoothstep(0.12, 0.38, 1.0 - n.y) * 0.75);
+	// By summer much of it has melted, first of all beside the roads.
+	float melt = season_now < 0.5 ? 0.06 : (season_now < 1.5 ? 0.3 : (season_now < 2.5 ? 0.16 : 0.0));
+	melt += smoothstep(0.0, 0.7, road) * 0.25;
+	float lying = smoothstep(0.36, 0.6, splat.b * 1.15 - melt + (n_mid - 0.5) * 0.6 + (n_fine - 0.5) * 0.3 - smoothstep(0.09, 0.32, 1.0 - n.y) * 0.95);
 	float snow = max(lying, snow_cover * smoothstep(0.5, 0.8, n.y + (n_fine - 0.5) * 0.2) * (1.0 - splat.g * 0.5));
 	// Rock breaks through in ragged shapes rather than as an even mist.
 	float moor = smoothstep(190.0, 480.0, wp.y);

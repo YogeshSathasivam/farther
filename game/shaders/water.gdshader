@@ -2,7 +2,8 @@ shader_type spatial;
 // The sea, lakes and rivers. Vertex colour says which way the water runs (r, g), how fast
 // it drops (b) and what it is (a: 0 river, 0.5 lake, 1 sea). UV: metres from the middle of a
 // river, and half its width.
-render_mode cull_back;
+// It writes its depth: where a river comes down to the sea, the lower of the two sheets must not show through.
+render_mode cull_back, depth_draw_always;
 global uniform vec3 world_origin;
 global uniform vec3 wind_vector;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
@@ -123,7 +124,7 @@ void fragment() {
 	vec3 under = textureLod(screen_tex, bent, 0.0).rgb;
 
 	// Lakes are dark and clear, rivers a little brown or green, the sea blue-green.
-	vec3 shallow = mix(mix(vec3(0.05, 0.11, 0.08), vec3(0.075, 0.1, 0.06), river), vec3(0.045, 0.125, 0.125), open);
+	vec3 shallow = mix(mix(vec3(0.05, 0.11, 0.08), vec3(0.075, 0.1, 0.06), river), vec3(0.048, 0.108, 0.104), open);
 	vec3 body = mix(mix(vec3(0.008, 0.028, 0.032), vec3(0.02, 0.035, 0.025), river), vec3(0.01, 0.045, 0.07), open);
 	vec3 clear = exp(-through * mix(mix(vec3(0.75, 0.4, 0.45), vec3(0.85, 0.55, 0.7), river), vec3(0.62, 0.36, 0.37), open));
 	vec3 colour = mix(shallow, body, smoothstep(0.0, 5.0, deep));
