@@ -266,7 +266,7 @@ void street_lamp(Out &o, const Frame &w, int look, float h, float reach, int lod
 			m.lathe(c - Vector3(0, 0.16f, 0), { Vector2(0.0f, -0.07f), Vector2(0.14f, -0.04f), Vector2(0.22f, 0.0f) }, lod ? 5 : 10, lamp);
 		} else {
 			// A flat head with the light underneath.
-			m.box(f, -0.13f, h + 0.02f, reach - 0.35f, 0.13f, h + 0.1f, reach + 0.3f, iron, OPEN);
+			m.box(f, -0.13f, h + 0.02f, reach - 0.35f, 0.13f, h + 0.1f, reach + 0.3f, iron, ALL);
 			m.quad(f.at(-0.1f, h + 0.015f, reach - 0.25f), f.at(0.1f, h + 0.015f, reach - 0.25f), f.at(0.1f, h + 0.015f, reach + 0.25f), f.at(-0.1f, h + 0.015f, reach + 0.25f), lamp);
 		}
 	}
@@ -756,7 +756,36 @@ void furnish_street(Site &s, const StreetSide &st) {
 		at[i] = at[i - 1] + (st.kerb[i] - st.kerb[i - 1]).length();
 	}
 	float s1 = at.back();
+	// The drives of houses that come out here: nothing stands in their way.
+	std::vector<float> ways;
+	for (size_t k = 0; k + 5 < s.out.drives.size(); k += 6) {
+		const Vector3 p(s.out.drives[k + 3], 0, s.out.drives[k + 5]);
+		float best = st.pave + 3.0f, where = -1.0f;
+		for (size_t i = 1; i < count; i++) {
+			Vector3 a = st.kerb[i - 1], b = st.kerb[i];
+			a.y = b.y = 0;
+			const float len2 = std::fmax((b - a).length_squared(), 1e-6f), g = std::fmin(std::fmax((p - a).dot(b - a) / len2, 0.0f), 1.0f), far = (a + (b - a) * g - p).length();
+			if (far < best) {
+				best = far;
+				where = at[i - 1] + (at[i] - at[i - 1]) * g;
+			}
+		}
+		if (where >= 0.0f) {
+			ways.push_back(where);
+		}
+	}
+	auto way_free = [&](float x, float room) {
+		for (float w : ways) {
+			if (std::fabs(x - w) < 1.6f + room) {
+				return false;
+			}
+		}
+		return true;
+	};
 	auto free_at = [&](float x, float room) {
+		if (!way_free(x, std::fmax(room, 0.2f))) {
+			return false;
+		}
 		if (x < 9.0f + room || x > st.length - 9.0f - room) {
 			return false;
 		}

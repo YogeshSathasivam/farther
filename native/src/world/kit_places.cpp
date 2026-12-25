@@ -149,7 +149,7 @@ void build_school(Site &s) {
 	if (s.lod < 2) {
 		Keep keep(s, false);
 		float c = mid - u0;
-		s.m.box(q, c - 3.2f, 0, 0, c + 3.2f, top + 0.6f, 0.7f, Paint(RENDER, bright, 0), OPEN, 0.7f, 1);
+		s.m.box(q, c - 3.2f, 0, 0, c + 3.2f, top + 0.6f, 0.7f, Paint(RENDER, bright, 0), OPEN | BACK, 0.7f, 1);
 		Opening way{ c - 1.3f, 0.02f, c + 1.3f, 2.5f };
 		one_window(s, q, way, -0.72f, W_TALL, F_DARK, 9);
 		s.m.box(q, c - 2.6f, 2.9f, 0.7f, c + 2.6f, 3.1f, 2.6f, f.trim, ALL);
@@ -222,14 +222,15 @@ static void tall_windows(Site &s, const Frame &w, float len, int n, float v0, fl
 				Keep keep(s, true);
 				s.m.quad(w.at(a.x, a.y, 0.09f), w.at(a2.x, a2.y, 0.09f), w.at(b2.x, b2.y, 0.09f), w.at(b.x, b.y, 0.09f), trim);
 				s.m.quad(w.at(b.x, b.y, 0.0f), w.at(a.x, a.y, 0.0f), w.at(a.x, a.y, 0.09f), w.at(b.x, b.y, 0.09f), trim, 0.6f, 0.8f);
+				s.m.quad(w.at(a2.x, a2.y, 0.0f), w.at(b2.x, b2.y, 0.0f), w.at(b2.x, b2.y, 0.09f), w.at(a2.x, a2.y, 0.09f), trim, 0.8f, 0.8f);
 			}
 		}
 		if (s.near()) {
 			Keep keep(s, true);
-			s.m.box(w, o.u0 - 0.22f * half - 0.05f, v0, 0, o.u0, v1, 0.09f, trim, FRONT | LEFT | RIGHT);
-			s.m.box(w, o.u1, v0, 0, o.u1 + 0.22f * half + 0.05f, v1, 0.09f, trim, FRONT | LEFT | RIGHT);
+			s.m.box(w, o.u0 - 0.22f * half - 0.05f, v0, 0, o.u0, v1, 0.09f, trim, SIDES);
+			s.m.box(w, o.u1, v0, 0, o.u1 + 0.22f * half + 0.05f, v1, 0.09f, trim, SIDES);
 			s.m.box(w, o.u0 - 0.25f, v0 - 0.16f, 0, o.u1 + 0.25f, v0, 0.16f, trim, FRONT | LEFT | RIGHT | TOP | BOTTOM);
-			s.m.box(w, c - 0.04f, v0, 0, c + 0.04f, v1 + half * 1.3f, 0.06f, trim, FRONT | LEFT | RIGHT);
+			s.m.box(w, c - 0.04f, v0, 0, c + 0.04f, v1 + half * 1.3f, 0.06f, trim, SIDES);
 		}
 	}
 	(void)wall_paint;
@@ -269,7 +270,7 @@ void build_church(Site &s) {
 				tall_windows(s, q, l, n, 2.2f, h - 2.4f, 0.55f, wall_paint, trim);
 				for (int j = 0; j <= n && s.style != 5; j++) {
 					float u = std::fmin(std::fmax(l * j / n, 0.35f), l - 0.35f);
-					m.box(q, u - 0.32f, 0, 0, u + 0.32f, h * 0.5f, 1.0f, wall_paint, FRONT | LEFT | RIGHT, 0.7f, 1);
+					m.box(q, u - 0.32f, 0, 0, u + 0.32f, h * 0.5f, 1.0f, wall_paint, SIDES, 0.7f, 1);
 					m.quad(q.at(u - 0.32f, h * 0.5f, 1.0f), q.at(u + 0.32f, h * 0.5f, 1.0f), q.at(u + 0.32f, h * 0.72f, 0.0f), q.at(u - 0.32f, h * 0.72f, 0.0f), trim);
 					m.tri(q.at(u + 0.32f, h * 0.5f, 1.0f), q.at(u + 0.32f, h * 0.5f, 0), q.at(u + 0.32f, h * 0.72f, 0), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), wall_paint);
 					m.tri(q.at(u - 0.32f, h * 0.5f, 0), q.at(u - 0.32f, h * 0.5f, 1.0f), q.at(u - 0.32f, h * 0.72f, 0), Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), wall_paint);
@@ -285,7 +286,7 @@ void build_church(Site &s) {
 	s.solid_box(L, -hw, 0, n0, hw, h, n1);
 	// The choir at the far end: half round.
 	m.lathe(L.at(0, 0, n0), { Vector2(hw * 0.72f, -0.4f), Vector2(hw * 0.72f, h * 0.8f) }, s.lod ? 8 : 20, wall_paint, 1.5708f + yaw_of(L.n), 4.7124f + yaw_of(L.n));
-	m.lathe(L.at(0, h * 0.8f, n0), { Vector2(hw * 0.8f, 0), Vector2(0, hw * (domed ? 0.45f : 0.8f)) }, s.lod ? 8 : 20, roof.top, 1.5708f + yaw_of(L.n), 4.7124f + yaw_of(L.n));
+	m.lathe(L.at(0, h * 0.8f, n0), { Vector2(hw * 0.7f, 0), Vector2(hw * 0.8f, 0), Vector2(0, hw * (domed ? 0.45f : 0.8f)) }, s.lod ? 8 : 20, roof.top, 1.5708f + yaw_of(L.n), 4.7124f + yaw_of(L.n));
 	// The tower, over the way in or beside it.
 	float c = domed ? hw + tw * 0.5f - 0.2f : 0.0f;
 	float t1 = n1 + tw * 0.6f, t0 = t1 - tw, th = ridge + r.f(4.0f, 8.0f);
@@ -339,9 +340,9 @@ void build_church(Site &s) {
 		if (s.style == 2) {
 			// An onion.
 			Paint green(SEAM, hex(0x5a8a78));
-			m.lathe(cap, { Vector2(tw * 0.62f, 0), Vector2(tw * 0.42f, 0.8f), Vector2(tw * 0.36f, 1.3f), Vector2(tw * 0.5f, 2.1f), Vector2(tw * 0.55f, 2.9f), Vector2(tw * 0.42f, 3.9f), Vector2(tw * 0.18f, 4.8f), Vector2(tw * 0.07f, 5.8f), Vector2(0.03f, sp) }, s.lod ? 8 : 16, green);
+			m.lathe(cap, { Vector2(0, 0), Vector2(tw * 0.62f, 0), Vector2(tw * 0.42f, 0.8f), Vector2(tw * 0.36f, 1.3f), Vector2(tw * 0.5f, 2.1f), Vector2(tw * 0.55f, 2.9f), Vector2(tw * 0.42f, 3.9f), Vector2(tw * 0.18f, 4.8f), Vector2(tw * 0.07f, 5.8f), Vector2(0.03f, sp) }, s.lod ? 8 : 16, green);
 		} else {
-			m.lathe(cap, { Vector2(tw * 0.7f, 0), Vector2(tw * 0.52f, sp * 0.14f) }, 4, roof.top, 0.7854f + turn, 7.0686f + turn);
+			m.lathe(cap, { Vector2(0, 0), Vector2(tw * 0.7f, 0), Vector2(tw * 0.52f, sp * 0.14f) }, 4, roof.top, 0.7854f + turn, 7.0686f + turn);
 			m.lathe(cap + Vector3(0, sp * 0.1f, 0), { Vector2(tw * 0.5f, 0), Vector2(0.03f, sp) }, 8, roof.top, turn, 6.2832f + turn);
 			cap.y += sp * 0.1f;
 		}
@@ -369,10 +370,10 @@ void build_church(Site &s) {
 			m.quad(rim(g0, 0.83f, 0.1f), rim(g0, 1.12f, 0.1f), rim(g1, 1.12f, 0.1f), rim(g1, 0.83f, 0.1f), trim);
 			m.quad(rim(g0, 1.12f, 0.1f), rim(g0, 1.12f, -0.02f), rim(g1, 1.12f, -0.02f), rim(g1, 1.12f, 0.1f), trim.shaded(0.8f));
 		}
-		m.box(g, 0, h - 0.12f, 0, hw * 2, h + 0.12f, 0.12f, trim, FRONT | TOP | BOTTOM);
+		m.box(g, 0, h - 0.12f, 0, hw * 2, h + 0.12f, 0.12f, trim, OPEN | BOTTOM);
 		// A niche high in the gable, a sill course, and a tall window with a pilaster to each side of the door.
 		float low = 3.8f;
-		m.box(g, 0.5f, low - 0.1f, 0, hw * 2 - 0.5f, low + 0.12f, 0.1f, trim, FRONT | TOP | BOTTOM);
+		m.box(g, 0.5f, low - 0.1f, 0, hw * 2 - 0.5f, low + 0.12f, 0.1f, trim, OPEN | BOTTOM);
 		for (float e : { -1.0f, 1.0f }) {
 			float u = hw + e * hw * 0.64f, half = 0.48f, v0 = 1.1f, v1 = 2.9f;
 			m.panel(g, u - half, v0, u + half, v1, Paint(PLAIN, hex(0x1a2430), DARK_GLASS), 0.02f);
@@ -388,7 +389,7 @@ void build_church(Site &s) {
 			m.box(g, u + half, v0, 0, u + half + 0.24f, v1, 0.11f, trim, OPEN);
 			m.box(g, u - half - 0.34f, v0 - 0.2f, 0, u + half + 0.34f, v0, 0.2f, trim, ALL);
 			float p = hw + e * 1.75f;
-			m.box(g, p - 0.22f, 0, 0, p + 0.22f, h, 0.12f, trim.shaded(0.96f), FRONT | LEFT | RIGHT);
+			m.box(g, p - 0.22f, 0, 0, p + 0.22f, h, 0.12f, trim.shaded(0.96f), SIDES);
 			m.box(g, p - 0.32f, h - 0.42f, 0, p + 0.32f, h - 0.12f, 0.2f, trim, ALL);
 			m.box(g, p - 0.3f, 0, 0, p + 0.3f, 0.6f, 0.18f, trim.shaded(0.9f), OPEN);
 		}
@@ -402,8 +403,8 @@ void build_church(Site &s) {
 			m.box(g, hw - 0.52f, b, 0, hw + 0.52f, b + 0.14f, 0.18f, trim, ALL);
 		}
 		m.box(g, 0, -0.4f, 0, hw * 2, 0.55f, 0.16f, trim.shaded(0.85f), OPEN, 0.65f, 0.95f);
-		m.box(g, 0, 0, 0, 0.5f, h, 0.14f, trim.shaded(0.94f), FRONT | LEFT | RIGHT);
-		m.box(g, hw * 2 - 0.5f, 0, 0, hw * 2, h, 0.14f, trim.shaded(0.94f), FRONT | LEFT | RIGHT);
+		m.box(g, 0, 0, 0, 0.5f, h, 0.14f, trim.shaded(0.94f), SIDES);
+		m.box(g, hw * 2 - 0.5f, 0, 0, hw * 2, h, 0.14f, trim.shaded(0.94f), SIDES);
 	}
 	// Doors, a path, a low wall, old trees.
 	Frame q = side_of(L, domed ? -hw : ta, t0, domed ? hw : tb, domed ? n1 : t1, 0);
@@ -544,7 +545,7 @@ void build_hall(Site &s) {
 			clock_face(s, e.moved(tw * 0.5f, tv + th - tw * 0.55f, 0), tw * 0.33f);
 			m.panel(e, tw * 0.3f, tv + 1.4f, tw * 0.7f, tv + th - tw * 1.15f, Paint(SHUTTER, hex(0x4a4640)), 0.02f);
 			for (float u : { 0.0f, tw - 0.45f }) {
-				m.box(e, u, tv, 0, u + 0.45f, tv + th, 0.14f, trim, FRONT | LEFT | RIGHT);
+				m.box(e, u, tv, 0, u + 0.45f, tv + th, 0.14f, trim, SIDES);
 			}
 		}
 	}
@@ -553,7 +554,7 @@ void build_hall(Site &s) {
 	Vector3 k0 = L.at(0, tv + th + 0.6f, c);
 	Paint copper(SEAM, hex(0x6a9a86));
 	m.lathe(k0, { Vector2(tw * 0.42f, 0), Vector2(tw * 0.42f, 1.8f) }, s.lod ? 6 : 14, trim);
-	m.lathe(k0 + Vector3(0, 1.8f, 0), { Vector2(tw * 0.48f, 0), Vector2(tw * 0.44f, tw * 0.16f), Vector2(tw * 0.3f, tw * 0.36f), Vector2(tw * 0.1f, tw * 0.5f), Vector2(0.05f, tw * 0.95f) }, s.lod ? 8 : 18, copper);
+	m.lathe(k0 + Vector3(0, 1.8f, 0), { Vector2(0, 0), Vector2(tw * 0.48f, 0), Vector2(tw * 0.44f, tw * 0.16f), Vector2(tw * 0.3f, tw * 0.36f), Vector2(tw * 0.1f, tw * 0.5f), Vector2(0.05f, tw * 0.95f) }, s.lod ? 8 : 18, copper);
 	}
 	flagpole(s, L.at(-ph - 3.0f, 0, n1 + pd + 1.0f), 9.0f, hex(0x1f3f7a), hex(0xf0d870));
 	flagpole(s, L.at(ph + 3.0f, 0, n1 + pd + 1.0f), 9.0f, hex(0x8a2a24), hex(0xf0f0ea));
@@ -824,10 +825,12 @@ void build_stadium(Site &s) {
 		m.quad(ring(k, deep, 1.0f), ring(k, m0, high * 0.42f), ring(j, m0, high * 0.42f), ring(j, deep, 1.0f), k % 7 == 3 ? seats2 : seats);
 		m.quad(ring(k, m0, high * 0.42f), ring(k, m0, high * 0.52f), ring(j, m0, high * 0.52f), ring(j, m0, high * 0.42f), concrete, 0.6f, 0.8f);
 		m.quad(ring(k, m0, high * 0.52f), ring(k, 1.0f, high * 0.95f), ring(j, 1.0f, high * 0.95f), ring(j, m0, high * 0.52f), k % 5 == 1 ? seats2 : seats);
+		// The back of the last row, up to the roof.
+		m.quad(ring(j, 1.0f, high * 0.95f), ring(k, 1.0f, high * 0.95f), ring(k, -1.2f, high + 0.3f), ring(j, -1.2f, high + 0.3f), concrete, 0.5f, 0.5f);
 		// Roof over the seats.
 		float e = deep * 0.72f;
 		m.quad(ring(k, -1.2f, high + 0.5f), ring(j, -1.2f, high + 0.5f), ring(j, e, high + 2.6f), ring(k, e, high + 2.6f), Paint(SEAM, hex(0xc4cacc)));
-		m.quad(ring(j, -1.2f, high + 0.3f), ring(k, -1.2f, high + 0.3f), ring(k, e, high + 2.2f), ring(j, e, high + 2.2f), Paint(SEAM, hex(0x8a9094)), 0.6f, 0.6f);
+		m.quad(ring(k, -1.2f, high + 0.3f), ring(k, e, high + 2.2f), ring(j, e, high + 2.2f), ring(j, -1.2f, high + 0.3f), Paint(SEAM, hex(0x8a9094)), 0.6f, 0.6f);
 		m.quad(ring(j, e, high + 2.2f), ring(k, e, high + 2.2f), ring(k, e, high + 2.6f), ring(j, e, high + 2.6f), glow(hex(0xf4f8ff), 200));
 		if (s.lod == 0 && k % 2 == 0) {
 			Keep keep(s, true);
@@ -892,7 +895,7 @@ static void big_shed(Site &s, float u0, float n0, float u1, float n1, float h, c
 		if (s.lod < 2) {
 			Keep keep(s, false);
 			for (float u = 0.0f; u <= len + 0.1f; u += std::fmax(len / std::round(len / 6.0f), 3.0f)) {
-				m.box(q, u - 0.09f, 0, 0, u + 0.09f, h, 0.07f, skin.shaded(0.75f), FRONT | LEFT | RIGHT);
+				m.box(q, u - 0.09f, 0, 0, u + 0.09f, h, 0.07f, skin.shaded(0.75f), SIDES);
 			}
 			if (s.near()) {
 				Keep keep(s, true);
@@ -1037,9 +1040,9 @@ static void brick_store(Site &s, float u0, float n0, float u1, float n1) {
 		m.panel(q, 0, top - 0.4f, len, top, f.wall);
 		if (s.lod < 2) {
 			Keep keep(s, false);
-			m.box(q, 0, low - 0.35f, 0, len, low - 0.1f, 0.12f, f.trim, FRONT | TOP | BOTTOM);
+			m.box(q, 0, low - 0.35f, 0, len, low - 0.1f, 0.12f, f.trim, OPEN | BOTTOM);
 			for (float u = 0.0f; u <= len + 0.1f; u += len / std::max(1.0f, std::round(len / 7.4f))) {
-				m.box(q, u - 0.3f, 0, 0, u + 0.3f, top, 0.2f, f.wall.shaded(0.92f), FRONT | LEFT | RIGHT, 0.7f, 1.0f);
+				m.box(q, u - 0.3f, 0, 0, u + 0.3f, top, 0.2f, f.wall.shaded(0.92f), SIDES, 0.7f, 1.0f);
 			}
 		}
 	}
@@ -1167,7 +1170,7 @@ void build_factory(Site &s) {
 			}
 			if (s.lod < 2) {
 				Keep keep(s, false);
-				m.box(q, a - 0.25f, 0, 0, a + 0.25f, h, 0.16f, f.wall.shaded(0.94f), FRONT | LEFT | RIGHT, 0.7f, 1);
+				m.box(q, a - 0.25f, 0, 0, a + 0.25f, h, 0.16f, f.wall.shaded(0.94f), SIDES, 0.7f, 1);
 			}
 		}
 	}
@@ -1379,7 +1382,9 @@ void build_car_park(Site &s) {
 				m.box(q, 0, v, -0.15f, len, v + 1.05f, 0, slab_paint, FRONT | BACK | TOP);
 			}
 			// A little way in it is too dark to see further.
-			m.panel(q, 0.5f, v, len - 0.5f, v + h - 0.35f, dark, -std::fmin(9.0f, len * 0.3f));
+			// From both sides: past a corner one looks at the back of the one round it.
+			const float in = -std::fmin(9.0f, len * 0.3f);
+			m.both(q.at(0.5f, v, in), q.at(len - 0.5f, v, in), q.at(len - 0.5f, v + h - 0.35f, in), q.at(0.5f, v + h - 0.35f, in), dark);
 		}
 		if (s.lod < 2) {
 			Keep keep(s, false);
@@ -1393,7 +1398,7 @@ void build_car_park(Site &s) {
 				float step = s.near() ? 0.45f : 1.8f;
 				for (float u = 0.4f; u < len; u += step) {
 					float a = h + 0.2f + 0.6f * std::sin(u * 0.35f + s.seed), b = floors * h - 0.4f + 0.5f * std::sin(u * 0.21f);
-					m.box(q, u, a, 0.12f, u + (s.near() ? 0.06f : 0.3f), b, 0.32f, fin, FRONT | LEFT | RIGHT);
+					m.box(q, u, a, 0.12f, u + (s.near() ? 0.06f : 0.3f), b, 0.32f, fin, SIDES);
 				}
 			}
 			s.solid_box(q, k == 0 ? 11.0f : 0.0f, 0, -0.2f, len, floors * h, 0.0f);
@@ -1710,8 +1715,9 @@ static void stall(Site &s, const Frame &w, float len) {
 		m.both(w.at(x0, 1.9f, 1.26f), w.at(x1, 1.9f, 1.26f), w.at(x1, 2.1f, 1.25f), w.at(x0, 2.1f, 1.25f), p);
 	}
 	// A sloping counter with crates of whatever is in season.
-	m.quad(w.at(-a, 0.72f, 0.95f), w.at(a, 0.72f, 0.95f), w.at(a, 1.0f, -0.05f), w.at(-a, 1.0f, -0.05f), wood);
-	m.panel(w, -a, 0.05f, a, 0.72f, Paint(PLAIN, c.lerp(hex(0x30261c), 0.5f)), 0.94f, 0.6f, 1);
+	m.both(w.at(-a, 0.72f, 0.95f), w.at(a, 0.72f, 0.95f), w.at(a, 1.0f, -0.05f), w.at(-a, 1.0f, -0.05f), wood);
+	// Hung with cloth, which one also sees from behind.
+	m.both(w.at(-a, 0.05f, 0.94f), w.at(a, 0.05f, 0.94f), w.at(a, 0.72f, 0.94f), w.at(-a, 0.72f, 0.94f), Paint(PLAIN, c.lerp(hex(0x30261c), 0.5f)), 0.8f);
 	if (s.near()) {
 		Keep keep(s, true);
 		static const uint32_t goods[] = { 0xc83a24, 0xe08a20, 0xd8c030, 0x5a8a34, 0x8a3a5a, 0xe8d8b0, 0x6a3a20, 0xb8c860 };
@@ -1843,6 +1849,7 @@ void build_park(Site &s) {
 			Vector3 a = at(k, 1.0f), b = at(k + 1, 1.0f), a2 = at(k, 1.09f), b2 = at(k + 1, 1.09f);
 			s.m.tri(c + Vector3(0, 0.05f, 0), c + a + Vector3(0, 0.05f, 0), c + b + Vector3(0, 0.05f, 0), Vector2(0, 0), Vector2(a.x, a.z), Vector2(b.x, b.z), water);
 			s.m.quad(c + a2 + Vector3(0, 0.0f, 0), c + b2 + Vector3(0, 0.0f, 0), c + b + Vector3(0, 0.16f, 0), c + a + Vector3(0, 0.16f, 0), rim);
+			s.m.quad(c + b + Vector3(0, 0.03f, 0), c + a + Vector3(0, 0.03f, 0), c + a + Vector3(0, 0.16f, 0), c + b + Vector3(0, 0.16f, 0), rim, 0.7f, 1.0f);
 			if (s.near()) {
 				Keep keep(s, true);
 				if (r.chance(0.45f)) {
@@ -1894,7 +1901,7 @@ void build_park(Site &s) {
 			Vector3 p = c + Vector3(std::sin(g) * 3.1f, 0.6f, std::cos(g) * 3.1f);
 			s.m.rod(p, p + Vector3(0, 2.7f, 0), 0.06f, 0.05f, 7, white);
 		}
-		s.m.lathe(c + Vector3(0, 3.3f, 0), { Vector2(3.5f, -0.25f), Vector2(3.6f, 0), Vector2(1.9f, 1.0f), Vector2(0.5f, 1.5f), Vector2(0.3f, 2.2f), Vector2(0, 2.7f) }, 8, Paint(SEAM, hex(0x5a7a70)));
+		s.m.lathe(c + Vector3(0, 3.3f, 0), { Vector2(0, -0.25f), Vector2(3.5f, -0.25f), Vector2(3.6f, 0), Vector2(1.9f, 1.0f), Vector2(0.5f, 1.5f), Vector2(0.3f, 2.2f), Vector2(0, 2.7f) }, 8, Paint(SEAM, hex(0x5a7a70)));
 		s.solid_box(Frame{ c, L.r, L.up, L.n }, -3.0f, 0, -3.0f, 3.0f, 0.7f, 3.0f);
 	}
 	Color iron = hex(0x18241f);
@@ -1940,7 +1947,7 @@ void build_pits(Site &s) {
 	Frame q = side_of(s.f, -a, -b, a, b, 0);
 	Paint wall(CONCRETE, hex(0xaaaaa4));
 	for (int k = 0; k < 4; k++) {
-		m.panel(side_of(s.f, -a, -b, a, b, k), 0, -0.4f, k % 2 ? s.d : s.w, k ? up - 0.6f : up, wall, 0, 0.7f, 1.0f);
+		m.panel(side_of(s.f, -a, -b, a, b, k), 0, -0.4f, k % 2 ? s.d : s.w, up, wall, 0, 0.7f, 1.0f);
 	}
 	s.solid_box(s.f, -a, 0, -b, a, up, b);
 	int n = std::max(1, (int)(s.w / 6.0f));
@@ -1950,7 +1957,7 @@ void build_pits(Site &s) {
 		roller_door(s, q, { c - 2.45f, 0.04f, c + 2.45f, 2.95f }, hex(doors[k % 3]));
 		if (s.lod < 2) {
 			Keep keep(s, false);
-			m.box(q, c - s.w / n * 0.5f - 0.16f, 0, 0, c - s.w / n * 0.5f + 0.16f, up, 0.14f, wall.shaded(0.85f), FRONT | LEFT | RIGHT);
+			m.box(q, c - s.w / n * 0.5f - 0.16f, 0, 0, c - s.w / n * 0.5f + 0.16f, up, 0.14f, wall.shaded(0.85f), SIDES);
 			if (k % 2 == 0) {
 				s.light(q.at(c, 3.2f, 1.2f), Color(1.0f, 0.97f, 0.9f), 8.0f);
 			}
@@ -1988,6 +1995,7 @@ void build_services(Site &s) {
 	Frame q = side_of(L, -w * 0.5f, n0, w * 0.5f, n1, 0);
 	int n = std::max(3, (int)(w / 9.0f));
 	static const uint8_t inside[] = { 7, 12, 0, 13, 7, 14 };
+	m.box(q, w - 0.2f, 0, 0, w + 0.2f, h, 0.35f, timber, OPEN);
 	for (int k = 0; k < n; k++) {
 		Shopfront p;
 		p.inside = inside[k % 6];
@@ -1996,7 +2004,7 @@ void build_services(Site &s) {
 		p.paint = hex(0x34383c);
 		p.height = 4.3f;
 		shopfront(s, q, w * k / n + 0.2f, w * (k + 1) / n - 0.2f, p, timber);
-		m.box(q, w * k / n - 0.2f, 0, 0, w * k / n + 0.2f, h, 0.35f, timber, FRONT | LEFT | RIGHT);
+		m.box(q, w * k / n - 0.2f, 0, 0, w * k / n + 0.2f, h, 0.35f, timber, OPEN);
 	}
 	m.panel(q, 0, 4.3f, w, h, timber);
 	for (int k = 1; k < 4; k++) {

@@ -78,7 +78,7 @@ func _run() -> void:
 	var further: RoadCursor = d.autodrive.cursor.copy()
 	further.advance(90.0)
 	var spot: Vector3 = further.lane_point(further.lane_offset())
-	var other: TrafficCar = world.traffic.add_parked(spot + Vector3(world.origin_x, 0.0, world.origin_z), further.tangent(), 0.3)
+	var other: TrafficCar = world.traffic.add_parked(spot + Vector3(world.origin_x, 0.0, world.origin_z), Basis.looking_at(further.tangent(), Vector3.UP), 0.3)
 	var swerve := 0.0
 	for i in int(20.0 * Engine.physics_ticks_per_second):
 		await get_tree().physics_frame

@@ -91,6 +91,134 @@ static std::vector<float> cuts(const Site &s, float n0, float n1) {
 }
 
 // Whether a piece has to be cut in two, because the pavement before it bends in the middle of the lot.
+float Site::under(float u, float n) const {
+	const int nu = (int)lay[0], nn = (int)lay[1];
+	const float x = std::fmin(std::fmax((u - lay[2]) / lay[4], 0.0f), nu - 1.001f), y = std::fmin(std::fmax((n - lay[3]) / lay[5], 0.0f), nn - 1.001f);
+	const int i = (int)x, k = (int)y;
+	const float *h = &lay[6 + nu * 2 + k * nu + i];
+	const float a = h[0] + (h[1] - h[0]) * (x - i), b = h[nu] + (h[nu + 1] - h[nu]) * (x - i);
+	return a + (b - a) * (y - k);
+}
+
+float Site::reach(float u, bool pavement) const {
+	const int nu = (int)lay[0];
+	const float x = std::fmin(std::fmax((u - lay[2]) / lay[4], 0.0f), nu - 1.001f);
+	const int i = (int)x;
+	const float *e = &lay[6 + (pavement ? 0 : nu) + i];
+	if (e[0] > 1e5f || e[1] > 1e5f) {
+		return 1e6f;
+	}
+	return e[0] + (e[1] - e[0]) * (x - i);
+}
+
+bool Site::drive(float u0, float u1, float n0, const Paint &pt, bool wheels, float stand0, float stand1) {
+	const float over = 0.045f, skirt = 0.4f, c = (u0 + u1) * 0.5f, thin = 0.012f;
+	// Out to the pavement on foot, and on wheels over it and down its kerb.
+	const float paved = reach(c, true), tarmac = reach(c, false);
+	const bool kerb = paved < tarmac - 0.3f && tarmac < 1e5f;
+	const float n1 = paved > 1e5f ? d * 0.5f : !kerb ? tarmac + 0.06f : wheels ? tarmac + 0.42f : paved + 0.04f;
+	const float street[2] = { tarmac < 1e5f ? under(u0, tarmac + 1.1f) : 0.0f, tarmac < 1e5f ? under(u1, tarmac + 1.1f) : 0.0f };
+	std::vector<float> at = { n0 };
+	const bool stands = stand1 > stand0;
+	for (float n = n0 + 1.0f; n < n1 - 0.4f; n += 1.0f) {
+		at.push_back(n);
+	}
+	at.push_back(n1);
+	if (kerb && wheels) {
+		at.push_back(paved);
+		at.push_back(tarmac - 0.01f);
+	} else if (tarmac < 1e5f && !kerb) {
+		at.push_back(n1 - 0.6f);
+	}
+	if (stands) {
+		at.push_back(stand0);
+		at.push_back(stand1);
+	}
+	std::sort(at.begin(), at.end());
+	at.erase(std::unique(at.begin(), at.end(), [](float a, float b) { return b - a < 0.05f; }), at.end());
+	// As high as the ground under it anywhere from side to side near each place, so that no grass comes through.
+	std::vector<float> l(at.size()), r(at.size());
+	auto top = [&](float u, float n) {
+		const float road = street[u > c + 0.01f];
+		if (tarmac < 1e5f && n > tarmac) {
+			return road + thin;
+		}
+		return kerb && n > paved - 0.01f ? road + 0.12f + thin : under(u, n) + over; // the grid is too wide for a kerb
+	};
+	for (size_t i = 0; i < at.size(); i++) {
+		l[i] = top(u0, at[i]);
+		r[i] = top(u1, at[i]);
+		const float hump = at[i] > std::fmin(paved, tarmac) - 0.02f ? 0.0f : std::fmax(top(c, at[i]) - (l[i] + r[i]) * 0.5f, 0.0f), door = std::fmin(std::fmax(1.0f - (at[i] - n0) / 2.5f, 0.0f), 1.0f);
+		l[i] += hump;
+		r[i] += hump;
+		if (wheels) {
+			l[i] += (std::fmax(0.035f, l[i]) - l[i]) * door; // level with the floor of the garage
+			r[i] += (std::fmax(0.035f, r[i]) - r[i]) * door;
+		}
+	}
+	bool good = stands;
+	if (stands) {
+		// One flat piece, level from side to side as far as the ground is.
+		float a = 0, b = 0, tilt = 0, n = 0;
+		for (size_t i = 0; i < at.size(); i++) {
+			if (at[i] > stand0 - 0.02f && at[i] < stand1 + 0.02f) {
+				tilt += r[i] - l[i];
+				n += 1.0f;
+			}
+		}
+		tilt /= std::fmax(n, 1.0f);
+		auto mid = [&](float x) {
+			for (size_t i = 0; i + 1 < at.size(); i++) {
+				if (x <= at[i + 1] + 0.001f) {
+					const float g = std::fmax((x - at[i]) / (at[i + 1] - at[i]), 0.0f);
+					return (l[i] + r[i]) * 0.5f + ((l[i + 1] + r[i + 1]) - (l[i] + r[i])) * 0.5f * g;
+				}
+			}
+			return (l.back() + r.back()) * 0.5f;
+		};
+		a = mid(stand0);
+		b = mid(stand1);
+		float lift = 0.0f, low = 0.0f;
+		for (size_t i = 0; i < at.size(); i++) {
+			if (at[i] > stand0 - 0.02f && at[i] < stand1 + 0.02f) {
+				const float y = a + (b - a) * (at[i] - stand0) / (stand1 - stand0);
+				lift = std::fmax(lift, std::fmax(l[i] - (y - tilt * 0.5f), r[i] - (y + tilt * 0.5f)));
+				low = std::fmin(low, std::fmin(l[i] - (y - tilt * 0.5f), r[i] - (y + tilt * 0.5f)));
+			}
+		}
+		const float slope = (b - a) / (stand1 - stand0);
+		good = lift - low < 0.3f && std::fabs(slope) < 0.17f && std::fabs(tilt) / (u1 - u0) < 0.1f;
+		if (good) {
+			for (size_t i = 0; i < at.size(); i++) {
+				if (at[i] > stand0 - 0.02f && at[i] < stand1 + 0.02f) {
+					const float y = a + slope * (at[i] - stand0) + lift;
+					l[i] = y - tilt * 0.5f;
+					r[i] = y + tilt * 0.5f;
+				}
+			}
+		}
+	}
+	const size_t from = m.pos.size();
+	for (size_t i = 0; i + 1 < at.size(); i++) {
+		const float n = at[i], k = at[i + 1];
+		const Vector3 a = f.at(u0, l[i + 1], k), b = f.at(u1, r[i + 1], k), e = f.at(u1, r[i], n), g = f.at(u0, l[i], n);
+		m.quad(a, b, e, g, Vector2(u0, -k), Vector2(u1, -k), Vector2(u1, -n), Vector2(u0, -n), pt);
+		const Paint side = pt.shaded(0.75f);
+		m.quad(f.at(u0, l[i] - skirt, n), f.at(u0, l[i + 1] - skirt, k), a, g, side);
+		m.quad(f.at(u1, r[i + 1] - skirt, k), f.at(u1, r[i] - skirt, n), e, b, side);
+		if (wheels) {
+			laid.insert(laid.end(), { a, e, b, a, g, e });
+		}
+	}
+	m.quad(f.at(u0, l.back() - skirt, n1), f.at(u1, r.back() - skirt, n1), f.at(u1, r.back(), n1), f.at(u0, l.back(), n1), pt.shaded(0.75f));
+	settled.push_back({ from, m.pos.size() });
+	if (wheels && tarmac < 1e5f) {
+		const Vector3 a = f.at(c, (l[0] + r[0]) * 0.5f, n0), b = f.at(c, (l.back() + r.back()) * 0.5f, n1);
+		out.drives.insert(out.drives.end(), { a.x, a.y, a.z, b.x, b.y, b.z });
+	}
+	return good;
+}
+
 static bool bends(const Site &s, float u0, float u1) {
 	return s.lod < 2 && u0 < -0.2f && u1 > 0.2f && std::fabs(s.fm - (s.fl + s.fr) * 0.5f) > 0.03f;
 }
@@ -220,12 +348,12 @@ void dress_window(Site &s, const Frame &w, const Opening &o, const Facade &f) {
 	if (f.shutters == 1) {
 		float b = (o.u1 - o.u0) * 0.5f;
 		Paint p(SHUTTER, f.shutter);
-		m.box(w, o.u0 - b - 0.03f, o.v0 + 0.02f, 0.01f, o.u0 - 0.03f, o.v1 - 0.02f, 0.05f, p, FRONT | LEFT | RIGHT);
-		m.box(w, o.u1 + 0.03f, o.v0 + 0.02f, 0.01f, o.u1 + b + 0.03f, o.v1 - 0.02f, 0.05f, p, FRONT | LEFT | RIGHT);
+		m.box(w, o.u0 - b - 0.03f, o.v0 + 0.02f, 0.01f, o.u0 - 0.03f, o.v1 - 0.02f, 0.05f, p, SIDES);
+		m.box(w, o.u1 + 0.03f, o.v0 + 0.02f, 0.01f, o.u1 + b + 0.03f, o.v1 - 0.02f, 0.05f, p, SIDES);
 	}
 	if (f.flowers > 0.0f && s.rng.chance(f.flowers)) {
 		float a = o.u0 + 0.05f, b = o.u1 - 0.05f;
-		m.box(w, a, o.v0, 0.02f, b, o.v0 + 0.17f, 0.2f, Paint(PLAIN, hex(0x5a3a28)), FRONT | LEFT | RIGHT);
+		m.box(w, a, o.v0, 0.02f, b, o.v0 + 0.17f, 0.2f, Paint(PLAIN, hex(0x5a3a28)), SIDES | BOTTOM);
 		Paint fl(FLOWERS);
 		fl.layer = 0;
 		fl.a = FLOWERS;
@@ -263,7 +391,7 @@ void windows(Site &s, const Frame &w, float u0, float v0, int nx, int ny, float 
 			Paint bar(PLAIN, f.frame == F_DARK ? hex(0x23272b) : hex(0xb8bcc0), METAL);
 			for (int i = 0; i <= nx; i++) {
 				float u = u0 + bay * i;
-				s.m.box(w, u - 0.03f, v0, 0, u + 0.03f, v1, f.win == W_CURTAIN_DARK ? 0.16f : 0.07f, bar, FRONT | LEFT | RIGHT);
+				s.m.box(w, u - 0.03f, v0, 0, u + 0.03f, v1, f.win == W_CURTAIN_DARK ? 0.16f : 0.07f, bar, i == 0 || i == nx ? SIDES : FRONT | LEFT | RIGHT);
 			}
 			for (int j = 0; j <= ny; j++) {
 				float v = v0 + storey * j;
@@ -273,6 +401,11 @@ void windows(Site &s, const Frame &w, float u0, float v0, int nx, int ny, float 
 		return;
 	}
 	bool ribbon = k.w <= 0.0f;
+	const float corner = 0.12f; // where two bands of glass meet at a corner stands a post, or one would look through it
+	if (ribbon) {
+		s.m.panel(w, u0, v0, u0 + corner, v0 + storey * ny, f.wall, 0.0f, ao_low, 1.0f);
+		s.m.panel(w, u1 - corner, v0, u1, v0 + storey * ny, f.wall, 0.0f, ao_low, 1.0f);
+	}
 	float half = ribbon ? bay * 0.5f : std::fmin(k.w, bay - 0.3f) * 0.5f;
 	Paint glass = pane(window_code(f));
 	Paint side = f.surround == 1 || f.surround == 3 ? f.trim : f.wall;
@@ -283,9 +416,9 @@ void windows(Site &s, const Frame &w, float u0, float v0, int nx, int ny, float 
 		s.m.panel(w, u0, y, u1, a + 0.002f, f.wall, 0.0f, shade, 1.0f);
 		s.m.panel(w, u0, b - 0.002f, u1, y + storey, f.wall);
 		if (ribbon) {
-			Opening o{ u0, a, u1, b };
+			Opening o{ u0 + corner, a, u1 - corner, b };
 			reveal(s, w, o, k.depth, side);
-			s.m.quad(w.at(u0, a, -k.depth), w.at(u1, a, -k.depth), w.at(u1, b, -k.depth), w.at(u0, b, -k.depth), Vector2(0, a - v0), Vector2(u1 - u0, a - v0), Vector2(u1 - u0, b - v0), Vector2(0, b - v0), glass, 1.0f, 1.0f, cell);
+			s.m.quad(w.at(o.u0, a, -k.depth), w.at(o.u1, a, -k.depth), w.at(o.u1, b, -k.depth), w.at(o.u0, b, -k.depth), Vector2(corner, a - v0), Vector2(o.u1 - u0, a - v0), Vector2(o.u1 - u0, b - v0), Vector2(corner, b - v0), glass, 1.0f, 1.0f, cell);
 			if (f.sill) {
 				s.m.box(w, u0, a - 0.06f, 0, u1, a, 0.05f, f.trim, FRONT | TOP | BOTTOM);
 			}
@@ -371,7 +504,7 @@ void storey(Site &s, const Frame &w, float u0, float u1, float v0, float height,
 		g.win = (uint8_t)kind;
 		float in = cut ? k.depth : -0.012f;
 		if (cut) {
-			reveal(s, w, o, in, f.surround == 1 || f.surround == 3 ? f.trim : f.wall, !f.sill);
+			reveal(s, w, o, in, f.surround == 1 || f.surround == 3 ? f.trim : f.wall, !(f.sill && k.sill > 0.3f));
 			if (f.sill && k.sill > 0.3f) {
 				s.m.quad(w.at(o.u0, o.v0, 0), w.at(o.u1, o.v0, 0), w.at(o.u1, o.v0, -in), w.at(o.u0, o.v0, -in), f.trim, 0.9f, 0.9f);
 			}
@@ -545,6 +678,10 @@ void sign(Site &s, const Frame &w, float u0, float v0, float u1, float v1, float
 	Paint p(PLAIN);
 	p.mode = SIGN;
 	p.a = (uint8_t)number;
+	if (s.lod < 2 && out > 0.05f) {
+		// The back of the board, for whoever looks along the wall or over it.
+		s.m.quad(w.at(u1, v0, out - 0.01f), w.at(u0, v0, out - 0.01f), w.at(u0, v1, out - 0.01f), w.at(u1, v1, out - 0.01f), Paint(PLAIN, hex(0x3a3e42)));
+	}
 	s.m.quad(w.at(u0, v0, out), w.at(u1, v0, out), w.at(u1, v1, out), w.at(u0, v1, out), Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), p, 1.0f, 1.0f, Vector2(u1 - u0, v1 - v0));
 }
 
@@ -619,9 +756,10 @@ void shopfront(Site &s, const Frame &w, float u0, float u1, const Shopfront &sho
 	for (int k = 0; k < 2; k++) {
 		float a = k ? d1 : g0, b = k ? g1 : d0;
 		if (b - a < 0.15f) {
+			m.panel(w, a, 0, b, top, wood);
 			continue;
 		}
-		m.box(w, a, 0, -depth, b, foot, 0.03f, wood, FRONT | TOP, 0.65f, 0.95f);
+		m.box(w, a, 0, -depth, b, foot, 0.03f, wood, OPEN, 0.65f, 0.95f);
 		if (shop.look == 0) {
 			int n = std::max(1, (int)std::round((b - a) / 1.1f));
 			for (int i = 0; i < n; i++) {
@@ -644,6 +782,9 @@ void shopfront(Site &s, const Frame &w, float u0, float u1, const Shopfront &sho
 	float back = shop.look == 2 ? depth : 0.75f;
 	Opening way{ d0, 0, d1, top };
 	reveal(s, w, way, back, wood);
+	// The posts of the way in, seen from beside it: the glass there lies further back than the wall.
+	m.quad(w.at(d0, 0, -depth), w.at(d0, 0, 0), w.at(d0, top, 0), w.at(d0, top, -depth), wood);
+	m.quad(w.at(d1, 0, 0), w.at(d1, 0, -depth), w.at(d1, top, -depth), w.at(d1, top, 0), wood);
 	pane_at(d0, d1, 0.02f, top, back);
 	for (float x : { d0 + 0.035f, d1 - 0.035f }) {
 		m.box(w, x - 0.035f, 0, -back, x + 0.035f, top, -back + 0.05f, bars, FRONT | LEFT | RIGHT);
@@ -742,12 +883,17 @@ float gable_roof(Site &s, const Frame &w0, float u0, float n0, float u1, float n
 	if (!along) {
 		return gable_roof(s, w0.turned(1), -n1, u0, -n0, u1, v, true, r, wall_paint);
 	}
+	if (s.lod == 2 && (r.eave > 0.0f || r.verge > 0.0f)) {
+		Roof plain = r; // so far off a roof ends at the walls: nobody could look up under it
+		plain.eave = plain.verge = 0.0f;
+		return gable_roof(s, w0, u0, n0, u1, n1, v, true, plain, wall_paint);
+	}
 	const Frame &w = w0;
 	Mesher &m = s.m;
 	float hs = (n1 - n0) * 0.5f, nm = (n0 + n1) * 0.5f;
 	float ye = v - r.eave * r.pitch, yr = v + hs * r.pitch;
 	float a = u0 - r.verge, b = u1 + r.verge, e1 = n1 + r.eave, e0 = n0 - r.eave;
-	float lift = r.thick;
+	float lift = s.lod == 2 ? 0.0f : r.thick; // a sheet without edges lies on the walls
 	float run = (hs + r.eave) * std::sqrt(1.0f + r.pitch * r.pitch);
 	auto slope = [&](float x0, float x1, float n) {
 		m.quad(w.at(x0, ye + lift, n), w.at(x1, ye + lift, n), w.at(x1, yr + lift, nm), w.at(x0, yr + lift, nm), Vector2(0, 0), Vector2(b - a, 0), Vector2(b - a, run), Vector2(0, run), r.top);
@@ -757,7 +903,7 @@ float gable_roof(Site &s, const Frame &w0, float u0, float n0, float u1, float n
 	m.tri(w.at(u1, v, n1), w.at(u1, v, n0), w.at(u1, yr, nm), Vector2(0, v), Vector2(hs * 2, v), Vector2(hs, yr), wall_paint);
 	m.tri(w.at(u0, v, n0), w.at(u0, v, n1), w.at(u0, yr, nm), Vector2(0, v), Vector2(hs * 2, v), Vector2(hs, yr), wall_paint);
 	if (s.lod == 2) {
-		return yr + lift;
+		return yr + r.thick;
 	}
 	Keep keep_691(s, false);
 	// Edges: boards along the eaves and up the gables, and the underside.
@@ -767,18 +913,19 @@ float gable_roof(Site &s, const Frame &w0, float u0, float n0, float u1, float n
 	m.quad(w.at(b, yr, nm), w.at(b, ye, e0), w.at(b, ye + lift, e0), w.at(b, yr + lift, nm), r.edge);
 	m.quad(w.at(a, ye, e0), w.at(a, yr, nm), w.at(a, yr + lift, nm), w.at(a, ye + lift, e0), r.edge);
 	m.quad(w.at(a, yr, nm), w.at(a, ye, e1), w.at(a, ye + lift, e1), w.at(a, yr + lift, nm), r.edge);
-	if (s.lod == 1) {
-		return yr + lift;
-	}
 	Paint under = r.edge.shaded(0.8f);
 	m.quad(w.at(b, ye, e1), w.at(a, ye, e1), w.at(a, yr, nm), w.at(b, yr, nm), under, 0.7f, 0.5f);
 	m.quad(w.at(a, ye, e0), w.at(b, ye, e0), w.at(b, yr, nm), w.at(a, yr, nm), under, 0.7f, 0.5f);
+	if (s.lod == 1) {
+		return yr + lift;
+	}
 	Paint ridge = r.top.shaded(0.85f);
-	m.rod(w.at(a, yr + lift - 0.03f, nm), w.at(b, yr + lift - 0.03f, nm), 0.1f, 0.1f, 7, ridge);
+	m.rod(w.at(a, yr + lift - 0.03f, nm), w.at(b, yr + lift - 0.03f, nm), 0.1f, 0.1f, 7, ridge, true);
+	m.rod(w.at(a + 0.05f, yr + lift - 0.03f, nm), w.at(a, yr + lift - 0.03f, nm), 0.1f, 0.1f, 7, ridge, true);
 	if (r.gutters) {
 		Paint g(PLAIN, r.gutter, GLOSS);
-		m.box(w, a, ye + lift - 0.12f, e1, b, ye + lift - 0.02f, e1 + 0.11f, g, FRONT | LEFT | RIGHT | BOTTOM);
-		m.box(w, a, ye + lift - 0.12f, e0 - 0.11f, b, ye + lift - 0.02f, e0, g, BACK | LEFT | RIGHT | BOTTOM);
+		m.box(w, a, ye + lift - 0.12f, e1, b, ye + lift - 0.02f, e1 + 0.11f, g, ALL);
+		m.box(w, a, ye + lift - 0.12f, e0 - 0.11f, b, ye + lift - 0.02f, e0, g, ALL);
 	}
 	return yr + lift;
 }
@@ -791,7 +938,7 @@ float hip_roof(Site &s, const Frame &w0, float u0, float n0, float u1, float n1,
 	Mesher &m = s.m;
 	float a = u0 - r.eave, b = u1 + r.eave, c = n0 - r.eave, d = n1 + r.eave;
 	float hs = (d - c) * 0.5f, nm = (c + d) * 0.5f;
-	float ye = v - r.eave * 0.15f + r.thick, yr = ye + hs * r.pitch;
+	float ye = v - r.eave * 0.15f + (s.lod == 2 ? 0.0f : r.thick), yr = ye + hs * r.pitch;
 	float ra = a + hs, rb = b - hs;
 	float k = std::sqrt(1.0f + r.pitch * r.pitch);
 	float run = hs * k, len = b - a;
@@ -814,14 +961,14 @@ float hip_roof(Site &s, const Frame &w0, float u0, float n0, float u1, float n1,
 			for (int i = 0; i < 4; i++) {
 				const Vector3 *from[] = { &A, &B, &C, &D };
 				const Vector3 *to[] = { &R0, &R1, &R1, &R0 };
-				m.rod(*from[i], *to[i], 0.08f, 0.08f, 5, ridge);
+				m.rod(*to[i], *from[i], 0.08f, 0.08f, 5, ridge, true);
 			}
 			if (r.gutters) {
-				m.moulding(w, plan, true, v - r.eave * 0.15f + r.thick - 0.12f, { Vector2(r.eave, 0.0f), Vector2(r.eave + 0.11f, 0.0f), Vector2(r.eave + 0.11f, 0.1f) }, Paint(PLAIN, r.gutter, GLOSS));
+				m.moulding(w, plan, true, v - r.eave * 0.15f + r.thick - 0.12f, { Vector2(r.eave, 0.0f), Vector2(r.eave + 0.11f, 0.0f), Vector2(r.eave + 0.11f, 0.1f), Vector2(r.eave - 0.02f, 0.1f) }, Paint(PLAIN, r.gutter, GLOSS));
 			}
 		}
 	}
-	return yr;
+	return s.lod == 2 ? yr + r.thick : yr;
 }
 
 float mansard_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, const Roof &r, float h, const Facade &f, bool sides) {
@@ -844,6 +991,7 @@ float mansard_roof(Site &s, const Frame &w, float u0, float n0, float u1, float 
 			m.panel(q, 0, v, n1 - n0, v + h + 0.35f, f.wall);
 			m.quad(e.at(0, v + h + 0.35f, 0), e.at(n1 - n0, v + h + 0.35f, 0), e.at(n1 - n0, v + h + 0.35f, -0.3f), e.at(0, v + h + 0.35f, -0.3f), f.trim);
 			m.quad(e.at(0, v, 0), e.at(0, v + h + 0.35f, 0), e.at(0, v + h + 0.35f, -0.3f), e.at(0, v, -0.3f), f.wall);
+			m.quad(e.at(n1 - n0, v, 0), e.at(n1 - n0, v, -0.3f), e.at(n1 - n0, v + h + 0.35f, -0.3f), e.at(n1 - n0, v + h + 0.35f, 0), f.wall);
 		}
 	}
 	// A window in the roof over each bay.
@@ -913,9 +1061,12 @@ void flat_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, 
 void shed_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, float rise, const Roof &r, const Paint &wall_paint) {
 	Mesher &m = s.m;
 	float a = u0 - r.verge, b = u1 + r.verge, e1 = n1 + r.eave, e0 = n0 - r.eave;
-	float g = rise / (n1 - n0), y1 = v - r.eave * g, y0 = v + rise + r.eave * g, t = r.thick;
+	float g = rise / (n1 - n0), y1 = v - r.eave * g, y0 = v + rise + r.eave * g, t = s.lod == 2 ? 0.0f : r.thick;
 	float run = Vector2(e1 - e0, y0 - y1).length();
 	m.quad(w.at(a, y1 + t, e1), w.at(b, y1 + t, e1), w.at(b, y0 + t, e0), w.at(a, y0 + t, e0), Vector2(0, 0), Vector2(b - a, 0), Vector2(b - a, run), Vector2(0, run), r.top);
+	if (s.lod == 2 && r.eave > 1.0f) {
+		m.quad(w.at(b, y1, e1), w.at(a, y1, e1), w.at(a, y0, e0), w.at(b, y0, e0), r.edge.shaded(0.7f), 0.7f, 0.7f); // far out over the way in
+	}
 	m.tri(w.at(u1, v, n1), w.at(u1, v, n0), w.at(u1, v + rise, n0), Vector2(0, v), Vector2(n1 - n0, v), Vector2(n1 - n0, v + rise), wall_paint);
 	m.tri(w.at(u0, v, n0), w.at(u0, v, n1), w.at(u0, v + rise, n0), Vector2(0, v), Vector2(n1 - n0, v), Vector2(0, v + rise), wall_paint);
 	m.panel(side_of(w, u0, n0, u1, n1, 2), 0, v, u1 - u0, v + rise, wall_paint);
@@ -1070,9 +1221,9 @@ void service_side(Site &s, const Frame &w, float len, float height, const Paint 
 			s.m.box(w, a, height - 0.6f, 0, b, height - 0.5f, 0.09f, Paint(PLAIN, hex(0x2c3034), METAL), FRONT | TOP | BOTTOM);
 			s.m.box(w, a - 0.06f, 0.55f, 0, b + 0.06f, 0.75f, 0.12f, wall_paint.shaded(0.8f), OPEN | BOTTOM);
 		}
-		s.m.box(w, bay * i - 0.06f, 0, 0, bay * i + 0.06f, height, 0.05f, wall_paint.shaded(0.8f), FRONT | LEFT | RIGHT);
+		s.m.box(w, bay * i - 0.06f, 0, 0, bay * i + 0.06f, height, 0.05f, wall_paint.shaded(0.8f), SIDES);
 	}
-	s.m.box(w, 0, height - 0.2f, 0, len, height, 0.1f, wall_paint.shaded(0.75f), FRONT | TOP | BOTTOM);
+	s.m.box(w, 0, height - 0.2f, 0, len, height, 0.1f, wall_paint.shaded(0.75f), OPEN | BOTTOM);
 }
 
 void gable_end(Site &s, const Frame &w, float len, float top, float ridge, const Facade &f, int k) {

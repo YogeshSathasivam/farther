@@ -441,7 +441,7 @@ void build_house(Site &s, bool semi, bool farm) {
 			}
 		}
 	}
-	storey(s, front, 0, hw, v0, height, f, items);
+	storey(s, front, 0, hw, v0, height + (floors == 1 ? 0.12f : 0.0f), f, items); // up to where the roof begins
 	for (const Vector2 &b : bays) {
 		bay_window(s, front, b.x, v0, 2.5f, 0.75f, 1, height, f, roof.top);
 	}
@@ -458,7 +458,11 @@ void build_house(Site &s, bool semi, bool farm) {
 		gaps.push_back(Vector2(x - 0.65f, x + 0.65f));
 		if (s.lod < 2 && s.foot <= 0.0f) {
 			Keep keep(s, false);
-			s.paving(x - 0.6f, n1 + 0.3f, x + 0.6f, street, 0.04f, path);
+			if (s.lay.empty()) {
+				s.paving(x - 0.6f, n1 + 0.3f, x + 0.6f, street, 0.04f, path);
+			} else {
+				s.drive(x - 0.6f, x + 0.6f, n1 + 0.3f, path, false);
+			}
 		}
 	}
 	if (s.style == 2 && floors > 1 && s.lod < 2) {
@@ -564,13 +568,22 @@ void build_house(Site &s, bool semi, bool farm) {
 	if (drive) {
 		float from = garage ? n1 - 0.6f : n0 + 1.0f;
 		Paint p = r.chance(0.35f) ? Paint(GRAVEL) : r.chance(0.5f) ? Paint(BLOCKS, r.chance(0.5f) ? Color(0.5f, 0.5f, 0.5f) : Color(0.75f, 0.52f, 0.42f)) : Paint(ASPHALT);
-		s.paving(dc - 1.45f, from, dc + 1.45f, street, 0.035f, p);
+		const float stand = std::fmin(from + 2.8f, street - 2.4f);
+		const bool room = street - from > 5.2f;
+		bool flat_enough = true;
+		if (s.lay.empty()) {
+			s.paving(dc - 1.45f, from, dc + 1.45f, street, 0.035f, p);
+		} else {
+			flat_enough = s.drive(dc - 1.45f, dc + 1.45f, from, p, true, room ? stand - 2.3f : 0.0f, room ? stand + 2.3f : 0.0f);
+		}
 		gaps.push_back(Vector2(dc - 1.6f, dc + 1.6f));
-		if (street - from > 5.2f) {
-			Vector3 at = L.at(dc, 0.04f, std::fmin(from + 2.8f, street - 2.4f));
+		if (room) {
+			Vector3 at = L.at(dc, 0.04f, stand);
 			float turn = std::atan2(L.n.x, L.n.z) + (s.own.chance(0.7f) ? 3.14159265f : 0.0f);
 			float often = s.own.f(), which = s.own.f();
-			s.out.cars.insert(s.out.cars.end(), { at.x, at.y, at.z, turn, often, which });
+			if (flat_enough) {
+				s.out.cars.insert(s.out.cars.end(), { at.x, at.y, at.z, turn, often, which });
+			}
 		}
 	}
 
@@ -848,6 +861,7 @@ void build_barn(Site &s) {
 		for (int k = 0; k < bales; k++) {
 			Vector3 c = L.at(u1 - 1.0f - 1.35f * k, 0.62f, n1 + 1.1f);
 			m.rod(c - L.n * 0.6f, c + L.n * 0.6f, 0.62f, 0.62f, s.lod ? 6 : 14, straw, true);
+			m.rod(c, c - L.n * 0.6f, 0.61f, 0.62f, s.lod ? 6 : 14, straw, true);
 		}
 		if (bales > 0) {
 			s.solid_box(L, u1 - 1.0f - 1.35f * bales + 0.7f, 0, n1 + 0.5f, u1 - 0.3f, 1.2f, n1 + 1.7f);
@@ -890,6 +904,9 @@ void build_flats(Site &s) {
 	int rail = manner == 2 ? (r.chance(0.5f) ? R_GLASS : R_BARS) : s.style == 2 ? R_TIMBER : s.style == 3 ? R_SOLID : R_WROUGHT;
 	Color rail_colour = manner == 2 ? hex(0x3a3e42) : s.style == 3 ? hex(0xe8dcc4) : s.style == 2 ? hex(0x6a452a) : hex(0x1a2020);
 	body(s, L, u0, n0, u1, n1, v0, floors, height, manner == 2 ? 3.4f : 2.9f, f, true);
+	for (int k = 0; k < 4; k++) {
+		m.panel(side_of(L, u0, n0, u1, n1, k), 0, v0 + floors * height, k % 2 ? d : w, top, f.wall); // up to where the roof begins
+	}
 	// Ground floor: the way in, with windows either side.
 	std::vector<Item> items;
 	Item way;

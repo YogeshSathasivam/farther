@@ -57,6 +57,9 @@ void turret(Site &s, const Frame &w, float u, float n, float r, float v0, float 
 					s.m.box(q, o.u0 - 0.1f, o.v0 - 0.12f, -0.1f, o.u1 + 0.1f, o.v0, 0.08f, stone, ALL);
 					s.m.box(q, o.u0 - 0.1f, o.v1, -0.1f, o.u1 + 0.1f, o.v1 + 0.16f, 0.06f, stone, ALL);
 				}
+				// The wall bends away behind the flat glass: a frame closes the sides.
+				s.m.box(q, o.u0 - 0.05f, o.v0, -0.1f - r * 0.08f, o.u0, o.v1, 0.012f, stone, SIDES);
+				s.m.box(q, o.u1, o.v0, -0.1f - r * 0.08f, o.u1 + 0.05f, o.v1, 0.012f, stone, SIDES);
 				one_window(s, q, o, -0.005f, W_SASH_SMALL, f.frame, (uint8_t)(60 + j * 3 + k));
 			}
 		}
@@ -93,6 +96,7 @@ void street_gable(Site &s, const Frame &L, float c, float wide, float n1, float 
 	if (kind == 2) {
 		Vector3 a = w.at(0, v, 0), b = w.at(wide, v, 0), t = w.at(wide * 0.5f, v + h, 0), in = -w.n * thick, lift = UP * 0.22f;
 		m.tri(a, b, t, Vector2(0, v), Vector2(wide, v), Vector2(wide * 0.5f, v + h), f.wall);
+		m.tri(b + in, a + in, t + in, Vector2(wide, v), Vector2(0, v), Vector2(wide * 0.5f, v + h), f.wall);
 		m.quad(b, b + in, t + in, t, f.trim);
 		m.quad(a + in, a, t, t + in, f.trim);
 		if (s.lod < 2) {
@@ -107,7 +111,7 @@ void street_gable(Site &s, const Frame &L, float c, float wide, float n1, float 
 		for (int k = 0; k < steps; k++) {
 			float half = wide * 0.5f * (kind == 0 ? 1.0f - (float)k / steps : CURVE[k]);
 			float y0 = v + h * k / steps, y1 = v + h * (k + 1) / steps + (kind == 0 ? 0.3f : 0.0f);
-			m.box(w, wide * 0.5f - half, y0, -thick, wide * 0.5f + half, y1, 0, f.wall, s.lod == 2 ? FRONT | LEFT | RIGHT : SIDES);
+			m.box(w, wide * 0.5f - half, y0, -thick, wide * 0.5f + half, y1, 0, f.wall, SIDES);
 			if (s.lod < 2 || k == steps - 1) {
 				m.box(w, wide * 0.5f - half - 0.05f, y1, -thick - 0.05f, wide * 0.5f + half + 0.05f, y1 + (kind == 0 ? 0.12f : 0.07f), 0.07f, f.trim, OPEN | BOTTOM);
 			}
@@ -148,7 +152,7 @@ float set_back(Site &s, const Frame &L, float u0, float n0, float u1, float n1, 
 	s.lod = near;
 	float top = v + floors * h;
 	// A thin roof that stands out all round.
-	s.m.box(L, a - (left ? 0.0f : 0.5f), top, c, b + (right ? 0.0f : 0.5f), top + 0.24f, d + 0.8f, Paint(PLAIN, hex(0x54595d), METAL), s.lod == 2 ? OPEN : ALL);
+	s.m.box(L, a - (left ? 0.0f : 0.5f), top, c, b + (right ? 0.0f : 0.5f), top + 0.24f, d + 0.8f, Paint(PLAIN, hex(0x54595d), METAL), ALL);
 	if (s.near()) {
 		Keep keep(s, true);
 		railing(s, side_of(L, u0, n0, u1, n1, 0), 0.2f, u1 - u0 - 0.2f, v + 0.75f, -0.4f, 0.5f, R_BARS, hex(0x3a3e42));
@@ -217,7 +221,7 @@ float crown(Site &s, const Frame &L, float u0, float n0, float u1, float n1, flo
 	const Paint metal(PLAIN, hex(0x5a6268), METAL);
 	auto ring = [&](float a, float b, float y, float t) {
 		for (int k = 0; k < 4; k++) {
-			m.box(side_of(L, cu - a, cn - b, cu + a, cn + b, k), 0, y, 0, k % 2 ? b * 2 : a * 2, y + 0.35f, t, strip, FRONT | TOP | BOTTOM);
+			m.box(side_of(L, cu - a, cn - b, cu + a, cn + b, k), 0, y, 0, k % 2 ? b * 2 : a * 2, y + 0.35f, t, strip, OPEN | BOTTOM);
 		}
 	};
 	auto name = [&](float a, float b, float y, float room) {

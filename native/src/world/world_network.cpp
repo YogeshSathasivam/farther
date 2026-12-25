@@ -975,6 +975,7 @@ static bool paved_over(const town::Lot &l) {
 			return true;
 	}
 }
+static constexpr double MOWN_OUT = 7.0, MOWN_IN = 9.0; // the grass before a house or a barn is kept short, from its door to the road
 static constexpr double PAVED_BANK = 6.0; // the widest bank between a paved lot and the ground round it
 
 // The ground under a paved lot follows the paving, which runs level from the back and up or down to the pavement before
@@ -1041,7 +1042,7 @@ void WorldGen::each_entry(const Cell &made, Each &&each) {
 				if (l.use == town::BUS_STOP || l.use == town::TAXI_RANK) {
 					continue;
 				}
-				double reach = std::hypot(l.w, l.d) * 0.5 + (paved_over(l) ? PAVED_BANK : 0.0);
+				double reach = std::hypot(l.w, l.d) * 0.5 + (paved_over(l) ? PAVED_BANK : l.use == town::HOUSE || l.use == town::BARN ? MOWN_OUT : 0.0);
 				over(l.x - reach, l.x + reach, l.z - reach, l.z + reach, BUCKET, [&](uint64_t k) { each(lot_buckets, k, &l); });
 			}
 		}
@@ -1223,7 +1224,11 @@ void WorldGen::place_query(double x, double z, double base, double widen, RoadHi
 	double keep = 1.0, sum = 0.0, all = 0.0;
 	for (const town::Lot *l : lit->second) {
 		double dx = x - l->x, dz = z - l->z, fx = std::sin(l->yaw), fz = std::cos(l->yaw);
-		double inside = std::min(l->w * 0.5 - std::fabs(dx * -fz + dz * fx), l->d * 0.5 - std::fabs(dx * fx + dz * fz));
+		const double beside = l->w * 0.5 - std::fabs(dx * -fz + dz * fx), before = dx * fx + dz * fz - l->d * 0.5;
+		double inside = std::min(beside, l->d * 0.5 - std::fabs(dx * fx + dz * fz));
+		if ((l->use == town::HOUSE || l->use == town::BARN) && beside > 0.0 && before > -MOWN_IN && before < MOWN_OUT) {
+			hit.mown = true; // or its blades would stand in the drive
+		}
 		if (inside > 0.0) {
 			if (!hit.lot) {
 				hit.lot = l;
@@ -1263,6 +1268,9 @@ void WorldGen::place_query(double x, double z, double base, double widen, RoadHi
 void WorldGen::town_ground(double x, double z, RoadHit &hit) const {
 	const bool by_street = hit.road && hit.road->in_town && hit.dist < hit.road->wide() + 45.0;
 	if (!by_street && (!hit.place || hit.share < 0.6)) {
+		if (hit.mown) {
+			hit.town = 3;
+		}
 		return;
 	}
 	hit.town = 1;
@@ -1287,6 +1295,9 @@ void WorldGen::town_ground(double x, double z, RoadHit &hit) const {
 		}
 	} else if (centre || district == town::INDUSTRY) {
 		hit.town = by_street && hit.dist < hit.road->wide() + 9.0 ? 3 : 1; // gaps between plots are lawns, not mud
+	}
+	if (hit.town == 1 && hit.mown) {
+		hit.town = 3;
 	}
 	if (hit.town >= 2) {
 		return;
@@ -1563,6 +1574,120 @@ void WorldGen::settle_lots(Cell &out) const {
 			}
 		}
 	}
+}
+
+// The height of what is drawn at a place: the land, or the street, kerb and pavement on it, or the shoulder that
+// falls away beside an open road. Not for junctions, whose shape is their own. Caller holds the lock.
+// `corners` keeps what is known of the land's mesh from one call to the next.
+double WorldGen::drawn_height(double x, double z, std::unordered_map<uint64_t, double> &corners) const {
+	RoadHit hit;
+	road_query(x, z, base_height(x, z), 0.0, hit);
+	// The land is drawn in triangles, which cut corners where it bends: see build_chunk.
+	const double step = CHUNK_BASE / CHUNK_N;
+	const int64_t i = ifloor(x / step), j = ifloor(z / step);
+	auto corner = [&](int64_t a, int64_t b) {
+		auto it = corners.find(key(a, b));
+		if (it == corners.end()) {
+			it = corners.emplace(key(a, b), height_nolock((double)a * step, (double)b * step, 0.0, nullptr)).first;
+		}
+		return it->second;
+	};
+	const double u = x / step - (double)i, v = z / step - (double)j, a = corner(i, j), b = corner(i + 1, j), c = corner(i, j + 1), e = corner(i + 1, j + 1);
+	double h;
+	if ((i + j) & 1) {
+		h = u + v < 1.0 ? a + u * (b - a) + v * (c - a) : e + (1.0 - u) * (c - e) + (1.0 - v) * (b - e);
+	} else {
+		h = u > v ? a + u * (b - a) + v * (e - b) : a + v * (c - a) + u * (e - c);
+	}
+	if (!hit.road || hit.on_bridge || hit.inside >= 0.0) {
+		return h;
+	}
+	const Road &r = *hit.road;
+	const double kerb = r.half_width + r.park, past = hit.dist - kerb;
+	if (past >= 1.6 && hit.dist >= r.wide()) {
+		return h;
+	}
+	const int q = std::clamp((int)hit.along, 0, (int)r.y.size() - 2);
+	const double g = hit.along - q, most = std::max(kerb, r.wide());
+	const double edge = lerp((double)r.y[q], (double)r.y[q + 1], g) + lerp((double)r.bank[q], (double)r.bank[q + 1], g) * std::clamp(hit.lateral, -most, most);
+	return std::max(h, past <= 0.0 ? edge : r.pave > 0.05 ? edge + 0.12 : edge - (past < 0.4 ? past * 0.0875 : 0.035 + (past - 0.4) * 0.171));
+}
+
+// The same for many places at once, given round (ox, oz).
+PackedFloat32Array WorldGen::drawn_heights(const PackedVector3Array &at, double ox, double oz) {
+	PackedFloat32Array out;
+	out.resize(at.size());
+	if (at.is_empty()) {
+		return out;
+	}
+	double x0 = 1e18, x1 = -1e18, z0 = 1e18, z1 = -1e18;
+	for (int64_t i = 0; i < at.size(); i++) {
+		x0 = std::min(x0, ox + at[i].x);
+		x1 = std::max(x1, ox + at[i].x);
+		z0 = std::min(z0, oz + at[i].z);
+		z1 = std::max(z1, oz + at[i].z);
+	}
+	ensure_region(x0, z0, x1, z1);
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	float *w = out.ptrw();
+	std::unordered_map<uint64_t, double> corners;
+	for (int64_t i = 0; i < at.size(); i++) {
+		w[i] = (float)drawn_height(ox + at[i].x, oz + at[i].z, corners);
+	}
+	return out;
+}
+
+// The ground before and under a lot as one sees it, for what lies on it: a grid of heights against y with the verge
+// or the pavement in front, and for each column how far out the pavement and the carriageway begin, or 1e6.
+// Given back: columns, rows, the first column and row, the steps between them, then the two distances for each
+// column, then the heights row by row. Right along the street and out towards it, as in the building kit.
+PackedFloat32Array WorldGen::lay_of_lot(double x, double z, double y, double yaw, double w, double d) {
+	const double reach = 7.0, c = std::cos(yaw), t = std::sin(yaw);
+	ensure_region(x - w - d - reach, z - w - d - reach, x + w + d + reach, z + w + d + reach);
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	const int nu = std::clamp((int)std::ceil(w / 1.5), 2, 40) + 1;
+	const double u0 = -w * 0.5, du = w / (nu - 1), dn = 1.0, n0 = d * 0.5 - std::min(std::ceil(d), 17.0), n1 = d * 0.5 + reach;
+	const int nn = (int)std::lround((n1 - n0) / dn) + 1;
+	PackedFloat32Array out;
+	out.resize(6 + nu * 2 + nu * nn);
+	float *o = out.ptrw();
+	o[0] = (float)nu;
+	o[1] = (float)nn;
+	o[2] = (float)u0;
+	o[3] = (float)n0;
+	o[4] = (float)du;
+	o[5] = (float)dn;
+	auto place = [&](double u, double n, double &px, double &pz) {
+		px = x + c * u + t * n;
+		pz = z - t * u + c * n;
+	};
+	std::unordered_map<uint64_t, double> corners;
+	for (int i = 0; i < nu; i++) {
+		double paved = 1e6, tarmac = 1e6;
+		for (double n = d * 0.5 - 1.0; n < n1 && tarmac > 1e5; n += 0.2) {
+			double px, pz;
+			place(u0 + du * i, n, px, pz);
+			RoadHit hit;
+			road_query(px, pz, base_height(px, pz), 0.0, hit);
+			if (!hit.road) {
+				continue;
+			}
+			if (hit.dist <= hit.road->wide() && paved > 1e5) {
+				paved = n;
+			}
+			if (hit.junction || hit.dist <= hit.road->half_width + hit.road->park) {
+				tarmac = n;
+			}
+		}
+		o[6 + i] = (float)std::min(paved, tarmac);
+		o[6 + nu + i] = (float)tarmac;
+		for (int k = 0; k < nn; k++) {
+			double px, pz;
+			place(u0 + du * i, n0 + dn * k, px, pz);
+			o[6 + nu * 2 + k * nu + i] = (float)(drawn_height(px, pz, corners) - y);
+		}
+	}
+	return out;
 }
 
 Dictionary WorldGen::lot_dict(const Settlement &s, const town::Lot &l, const Cell &cell, int64_t ci, int64_t cj, int64_t number) const {

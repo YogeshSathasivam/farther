@@ -2322,6 +2322,8 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("has_cell", "ci", "cj"), &WorldGen::has_cell);
 	ClassDB::bind_method(D_METHOD("ready_around", "x", "z", "reach"), &WorldGen::ready_around);
 	ClassDB::bind_method(D_METHOD("motorways_ahead", "x", "z", "reach"), &WorldGen::motorways_ahead);
+	ClassDB::bind_method(D_METHOD("drawn_heights", "at", "ox", "oz"), &WorldGen::drawn_heights);
+	ClassDB::bind_method(D_METHOD("lay_of_lot", "x", "z", "y", "yaw", "w", "d"), &WorldGen::lay_of_lot);
 	ClassDB::bind_method(D_METHOD("on_tarmac", "places", "margin", "own"), &WorldGen::on_tarmac, DEFVAL(Vector3i(0, 0, -1)));
 	ClassDB::bind_method(D_METHOD("get_node", "ci", "cj", "k"), &WorldGen::get_node, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("get_cell", "ci", "cj"), &WorldGen::get_cell);

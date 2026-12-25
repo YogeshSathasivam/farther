@@ -154,8 +154,11 @@ public:
 		quad(a, b, c, d, t(a), t(b), t(c), t(d), pt, ao_low, ao_high);
 	}
 	void both(const Vector3 &a, const Vector3 &b, const Vector3 &c, const Vector3 &d, const Paint &pt, float ao = 1.0f) {
-		quad(a, b, c, d, pt, ao, ao);
-		quad(b, a, d, c, pt, ao, ao);
+		// The same two triangles from either side, or a bent sheet would show its own back.
+		Vector3 r = (b - a).normalized(), u = (b - a).cross(d - a).normalized().cross(r);
+		auto t = [&](const Vector3 &p) { return Vector2((p - a).dot(r), (p - a).dot(u)); };
+		quad(a, b, c, d, t(a), t(b), t(c), t(d), pt, ao, ao);
+		quad(a, d, c, b, t(a), t(d), t(c), t(b), pt, ao, ao);
 	}
 	void tri(const Vector3 &a, const Vector3 &b, const Vector3 &c, Vector2 ta, Vector2 tb, Vector2 tc, const Paint &pt, float ao = 1.0f) {
 		Vector3 n = (b - a).cross(c - a).normalized();
@@ -275,6 +278,14 @@ public:
 			mitre[i] = m / std::fmax(m.length_squared() * 0.5f, 0.3f);
 		}
 		float up = 0.0f;
+		if (profile[0].x > 0.012f && v + profile[0].y > 1.0f && profile[1].y > profile[0].y) {
+			// Whatever stands out from a wall over one's head has an underside, or one looks up into it.
+			for (int e = 0; e < edges; e++) {
+				int f = (e + 1) % n;
+				Vector2 a = plan[e] - mitre[e] * 0.01f, b = plan[f] - mitre[f] * 0.01f, c = plan[f] + mitre[f] * profile[0].x, d = plan[e] + mitre[e] * profile[0].x;
+				quad(w.at(a.x, v + profile[0].y, a.y), w.at(b.x, v + profile[0].y, b.y), w.at(c.x, v + profile[0].y, c.y), w.at(d.x, v + profile[0].y, d.y), pt, ao * 0.7f, ao * 0.7f);
+			}
+		}
 		for (size_t j = 0; j + 1 < profile.size(); j++) {
 			Vector2 p = profile[j], q = profile[j + 1];
 			float step = (q - p).length();
@@ -296,9 +307,9 @@ public:
 					Vector3 b = w.at(plan[i].x + o.x * profile[j].x, v + profile[j].y, plan[i].y + o.y * profile[j].x);
 					Vector3 c = w.at(plan[i].x + o.x * profile[j + 1].x, v + profile[j + 1].y, plan[i].y + o.y * profile[j + 1].x);
 					if (s) {
-						tri(a, b, c, profile[0], profile[j], profile[j + 1], pt, ao);
-					} else {
 						tri(a, c, b, profile[0], profile[j + 1], profile[j], pt, ao);
+					} else {
+						tri(a, b, c, profile[0], profile[j], profile[j + 1], pt, ao);
 					}
 				}
 			}

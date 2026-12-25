@@ -256,6 +256,7 @@ public:
 		const Settlement *place = nullptr; // the settlement this ground was shaped for
 		double share = 0.0; // how much say it has, 0 to 1
 		const town::Lot *lot = nullptr; // the lot this is on
+		bool mown = false; // before the door of a house
 		int town = 0; // ground in a settlement: 1 lawns and gardens, 2 paved or trodden, where nothing grows, 3 lawn beside a corner, kept short
 		const Site *site = nullptr; // a site this ground belongs to or borders on
 		double site_out = 1e9; // metres outside its level ground, negative within
@@ -279,6 +280,9 @@ public:
 	double height(double x, double z);
 	PackedFloat32Array biome_at(double x, double z) const;
 	PackedFloat32Array surface_at(double x, double z);
+	double drawn_height(double x, double z, std::unordered_map<uint64_t, double> &corners) const;
+	PackedFloat32Array drawn_heights(const PackedVector3Array &at, double ox, double oz);
+	PackedFloat32Array lay_of_lot(double x, double z, double y, double yaw, double w, double d); // see world_network.cpp
 	// For each place (x, z by turns) 1 where a road, a junction with its rounded corners or a roundabout has
 	// tarmac within margin metres. Not counted: the road with the key `own`, the pavements and the islands' edges.
 	PackedByteArray on_tarmac(const PackedFloat64Array &places, double margin, Vector3i own);

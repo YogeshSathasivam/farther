@@ -251,7 +251,7 @@ func _choose(id: Vector4i, group: Dictionary, near: float, middle: float) -> voi
 			square["signs"] = null
 		if want != now and square["asked"] != want:
 			square["asked"] = want
-			world.jobs.add(dist + (0.0 if want == 0 else 150.0), TownPieces.build.bind([square["what"]], float(square["x"]), float(square["z"]), want), _deliver.bind(id, at, want))
+			world.jobs.add(dist + (0.0 if want == 0 else 150.0), TownPieces.build.bind([square["what"]], float(square["x"]), float(square["z"]), want, world.gen), _deliver.bind(id, at, want))
 	if complete and group["node"] != null:
 		# Everything has arrived: the plain blocks make way.
 		_drop(group["node"], true)
@@ -329,9 +329,8 @@ func _deliver(result: Dictionary, id: Vector4i, at: Vector2i, lod: int) -> void:
 	if lod < 2:
 		square["doors"] = result["doors"]
 		square["benches"] = result["benches"]
-		if not square.has("drives"):
-			square["drives"] = true
-			_add_drives(square, result["cars"])
+		if not square.has("stands"):
+			square["stands"] = result["stands"]
 	if group["node"] != null:
 		node.visible = false # until the rest of its group has come
 	else:
@@ -667,12 +666,6 @@ func _dim_lamps(dt: float) -> void:
 		KitLook.set_lamps(_lamps)
 
 
-func _add_drives(square: Dictionary, cars: PackedFloat32Array) -> void:
-	var spots: Array = square["what"]["spots"]
-	for i in range(0, cars.size(), 6):
-		spots.append([float(square["x"]) + cars[i], cars[i + 1], float(square["z"]) + cars[i + 2], Vector3(sin(cars[i + 3]), 0.0, cos(cars[i + 3])), cars[i + 4], cars[i + 5]])
-
-
 func _empty_cars(square: Dictionary) -> void:
 	var cars: Dictionary = square["cars"]
 	for k: int in cars:
@@ -702,7 +695,7 @@ func _update_parked() -> void:
 			continue
 		for at: Vector2i in group["squares"]:
 			var square: Dictionary = group["squares"][at]
-			var spots: Array = square["what"]["spots"]
+			var spots: Array = square.get("stands", [])
 			var cars: Dictionary = square["cars"]
 			if spots.is_empty() or (cars.is_empty() and _distance(at.x * TownPlan.TILE, at.y * TownPlan.TILE, TownPlan.TILE) > PARK_NEAR):
 				continue
@@ -731,7 +724,7 @@ func _update_parked() -> void:
 			var far: Array = there.pop_back()
 			_remove_parked(far[1]["cars"][far[2]])
 			(far[1]["cars"] as Dictionary).erase(far[2])
-		var spot: Array = free[i][1]["what"]["spots"][free[i][2]]
+		var spot: Array = free[i][1]["stands"][free[i][2]]
 		free[i][1]["cars"][free[i][2]] = world.traffic.add_parked(Vector3(float(spot[0]), float(spot[1]), float(spot[2])), spot[3], float(spot[5]))
 		parked_count += 1
 	if parked_count > 0 and (free.size() <= 3 or parked_count >= int(MAX_PARKED[_level])):

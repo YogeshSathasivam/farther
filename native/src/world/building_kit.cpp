@@ -4,6 +4,7 @@
 #include <godot_cpp/core/class_db.hpp>
 
 #include <cstring>
+#include <unordered_map>
 
 namespace godot {
 
@@ -166,6 +167,7 @@ static Dictionary pack(const Out &o) {
 	d["props"] = floats(o.props);
 	d["trees"] = floats(o.trees);
 	d["cars"] = floats(o.cars);
+	d["drives"] = floats(o.drives);
 	PackedVector3Array faces;
 	faces.resize(o.faces.size());
 	if (!o.faces.empty()) {
@@ -249,6 +251,10 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 	s.fl = (float)(double)lot.get("front_l", 0.0);
 	s.fr = (float)(double)lot.get("front_r", 0.0);
 	s.fm = (float)(double)lot.get("front_m", (s.fl + s.fr) * 0.5f);
+	if (lod < 2) {
+		PackedFloat32Array lay = lot.get("lay", PackedFloat32Array());
+		s.lay.assign(lay.ptr(), lay.ptr() + lay.size());
+	}
 	const Marks before(out);
 	size_t first = out.boxes.size();
 	int use = (int)lot.get("use", 0), district = (int)lot.get("district", 0);
@@ -263,6 +269,7 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 	if (s.slopes()) {
 		drape(s, before);
 	}
+	out.faces.insert(out.faces.end(), s.laid.begin(), s.laid.end());
 	out.dice = out.dice * 31 + s.rng.s;
 	if (s.foot > 0.0f) {
 		// Stone under the walls, down to wherever the ground falls to.
@@ -275,6 +282,73 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 			s.m.box(w, -b[4] * 0.5f - 0.06f, -s.foot, -b[6] * 0.5f - 0.06f, b[4] * 0.5f + 0.06f, 0.12f, b[6] * 0.5f + 0.06f, Paint(s.style == 3 ? RUBBLE_WARM : RUBBLE), OPEN, 0.7f, 1.0f);
 		}
 	}
+}
+
+// Where the wheels of parked cars stand: front left, front right, rear left, rear right. See TownPieces.stand().
+static const float HALF_TRACK = 0.79f, HALF_BASE = 1.35f;
+
+static void wheel_places(const float *c, Vector3 *w) {
+	const Vector3 nose(std::sin(c[3]), 0, std::cos(c[3])), right(-nose.z, 0, nose.x);
+	for (int k = 0; k < 4; k++) {
+		w[k] = Vector3(c[0], c[1], c[2]) + nose * (k < 2 ? HALF_BASE : -HALF_BASE) + right * (k % 2 ? HALF_TRACK : -HALF_TRACK);
+	}
+}
+
+PackedVector3Array BuildingKit::wheels_of(const PackedFloat32Array &cars) const {
+	PackedVector3Array a;
+	a.resize(cars.size() / 6 * 4);
+	for (int64_t i = 0; i + 5 < cars.size(); i += 6) {
+		wheel_places(cars.ptr() + i, a.ptrw() + i / 6 * 4);
+	}
+	return a;
+}
+
+// The highest thing to stand on near the height of each point, or -1e9.
+static PackedFloat32Array tops(const Mesher &m, const PackedVector3Array &at) {
+	PackedFloat32Array best;
+	best.resize(at.size());
+	best.fill(-1e9f);
+	if (at.is_empty()) {
+		return best;
+	}
+	// Points sorted into squares of eight metres, so that a triangle looks at few of them.
+	std::unordered_map<int64_t, std::vector<int>> by;
+	auto key = [](float x, float z) { return ((int64_t)(int32_t)std::floor(x / 8.0f) << 32) ^ (uint32_t)(int32_t)std::floor(z / 8.0f); };
+	for (int64_t i = 0; i < at.size(); i++) {
+		by[key(at[i].x, at[i].z)].push_back((int)i);
+	}
+	float *b = best.ptrw();
+	for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
+		if (m.nrm[m.idx[t]].y < 0.7f) {
+			continue;
+		}
+		const Vector3 &p = m.pos[m.idx[t]], &q = m.pos[m.idx[t + 1]], &r = m.pos[m.idx[t + 2]];
+		const float x0 = std::fmin(p.x, std::fmin(q.x, r.x)), x1 = std::fmax(p.x, std::fmax(q.x, r.x)), z0 = std::fmin(p.z, std::fmin(q.z, r.z)), z1 = std::fmax(p.z, std::fmax(q.z, r.z));
+		const float det = (q.z - r.z) * (p.x - r.x) + (r.x - q.x) * (p.z - r.z);
+		if (std::fabs(det) < 1e-7f) {
+			continue;
+		}
+		for (float gx = std::floor(x0 / 8.0f); gx <= std::floor(x1 / 8.0f); gx += 1.0f) {
+			for (float gz = std::floor(z0 / 8.0f); gz <= std::floor(z1 / 8.0f); gz += 1.0f) {
+				auto it = by.find(key(gx * 8.0f + 4.0f, gz * 8.0f + 4.0f));
+				if (it == by.end()) {
+					continue;
+				}
+				for (int i : it->second) {
+					const Vector3 &c = at[i];
+					const float u = ((q.z - r.z) * (c.x - r.x) + (r.x - q.x) * (c.z - r.z)) / det, v = ((r.z - p.z) * (c.x - r.x) + (p.x - r.x) * (c.z - r.z)) / det;
+					if (u < -1e-4f || v < -1e-4f || u + v > 1.0001f) {
+						continue;
+					}
+					const float y = p.y * u + q.y * v + r.y * (1.0f - u - v);
+					if (y > b[i] && y < c.y + 0.6f && y > c.y - 1.5f) {
+						b[i] = y;
+					}
+				}
+			}
+		}
+	}
+	return best;
 }
 
 Dictionary BuildingKit::build(const Dictionary &lot, int style, int lod) const {
@@ -294,10 +368,11 @@ static void raise_all(Out &out, const Array &lots, double ox, double oz, int lod
 	}
 }
 
-Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, double ox, double oz, int lod, int shadow_lod) const {
+Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, double ox, double oz, int lod, int shadow_lod, const PackedFloat32Array &parked) const {
 	Out out;
 	const Frame level{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
 	raise_all(out, lots, ox, oz, lod);
+	out.cars.insert(out.cars.end(), parked.ptr(), parked.ptr() + parked.size());
 	for (int64_t i = 0; i < streets.size(); i++) {
 		Dictionary d = streets[i];
 		StreetSide st;
@@ -322,6 +397,9 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 	}
 	Dictionary d = pack(out);
 	if (lod < 2) {
+		const PackedVector3Array wheels = wheels_of(d["cars"]);
+		d["wheels"] = wheels;
+		d["tops"] = tops(out.solid, wheels);
 		// The same buildings one step plainer, to throw the shadows of these: a small part of the work.
 		Out plain;
 		raise_all(plain, lots, ox, oz, std::max(lod + 1, shadow_lod));
@@ -358,7 +436,8 @@ PackedStringArray BuildingKit::use_names() const {
 
 void BuildingKit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("build", "lot", "style", "lod"), &BuildingKit::build);
-	ClassDB::bind_method(D_METHOD("build_all", "lots", "streets", "ox", "oz", "lod", "shadow_lod"), &BuildingKit::build_all, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("build_all", "lots", "streets", "ox", "oz", "lod", "shadow_lod", "parked"), &BuildingKit::build_all, DEFVAL(0), DEFVAL(PackedFloat32Array()));
+	ClassDB::bind_method(D_METHOD("wheels_of", "cars"), &BuildingKit::wheels_of);
 	ClassDB::bind_method(D_METHOD("prop_mesh", "kind"), &BuildingKit::prop_mesh);
 	ClassDB::bind_method(D_METHOD("window_table"), &BuildingKit::window_table);
 	ClassDB::bind_method(D_METHOD("use_names"), &BuildingKit::use_names);

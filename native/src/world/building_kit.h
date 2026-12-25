@@ -20,7 +20,8 @@ public:
 	Dictionary build(const Dictionary &lot, int style, int lod) const;
 	// Everything that stands in a piece of town. lots: {x, z, y, yaw, w, d, use, seed, style, left, right, extra};
 	// streets: {kerb, away, s0, pave, district, side, length, clear, seed, style}; all placed round (ox, oz).
-	Dictionary build_all(const Array &lots, const Array &streets, double ox, double oz, int lod, int shadow_lod = 0) const;
+	Dictionary build_all(const Array &lots, const Array &streets, double ox, double oz, int lod, int shadow_lod = 0, const PackedFloat32Array &parked = PackedFloat32Array()) const;
+	PackedVector3Array wheels_of(const PackedFloat32Array &cars) const; // four to a car
 	Ref<ArrayMesh> prop_mesh(int kind) const; // surface 0 solid, 1 see-through if it has any
 	PackedVector4Array window_table() const; // for the shader: four of them for each kind of window
 	PackedStringArray use_names() const;

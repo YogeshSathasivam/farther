@@ -711,7 +711,7 @@ void build_tower(Site &s) {
 		int cols = std::max(2, (int)(len / 7.0f));
 		for (int c = 0; c <= cols && s.lod < 2; c++) {
 			float u = len * c / cols;
-			m.box(q, u - 0.35f, 0, 0, u + 0.35f, podium, 0.5f, Paint(STONE_PANEL, hex(0xb0b0ac)), FRONT | LEFT | RIGHT, 0.75f, 1.0f);
+			m.box(q, u - 0.35f, 0, 0, u + 0.35f, podium, 0.5f, Paint(STONE_PANEL, hex(0xb0b0ac)), SIDES, 0.75f, 1.0f);
 		}
 	}
 	m.deck(L, -pu, pn0, pu, pn1, podium, Paint(GRAVEL, Color(0.45f, 0.45f, 0.45f)));
@@ -783,7 +783,7 @@ void build_tower(Site &s) {
 					int n = (int)(len / (near ? 6.4f : 3.2f));
 					for (int j = 0; j <= n; j++) {
 						float u = len * j / n;
-						m.box(w, u - 0.07f, v0, 0, u + 0.07f, v1, 0.32f, fin, FRONT | LEFT | RIGHT);
+						m.box(w, u - 0.07f, v0, 0, u + 0.07f, v1, 0.32f, fin, j == 0 || j == n ? SIDES : FRONT | LEFT | RIGHT);
 					}
 				}
 				for (int j = q.from; j <= q.to; j += shape == 3 ? 1 : 6) {
@@ -791,11 +791,14 @@ void build_tower(Site &s) {
 						continue;
 					}
 					float v = podium + j * storey_h;
-					m.box(w, 0, v - 0.2f, 0, len, v + 0.2f, 0.16f, fin, FRONT | TOP | BOTTOM);
+					m.box(w, 0, v - 0.2f, 0, len, v + 0.2f, 0.16f, fin, OPEN | BOTTOM);
 				}
 			}
 		}
 		s.lod = near;
+		if (shape == 3 && i > 0) {
+			m.box(L, q.u0, v0, q.n0, q.u1, v1, q.n1, f.trim, BOTTOM); // it reaches out over the piece below
+		}
 		flat_roof(s, L, q.u0, q.n0, q.u1, q.n1, v1, 1.3f, f.wall, f.trim, Paint(GRAVEL, Color(0.42f, 0.42f, 0.42f)));
 		top = std::fmax(top, v1);
 		s.solid_box(L, q.u0, v0, q.n0, q.u1, v1, q.n1);

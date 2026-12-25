@@ -37,6 +37,7 @@ struct Out {
 	std::vector<float> props; // kind, place, turn, chance: six
 	std::vector<float> trees; // place, size, kind: five
 	std::vector<float> cars; // where one may be parked at home: place, turn, two chances: six
+	std::vector<float> drives; // each from the garage to the road: where it starts and where it ends, six
 	std::vector<Vector3> faces; // ground made for wheels
 	uint64_t dice = 0; // how the buildings' dice stood at the end: the same at every distance
 };
@@ -69,6 +70,14 @@ struct Site {
 		cut.seed = seed;
 		out.loose.seed = seed;
 	}
+	// The real ground of the lot and before it, for drives (see WorldGen::lay_of_lot). Empty far away.
+	std::vector<float> lay;
+	float under(float u, float n) const; // the ground against the level of the lot
+	float reach(float u, bool pavement) const; // how far out the pavement or the carriageway begins, or 1e6
+	std::vector<Vector3> laid; // faces for wheels that lie on the ground already
+	// A strip of paving from the building to the road that lies on the ground. A car may stand on it between
+	// stand0 and stand1, where it is made flat: gives back whether the ground there allows it.
+	bool drive(float u0, float u1, float n0, const Paint &pt, bool wheels, float stand0 = 0.0f, float stand1 = 0.0f);
 	std::vector<std::pair<size_t, size_t>> settled; // corners in m that know the slope of the ground already
 	int small = 0, middling = 0; // how many times Keep has set the dice aside, by kind
 	bool near() const { return lod == 0; }
