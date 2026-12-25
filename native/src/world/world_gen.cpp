@@ -96,22 +96,52 @@ WorldGen::NodeInfo WorldGen::node_at(int64_t ci, int64_t cj) const {
 		lake = level > h - 3.0;
 		return h;
 	};
+	// The steepest way off a place, and whether there is a lake on any side of it.
+	auto slope_at = [&](double x, double z, double h, bool &wet) {
+		double steepest = 0.0;
+		wet = false;
+		for (int d = 0; d < 4; d++) {
+			double gap;
+			bool lake;
+			steepest = std::max(steepest, std::fabs(look(x + (d - 1) % 2 * 90.0, z + (d - 2) % 2 * 90.0, gap, lake) - h) / 90.0);
+			wet = wet || lake;
+		}
+		return steepest;
+	};
 	// The first six tries want a good distance to the nearest river, the rest make do with less.
+	// Among mountains the lowest of them all is taken: junctions and villages lie in the valleys.
+	int best = -1;
+	double low = 1e9;
 	for (int q = 0; q < 12; q++) {
 		const int k = q % 6;
-		double px = ((double)ci + 0.2 + 0.6 * hash01(seed, ci, cj, 100 + k * 2)) * CELL;
-		double pz = ((double)cj + 0.2 + 0.6 * hash01(seed, ci, cj, 101 + k * 2)) * CELL;
+		const double px = ((double)ci + 0.2 + 0.6 * hash01(seed, ci, cj, 100 + k * 2)) * CELL;
+		const double pz = ((double)cj + 0.2 + 0.6 * hash01(seed, ci, cj, 101 + k * 2)) * CELL;
+		double dry;
+		bool lake, wet;
+		const double h = look(px, pz, dry, lake);
+		if (h < 4.5 || h > 1150.0 || h >= low || lake || dry < (q < 6 ? 300.0 : 200.0)) {
+			continue;
+		}
+		const double slope = slope_at(px, pz, h, wet);
+		if (wet || (slope > 0.16 && (q < 11 || best >= 0))) {
+			continue; // on a hillside, or on the brink of a lake
+		}
+		best = k;
+		low = h;
+		Fields f;
+		double gap, level;
+		land->survey(px, pz, f, gap, level);
+		if (f.mount < 0.08) {
+			break;
+		}
+	}
+	if (best >= 0) {
+		const double px = ((double)ci + 0.2 + 0.6 * hash01(seed, ci, cj, 100 + best * 2)) * CELL;
+		const double pz = ((double)cj + 0.2 + 0.6 * hash01(seed, ci, cj, 101 + best * 2)) * CELL;
 		double dry, gap;
 		bool lake, wet;
 		double h = look(px, pz, dry, lake);
-		if (h < 4.5 || h > 1150.0 || lake || dry < (q < 6 ? 300.0 : 130.0)) {
-			continue;
-		}
-		double hx = look(px + 64.0, pz, gap, wet), hz = look(px, pz + 64.0, gap, wet);
-		double slope = std::max(std::fabs(hx - h), std::fabs(hz - h)) / 64.0;
-		if (slope > 0.16 && q < 11) {
-			continue;
-		}
+		const double slope = slope_at(px, pz, h, wet);
 		n.exists = true;
 		n.x = px;
 		n.z = pz;
@@ -148,7 +178,6 @@ WorldGen::NodeInfo WorldGen::node_at(int64_t ci, int64_t cj) const {
 		}
 		n.turn = (hash01(seed, ci, cj, 9) - 0.5) * 0.7;
 		n.radius = n.type == 3 ? 16.0f : (n.type == 2 ? 14.0f : 12.0f);
-		return n;
 	}
 	return n;
 }
@@ -192,7 +221,7 @@ bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInf
 	}
 	// No road between junctions so far apart in height that it would have to be a ramp.
 	double gap = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
-	return std::fabs((double)b.y - (double)a.y) < gap * 0.085;
+	return std::fabs((double)b.y - (double)a.y) < gap * 0.115;
 }
 
 bool WorldGen::has_road(int64_t ci, int64_t cj, int64_t dir) const {
@@ -935,6 +964,9 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 				}
 			}
 			bool bored = r->tunnel[i] && r->tunnel[i + 1];
+			if (!bored && !bridge && r->in_town && d < r->half_width + r->park + 0.3) {
+				under_road = std::min(under_road, yr + bank * lat - 0.05);
+			}
 			if (!bored && !bridge && !r->in_town && d < r->half_width + 2.3) {
 				under_road = std::min(under_road, yr + bank * std::clamp(lat, -r->half_width, r->half_width) - 0.04);
 			}

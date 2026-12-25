@@ -317,6 +317,15 @@ std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, i
 		m.z = r->z[mid];
 		m.y = r->y[mid];
 		m.pop = pop;
+		// Side streets need fairly level, dry ground round the middle too.
+		for (int d = 0; d < 16 && good; d++) {
+			const double off = d < 8 ? 45.0 : 90.0, hx = m.x + std::cos(d * 0.7853982) * off, hz = m.z + std::sin(d * 0.7853982) * off;
+			const double h = base_height(hx, hz);
+			good = std::fabs(h - m.y) < off * 0.15 && !too_wet(*land, hx, hz, h, 30.0);
+		}
+		if (!good) {
+			continue;
+		}
 		const double room = radius * 1.3 + 120.0;
 		for (int64_t b = cj - 1; b <= cj + 1 && good; b++) {
 			for (int64_t a = ci - 1; a <= ci + 1 && good; a++) {
@@ -506,6 +515,14 @@ void WorldGen::settle_ends(Road &r, double most) {
 	const double gentle = r.in_town || r.cls == 0 ? 0.07 : (r.cls == 1 ? 0.095 : 0.13);
 	const double steepest = std::max(gentle, std::fabs(yb - ya) / std::max(at[ib] - at[ia], 1.0) * 1.12);
 	const double soft = most * 2.5; // how far from an end the profile may be changed
+	std::vector<double> spare(n, 0.0); // a bridge and its ramps may stand above an even climb
+	for (size_t i = 0; i < n; i++) {
+		if (r.bridge[i]) {
+			for (size_t k = 0; k < n; k++) {
+				spare[k] = std::max(spare[k], 5.0 * (1.0 - smoothstep(40.0, 130.0, std::fabs(at[k] - at[i]))) * smoothstep(20.0, 80.0, std::min(at[k] - ra, r.length - rb - at[k])));
+			}
+		}
+	}
 	for (size_t i = 0; i < n; i++) {
 		if (i <= ia) {
 			y[i] = r.a.level(r.x[i], r.z[i]);
@@ -513,7 +530,7 @@ void WorldGen::settle_ends(Road &r, double most) {
 			y[i] = r.b.level(r.x[i], r.z[i]);
 		} else {
 			double da = steepest * (at[i] - at[ia]), db = steepest * (at[ib] - at[i]);
-			y[i] = std::clamp((double)r.y[i], std::max(ya - da, yb - db), std::min(ya + da, yb + db));
+			y[i] = std::clamp((double)r.y[i], std::max(ya - da, yb - db), std::min(ya + da, yb + db) + spare[i]);
 		}
 	}
 	for (int pass = 0; pass < 14; pass++) {

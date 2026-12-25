@@ -24,6 +24,7 @@ const int SPILL = 14; // and how many down the far side
 const int MARGIN = 2 * REACH + CLIMB + SPILL + 4;
 const double NEAR = 900.0; // streams further than this have no say in the ground
 const double GATHER = 11.0; // land draining through a point before a stream shows as water
+const double NECKS = 50000.0; // from one neck of land between the seas to the next
 
 inline double sqr(double v) { return v * v; }
 
@@ -67,6 +68,15 @@ void Land::raw_fields(double x, double z, Fields &f, double *lift) const {
 	double wx = x + 4200.0 * perlin(seed + 1, x / 24000.0, z / 24000.0) + 800.0 * perlin(seed + 2, x / 5700.0, z / 5700.0);
 	double wz = z + 4200.0 * perlin(seed + 3, x / 24000.0, z / 24000.0) + 800.0 * perlin(seed + 4, x / 5700.0, z / 5700.0);
 	f.cont = fbm(seed + 11, wx / 56000.0, wz / 56000.0, 5) + 0.10;
+	if (f.cont < 0.12) {
+		// Necks of land, a wide and well bent net of them, part one sea from the next, so
+		// that no country is ever cut off from the others by road.
+		const double nx = wx + 15000.0 * perlin(seed + 12, x / 66000.0, z / 66000.0) + 20000.0 * hash01(seed, 0, 0, 13);
+		const double nz = wz + 15000.0 * perlin(seed + 14, x / 66000.0, z / 66000.0) + 20000.0 * hash01(seed, 0, 0, 15);
+		const double off = std::min(std::fabs(nx - NECKS * std::round(nx / NECKS)), std::fabs(nz - NECKS * std::round(nz / NECKS)));
+		const double neck = lerp(-0.30, 0.10, 1.0 - smoothstep(3500.0, 13000.0, off)) + 0.035 * perlin(seed + 16, x / 5200.0, z / 5200.0);
+		f.cont = std::max(f.cont, neck);
+	}
 	f.coast = smoothstep(-0.20, -0.03, f.cont);
 	f.inland = smoothstep(-0.03, 0.22, f.cont);
 	// Ranges are long belts, broken into massifs, with foothills on both sides.
@@ -1315,26 +1325,36 @@ size_t Land::tile_count() const {
 	return tiles[0].size() + tiles[1].size() + tiles[2].size();
 }
 
+// Forgets land far from a point. What is far is looked up beside the readers, then taken out one
+// piece at a time, and the memory is given back without the lock: the wheels feel for the
+// ground all the while and must never wait.
 void Land::evict_far(double x, double z, double radius) const {
-	{
-		std::unique_lock<std::shared_mutex> lock(mtx);
-		for (int level = 0; level < 3; level++) {
-			const double size = TILE * (double)(1 << (2 * level));
-			for (auto it = tiles[level].begin(); it != tiles[level].end();) {
-				double cx = ((double)(int32_t)(uint32_t)(it->first >> 32) + 0.5) * size - x, cz = ((double)(int32_t)(uint32_t)it->first + 0.5) * size - z;
-				it = std::hypot(cx, cz) > radius + size ? tiles[level].erase(it) : std::next(it);
+	auto drop = [&](auto &map, std::shared_mutex &m, double w, double d, double far) {
+		std::vector<uint64_t> keys;
+		{
+			std::shared_lock<std::shared_mutex> lock(m);
+			for (const auto &kv : map) {
+				const double cx = ((double)(int32_t)(uint32_t)(kv.first >> 32) + 0.5) * w - x, cz = ((double)(int32_t)(uint32_t)kv.first + 0.5) * d - z;
+				if (cx * cx + cz * cz > far * far) {
+					keys.push_back(kv.first);
+				}
 			}
 		}
+		for (uint64_t k : keys) {
+			typename std::decay_t<decltype(map)>::node_type gone; // let go of after the lock
+			{
+				std::unique_lock<std::shared_mutex> lock(m);
+				gone = map.extract(k);
+			}
+			std::this_thread::yield();
+		}
+	};
+	for (int level = 0; level < 3; level++) {
+		const double size = TILE * (double)(1 << (2 * level));
+		drop(tiles[level], mtx, size, size, radius + size);
 	}
-	std::unique_lock<std::shared_mutex> lock(net_mtx);
-	for (auto it = blocks.begin(); it != blocks.end();) {
-		double cx = ((double)(int32_t)(uint32_t)(it->first >> 32) + 0.5) * BLOCK * NET - x, cz = ((double)(int32_t)(uint32_t)it->first + 0.5) * BLOCK * ROW - z;
-		it = std::hypot(cx, cz) > radius + 30000.0 ? blocks.erase(it) : std::next(it);
-	}
-	for (auto it = patches.begin(); it != patches.end();) {
-		double cx = ((double)(int32_t)(uint32_t)(it->first >> 32) + 0.5) * PATCH * NET - x, cz = ((double)(int32_t)(uint32_t)it->first + 0.5) * PATCH * ROW - z;
-		it = std::hypot(cx, cz) > radius + 110000.0 ? patches.erase(it) : std::next(it);
-	}
+	drop(blocks, net_mtx, BLOCK * NET, BLOCK * ROW, radius + 30000.0);
+	drop(patches, net_mtx, PATCH * NET, PATCH * ROW, radius + 110000.0);
 }
 
 bool Land::nearest_country(double x, double z, int want, double &ox, double &oz) const {
