@@ -82,6 +82,8 @@ void sky() {
 func _run() -> void:
 	studio(self)
 	var id := Args.text("vehicle", "coupe")
+	if Args.has("lod"): # how far off (in points of the screen) the simpler meshes may be; 0 always shows the full ones
+		get_viewport().mesh_lod_threshold = Args.number("lod")
 	if Args.has("dir"):
 		VehicleModel.folder = Args.text("dir", "")
 	if Args.has("trailer"): # behind the lorry when --vehicle=lorry is given too, else by itself

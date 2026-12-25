@@ -290,7 +290,7 @@ const SPECS: Dictionary = {
 		"blurb": "Tall doors, a flat floor and a tight turning circle. Knows every street, and so will you.",
 		"category": "taxi", "seats": 5, "seat_points": [Vector3(0.38, 0.66, 0.04), Vector3(0.42, 0.69, 1.02), Vector3(-0.42, 0.69, 1.02), Vector3(0.0, 0.69, 1.02)],
 		"doors": [{"name": "driver", "pos": Vector3(-0.92, 0.30, 0.0), "step": Vector3(-1.47, 0.0, 0.0), "side": -1, "kind": "hinged"}, {"name": "passenger", "pos": Vector3(0.92, 0.30, 0.0), "step": Vector3(1.47, 0.0, 0.0), "side": 1, "kind": "hinged"},
-			{"name": "rear_left", "pos": Vector3(-0.92, 0.30, 0.92), "step": Vector3(-1.52, 0.0, 1.05), "side": -1, "kind": "hinged"}, {"name": "rear_right", "pos": Vector3(0.92, 0.30, 0.92), "step": Vector3(1.52, 0.0, 1.05), "side": 1, "kind": "hinged"}],
+			{"name": "rear_left", "pos": Vector3(-0.92, 0.30, 0.84), "step": Vector3(-1.52, 0.0, 0.86), "side": -1, "kind": "hinged"}, {"name": "rear_right", "pos": Vector3(0.92, 0.30, 0.84), "step": Vector3(1.52, 0.0, 0.86), "side": 1, "kind": "hinged"}],
 		"fuel": "petrol", "tank": 45.0, "price": 36000, "licence": "taxi", "overhang": 0.86,
 		"mass": 1640.0, "wheelbase": 2.82, "track": 1.58, "com_height": 0.60, "front_weight": 0.57,
 		"length": 4.49, "width": 1.84, "height": 1.70, "clearance": 0.165,

@@ -16,6 +16,7 @@ var _turn := 0
 func setup(v: VehicleVisual, glass: ShaderMaterial) -> void:
 	visual = v
 	_mat = glass
+	process_priority = 50 # after the camera has moved, or the eye would still be where the car was a frame ago
 	_find_middles()
 	_view = SubViewport.new()
 	_view.size = Vector2i(660, 204)
@@ -57,7 +58,7 @@ func _exit_tree() -> void:
 func _process(_dt: float) -> void:
 	var eye := get_viewport().get_camera_3d()
 	var on: bool = Settings.v("graphics/mirrors") and eye != null and visual.is_inside_tree() \
-		and eye.global_position.distance_squared_to(visual.to_global(visual.spec["seat"])) < 0.5
+		and eye.global_position.distance_squared_to(visual.get_global_transform_interpolated() * (visual.spec["seat"] as Vector3)) < 0.5
 	_mat.set_shader_parameter("live", 1.0 if on else 0.0)
 	live = on
 	if not on:
