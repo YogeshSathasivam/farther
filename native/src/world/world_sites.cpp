@@ -312,7 +312,8 @@ void WorldGen::place_spots(Road &road) const {
 			}
 			bool ok = true;
 			for (size_t q = i - span; q <= i + span && ok; q += 2) {
-				ok = !road.bridge[q] && !road.built[q] && road.extra[q] <= 0.0f && !road.tunnel[q];
+				// Where the road leans into a bend, paving beside it would meet it at a ledge.
+				ok = !road.bridge[q] && !road.built[q] && road.extra[q] <= 0.0f && !road.tunnel[q] && std::fabs(road.bank[q]) < 0.045f;
 			}
 			if (!ok) {
 				continue;
