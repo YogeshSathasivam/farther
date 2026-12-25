@@ -392,14 +392,21 @@ func _join(pts: PackedVector2Array, node: Dictionary, to: Vector2, way: Vector2)
 	var ring := float(node.get("ring", 0.0))
 	if int(node.get("control", 0)) == 3 and ring > 0.0:
 		var c := Vector2(float(node["x"]), float(node["z"]))
-		var from := (a - c).angle() - RoadCursor.side * 0.45
-		var end := (to - c).angle() + RoadCursor.side * 0.45
-		var turn := fposmod((from - end) * RoadCursor.side, TAU)
-		if turn < TAU - 0.9:
-			var n := maxi(int(ceil(turn * ring / 2.5)), 1)
-			for i in n + 1:
-				_put(pts, c + Vector2.from_angle(from - RoadCursor.side * turn * i / n) * ring, 7.0)
-			return
+		# Straight on until the lane meets the ring, round it, and out where the next lane begins; no corner is cut by much.
+		var meets := _on_ring(a, into, c, ring)
+		var leaves := _on_ring(to, -way, c, ring)
+		var from := (meets - c).angle()
+		var turn := fposmod((from - (leaves - c).angle()) * RoadCursor.side, TAU)
+		if turn < 0.12:
+			turn += TAU
+		var first := pts.size() - 1
+		_line(pts, meets, 9.0)
+		var n := maxi(int(turn * ring), 2)
+		for i in range(1, n + 1):
+			_put(pts, c + Vector2.from_angle(from - RoadCursor.side * turn * i / n) * ring, 7.0)
+		_line(pts, to, 9.0)
+		_round(pts, 7.0, first)
+		return
 	var far := a.distance_to(to)
 	if far < 3.0:
 		return
@@ -413,6 +420,14 @@ func _join(pts: PackedVector2Array, node: Dictionary, to: Vector2, way: Vector2)
 	for i in range(1, n):
 		var t := float(i) / n
 		_put(pts, a.lerp(b, t).lerp(b.lerp(to, t), t), 9.0 if absf(cross) > 0.25 else 14.0)
+
+
+## Where a line from a point comes to the ring of a roundabout.
+static func _on_ring(p: Vector2, way: Vector2, c: Vector2, ring: float) -> Vector2:
+	var rel := p - c
+	var b := rel.dot(way)
+	var q := b * b - rel.length_squared() + ring * ring
+	return p + way * (-b - sqrt(q)) if q > 0.0 and -b - sqrt(q) > 0.0 else c + rel.normalized() * ring
 
 
 ## Points two metres apart, smoothed a little, and how fast each may be taken.
