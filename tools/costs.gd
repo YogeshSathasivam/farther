@@ -1,10 +1,11 @@
 extends Node
 ## What does each quality level cost? Goes through some places and prints, for every level, the time on the
 ## graphics chip (at two sharpnesses, to tell the cost of pixels from the rest), what is drawn, the time on the
-## main thread and in physics, and the memory. The car stands still, traffic and people move.
+## main thread and in physics, and the memory. All levels draw the whole window's sharpness here, without the smoothing
+## of edges and the automatic sharpness that the game itself adds. The car stands still, traffic and people move.
 ##   tools/godot_run.sh 280 --windowed --resolution 1920x1080 res://tools/costs.tscn -- --defaults
 ##      --cases=centre,centre_night,centre_rain,suburb,city,night,forest,road --levels=low,medium,high --quit=270 [--parts] [--pictures]
-## With --parts it also turns one thing off after another, to show what each takes.
+## With --calm no traffic moves, to compare two versions of the game. With --settings it tells what plainer settings would save. With --parts it also turns one thing off after another, to show what each takes.
 
 const CASES := {
 	"city": [7, 15.0, "fair"], "night": [7, 22.0, "clear"], "rain": [7, 22.0, "rain"],
@@ -40,6 +41,9 @@ func _run() -> void:
 	Engine.max_fps = 0
 	Settings.put_base("graphics/auto_adapt", false)
 	Settings.put_base("graphics/auto_scale", false)
+	if Args.has("calm"): # nothing drives about, so that two versions of the game can be compared
+		for what: String in ["density", "breakdowns", "roadworks"]:
+			Settings.put_base("traffic/" + what, 0.0)
 	var levels := Args.text("levels", "low,medium,high").split(",")
 	for name in Args.text("cases", "city,night,forest").split(","):
 		var c: Array = CASES[name]
@@ -67,7 +71,7 @@ func _run() -> void:
 		session.vehicle.in_handbrake = 1.0
 		await _seconds(9.0 if c[2] != "rain" else 16.0)
 		var at := session.vehicle.global_position
-		print("PEOPLE %s: %d cars about" % [name, world.traffic.cars.size() if "traffic" in world and world.traffic != null and "cars" in world.traffic else -1])
+		print("PEOPLE %s: %d parked cars and moving ones" % [name, world.traffic.cars.size() if "traffic" in world and world.traffic != null and "cars" in world.traffic else -1])
 		print("PLACE %s: start %d, %.0f:00, %s, at %.0f, %.0f" % [name, c[0], c[1], c[2], at.x + world.origin_x, at.z + world.origin_z])
 		for level in levels:
 			await _level(name, level)
@@ -93,13 +97,13 @@ func _calm() -> void:
 func _level(place: String, level: String) -> void:
 	var vp := get_viewport()
 	Settings.put_base("graphics/preset", level)
-	Settings.put_base("graphics/render_scale", 1.0)
+	vp.scaling_3d_scale = 1.0
 	await _calm()
 	var full := await _measure(1.5)
-	Settings.put_base("graphics/render_scale", 0.5)
+	vp.scaling_3d_scale = 0.5
 	await _seconds(0.4)
 	var half := await _measure(1.0)
-	Settings.put_base("graphics/render_scale", 1.0)
+	vp.scaling_3d_scale = 1.0
 	# gpu = fixed + pixels: three quarters of the pixels are gone at half the scale.
 	var pixels: float = (full["gpu"] - half["gpu"]) / 0.75
 	print("COST %-7s %-7s gpu %5.2f ms (pixels %5.2f, the rest %5.2f), small views %.2f; seen %4d calls %.2f M, shadows %4d calls %.2f M" % [
@@ -110,6 +114,8 @@ func _level(place: String, level: String) -> void:
 		int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0), int(OS.get_static_memory_usage() / 1048576.0)])
 	if Args.has("pictures"):
 		vp.get_texture().get_image().save_jpg("res://tests/output/%s_%s.jpg" % [Args.text("label", "cost") + "_" + place, level], 0.9)
+	if Args.has("settings"):
+		await _settings(place, level)
 	if Args.has("parts"):
 		await _parts(place, level, full)
 
@@ -213,6 +219,57 @@ func _parts(place: String, level: String, all: Dictionary) -> void:
 		for node: Variant in kept:
 			if is_instance_valid(node):
 				(node as VisualInstance3D).layers = kept[node]
+	world.atmosphere.set_process(true)
+
+
+## What a plainer setting would save: each is changed and put back four times over, since a single look is not sharp enough.
+func _settings(place: String, level: String) -> void:
+	var world: World = session.world
+	var env: Environment = world.atmosphere.env
+	var light: DirectionalLight3D = world.atmosphere.light
+	world.atmosphere.set_process(false)
+	var far := light.directional_shadow_max_distance
+	var shade := env.ssao_enabled
+	var mirror := env.ssr_enabled
+	var fine: int = 4096 if level != "low" and level != "medium" else 2048
+	var tries := {
+		"nothing at all": [func() -> void: pass, func() -> void: pass],
+		"three quarters as fine": [RenderingServer.directional_shadow_atlas_set_size.bind(fine * 3 / 4, true), RenderingServer.directional_shadow_atlas_set_size.bind(fine, true)],
+		"no sun shadows": [_use.bind(light, "shadow_enabled", false), _use.bind(light, "shadow_enabled", true)],
+		"half as fine shadows": [RenderingServer.directional_shadow_atlas_set_size.bind(fine / 2, true), RenderingServer.directional_shadow_atlas_set_size.bind(fine, true)],
+		"hard shadow edges": [RenderingServer.directional_soft_shadow_filter_set_quality.bind(0), RenderingServer.directional_soft_shadow_filter_set_quality.bind(2)],
+		"shadows 40 % less far": [_use.bind(light, "directional_shadow_max_distance", far * 0.6), _use.bind(light, "directional_shadow_max_distance", far)],
+		"two shadow steps": [_use.bind(light, "directional_shadow_mode", DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS), _use.bind(light, "directional_shadow_mode", light.directional_shadow_mode)],
+		"shadow steps not blended": [_use.bind(light, "directional_shadow_blend_splits", false), _use.bind(light, "directional_shadow_blend_splits", light.directional_shadow_blend_splits)],
+		"no ambient shade": [_use.bind(env, "ssao_enabled", false), _use.bind(env, "ssao_enabled", env.ssao_enabled)],
+		"plainest ambient shade": [RenderingServer.environment_set_ssao_quality.bind(0, true, 0.5, 2, 60.0, 300.0), RenderingServer.environment_set_ssao_quality.bind(2, true, 0.5, 2, 60.0, 300.0)],
+		"mirror instead of shade": [func() -> void:
+				env.ssao_enabled = false
+				env.ssr_enabled = true,
+			func() -> void:
+				env.ssao_enabled = shade
+				env.ssr_enabled = mirror],
+		"no wet mirror": [_use.bind(env, "ssr_enabled", false), _use.bind(env, "ssr_enabled", env.ssr_enabled)],
+		"neither of the two": [
+			func() -> void:
+				env.ssao_enabled = false
+				env.ssr_enabled = false,
+			func() -> void:
+				env.ssao_enabled = shade
+				env.ssr_enabled = mirror],
+		"no misty air": [_use.bind(env, "volumetric_fog_enabled", false), _use.bind(env, "volumetric_fog_enabled", env.volumetric_fog_enabled)],
+		"no glow": [_use.bind(env, "glow_enabled", false), _use.bind(env, "glow_enabled", env.glow_enabled)],
+	}
+	for what: String in tries:
+		var saved: Array[float] = []
+		for i in 4:
+			var with := await _measure(0.35)
+			(tries[what][0] as Callable).call()
+			var less := await _measure(0.35)
+			(tries[what][1] as Callable).call()
+			saved.append(float(with["gpu"]) - float(less["gpu"]))
+		saved.sort()
+		print("TRY %-7s %-7s %-26s saves %5.2f ms (from %.2f to %.2f)" % [place, level, what, (saved[1] + saved[2]) * 0.5, saved[0], saved[3]])
 	world.atmosphere.set_process(true)
 
 

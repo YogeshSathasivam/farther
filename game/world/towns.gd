@@ -395,6 +395,12 @@ func _plant_trees(node: Node3D, rows: Dictionary, lod: int) -> void:
 			var close := Scatter._multimesh(rows[kind], Flora.near_mesh(tree[0], tree[1]), true)
 			if Flora.has_impostor(tree[0]):
 				close.visibility_range_end = near_range + Scatter.SWAP_ROOM + TownPlan.TILE
+				# As in the woods: plainer trees throw the shadows, and only of those close by.
+				close.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var shade := Scatter._multimesh(rows[kind], Flora.shade_mesh(tree[0], tree[1]), true)
+				shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+				shade.visibility_range_end = minf(near_range, Scatter.SHADOW_SWAP) + Scatter.SWAP_ROOM + TownPlan.TILE * 0.7
+				node.add_child(shade)
 			node.add_child(close)
 		var picture := Flora.impostor(tree[0])
 		if picture != null:
@@ -413,8 +419,14 @@ func _loose(node: Node3D, result: Dictionary) -> void:
 		var mmi := Scatter._multimesh(rows[kind], _props[kind], false)
 		mmi.visibility_range_end = 150.0
 		mmi.visibility_range_end_margin = 15.0
-		if _level < 2:
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if _level >= 2 and float(PROPS[kind][1]) > 0.6: # nobody sees the shadow of a chair two streets away
+			var shade := MultiMeshInstance3D.new()
+			shade.multimesh = mmi.multimesh
+			shade.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+			shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			shade.visibility_range_end = 25.0 + TownPlan.TILE * 0.7 # from the middle of the square
+			node.add_child(shade)
 		node.add_child(mmi)
 		if world.knock != null:
 			world.knock.add_multimesh(mmi, PROPS[kind][0], PROPS[kind][1], PROPS[kind][2], rows[kind])

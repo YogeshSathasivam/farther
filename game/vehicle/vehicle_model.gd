@@ -306,6 +306,7 @@ static func _on_holder(mi: MeshInstance3D) -> Node3D:
 
 static var _light := {}
 static var _light_meshes := {}
+static var _shades := {} # body -> all of it in one piece
 static var _glows := {} # body mesh -> the glow of its lamps
 
 
@@ -383,6 +384,8 @@ static func _light_entry(id: String) -> Dictionary:
 static func _light_body(mesh: Mesh, id: String, colour: Color, line: Array) -> Dictionary:
 	var body := MeshInstance3D.new()
 	body.mesh = mesh
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(_shade(mesh))
 	var out := {"body": body, "head": -1, "tail": -1, "brake": -1, "indicators": {}}
 	for s in mesh.get_surface_count():
 		var src := mesh.surface_get_material(s)
@@ -400,6 +403,39 @@ static func _light_body(mesh: Mesh, id: String, colour: Color, line: Array) -> D
 			"ind_l": out["indicators"][-1] = s
 			"ind_r": out["indicators"][1] = s
 	return out
+
+
+const SHADE_FAR := 90.0 # metres; farther off the soft dark under a car has to do
+
+
+## What throws the shadow of a body in traffic: all of it but the glass in a single piece, so that a street full of
+## cars is drawn into the shadows with one call for each and not with one for every paint and lamp.
+static func _shade(mesh: Mesh) -> MeshInstance3D:
+	if not _shades.has(mesh):
+		var points := PackedVector3Array()
+		var corners := PackedInt32Array()
+		for s in mesh.get_surface_count():
+			var src := mesh.surface_get_material(s)
+			if src != null and src.resource_name.contains("glass"):
+				continue
+			var a := mesh.surface_get_arrays(s)
+			var first := points.size()
+			points.append_array(a[Mesh.ARRAY_VERTEX])
+			for i: int in a[Mesh.ARRAY_INDEX]:
+				corners.append(first + i)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = points
+		arrays[Mesh.ARRAY_INDEX] = corners
+		var made := ArrayMesh.new()
+		made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		_shades[mesh] = made
+	var mi := MeshInstance3D.new()
+	mi.name = "Shade"
+	mi.mesh = _shades[mesh]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	mi.visibility_range_end = SHADE_FAR
+	return mi
 
 
 ## Lights the brake lamps of a light copy, or puts them out.

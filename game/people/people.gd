@@ -16,7 +16,7 @@ const REACH := { # metres to which each shape is drawn, by preset
 	"low": [3.0, 11.0, 45.0, 130.0], "medium": [5.0, 19.0, 65.0, 185.0], "high": [9.0, 32.0, 90.0, 260.0],
 	"ultra": [12.0, 42.0, 120.0, 300.0], "cinematic": [16.0, 55.0, 150.0, 340.0],
 }
-const SHADOWS := {"low": 28.0, "medium": 50.0} # metres to which people throw a shadow, and a simple one
+const SHADOWS := {"low": 28.0, "medium": 50.0, "high": 80.0} # metres to which people throw a shadow, and a simple one
 const RESTS := {"low": [2, 4], "medium": [2, 3], "high": [1, 2], "ultra": [1, 1], "cinematic": [1, 1]} # far people move every so many frames
 
 var world: World
