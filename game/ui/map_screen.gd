@@ -81,9 +81,10 @@ func _build() -> void:
 	panel.typed.connect(_fill)
 	centre = _me()
 	_put(centre)
-	nav.places_found.connect(func(list: Array) -> void:
-		_places = list
-		_fill(true))
+	for found: Signal in [nav.places_so_far, nav.places_found]:
+		found.connect(func(list: Array) -> void:
+			_places = list
+			_fill(true))
 	nav.landmarks_found.connect(func(list: Array) -> void:
 		_sites = list
 		_fill(true))

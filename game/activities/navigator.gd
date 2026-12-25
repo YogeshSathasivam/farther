@@ -7,6 +7,7 @@ signal route_changed
 signal arrived(place: String)
 signal stop_reached(index: int, point: Dictionary) # each place of a line given to go_to_line
 signal places_found(list: Array)
+signal places_so_far(list: Array) # the nearest ones, while find_places is still looking further out
 signal landmarks_found(list: Array)
 
 const PROFILES := {"car": 0, "bus": 1, "truck": 2}
@@ -42,6 +43,10 @@ var _task := -1
 var _result: Dictionary = {}
 var _places_task := -1
 var _places: Array = []
+var _places_near: Array = [] # found by the search so far, not told yet
+var _places_lock := Mutex.new()
+var _warm_task := -1
+var _warm_cell := Vector2i(1 << 30, 0)
 var _sites_task := -1
 var _sites: Array = []
 var _dest: Dictionary = {} # what was asked for: see _go
@@ -69,6 +74,16 @@ func _process(dt: float) -> void:
 		_task = -1
 		planning = false
 		_accept(_result)
+	if _places_task >= 0:
+		_places_lock.lock()
+		var near := _places_near
+		_places_near = []
+		_places_lock.unlock()
+		if not near.is_empty() and not WorkerThreadPool.is_task_completed(_places_task):
+			places_so_far.emit(near)
+	if _warm_task >= 0 and WorkerThreadPool.is_task_completed(_warm_task):
+		WorkerThreadPool.wait_for_task_completion(_warm_task)
+		_warm_task = -1
 	if _places_task >= 0 and WorkerThreadPool.is_task_completed(_places_task):
 		WorkerThreadPool.wait_for_task_completion(_places_task)
 		_places_task = -1
@@ -84,12 +99,13 @@ func _process(dt: float) -> void:
 		return
 	_timer = 0.2
 	_locate()
+	_look_ahead()
 	if has_route:
 		_guide(0.2)
 
 
 func _exit_tree() -> void:
-	for t in [_task, _places_task, _sites_task]:
+	for t in [_task, _places_task, _sites_task, _warm_task]:
 		if t >= 0:
 			WorkerThreadPool.wait_for_task_completion(t)
 
@@ -112,25 +128,55 @@ func _locate() -> void:
 # --- Finding places ---
 
 ## Looks for settlements near the player. The answer comes through places_found:
-## [{cell, type, name, x, z, dist}, ...] nearest first.
+## [{cell, type, name, x, z, dist}, ...] nearest first. What is near is told at once through
+## places_so_far when the rest takes a while.
 func find_places(reach_cells: int = 7) -> void:
 	if _places_task >= 0 or vehicle == null:
 		return
 	var wx := vehicle.global_position.x + world.origin_x
 	var wz := vehicle.global_position.z + world.origin_z
 	var gen := world.gen
+	_places_near = []
 	_places_task = WorkerThreadPool.add_task(func() -> void:
 		var out: Array = []
-		var c := Vector2i(int(floor(wx / 3000.0)), int(floor(wz / 3000.0)))
 		var world_seed := int(gen.get_seed())
-		for j in range(-reach_cells, reach_cells + 1):
-			for i in range(-reach_cells, reach_cells + 1):
-				var cell := c + Vector2i(i, j)
+		var told := Time.get_ticks_msec()
+		for ring in reach_cells + 1:
+			for cell in _ring(Vector2i(int(floor(wx / 3000.0)), int(floor(wz / 3000.0))), ring):
 				var n := gen.get_place(cell.x, cell.y)
 				if not n.is_empty() and is_place(int(n["type"])):
 					out.append({"cell": cell, "type": int(n["type"]), "name": PlaceNames.name_for(world_seed, cell), "x": float(n["x"]), "z": float(n["z"]), "dist": Vector2(float(n["x"]) - wx, float(n["z"]) - wz).length()})
-		out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["dist"] < b["dist"])
+			if Time.get_ticks_msec() - told > 60 or ring == reach_cells:
+				told = Time.get_ticks_msec()
+				out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["dist"] < b["dist"])
+				_places_lock.lock()
+				_places_near = out.duplicate()
+				_places_lock.unlock()
 		_places = out)
+
+
+## The cells a number of steps away from one.
+static func _ring(c: Vector2i, r: int) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for j in range(-r, r + 1):
+		for i in range(-r, r + 1):
+			if maxi(absi(i), absi(j)) == r:
+				out.append(c + Vector2i(i, j))
+	return out
+
+
+## Where the villages and towns lie takes working out the first time. Done quietly on the way,
+## a little further than any list asks for, so that the map can show them the moment it opens.
+func _look_ahead() -> void:
+	var cell := Vector2i(int(floor((vehicle.global_position.x + world.origin_x) / 3000.0)), int(floor((vehicle.global_position.z + world.origin_z) / 3000.0)))
+	if cell == _warm_cell or _warm_task >= 0 or _places_task >= 0:
+		return
+	_warm_cell = cell
+	var gen := world.gen
+	_warm_task = WorkerThreadPool.add_task(func() -> void:
+		for ring in 11:
+			for c in _ring(cell, ring):
+				gen.get_place(c.x, c.y), false, "Looking for places ahead")
 
 
 ## Looks for airfields, quarries and circuits. The answer comes through landmarks_found:
