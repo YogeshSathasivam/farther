@@ -43,6 +43,7 @@ run "the film behind the title" godot res://tests/film_test.tscn
 run "loading a drive without a hitch" godot res://tests/load_test.tscn -- --slowly
 for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar"; do
 for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar" "0 taxi" "3 classic"; do
+for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar" "0 taxi" "3 classic" "1 camper" "5 bus" "6 lorry"; do
 	set -- $c
 	run "sits still and goes straight, start $1, $2" godot --fixed-fps 60 res://tests/straight_test.tscn -- --start=$1 --vehicle=$2
 done

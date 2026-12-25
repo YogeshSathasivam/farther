@@ -90,6 +90,18 @@ static func soft(albedo: Color, rough: float, grain: String, size: float, depth:
 	return m
 
 
+## A pale lining under a roof: only this share of the sky's light reaches it, so it goes dark at night with the world.
+static func indoors(m: StandardMaterial3D, share: float) -> StandardMaterial3D:
+	var key := "share%.2f" % share
+	if not _textures.has(key):
+		var img := Image.create_empty(4, 4, false, Image.FORMAT_RGB8)
+		img.fill(Color(share, share, share))
+		_textures[key] = ImageTexture.create_from_image(img)
+	m.ao_enabled = true
+	m.ao_texture = _textures[key]
+	return m
+
+
 ## The same for things that bend: the grain is laid on flat, so it moves with the surface.
 static func worn(albedo: Color, rough: float, grain: String, size: float, depth: float) -> StandardMaterial3D:
 	var m := soft(albedo, rough, grain, size, depth)
@@ -255,17 +267,17 @@ static func make(n: String) -> Material:
 		"hose_red": return plain(Color(0.50, 0.03, 0.02), 0.45)
 		"hose_yellow": return plain(Color(0.62, 0.42, 0.03), 0.45)
 		"hose_black": return plain(Color(0.015, 0.015, 0.016), 0.5)
-		"worktop": return plain(Color(0.34, 0.24, 0.15), 0.4, 0.0, 0.5)
-		"cupboard": return plain(Color(0.60, 0.58, 0.53), 0.5)
-		"bedding": return soft(Color(0.33, 0.38, 0.39), 0.95, "suede", 0.03, 0.8)
-		"pillow": return soft(Color(0.62, 0.60, 0.55), 0.95, "suede", 0.03, 0.6)
+		"worktop": return indoors(plain(Color(0.34, 0.24, 0.15), 0.4, 0.0, 0.5), 0.45)
+		"cupboard": return indoors(plain(Color(0.60, 0.58, 0.53), 0.5), 0.45)
+		"bedding": return indoors(soft(Color(0.33, 0.38, 0.39), 0.95, "suede", 0.03, 0.8), 0.45)
+		"pillow": return indoors(soft(Color(0.62, 0.60, 0.55), 0.95, "suede", 0.03, 0.6), 0.45)
 		"curtain": return soft(Color(0.09, 0.085, 0.08), 0.95, "cloth", 0.03, 0.9)
-		"bus_floor": return soft(Color(0.095, 0.10, 0.11), 0.75, "cloth", 0.05, 0.5)
-		"bus_panel": return plain(Color(0.46, 0.47, 0.47), 0.55)
-		"bus_ceiling": return plain(Color(0.76, 0.76, 0.75), 0.6)
-		"cab_lining": return soft(Color(0.46, 0.44, 0.41), 0.95, "suede", 0.03, 0.5)
+		"bus_floor": return indoors(soft(Color(0.095, 0.10, 0.11), 0.75, "cloth", 0.05, 0.5), 0.50)
+		"bus_panel": return indoors(plain(Color(0.46, 0.47, 0.47), 0.55), 0.40)
+		"bus_ceiling": return indoors(plain(Color(0.76, 0.76, 0.75), 0.6), 0.40)
+		"cab_lining": return indoors(soft(Color(0.46, 0.44, 0.41), 0.95, "suede", 0.03, 0.5), 0.40)
 		"seat_shell": return plain(Color(0.10, 0.11, 0.12), 0.45)
-		"moquette": return soft(Color(0.045, 0.10, 0.19), 0.95, "cloth", 0.02, 0.9)
+		"moquette": return indoors(soft(Color(0.045, 0.10, 0.19), 0.95, "cloth", 0.02, 0.9), 0.60)
 		"pole": return plain(Color(0.86, 0.56, 0.04), 0.3, 0.0, 0.8)
 		"bell": return lamp_like(Color(0.62, 0.03, 0.02), Color(1.0, 0.1, 0.05), 0.25)
 		"tube_light": return lamp_like(Color(0.8, 0.8, 0.78), Color(0.95, 0.97, 1.0), 0.0)
