@@ -118,12 +118,16 @@ func _why(at: Variant) -> String:
 ## A test that finds nothing proves little unless it finds what is there: a post in every junction.
 func _try_out(name: String) -> void:
 	var missed: Array = []
+	var tried := 0
 	for n: Dictionary in nodes:
+		if int(n["control"]) == 4:
+			continue # where a slip road meets a motorway: no street tile draws those
+		tried += 1
 		var out := Vector2.RIGHT * (float(n["ring"]) if int(n["control"]) == 3 else 0.0)
 		if not _look("trial", float(n["x"]) + out.x, float(n["z"]) + out.y, float(n["y"]) - 0.5, float(n["y"]) + 2.0):
 			missed.append(Vector2(float(n["x"]), float(n["z"])).round())
 	found.clear()
-	check(missed.size() * 20 <= nodes.size(), "%s: a post in the middle of a junction is noticed, but for %d of %d %s" % [name, missed.size(), nodes.size(), missed.slice(0, 4)])
+	check(missed.size() * 20 <= tried, "%s: a post in the middle of a junction is noticed, but for %d of %d %s" % [name, missed.size(), tried, missed.slice(0, 4)])
 
 
 ## Marks where a square of streets has tarmac, and how high it lies.
