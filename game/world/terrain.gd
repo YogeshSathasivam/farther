@@ -131,7 +131,8 @@ func _build(key: Vector3i) -> Dictionary:
 	arrays[Mesh.ARRAY_CUSTOM0] = d["kinds"]
 	# Close by every square is drawn; further off, level ground is drawn in larger ones.
 	arrays[Mesh.ARRAY_INDEX] = d["indices"] if key.x == 0 else d["indices_far"]
-	var thinner := {THIN_FROM: d["indices_far"]} if key.x == 0 else {}
+	# Where hardly anything is level there is nothing to leave out.
+	var thinner := {THIN_FROM: d["indices_far"]} if key.x == 0 and (d["indices_far"] as PackedInt32Array).size() < (d["indices"] as PackedInt32Array).size() else {}
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], thinner, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var out := {"mesh": mesh, "ox": d["origin_x"], "oz": d["origin_z"], "size": d["size"], "step": d["step"], "min_h": d["min_h"], "max_h": d["max_h"]}
