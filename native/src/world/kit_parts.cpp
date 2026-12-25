@@ -432,7 +432,7 @@ void door(Site &s, const Frame &w, const Opening &o, int kind, Color c, float de
 }
 
 void garage_door(Site &s, const Frame &w, const Opening &o, Color c, bool roller) {
-	float depth = s.near() ? 0.16f : 0.02f;
+	float depth = s.near() ? 0.16f : -0.02f;
 	if (s.near()) {
 		reveal(s, w, o, depth, Paint(PLAIN, hex(0xc8c4ba)), false);
 	}
@@ -443,6 +443,26 @@ void garage_door(Site &s, const Frame &w, const Opening &o, Color c, bool roller
 			float v = o.v0 + (o.v1 - o.v0) * k / 4.0f;
 			s.m.panel(w, o.u0, v - 0.012f, o.u1, v + 0.012f, p.shaded(0.35f), -depth + 0.004f);
 		}
+	}
+}
+
+// A roller door that hangs on the face of a wall without a hole in it, as on sheds: slats, guides, a hood.
+void roller_door(Site &s, const Frame &w, const Opening &o, Color c) {
+	Paint p(SHUTTER, c, GLOSS), steel(PLAIN, hex(0x5a6064), METAL);
+	if (s.lod > 1) {
+		s.m.panel(w, o.u0, o.v0, o.u1, o.v1, p, 0.04f);
+		return;
+	}
+	s.m.panel(w, o.u0, o.v0, o.u1, o.v1, p, 0.09f, 0.75f, 0.9f);
+	for (float u : { o.u0, o.u1 }) {
+		s.m.box(w, u - 0.09f, o.v0, 0, u + 0.09f, o.v1, 0.15f, steel, FRONT | LEFT | RIGHT);
+	}
+	s.m.box(w, o.u0 - 0.09f, o.v1 - 0.02f, 0, o.u1 + 0.09f, o.v1 + 0.4f, 0.42f, steel, ALL);
+	if (s.near()) {
+		// The rubber along its foot and a handle.
+		float c0 = (o.u0 + o.u1) * 0.5f;
+		s.m.box(w, o.u0 + 0.09f, o.v0, 0.08f, o.u1 - 0.09f, o.v0 + 0.09f, 0.12f, Paint(PLAIN, hex(0x15171a)), FRONT | TOP);
+		s.m.box(w, c0 - 0.12f, o.v0 + 0.3f, 0.09f, c0 + 0.12f, o.v0 + 0.36f, 0.13f, steel, ALL);
 	}
 }
 

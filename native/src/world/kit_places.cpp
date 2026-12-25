@@ -548,7 +548,7 @@ void build_hospital(Site &s) {
 			s.solid_box(q, u - 0.12f, 0, 5.98f, u + 0.12f, 3.9f, 6.22f);
 		}
 		for (int k = 0; k < 2; k++) {
-			garage_door(s, q, { e - 3.4f + 3.6f * k, 0.05f, e - 0.2f + 3.6f * k, 3.2f }, hex(0xc8d0d4), true);
+			roller_door(s, q, { e - 3.4f + 3.6f * k, 0.05f, e - 0.2f + 3.6f * k, 3.2f }, hex(0xc8d0d4));
 		}
 		s.m.quad(q.at(e - 1.5f, 3.88f, 2.6f), q.at(e + 1.5f, 3.88f, 2.6f), q.at(e + 1.5f, 3.88f, 3.0f), q.at(e - 1.5f, 3.88f, 3.0f), glow(hex(0xf0f6ff), 210));
 		s.light(q.at(e, 3.6f, 3.0f), Color(0.92f, 0.96f, 1.0f), 10.0f);
@@ -828,7 +828,7 @@ static void dock(Site &s, const Frame &q, float c, int number) {
 	Mesher &m = s.m;
 	Paint rubber(PLAIN, hex(0x15171a)), yellow(PLAIN, hex(0xe0a818), GLOSS);
 	float sill = 1.15f;
-	garage_door(s, q, { c - 1.35f, sill, c + 1.35f, sill + 2.9f }, hex(0xd4d8da), true);
+	roller_door(s, q, { c - 1.35f, sill, c + 1.35f, sill + 2.9f }, hex(0xd4d8da));
 	if (s.lod > 1) {
 		return;
 	}
@@ -927,7 +927,7 @@ void build_warehouse(Site &s) {
 	int n = 0;
 	for (float u = office + 4.0f; u < hu * 2 - 2.4f && n < 8; u += 5.0f) {
 		if (n % 3 == 2) {
-			garage_door(s, q, { u - 2.0f, 0.05f, u + 2.0f, 4.4f }, stripe, true);
+			roller_door(s, q, { u - 2.0f, 0.05f, u + 2.0f, 4.4f }, stripe);
 		} else {
 			dock(s, q, u, n + 1);
 		}
@@ -966,7 +966,7 @@ void build_factory(Site &s) {
 			m.panel(q, o.u1, 1.3f, b, 4.9f, f.wall);
 			if (k == 0 && i % 4 == 1) {
 				m.panel(q, o.u0, 1.3f, o.u1, 4.9f, f.wall, -0.02f);
-				garage_door(s, q, { o.u0 + 0.05f, 0.02f, o.u1 - 0.05f, 4.4f }, hex(0x2f5a4a), true);
+				roller_door(s, q, { o.u0 + 0.05f, 0.02f, o.u1 - 0.05f, 4.4f }, hex(0x2f5a4a));
 			} else if (s.lod < 2) {
 				float in = s.near() ? 0.18f : -0.01f;
 				if (s.near()) {
@@ -1121,7 +1121,7 @@ void build_bus_depot(Site &s) {
 			s.m.panel(q, c - 2.1f, 4.1f, c + 2.1f, 4.8f, Paint(SHUTTER, stripe, GLOSS), 0.05f);
 			s.m.quad(q.at(c - 1.4f, 4.05f, 0.06f), q.at(c + 1.4f, 4.05f, 0.06f), q.at(c + 1.4f, 4.12f, 0.06f), q.at(c - 1.4f, 4.12f, 0.06f), glow(hex(0xf4f8ff), 200));
 		} else {
-			garage_door(s, q, { c - 2.1f, 0.03f, c + 2.1f, 4.8f }, stripe, true);
+			roller_door(s, q, { c - 2.1f, 0.03f, c + 2.1f, 4.8f }, stripe);
 		}
 	}
 	if (s.lod < 2) {
@@ -1722,7 +1722,7 @@ void build_pits(Site &s) {
 	static const uint32_t doors[] = { 0x8a1c16, 0xb8bab8, 0x1c3a6e };
 	for (int k = 0; k < n; k++) {
 		float c = s.w * (k + 0.5f) / n;
-		garage_door(s, q, { c - 2.45f, 0.04f, c + 2.45f, 2.95f }, hex(doors[k % 3]), true);
+		roller_door(s, q, { c - 2.45f, 0.04f, c + 2.45f, 2.95f }, hex(doors[k % 3]));
 		if (s.lod < 2) {
 			m.box(q, c - s.w / n * 0.5f - 0.16f, 0, 0, c - s.w / n * 0.5f + 0.16f, up, 0.14f, wall.shaded(0.85f), FRONT | LEFT | RIGHT);
 			if (k % 2 == 0) {
@@ -1744,7 +1744,7 @@ void build_shed(Site &s) {
 	big_shed(s, -a, -b, a, b, h, Paint(CLADDING, hex(0x8a8478)), hex(0xb07a1c), false);
 	if (s.lod < 2) {
 		Frame q = side_of(s.f, -a, -b, a, b, 0);
-		garage_door(s, q, { a - 1.9f, 0.04f, a + 1.9f, 4.2f }, hex(0x5a6064), true);
+		roller_door(s, q, { a - 1.9f, 0.04f, a + 1.9f, 4.2f }, hex(0x5a6064));
 	}
 }
 

@@ -105,6 +105,7 @@ void dress_window(Site &s, const Frame &w, const Opening &o, const Facade &f);
 enum DoorKind { D_PANEL, D_GLAZED, D_GRAND, D_GLASS, D_SERVICE, D_BARN };
 void door(Site &s, const Frame &w, const Opening &o, int kind, Color c, float depth = 0.16f, float fanlight = 0.0f);
 void garage_door(Site &s, const Frame &w, const Opening &o, Color c, bool roller);
+void roller_door(Site &s, const Frame &w, const Opening &o, Color c);
 // A whole wall of a building: bays worked out from its length. blank leaves it without windows.
 void wall(Site &s, const Frame &w, float len, float v0, int floors, float storey, float want_bay, const Facade &f, float below = 0.0f, bool blank = false);
 
