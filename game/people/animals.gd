@@ -216,7 +216,7 @@ static func _plan_herd(gen: WorldGen, cell: Vector2i, dusk: bool) -> Dictionary:
 		a.x = x + cos(g) * d
 		a.z = z + sin(g) * d
 		var s := gen.surface_at(a.x, a.z)
-		if s[4] < s[3] + 16.0 or s[8] >= 1.0 and s[4] < 60.0 or s[11] < 30.0 or s[0] == 6 or s[6] < 0.6:
+		if not _is_open(s, 16.0) or s[8] >= 1.0 and s[4] < 60.0 or s[11] < 30.0:
 			continue
 		if absf(gen.height(a.x + 3.0, a.z) - s[6]) > 1.1 or absf(gen.height(a.x, a.z + 3.0) - s[6]) > 1.1:
 			continue
@@ -291,6 +291,8 @@ func _live(b: Beast, dt: float, ex: float, ez: float) -> void:
 			b.ground_at = clock + (0.12 if far < 3600.0 else 0.4)
 			b.ground = world.gen.height(b.x, b.z)
 			var l := float(what["long"]) * 0.6
+			if b.kind != "bird":
+				_mind_water(b)
 			b.climb = atan2(world.gen.height(b.x - sin(b.yaw) * l, b.z - cos(b.yaw) * l) - b.ground, l)
 	else:
 		b.gait = move_toward(b.gait, 0.0, dt * 3.0)
@@ -334,8 +336,29 @@ func _choose(b: Beast, what: Dictionary) -> void:
 
 
 func _open(x: float, z: float) -> bool:
-	var s := world.gen.surface_at(x, z)
-	return s[4] > s[3] + 14.0 and s[6] > 0.5
+	return _is_open(world.gen.surface_at(x, z), 14.0)
+
+
+## Open land: so far from the edge of any road, no junction, no tunnel under it, and dry.
+static func _is_open(s: PackedFloat32Array, off_road: float) -> bool:
+	var junction := s[1] >= 0.0 and s[4] > 1e5
+	return not junction and s[4] > s[3] + off_road and s[10] < 0.0 and int(s[0]) != Surfaces.WATER and s[6] > 0.5
+
+
+## Running or walking, nobody goes into a river or a lake: turns along the bank, or stands still.
+func _mind_water(b: Beast) -> void:
+	var d := 3.0 + b.speed * 0.9
+	var way := atan2(b.x - b.tx, b.z - b.tz)
+	for turn: float in [0.0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9]:
+		var fx := -sin(way + turn)
+		var fz := -cos(way + turn)
+		if is_nan(world.gen.water_level_at(b.x + fx * d, b.z + fz * d)):
+			if turn != 0.0:
+				b.tx = b.x + fx * 25.0
+				b.tz = b.z + fz * 25.0
+			return
+	b.want = 0.0
+	b.doing = Do.STAND
 
 
 ## Away from the player's car in good time, and never under it. Says whether the car is anywhere near.
@@ -439,7 +462,7 @@ func _send_birds(cam: Camera3D) -> void:
 		var x := player.global_position.x + world.origin_x + f.x * reach
 		var z := player.global_position.z + world.origin_z + f.z * reach
 		var s := world.gen.surface_at(x, z)
-		if s[0] == 6 or s[6] < 0.3 or s[10] >= 0.0:
+		if int(s[0]) == Surfaces.WATER or s[6] < 0.3 or s[10] >= 0.0:
 			return
 		for i in _rng.randi_range(3, 9):
 			var b := Beast.new()

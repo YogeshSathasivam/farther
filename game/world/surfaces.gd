@@ -3,6 +3,9 @@ extends RefCounted
 ## Builds the ground and road materials, using the scanned textures when they
 ## are present and plain colours when they are not.
 
+## What the ground is, as WorldGen.surface_at says in its first number. The same order as SURF_ in world_gen.h.
+enum { ASPHALT, GRAVEL, GRASS, DIRT, SAND, SNOW, ROCK, WATER }
+
 const TERRAIN := "res://assets/terrain/terrain_%s.jpg"
 const ROAD := "res://assets/road/%s_%s.jpg"
 

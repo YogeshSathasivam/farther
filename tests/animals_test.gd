@@ -39,6 +39,8 @@ func _run() -> void:
 		return
 	var ms := 0.0
 	var in_road := 0
+	var wet := 0
+	var buried := 0
 	var seen := 0
 	for i in 600:
 		await get_tree().process_frame
@@ -47,9 +49,20 @@ func _run() -> void:
 			for h: Dictionary in herds:
 				for b: Animals.Beast in h["beasts"]:
 					seen += 1
-					if world.gen.surface_at(b.x, b.z)[1] >= 0.0:
+					var s := world.gen.surface_at(b.x, b.z)
+					if _on_road(s, float(Animals.SPECIES[b.kind]["long"]) * b.scale):
 						in_road += 1
+						if in_road < 8 and Args.has("verbose"):
+							print("    a %s %.1f m from the middle of a road %.1f m wide each way, surface %d, bridge %d, tunnel %.1f, at %.0f %.0f" % [b.kind, s[4], s[3], int(s[0]), int(s[7]), s[10], b.x, b.z])
+					var in_water := int(s[0]) == Surfaces.WATER
+					var lifted := absf(b.y - s[6]) > 0.3
+					wet += int(in_water)
+					buried += int(lifted)
+					if (in_water or lifted) and wet + buried < 8 and Args.has("verbose"):
+						print("    a %s in water: %s, %.2f m above the ground, doing %d, at %.0f %.0f" % [b.kind, in_water, b.y - s[6], b.doing, b.x, b.z])
 	check(in_road == 0, "%d of %d looks found one on a road" % [in_road, seen])
+	check(wet == 0, "%d found one in the water" % wet)
+	check(buried == 0, "%d found one above or below the ground" % buried)
 	print("  %.2f ms a frame" % (ms / 600.0))
 	check(ms / 600.0 < 0.8, "time stays small")
 	# The car is moved by hand, straight at the thick of a herd.
@@ -59,9 +72,21 @@ func _run() -> void:
 	var touched := 0
 	var runs := 0
 	var nearest := 99.0
+	var stale := 0
+	var cells: Array = animals.herds.keys().filter(func(c: Vector2i) -> bool: return not (animals.herds[c] as Dictionary).get("beasts", []).is_empty()).slice(0, 3)
+	var places := cells.map(func(c: Vector2i) -> Vector2: return Vector2(animals.herds[c]["x"], animals.herds[c]["z"]))
 	for kmh: float in [10.0, 30.0, 60.0, 120.0]:
-		for h: Dictionary in _herds(animals).slice(0, 3):
-			var beasts: Array = h["beasts"]
+		for k in cells.size():
+			# A herd far from the camera is forgotten and comes back when the car does: take the one that is there now.
+			var by: Vector2 = places[k] + Vector2(90.0, 0.0)
+			for i in 600:
+				car.global_transform = Transform3D(Basis.IDENTITY, world.to_local_pos(by.x, world.gen.surface_at(by.x, by.y)[6] + 0.4, by.y))
+				car.linear_velocity = Vector3.ZERO
+				await get_tree().process_frame
+				if i > 20 and not (animals.herds.get(cells[k], {}) as Dictionary).get("beasts", []).is_empty():
+					break
+			var h: Dictionary = animals.herds.get(cells[k], {})
+			var beasts: Array = h.get("beasts", [])
 			if beasts.is_empty():
 				continue
 			runs += 1
@@ -88,9 +113,17 @@ func _run() -> void:
 							var cam := get_viewport().get_camera_3d().global_position
 							print("  touched a %s at %d km/h, %.0f m from the camera, %.1f m above it" % [b.kind, kmh, Vector2(cam.x + world.origin_x - b.x, cam.z + world.origin_z - b.z).length(), car.global_position.y - b.y])
 						touched += 1
+			stale += int(not is_same(animals.herds.get(cells[k]), h))
+	check(stale == 0, "%d herds were changed for others on the way" % stale)
 	check(runs > 5 and touched == 0, "the car touched none of them in %d runs at 10 to 120 km/h (nearest %.2f m)" % [runs, nearest])
 	check(animals.stats["fled"] > runs, "they ran off %d times; %d were taken away" % [animals.stats["fled"], animals.stats["vanished"]])
 	_done(session)
+
+
+## Whether any part of an animal so long (from its middle to its nose) is over the carriageway or within 1 m of its
+## edge, or on the open space of a junction.
+func _on_road(s: PackedFloat32Array, long: float) -> bool:
+	return s[1] >= 0.0 and (s[4] - long < s[3] + 1.0 or s[4] > 1e5)
 
 
 func _herds(animals: Animals) -> Array:
