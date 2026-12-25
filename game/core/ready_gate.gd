@@ -138,7 +138,7 @@ func wait(session: DriveSession, told: Callable) -> void:
 		sorted.sort()
 		var usual: float = sorted[sorted.size() / 2]
 		even = even + 1 if times[-1] < maxf(usual * 1.7, usual + 7.0) else even / 3
-		if even >= EVEN_FRAMES and world != null and not world.is_ready():
+		if even >= EVEN_FRAMES and world != null and not world.nearly_ready():
 			even = EVEN_FRAMES - 1 # something was asked for in the meantime
 			late = world.jobs.names()
 		share = maxf(share, lerpf(from, 1.0, float(even) / EVEN_FRAMES))

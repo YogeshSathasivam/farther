@@ -40,6 +40,8 @@ func _process(_dt: float) -> void:
 
 ## What the player sees at the moment.
 func _doing() -> String:
+	if not is_instance_valid(main):
+		return "closing"
 	if main.loading != null:
 		return main.loading.stage
 	var s: DriveSession = main.session

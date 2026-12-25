@@ -162,6 +162,16 @@ func is_ready() -> bool:
 	return true
 
 
+## Nothing is missing but a few small jobs, such as planning a herd: they come and go all through a drive.
+func nearly_ready() -> bool:
+	if jobs.pending_count() > 6:
+		return false
+	for what: String in _ready_checks:
+		if what != "the rest" and float((_ready_checks[what] as Callable).call()) < 1.0:
+			return false
+	return true
+
+
 func _land_ready() -> float:
 	return terrain.ready_share()
 

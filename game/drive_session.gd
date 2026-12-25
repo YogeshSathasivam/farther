@@ -204,6 +204,7 @@ func take(find: Callable, id: String = "") -> void:
 	# Until all is there and the picture runs evenly again; a slow computer is not waited for longer than a second and a half.
 	var began := Time.get_ticks_msec()
 	var there := began # since when all has been there
+	var whole := 0 # when all was there for the first time: small work comes and goes after that, and is not waited for
 	var last := Time.get_ticks_usec()
 	var quiet := 0
 	while quiet < (12 if far else 5) and Time.get_ticks_msec() - began < (12000 if far else 1700):
@@ -216,10 +217,12 @@ func take(find: Callable, id: String = "") -> void:
 		if far and not world.is_ready():
 			there = Time.get_ticks_msec()
 			quiet = 0
-		elif slow and Time.get_ticks_msec() - there < 1500:
-			quiet = 0
-		else:
-			quiet += 1
+			if whole > 0 and there - whole > 1500 and world.nearly_ready():
+				break
+			continue
+		if whole == 0:
+			whole = Time.get_ticks_msec()
+		quiet = 0 if slow and Time.get_ticks_msec() - there < 1500 else quiet + 1
 	if world is World:
 		(world as World).jobs.hurry = false
 	Fades.watched = true

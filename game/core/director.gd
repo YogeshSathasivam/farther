@@ -18,6 +18,7 @@ var shots: Array[float] = []
 var out_dir := "tests/output"
 var quit_at := -1.0
 var _gap_from := 0.0
+var _big: SubViewport
 var drive := ""
 var _cost_from := 0
 var _drawn_from := 0
@@ -212,23 +213,50 @@ func _postcard() -> void:
 	var p := PackedFloat64Array()
 	for part in Args.text("postcard", "").split(",", false):
 		p.append(float(part))
-	for d: float in [3.0, -4.0, 0.0, 50.0, 0.0].slice(p.size()):
+	var with_car := p.size() > 5 # metres behind the car: then it is in the picture
+	for d: float in [3.0, -4.0, 0.0, 50.0, 0.0, 0.0].slice(p.size()):
 		p.append(d)
 	main.session.hud.hidden_for_photo = true
-	main.session.visual.visible = false
-	main.session.auto_lights = false
+	if not with_car:
+		main.session.visual.visible = false
+		main.session.auto_lights = false
 	var car: Transform3D = main.session.vehicle.global_transform
 	var cam := Camera3D.new()
 	main.session.add_child(cam)
 	cam.far = 12000.0
 	cam.fov = p[3]
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	cam.global_transform = Transform3D(Basis(Vector3.UP, car.basis.get_euler().y + deg_to_rad(p[2])) * Basis(Vector3.RIGHT, deg_to_rad(p[1])), car.origin + Vector3(0.0, p[0], 0.0) + car.basis.x * p[4])
+	cam.global_transform = Transform3D(Basis(Vector3.UP, car.basis.get_euler().y + deg_to_rad(p[2])) * Basis(Vector3.RIGHT, deg_to_rad(p[1])), car.origin + Vector3(0.0, p[0], 0.0) + car.basis.x * p[4] + car.basis.z * p[5])
 	if Args.has("towards"):
 		var to := Args.text("towards").split(",")
 		var d := Vector2(float(to[0]) - main.session.world.origin_x - cam.global_position.x, float(to[1]) - main.session.world.origin_z - cam.global_position.z)
 		cam.global_basis = Basis(Vector3.UP, atan2(-d.x, -d.y)) * Basis(Vector3.RIGHT, deg_to_rad(p[1]))
 	cam.make_current()
+	if Args.has("big"):
+		_make_big(cam)
+
+
+## --big=3840x2160: the postcard in a size of its own, however large the screen is.
+func _make_big(cam: Camera3D) -> void:
+	var part := Args.text("big").split("x")
+	var from := get_viewport()
+	_big = SubViewport.new()
+	_big.size = Vector2i(int(part[0]), int(part[1]))
+	_big.world_3d = from.world_3d if from.world_3d != null else from.find_world_3d()
+	_big.use_taa = from.use_taa
+	_big.msaa_3d = from.msaa_3d
+	_big.use_debanding = true
+	_big.positional_shadow_atlas_size = from.positional_shadow_atlas_size
+	_big.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(_big)
+	var eye := Camera3D.new()
+	_big.add_child(eye)
+	eye.far = cam.far
+	eye.fov = cam.fov
+	eye.attributes = cam.attributes
+	eye.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	eye.global_transform = cam.global_transform
+	eye.make_current()
 
 
 ## Waits until the window's picture is a finished one, with everything in it at the same moment in time. A covered
@@ -248,7 +276,7 @@ static func picture_ready(tree: SceneTree, frames: int, covered := not DisplaySe
 
 func _save_shot(n: int) -> void:
 	await picture_ready(get_tree(), 4 if not DisplayServer.window_can_draw() or OS.low_processor_usage_mode else 1)
-	var img := get_viewport().get_texture().get_image()
+	var img := (_big if _big != null else get_viewport()).get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://" + out_dir))
 	var path := "res://%s/%s_%02d.png" % [out_dir, label, n]
 	if Args.has("jpg"):
