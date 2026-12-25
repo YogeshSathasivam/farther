@@ -8,6 +8,7 @@ extends Node
 var failures := 0
 var impacts := 0
 var hard_impacts := 0
+var solid := {} # place -> what stood in a lane there
 
 
 func _ready() -> void:
@@ -48,6 +49,22 @@ func _trace(session: DriveSession, traffic: Traffic, t: float) -> void:
 
 func _call(who: Variant) -> String:
 	return "%s %d" % [(who as TrafficCar).spec_id, (who as TrafficCar).get_instance_id() % 1000] if is_instance_valid(who) and who is TrafficCar else "nobody"
+
+
+## Traffic follows planned lines and feels nothing: does a rail, a post or a wall stand in its way?
+func _touch_solid(world: World, c: TrafficCar) -> void:
+	var box := BoxShape3D.new()
+	box.size = Vector3(c.half_w * 2.0 - 0.4, 0.7, c.length - 0.4)
+	var ask := PhysicsShapeQueryParameters3D.new()
+	ask.shape = box
+	ask.transform = Transform3D(c.global_basis, c.global_position + c.global_basis.y * 0.95)
+	ask.collision_mask = 4
+	for hit: Dictionary in world.get_world_3d().direct_space_state.intersect_shape(ask, 4):
+		var at := Vector2i(roundi((c.global_position.x + world.origin_x) / 10.0), roundi((c.global_position.z + world.origin_z) / 10.0))
+		if not solid.has(at):
+			solid[at] = "%s at %d, %d in %s" % [c.spec_id, at.x * 10, at.y * 10, str((hit["collider"] as Node).get_path()).get_slice("/", 4)]
+			if Args.has("verbose"):
+				print("  solid: %s, road %s, %.0f m to the junction, %s" % [solid[at], c.cursor.key, c.cursor.to_junction(), (hit["collider"] as Node).get_path()])
 
 
 ## What one vehicle sees of another, step by step along the line it means to take.
@@ -195,6 +212,7 @@ func _run() -> void:
 						log.remove_at(1)
 				if c.speed > 1.0:
 					moving += 1
+					_touch_solid(world, c)
 				if Args.has("verbose") and c.stopped_for > 20.0 and fmod(c.stopped_for, 10.0) < 0.5:
 					var j: Dictionary = traffic.junctions.get(c.cursor.junction_ahead(), {})
 					var held := ""
@@ -257,6 +275,7 @@ func _run() -> void:
 	check(worst_light < 240.0, "queues at traffic lights clear (longest wait %.0f s)" % worst_light)
 	check(int(s["removed_stuck"]) <= int(minutes / 10.0), "no gridlock cleared by force (%d)" % s["removed_stuck"])
 	check(overlap_seconds <= minutes * 0.1, "vehicles do not drive through each other (%.1f s of overlap)" % overlap_seconds)
+	check(solid.is_empty(), "nothing solid stands in a lane (at %d places%s)" % [solid.size(), "" if solid.is_empty() else ", such as " + str(solid.values()[0])])
 	if not stand:
 		check(hard_impacts <= int(minutes / 10.0), "autodrive does not crash into traffic (%d hard knocks of %d touches)" % [hard_impacts, impacts])
 		check(recoveries == 0, "the player is never stuck in traffic (%d times, longest stop %.0f s)" % [recoveries, player_worst])

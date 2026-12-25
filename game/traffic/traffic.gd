@@ -28,6 +28,8 @@ var player: Vehicle
 var driver: PlayerDriver
 var cars: Array[TrafficCar] = []
 var junctions := {} # node_id -> who is crossing
+var _between := {} # metres between two ways through a junction, see _ways_apart
+const STANDS_BACK: Array[String] = ["way out", "others first", "behind", "no room"] # these would not go if they were let through
 const SMALL := {"base": 2.75, "rear": 1.4, "front": 3.75, "back": 1.0, "width": 1.9, "run": 8.0, "bend": 0.2} # any car, for finding ways
 var plans: TurnPlans # the ways through junctions that traffic takes
 var _questions := {}
@@ -171,6 +173,7 @@ func clear() -> void:
 			wrecks.erase(c)
 			c.queue_free()
 	junctions.clear()
+	_between.clear()
 
 
 func remove(car: TrafficCar) -> void:
@@ -1014,10 +1017,10 @@ func _mind_the_corner(car: TrafficCar) -> void:
 
 ## Whether a lorry or a bus from another road is on its way through a junction: it needs all of the room there.
 func _long_crossing(node_id: Vector3i, from: Vector3i) -> bool:
-	if not junctions.has(node_id) or junctions[node_id]["from"] == from:
+	if not junctions.has(node_id):
 		return false
 	for h: Variant in junctions[node_id]["holders"]:
-		if is_instance_valid(h) and (h as TrafficCar).has_lock and (h as TrafficCar).length + (h as TrafficCar).tail > 8.0 and (h as TrafficCar).is_moving_traffic():
+		if is_instance_valid(h) and (h as TrafficCar).has_lock and (h as TrafficCar).lock_from != from and (h as TrafficCar).length + (h as TrafficCar).tail > 8.0 and (h as TrafficCar).is_moving_traffic():
 			return true
 	return false
 
@@ -1054,20 +1057,97 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 					car.change_way()
 					break
 		return false
+	if _held_up(car):
+		car.refused = "behind"
+		return false
+	if _mouth_blocked(car, node_id):
+		car.refused = "no room"
+		return false
 	if _others_first(car, node_id):
 		car.refused = "others first"
 		return false
 	car.refused = "taken"
 	if sig >= 0:
 		# On a green, everyone from this road goes, once the last road's stragglers are clear.
-		return holders.is_empty() or j["from"] == car.cursor.key
+		return holders.all(func(h: TrafficCar) -> bool: return h.lock_from == car.cursor.key or _ways_apart(car, car.next_way(), h, h.lock_way))
 	if not holders.is_empty():
-		# Others from the same road may follow the first across, but not for ever.
-		return j["from"] == car.cursor.key and clock - float(j["first"]) < 8.0
-	if sig < 0 and _must_yield(car, node_id):
+		# Others from the same road may follow the first across, and so may all whose ways stay clear of each other,
+		# but not for ever while somebody waits.
+		if clock - float(j["first"]) > 8.0 and _somebody_waits(car, node_id):
+			return false
+		for h: TrafficCar in holders:
+			if h.lock_from != car.cursor.key and not _ways_apart(car, car.next_way(), h, h.lock_way):
+				return false
+		if holders.any(func(h: TrafficCar) -> bool: return h.lock_from == car.cursor.key):
+			return true
+	if _must_yield(car, node_id, not holders.is_empty()):
 		car.refused = "yields"
 		return false
 	return true
+
+
+## Whether whoever is right in front waits at the junction or stands: the junction is no use to those behind.
+func _held_up(car: TrafficCar) -> bool:
+	if not is_instance_valid(car.lead) or car.lead_gap > 12.0:
+		return false
+	if car.lead == player:
+		return absf(player.speed) < 0.5 and _player_cursor.valid() and _player_cursor.key == car.cursor.key
+	var o := car.lead as TrafficCar
+	return o != null and o.waiting and o.cursor != null and o.cursor.key == car.cursor.key and o.cursor.forward == car.cursor.forward
+
+
+## Whether somebody waits at the line of the very road this one wants to go into, where its turn needs the room. That
+## one goes first, or both would stand nose to nose.
+func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
+	var way := car.next_way()
+	if way == null:
+		return false
+	for o in cars:
+		if o == car or not o.waiting or o.cursor == null or o.cursor.key != way.to or o.cursor.junction_ahead() != node_id or o.has_lock:
+			continue
+		if o.refused == "no room" and o.stopped_for < car.stopped_for:
+			continue # each in the other's way: whoever has waited longer
+		var half := o.heading * o.length * 0.5
+		var need := car.half_w + o.half_w + 0.15 + (0.4 if way.way != 0 and car.length + car.tail > 7.5 else 0.0)
+		var s := way.length * 0.4
+		while s < way.length + o.length:
+			var p := way.scene_point(s, world.origin_x, world.origin_z)
+			var on := Geometry3D.get_closest_point_to_segment(p, Vector3(o.global_position.x - half.x, 0.0, o.global_position.z - half.z), Vector3(o.global_position.x + half.x, 0.0, o.global_position.z + half.z))
+			if on.distance_to(p) < need:
+				return true
+			s += 1.0
+	return false
+
+
+## Whether anybody on another road, whose way this one would cross, has stood before a junction for longer and could go.
+func _somebody_waits(car: TrafficCar, node_id: Vector3i) -> bool:
+	for o in cars:
+		if o.waiting and o.stopped_for > car.stopped_for + 1.0 and not o.refused in STANDS_BACK and o.cursor != null and o.cursor.key != car.cursor.key and o.cursor.junction_ahead() == node_id and not _ways_apart(car, car.next_way(), o, o.next_way()):
+			return true
+	return _player_still > car.stopped_for + 1.0 and _player_cursor.valid() and _player_cursor.key != car.cursor.key and _player_cursor.junction_ahead() == node_id and _player_cursor.to_junction() < 45.0
+
+
+## Whether somebody can go through a junction while another is on its way through, without touching: their ways never
+## meet, or the other is past the place where they do.
+func _ways_apart(car: TrafficCar, a: TurnWay, other: TrafficCar, b: TurnWay) -> bool:
+	if a == null or b == null:
+		return false
+	# Long ones swing out in a turn.
+	var need := car.half_w + other.half_w + 0.5 + (1.2 if a.way != 0 and car.length + car.tail > 7.5 else 0.0) + (1.2 if b.way != 0 and other.length + other.tail > 7.5 else 0.0)
+	var key := [a.from, a.to, a.lane_in, b.from, b.to, b.lane_in, roundi(need * 5.0)]
+	if not _between.has(key):
+		if _between.size() > 1000:
+			_between.clear()
+		_between[key] = a.clear_of(b, need)
+	var until: float = _between[key]
+	if until <= 0.0:
+		return true
+	var past := 0.0
+	if other.turn != null:
+		past = other.turn_s
+	elif other.cursor.key == b.to and other.cursor.forward == b.to_forward:
+		past = b.length + other.cursor.length() - other.cursor.to_junction() - b.trail
+	return past - float(other.body["back"]) - other.tail > until
 
 
 ## Where lanes come together: [gap, speed, who] for the next one ahead on the other way in, or [].
@@ -1153,6 +1233,8 @@ func _grant(car: TrafficCar, node_id: Vector3i) -> void:
 		holders.append(car)
 	j["from"] = car.cursor.key
 	j["t"] = clock
+	car.lock_from = car.cursor.key
+	car.lock_way = car.next_way()
 	car.has_lock = true
 	car.lock_node = node_id
 
@@ -1165,8 +1247,9 @@ func release(car: TrafficCar) -> void:
 		(junctions[car.lock_node]["holders"] as Array).erase(car)
 
 
-## Give way to bigger roads, then to whoever has waited longest.
-func _must_yield(car: TrafficCar, node_id: Vector3i) -> bool:
+## Give way to bigger roads, then to whoever has waited longest. Who joins others that are crossing already does not
+## keep those waiting for any longer than they do.
+func _must_yield(car: TrafficCar, node_id: Vector3i, joining: bool) -> bool:
 	var mine := car.cursor.road_class()
 	# A bigger road is worth ten seconds of waiting, so side roads still get a turn.
 	var my_rank := car.stopped_for + (2 - mine) * 10.0
@@ -1174,8 +1257,10 @@ func _must_yield(car: TrafficCar, node_id: Vector3i) -> bool:
 		if o == car or not o.is_moving_traffic() or o.cursor.key == car.cursor.key or o.cursor.junction_ahead() != node_id:
 			continue
 		var theirs := o.cursor.road_class()
-		if o.waiting and o.refused in ["way out", "others first"]:
+		if o.waiting and o.refused in STANDS_BACK:
 			continue # it would not go if it were let through; letting each other through they would stand for ever
+		if joining and o.waiting or _ways_apart(car, car.next_way(), o, o.next_way() if o.cursor.to_junction() < 60.0 else null):
+			continue
 		if o.waiting:
 			var their_rank := o.stopped_for + (2 - theirs) * 10.0
 			if their_rank > my_rank + 0.01 or (absf(their_rank - my_rank) <= 0.01 and o.get_instance_id() < car.get_instance_id()):

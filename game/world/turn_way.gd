@@ -247,3 +247,26 @@ func place(cursor: RoadCursor, s: float) -> void:
 		var on := trail - (length - s) if s > leaves else mouth_out * (s - middle) / maxf(leaves - middle, 0.1)
 		cursor.idx = 0.0
 		cursor.set_along(on if to_forward else maxf(cursor.length() - on, 0.0))
+
+
+## How far along another way whoever takes it has to be, tail and all, until it is no longer in the way of somebody who
+## takes this one, when their middles must stay so many metres apart: 0 if the two never meet.
+func clear_of(other: TurnWay, apart: float) -> float:
+	var off := Vector2(ox - other.ox, oz - other.oz)
+	var mine := PackedVector2Array()
+	for k in ceili(length / 1.5) + 1:
+		mine.append(point(minf(k * 1.5, length)) + off)
+	var from_s := -1.0
+	var to_s := 0.0
+	for k in ceili(other.length / 1.5) + 1:
+		var s := minf(k * 1.5, other.length)
+		var p := other.point(s)
+		for i in mine.size() - 1:
+			if Geometry2D.get_closest_point_to_segment(p, mine[i], mine[i + 1]).distance_to(p) < apart:
+				if from_s < 0.0:
+					from_s = s
+					if other.direction(s).dot((mine[i + 1] - mine[i]).normalized()) > 0.7:
+						return s + 4.0 # from here on they go the same way, one behind the other
+				to_s = s + 1.5
+				break
+	return to_s

@@ -45,6 +45,8 @@ var pass_obj: Object
 var aside := 0.0
 var has_lock := false
 var lock_node := Vector3i.ZERO
+var lock_from: Vector3i # the road it came to that junction by, and its way through
+var lock_way: TurnWay
 var turn: TurnWay # the way through a junction that it is on
 var turn_s := 0.0 # and how far along it the rear axle is
 var _aside := 0.0 # metres beside that way where it came onto it, taken back over the next few
