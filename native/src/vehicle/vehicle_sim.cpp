@@ -739,7 +739,7 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 	// suspension, so small bumps are soaked up by the tyre and never reach the body.
 	update_level(dt);
 	double susp[MAX_WHEELS], load[MAX_WHEELS], arb[MAX_WHEELS];
-	double climb = 0.6 + 0.35 * lin_vel.length() + std::max(0.0, -(double)lin_vel.dot(up)) * 1.5 + ang_vel.length() * 2.0;
+	const double climb = 0.6 + 0.1 * lin_vel.length(); // a slow wheel takes its time to roll up an edge
 	for (int k = 0; k < axle_count; k++) {
 		int l = k * 2, r = l + 1;
 		double f = axles[k].arb * (wheels[l].hub - wheels[r].hub);
@@ -752,8 +752,10 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		bool contact = ci[0] > 0.5f;
 		double g1 = contact ? (double)ci[1] : -1.0;
 		if (contact && w.had_contact) {
-			// A tyre rolls up an edge, the slower it goes the longer that takes; only what the body does itself is as quick.
-			g1 = std::min(g1, w.prev_g + climb * dt);
+			// A tyre rolls up an edge and gives way to it, so the ground never comes up all at once. What the body does
+			// itself, coming down on its wheels, counts in full.
+			double down = -(lin_vel + ang_vel.cross(Vector3(ci[2], ci[3], ci[4]) - com_world)).dot(up);
+			g1 = std::min(g1, w.prev_g + (climb + std::max(0.0, down) + 6.0 * (g1 - w.prev_g)) * dt);
 		}
 		double g0 = contact && w.had_contact ? clampd(w.prev_g, g1 - 6.0 * dt, g1 + 6.0 * dt) : g1;
 		double gdot = contact ? (g1 - g0) / dt : 0.0;
@@ -769,7 +771,9 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 			double fs = (w.static_load + w.spring * (w.hub - w.travel_down) + damp) * pumped + arb[i];
 			double into = w.hub - (total - 0.025);
 			if (into > 0.0) {
-				fs += w.spring * 4.0 * into * (1.0 + into * 60.0) + (v > 0.0 ? w.damp_bump * 1.5 * v : 0.0);
+				// The rubber stop swallows most of a blow: it does not throw the body back up.
+				double back = v > 0.0 ? 1.0 : std::max(0.35, 1.0 + 1.5 * v);
+				fs += w.spring * 4.0 * into * (1.0 + into * 60.0) * back + (v > 0.0 ? w.damp_bump * 1.5 * v : 0.0);
 			}
 			double squash = contact ? g - w.hub + w.tyre_sag : 0.0;
 			double ft = squash > 0.0 ? std::max(0.0, w.tyre_k * squash + w.tyre_c * (gdot - v)) : 0.0;

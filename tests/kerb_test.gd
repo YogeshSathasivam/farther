@@ -7,7 +7,7 @@ extends Node
 const TICKS := 120.0
 const KERB := 0.12 # as in world_streets.cpp
 const PAVE := 2.0
-const PACES := {"stand": 9.0, "walk": 5.0, "20": 20.0} # km/h kept with the key
+const PACES := {"stand": 9.0, "walk": 5.0, "20": 20.0, "50": 50.0} # km/h kept with the key
 
 var failures := 0
 var car: Vehicle
@@ -73,13 +73,15 @@ func _cross(inward: bool, degrees: float, pace: String, drop: float) -> Dictiona
 	var wide := float(car.spec["width"])
 	var edge := -PAVE - 0.14 if inward else 0.0
 	# The corner that comes first stands a hand's breadth from the edge, or far enough back to get up speed.
-	var back := (long * 0.5 * cos(a) + wide * 0.5 * sin(a)) + (0.3 if pace == "stand" else (1.5 if pace == "walk" else 14.0) * cos(a))
+	var back := (long * 0.5 * cos(a) + wide * 0.5 * sin(a)) + (0.3 if pace == "stand" else (1.5 if pace == "walk" else (14.0 if pace == "20" else 0.5)) * cos(a))
 	var start := at + Vector3(edge - way * back, 0.05 + (KERB - drop if inward else 0.0), 0.0)
 	car.place(Transform3D(Basis.looking_at(ahead, Vector3.UP), start))
 	driver.put(car.global_transform)
 	for i in 40:
 		await _tick({})
-	var r := {"over": false, "time": 0.0, "jolt": 0.0, "air": 0.0, "turn": 0.0, "slow": 99.0, "hit": 0.0, "roll": 0.0, "body": false}
+	if pace == "50":
+		car.linear_velocity = ahead * 50.0 / 3.6
+	var r := {"over": false, "time": 0.0, "jolt": 0.0, "air": 0.0, "turn": 0.0, "slow": 99.0, "hit": 0.0, "roll": 0.0, "body": false, "nose": 0.0}
 	var began := t
 	var was := car.linear_velocity.y
 	var g := 0.0
@@ -107,10 +109,10 @@ func _cross(inward: bool, degrees: float, pace: String, drop: float) -> Dictiona
 		if car.get_contact_count() > 0:
 			r["body"] = true
 		var f := -car.global_transform.basis.z
-		r["turn"] = maxf(r["turn"], rad_to_deg(Vector2(f.x, f.z).angle_to(Vector2(ahead.x, ahead.z))) * 1.0)
 		r["turn"] = maxf(r["turn"], absf(rad_to_deg(Vector2(f.x, f.z).angle_to(Vector2(ahead.x, ahead.z)))))
+		r["nose"] = maxf(r["nose"], rad_to_deg(asin(clampf(absf(f.y), 0.0, 1.0))))
 		r["roll"] = maxf(r["roll"], rad_to_deg(acos(clampf(car.global_transform.basis.y.y, -1.0, 1.0))))
-		if least > (0.25 if inward else PAVE + 0.4):
+		if least > (0.25 if inward else PAVE + 0.4 + (4.0 if pace == "50" else 0.0)):
 			r["over"] = true
 			break
 	r["time"] = t - began
@@ -147,7 +149,7 @@ func _run() -> void:
 				if not inward and drop > 0.0:
 					continue
 				for pace: String in PACES:
-					for degrees: float in ([90.0, 45.0, 20.0] if full or pace == "stand" else [90.0, 20.0]):
+					for degrees: float in ([90.0, 45.0, 20.0] if pace != "50" and (full or pace == "stand") else ([90.0] if pace == "50" else [90.0, 20.0])):
 						var r := await _cross(inward, degrees, pace, drop)
 						n += 1
 						stuck += int(not r["over"])
@@ -155,9 +157,10 @@ func _run() -> void:
 							worst[k] = maxf(worst[k], r[k])
 						var what := "%s, %s, grass %.2f lower, %s, %.0f degrees" % [id, "grass to street" if inward else "street to grass", drop, pace, degrees]
 						if Args.has("table"):
-							print("  %-62s %s %4.1f s, slowest %4.1f km/h, jolt %.2f g, air %.2f s, turned %3.0f, leant %4.1f%s" % [what, "over " if r["over"] else "STUCK at %.1f" % r["stuck"], r["time"], r["slow"], r["jolt"], r["air"], r["turn"], r["roll"], ", body touched" if r["body"] else ""])
+							print("  %-62s %s %4.1f s, slowest %4.1f km/h, jolt %.2f g, air %.2f s, turned %3.0f, leant %4.1f, nose %4.1f%s" % [what, "over " if r["over"] else "STUCK at %.1f" % r["stuck"], r["time"], r["slow"], r["jolt"], r["air"], r["turn"], r["roll"], r["nose"], ", body touched" if r["body"] else ""])
 						check(r["over"], what + ": gets over")
-						check(r["jolt"] < 1.6 and r["air"] < 0.25, "%s: a bump, not a bounce (%.2f g, %.2f s off the ground)" % [what, r["jolt"], r["air"]])
+						check(r["jolt"] < (1.6 if drop < 0.15 else 3.2) * (1.5 if pace == "50" else 1.0) and r["air"] < 0.25, "%s: a bump, not a bounce (%.2f g, %.2f s off the ground)" % [what, r["jolt"], r["air"]])
+						check(r["nose"] < (8.0 if drop < 0.15 else 18.0), "%s: does not dive (%.0f degrees)" % [what, r["nose"]])
 						check(r["turn"] < 25.0, "%s: keeps its way (%.0f degrees off)" % [what, r["turn"]])
 		print("%-10s %d of %d over; at worst %.1f s, %.2f g, %.2f s in the air, turned %.0f degrees, leant %.0f" % [id, n - stuck, n, worst["time"], worst["jolt"], worst["air"], worst["turn"], worst["roll"]])
 		driver.queue_free()

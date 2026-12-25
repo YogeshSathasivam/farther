@@ -42,6 +42,8 @@ const W_STEER := 10
 ## How much higher the underside is at nose, tail and sills than in the middle, and how wide the sills slope, metres.
 const RAKE := 0.2
 const SILL := 0.35
+## And how much higher at the axles than halfway between them, so that the rear wheels get to the edge as well.
+const KEEL := 0.08
 
 var spec_id := "hatchback"
 var spec: Dictionary
@@ -155,7 +157,8 @@ func _solid(middle: Vector3, size: Vector3) -> CollisionShape3D:
 		var points := PackedVector3Array()
 		for side: float in [-1.0, 1.0]:
 			for z: float in [first, last]:
-				points.append(Vector3(side * (half.x - SILL), -half.y, z - middle.z))
+				points.append(Vector3(side * (half.x - SILL), KEEL - half.y, z - middle.z))
+			points.append(Vector3(side * (half.x - SILL), -half.y, (first + last) * 0.5 - middle.z))
 			for z: float in [-half.z, half.z]:
 				points.append(Vector3(side * half.x, lift - half.y, z))
 				points.append(Vector3(side * half.x, half.y, z))
