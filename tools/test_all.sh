@@ -78,6 +78,11 @@ for v in coupe camper lorry; do
 	run "the same course on keys in rain, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v --wet=1
 	run "the same course on keys in snow, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v --snow=1
 done
+run "easy for a beginner on keys: cars" godot --fixed-fps 30 res://tests/easy_test.tscn -- --vehicle=hatchback,coupe,supercar,sedan_ev,muscle,suv,taxi
+run "easy for a beginner on keys: the rest" godot --fixed-fps 30 res://tests/easy_test.tscn -- --vehicle=pickup,classic,camper,truck,bus,lorry
+run "easy for a beginner on keys: in snow" godot --fixed-fps 30 res://tests/easy_test.tscn -- --vehicle=hatchback,muscle,classic,truck --snow=1
+run "back up a kerb: cars" godot --fixed-fps 30 res://tests/kerb_test.tscn -- --vehicle=hatchback,coupe,supercar,sedan_ev,muscle,suv,taxi
+run "back up a kerb: the rest" godot --fixed-fps 30 res://tests/kerb_test.tscn -- --vehicle=pickup,classic,camper,truck,bus,lorry
 run "every vehicle and trailer is complete" godot --fixed-fps 60 res://tests/fleet_test.tscn
 run "every camera keeps its place in the car" godot res://tests/seat_test.tscn
 run "looking round with the mouse, and who has it" godot --fixed-fps 60 res://tests/look_test.tscn

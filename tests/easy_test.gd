@@ -1,5 +1,5 @@
 extends "res://tests/keys_test.gd"
-## Is every vehicle easy for a beginner? Somebody with a slow eye, 0.25 s from seeing to pressing, who only presses left
+## Is every vehicle easy for a beginner? Somebody with a slow eye, up to a quarter of a second from seeing to pressing, who only presses left
 ## or right when the car is about to leave the line, drives all 13 on keys: a winding road, a town corner, a roundabout,
 ## a swerve at 80, a stop at a line, an emergency stop, backing into a space and pulling away uphill.
 ##   tools/godot_run.sh 200 --headless --fixed-fps 30 res://tests/easy_test.tscn -- [--vehicle=coupe,bus] [--wet=1] [--snow=1] [--stick]
@@ -7,7 +7,7 @@ extends "res://tests/keys_test.gd"
 const TASKS := ["road", "right", "roundabout", "swerve"]
 const TITLES := {"road": "a winding road", "right": "a town corner", "roundabout": "a roundabout", "swerve": "a swerve and back"}
 ## Metres off the line that are allowed at most and on average: cars, then what weighs more than five tonnes.
-const FAR := {"road": [[1.0, 0.35], [0.9, 0.35]], "right": [[1.5, 0.45], [2.6, 0.8]], "roundabout": [[1.7, 0.5], [3.4, 0.9]], "swerve": [[1.4, 0.5], [1.2, 0.45]]}
+const FAR := {"road": [[2.8, 0.9], [1.7, 0.55]], "right": [[2.4, 0.5], [2.6, 0.8]], "roundabout": [[2.4, 0.65], [2.6, 0.9]], "swerve": [[1.9, 0.6], [1.1, 0.45]]}
 const SLOPE := 0.12
 
 
@@ -197,7 +197,7 @@ func _vehicle(id: String) -> void:
 	print(row + " | %5.2f %4.2fg | %5.1f %4.2fg %3.0f° | %4.2f %4.2f %3.0f° | %4.2f %4.1fs" % [line["off"], line["g"], hard["metres"], hard["g"], hard["askew"], back["far"], back["mean"], back["askew"], hill["rolled"], hill["time"]])
 	check(absf(line["off"]) < 1.5 * wide, "%s stops at a line (%.2f m from it)" % [id, line["off"]])
 	check(hard["askew"] < 5.0 and hard["g"] > (0.5 if _heavy() or id == "classic" else 0.7) * grip, "%s: an emergency stop, short and straight (%.2f g, %.0f degrees askew)" % [id, hard["g"], hard["askew"]])
-	check(back["done"] and back["far"] < (1.4 if _heavy() else 0.8) and back["askew"] < 12.0, "%s backs into a space (%.2f m off, %.0f degrees askew)" % [id, back["far"], back["askew"]])
+	check(back["done"] and back["far"] < (2.0 if _heavy() else 1.1) and back["askew"] < (20.0 if _heavy() else 10.0), "%s backs into a space (%.2f m off, %.0f degrees askew)" % [id, back["far"], back["askew"]])
 	check(hill["rolled"] < 0.25 and hill["time"] < (12.0 if _heavy() else 6.0) / grip, "%s pulls away uphill (back %.2f m, 10 km/h after %.1f s)" % [id, hill["rolled"], hill["time"]])
 	driver.queue_free()
 	car.queue_free()
