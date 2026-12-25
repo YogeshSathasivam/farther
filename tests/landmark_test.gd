@@ -156,6 +156,9 @@ func _by_itself(session: DriveSession, world: World, s: Dictionary) -> void:
 		await get_tree().physics_frame
 		top = maxf(top, v.speed)
 		var here := Vector2(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
+		if Args.has("trace") and i % 60 == 0 and line.is_empty():
+			var auto: Autodrive = session.driver.autodrive
+			print("      %.1f s at (%.1f, %.1f), %.0f km/h, heading %.0f, steer %.2f, brake %.2f, way out by %d of %s, turn %s" % [i / 120.0, here.x, here.y, v.speed_kmh(), rad_to_deg(v.global_rotation.y), v.in_steer, v.in_brake, auto._way_at, auto.way_out, "none" if auto.turn == null else "yes"])
 		if line.is_empty():
 			var hit := world.gen.nearest_road(here.x, here.y, 30.0)
 			done = Vector2(float(s["x"]) + float(s["vx"]) * float(s["road_v"]), float(s["z"]) + float(s["vz"]) * float(s["road_v"])).distance_to(here) > 60.0 and hit.get("found", false) and Vector2(float(hit["x"]), float(hit["z"])).distance_to(here) < 4.5 and world.landmarks.inside(here.x, here.y).is_empty()
