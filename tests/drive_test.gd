@@ -76,6 +76,8 @@ func _run() -> void:
 			if Args.has("trace") and i / 120.0 > Args.number("trace", 0.0) and i / 120.0 < Args.number("trace", 0.0) + 8.0:
 				var auto: Autodrive = session.driver.get("autodrive")
 				print("  t=%.1f at (%.1f, %.1f, %.1f) speed %.0f km/h (wants %.0f), steer %.2f thr %.2f brk %.2f, from centre %.1f m of %.1f, yaw rate %.2f, slope %.0f%%, wheels on %s, wind %s" % [i / 120.0, v.global_position.x + world.origin_x, v.global_position.y, v.global_position.z + world.origin_z, v.speed_kmh(), (auto.target_speed * 3.6) if auto != null else -1.0, v.in_steer, v.in_throttle, v.in_brake, s[2], s[3], v.angular_velocity.y, -v.global_transform.basis.z.y * 100.0, v.wheel_surface, v.wind])
+				if auto != null:
+					print("      on %s, %.1f from its middle, wants %.1f, %.0f m to the junction%s" % [auto.cursor.key, auto._lateral, auto.lane_wanted(), auto.cursor.to_junction(), "" if auto.turn == null else ", in a turn to %s at %.1f of %.0f m, %.1f beside it, %s" % [auto.turn.to, auto._turn_s, auto.turn.length, auto.turn.beside(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z, auto._turn_s), "turning back" if auto.turn.awkward else "way %d" % auto.turn.way]])
 			if s[1] >= 0.0:
 				max_lat = maxf(max_lat, absf(s[2]) - s[3])
 			if int(s[0]) > 1:

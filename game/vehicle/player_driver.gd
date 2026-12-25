@@ -414,7 +414,8 @@ func _physics_process(dt: float) -> void:
 		if (b > 0.3 and auto != "lane") or (steered and auto != "cruise"):
 			set_autodrive(false)
 			auto = ""
-	autodrive.steer_only = auto == "lane"
+	if autodrive != null:
+		autodrive.steer_only = auto == "lane"
 	var cmd: Dictionary = autodrive.drive(vehicle, dt) if auto != "" else {}
 
 	# --- Steering ---

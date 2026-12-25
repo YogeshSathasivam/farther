@@ -21,6 +21,9 @@ var way_out := PackedVector2Array() # on an airfield or in a quarry: the way to 
 var _way_at := -1
 var _lap_at := -1
 var _lap_way := 1
+var _was_at := Vector2.INF # where it was a moment ago, in the world, to notice that it was put somewhere else
+var _was_facing := Vector3.ZERO
+var _moved := true # the road has to be found: a cursor that was never seated names a road of its own
 var _reseat := 0.0
 var _astray := 0.0 # seconds that it has faced the wrong way for its road, or been well off it
 var _lateral := 0.0 # metres to the right of the middle of its road
@@ -67,6 +70,11 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	_way_at = -1
 	_reseat -= dt
 	_know(v)
+	var here := Vector2(pos.x + world.origin_x, pos.z + world.origin_z)
+	if not is_inf(_was_at.x) and (here.distance_to(_was_at) > 5.0 + absf(v.speed) * dt * 3.0 or _was_facing.dot(fwd) < 0.8):
+		fresh()
+	_was_at = here
+	_was_facing = fwd
 	_plans.tick(dt)
 	var speed := maxf(v.speed, 0.0)
 	var rear := v.global_transform * Vector3(0.0, 0.0, float(_body["rear"])) # the middle of the rear axles
@@ -79,10 +87,10 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 		# Facing the wrong way or standing beside the road for a while: look for it again.
 		var off := cursor.valid() and (cursor.tangent().dot(fwd) < -0.3 or absf(lateral) > cursor.half_width() + 5.0)
 		_astray = _astray + dt if off else 0.0
-		if (is_inf(lateral) or absf(lateral) > 30.0 or _astray > 3.5) and _reseat <= 0.0:
+		if _moved or ((is_inf(lateral) or absf(lateral) > 30.0 or _astray > 3.5) and _reseat <= 0.0):
 			_astray = 0.0
 			_reseat = 0.5
-			cursor.seat(pos, fwd)
+			_moved = not cursor.seat(pos, fwd) # its road may not be loaded yet
 			_lane_at = INF
 			lateral = cursor.follow(pos) if cursor.valid() else INF
 		if is_inf(lateral):
@@ -183,6 +191,7 @@ func fresh() -> void:
 	_backing = 0.0
 	_blocked = 0.0
 	_kerb = 0.0
+	_moved = true
 
 
 ## Notices when it is another vehicle, or has another trailer.
