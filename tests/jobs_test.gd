@@ -136,7 +136,7 @@ func _job(trade: String) -> void:
 		duty._physics_process(1.0 / Engine.physics_ticks_per_second)
 		var us := Time.get_ticks_usec() - t0
 		var n0 := Time.get_ticks_usec()
-		for i in 400:
+		for i in 1500: # about as long as a step of the career takes, to see what the machine itself holds up
 			_idle += i
 		noise_over += int(Time.get_ticks_usec() - n0 > 2000)
 		spent += us

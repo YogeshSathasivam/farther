@@ -269,7 +269,7 @@ func _find_circuit() -> void:
 	if auto != null:
 		auto.way_out = Landmarks.way_out(site) if not site.is_empty() and int(site["kind"]) != Landmarks.CIRCUIT else PackedVector2Array()
 		if site.is_empty() and driver.autodrive_on and duty != null:
-			auto.way_out = duty.link.way_out(wx, wz)
+			auto.way_out = duty.link.way_out(wx, wz, vehicle.trailer != null)
 	if not site.is_empty() and int(site["kind"]) == Landmarks.CIRCUIT:
 		if lap.get("key") == site["key"] and lap.get("vehicle") == vehicle.spec_id:
 			if auto != null and auto.circuit.is_empty():

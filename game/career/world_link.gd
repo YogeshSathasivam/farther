@@ -45,15 +45,38 @@ static func gate(f: Dictionary) -> PackedVector2Array:
 	return PackedVector2Array([at - out * 15.0, at, at + out * 5.0])
 
 
-## The way out of the yard that a point is in, for autodrive; empty if it is in none.
-func way_out(x: float, z: float) -> PackedVector2Array:
-	for f: Dictionary in places.facilities_near(x, z, 110.0, GATED.keys()):
+## The yard that a point is in, or {}. past: metres that still count in front of its gate.
+func yard_at(x: float, z: float, past: float = 1.0) -> Dictionary:
+	for f: Dictionary in places.facilities_near(x, z, 130.0, GATED.keys()):
 		var yaw := float(f["yaw"])
 		var out := Vector2(sin(yaw), cos(yaw))
 		var rel := Vector2(x - float(f["x"]), z - float(f["z"]))
-		if absf(rel.dot(out)) < float(f["d"]) * 0.5 + 1.0 and absf(rel.dot(Vector2(-out.y, out.x))) < float(f["w"]) * 0.5:
-			return gate(f)
-	return PackedVector2Array()
+		var deep := rel.dot(out)
+		if deep > float(f["d"]) * -0.5 - 1.0 and deep < float(f["d"]) * 0.5 + past and absf(rel.dot(Vector2(-out.y, out.x))) < float(f["w"]) * 0.5:
+			return f
+	return {}
+
+
+## The way out of the yard that a point is in, for autodrive; empty if it is in none. With a trailer it leads straight
+## on to the middle of the road, so that the trailer is through the gate before the lorry turns.
+func way_out(x: float, z: float, trailer: bool = false) -> PackedVector2Array:
+	var f := yard_at(x, z)
+	if f.is_empty() and trailer and _leaving:
+		f = yard_at(x, z, _past)
+	_leaving = not f.is_empty()
+	if f.is_empty():
+		return PackedVector2Array()
+	var way := gate(f)
+	if trailer:
+		var hit := gen.nearest_road(way[2].x, way[2].y, 60.0)
+		if hit.get("found", false):
+			_past = maxf(Vector2(float(hit["x"]), float(hit["z"])).distance_to(way[1]) - 2.0, 1.0)
+			way[2] = way[1] + (way[2] - way[1]).normalized() * (_past + 6.0)
+	return way
+
+
+var _leaving := false
+var _past := 1.0
 
 
 func facility_spots(x: float, z: float, reach: float, kinds: Array) -> Array[Dictionary]:

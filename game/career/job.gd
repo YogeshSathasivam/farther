@@ -226,7 +226,7 @@ func _stop(s: Dictionary, dt: float) -> void:
 		if _yard_wait <= 0.0:
 			_yard_wait = 0.4
 			var w := duty.where()
-			if not duty.link.way_out(w.x, w.y).is_empty():
+			if not duty.link.yard_at(w.x, w.y).is_empty():
 				duty.nav.clear_route()
 				next()
 				return
