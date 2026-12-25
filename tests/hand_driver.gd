@@ -558,7 +558,7 @@ func _build(s: Dictionary) -> void:
 				if far < near:
 					near = far
 					first = j
-			first = mini(first + (1 if yard.is_empty() else 3), p.size() - 1)
+			first = maxi(mini(first + (1 if yard.is_empty() else 3), p.size() - 2), 0) # two at least, to know which way it comes to the junction
 		else:
 			_join(pts, gen.get_node(_route[i - 1]["to"].x, _route[i - 1]["to"].y, _route[i - 1]["to"].z), p[0], p[mini(1, p.size() - 1)] - p[0])
 		if i == 0 and not yard.is_empty():

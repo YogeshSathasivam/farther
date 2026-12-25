@@ -301,6 +301,10 @@ func _drive(offer: Dictionary, half: bool) -> void:
 			var v := session.vehicle
 			var a: Autodrive = session.driver.autodrive
 			print("    it stands at %.0f, %.0f: %s" % [duty.where().x, duty.where().y, hand.where()])
+			for o: TrafficCar in session.traffic.cars:
+				var r := v.to_local(o.global_position)
+				if r.length() < 60.0:
+					print("    near it: a car %.1f m ahead and %.1f m to the right, state %s, %.1f km/h, %.1f m long, turned %.0f" % [-r.z, r.x, TrafficCar.State.keys()[o.state], o.speed * 3.6, o.length, rad_to_deg((-v.global_transform.basis.z).signed_angle_to(o.heading, Vector3.UP))])
 			print("    keys %s, level %d, enabled %s, driver on %s; throttle %.2f brake %.2f handbrake %.2f, gear %d, %.0f rpm, stalled %s, fuel %.2f, held %s, %s; ahead %s; touches %s" % [Controls.script_input, Controls.level, Controls.enabled, session.driver.active, v.in_throttle, v.in_brake, v.in_handbrake, v.gear, v.rpm, v.out[Vehicle.O_STALLED], v.fuel, v.frozen_input, "paused" if get_tree().paused else "running", a.obstacle_ahead.call(v) if a.obstacle_ahead.is_valid() else [], v.get_colliding_bodies()])
 			break
 	hand.let_go()
