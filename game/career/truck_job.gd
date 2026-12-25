@@ -31,7 +31,7 @@ func _plan() -> void:
 			steps.append({"do": "stop", "spot": drops[i], "line": "Bring %s to %s" % [what, drops[i]["name"]], "room": 14.0, "yard": true, "drop": true})
 			steps.append({"do": "wait", "seconds": 5.0, "line": "Unloading", "sound": "load_open", "moving": "Stand still while it is unloaded", "left": 1.0 - (i + 1.0) / drops.size(), "end": i == drops.size() - 1})
 		return
-	steps.append({"do": "stop", "spot": to, "line": "Bring %s to %s" % [what, to["name"]], "room": 14.0, "yard": true, "drop": true})
+	steps.append({"do": "stop", "spot": to, "line": "Bring %s to %s" % [what, WorldLink.full_name(to) if to["name"] == from["name"] else to["name"]], "room": 14.0, "yard": true, "drop": true})
 	if offer.has("bay_to"):
 		steps.append({"do": "dock", "spot": to, "bay": offer["bay_to"], "name": to["name"], "line": "Back %s into the marked bay" % ("the trailer" if tail else "in, up to the door,") if tail else "Back into the marked bay", "end": true})
 	if tail:

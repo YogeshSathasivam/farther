@@ -57,7 +57,8 @@ static func contact(place: Dictionary) -> Dictionary:
 	var kind := String(place.get("kind", ""))
 	if name == "" or not kind in ["depot", "cafe", "services", "station", "hospital", "bus_depot", "shop"]:
 		return {}
-	var key := name.get_slice(" ", 0) if kind == "depot" else name
+	# A haulier has one person who plans the loads for all its yards. Everybody else belongs to one place.
+	var key := name.get_slice(" ", 0) if kind == "depot" else WorldLink.full_name(place)
 	var n := absi(hash("folk " + key))
 	return {"key": key, "firm": name, "who": FIRST[n % FIRST.size()], "voice": VOICES.keys()[(n / 32) % VOICES.size()]}
 

@@ -267,7 +267,7 @@ func trip(rng: RandomNumberGenerator, kind: String, x: float, z: float, least: f
 		o["wish"] = "gentle"
 	elif kind != "errand" and rng.randf() < 0.45:
 		factor *= _wish(rng, o, start, to, km)
-	o["line"] = "%s to %s" % [start["name"], to["name"]]
+	o["line"] = "%s to %s" % [WorldLink.full_name(start), WorldLink.full_name(to)]
 	o["sub"] = "%s ★%.1f" % [o["who"], o["stars"]]
 	return _offer(kind, o, start, x, z, factor)
 
@@ -594,10 +594,7 @@ func haul(rng: RandomNumberGenerator, kind: String, x: float, z: float) -> Dicti
 		return {} # nowhere to pick a trailer up or to leave it
 	if kind == "trailer":
 		o["title"] = String(Cargo.TRAILER_NAMES[what["trailer"]])
-	var town := link.near_town(float(to["x"]), float(to["z"]))
-	o["line"] = "%s, %s t, to %s in %s" % [what["name"], tonnes(float(what["weight"])), to["name"], town]
-	if town == "" or String(to["name"]).contains(town):
-		o["line"] = String(o["line"]).trim_suffix(" in " + town)
+	o["line"] = "%s, %s t, to %s" % [what["name"], tonnes(float(what["weight"])), WorldLink.full_name(to)]
 	o["needs"] = "lorry" if with_trailer else "truck"
 	return _offer(kind, o, from, x, z, float(what["pay"]) * (0.92 if kind == "swap" else 1.0), "lorry" if with_trailer else "truck")
 
@@ -633,7 +630,7 @@ func _supply_round(rng: RandomNumberGenerator, from: Dictionary, what: Dictionar
 	var bays: Array = (link.places.facility(from["id"]) as Dictionary).get("bays", [])
 	if not bays.is_empty():
 		o["bay_from"] = (bays[rng.randi() % bays.size()] as Dictionary).duplicate()
-	o["line"] = "%s, %s t, for %d places, last %s" % [what["name"], tonnes(float(what["weight"])), drops.size(), drops[-1]["name"]]
+	o["line"] = "%s, %s t, for %d places, last %s" % [what["name"], tonnes(float(what["weight"])), drops.size(), WorldLink.full_name(drops[-1])]
 	o["sub"] = "%d stops" % drops.size()
 	return _offer("shops", o, from, x, z, float(what["pay"]) * (1.0 + 0.1 * (drops.size() - 1)))
 

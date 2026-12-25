@@ -9,6 +9,7 @@ var places: Places
 var world_seed := 0
 var _yards := {} # square of the map -> the fenced yards in and around it
 var _home := {}
+var _towns := {} # square of the map -> the settlement nearest to it
 var _ways := {} # kilometres by road that have been worked out already
 var _lock := Mutex.new()
 
@@ -204,6 +205,7 @@ func facility_spots(x: float, z: float, reach: float, kinds: Array) -> Array[Dic
 				s["z"] = g[1].y
 				s["along"] = _gate_along(f)
 			s["dist"] = f["dist"]
+			s["town"] = near_town(float(f["x"]), float(f["z"]))
 			out.append(s)
 	return out
 
@@ -312,8 +314,25 @@ func first_spot() -> Dictionary:
 
 ## The settlement nearest to a point, for telling where something is.
 func near_town(x: float, z: float) -> String:
-	var list: Array = places.places_near(x, z, 7000.0)
-	return String(list[0]["name"]) if not list.is_empty() else ""
+	var at := Vector2i(int(floor(x / 250.0)), int(floor(z / 250.0)))
+	_lock.lock()
+	var known: Variant = _towns.get(at)
+	_lock.unlock()
+	if known != null:
+		return known
+	var list: Array = places.places_near((at.x + 0.5) * 250.0, (at.y + 0.5) * 250.0, 7000.0)
+	var name := String(list[0]["name"]) if not list.is_empty() else ""
+	_lock.lock()
+	_towns[at] = name
+	_lock.unlock()
+	return name
+
+
+## A place's name with its town. Firms, hospitals and stations of one name are found in several towns.
+static func full_name(s: Dictionary) -> String:
+	var town := String(s.get("town", ""))
+	var name := String(s["name"])
+	return name if town == "" or town in name else "%s, %s" % [name, town]
 
 
 # --- The way there ---
