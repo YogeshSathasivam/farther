@@ -14,6 +14,7 @@ const RIM_VISCOUS := 0.0006 # Nm per degree per second
 var range_deg := RANGE_DEG # from stop to stop
 var really := 0.0 # when set: how far it truly turns, whatever the player has told the game
 var sets_range := false # like the wheels whose rotation the game can set
+var motor := true # false: a wheel without force
 var angle_deg := 0.0
 var velocity := 0.0 # degrees per second
 var hands_target_deg := 0.0
@@ -118,7 +119,7 @@ func get_range() -> float:
 
 
 func ffb_available() -> bool:
-	return connected
+	return connected and motor
 
 
 func ffb_set_force(value: float) -> void:

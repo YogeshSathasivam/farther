@@ -108,6 +108,25 @@ func _run() -> void:
 		check(d.auto_mode() == "lane", "%s: lane keeping stays on" % who)
 		check(gap < 60.0 and quick < 400.0, "%s: the wheel goes along without spinning (at most %.0f degrees behind, %.0f degrees a second)" % [who, gap, quick])
 
+	# A wheel without force stays where it is, and that is no driver either; turned by hand, it is.
+	w.hands_grip = 0.0
+	w.motor = false
+	w.ffb_set_force(0.0)
+	w.ffb_set_spring(0.0, 0.0)
+	d.set_autodrive(false)
+	d.set_autodrive(true)
+	await _seconds(8.0)
+	check(d.auto_mode() == "lane", "a wheel without force, left alone: lane keeping stays on")
+	w.hands_grip = 1.0
+	w.hands_target_deg = w.angle_deg + 60.0
+	await _seconds(1.0)
+	check(not d.autodrive_on, "a wheel without force, turned by hand: lane keeping goes off")
+	w.motor = true
+	w.hands_grip = 0.0
+	d.set_autodrive(true)
+	await _seconds(3.0)
+	check(d.auto_mode() == "lane", "and it can be switched on again")
+
 	# A firm turn of the wheel takes the steering back.
 	w.hands_grip = 1.0
 	w.hands_target_deg = 120.0 if w.angle_deg < 0.0 else -120.0
