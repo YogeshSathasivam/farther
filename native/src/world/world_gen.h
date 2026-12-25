@@ -3,6 +3,8 @@
 // function of the seed, so the same seed gives the same world everywhere.
 #pragma once
 
+#include "land.h"
+
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
@@ -45,9 +47,7 @@ public:
 		SURF_WATER = 7,
 	};
 
-	struct Fields {
-		double cont, coast, inland, mount, hfield, moist, temp, desert;
-	};
+	using Fields = Land::Fields;
 
 	struct NodeInfo {
 		bool exists = false;
@@ -198,6 +198,12 @@ public:
 	double height(double x, double z);
 	PackedFloat32Array biome_at(double x, double z) const;
 	PackedFloat32Array surface_at(double x, double z);
+	// Level of the sea, lake or river over a place, or NAN when it is dry.
+	double water_level_at(double x, double z) const;
+	// Metres to the edge of the nearest river, negative on it. Large when there is none within about 80 m.
+	double river_gap(double x, double z) const;
+	// Every stretch of river touching a box: "points" x, level, z, half its width; "falls" metres dropped per metre.
+	Array rivers_near(double minx, double minz, double maxx, double maxz) const;
 
 	Dictionary get_node(int64_t ci, int64_t cj, int64_t k = 0);
 	Dictionary get_cell(int64_t ci, int64_t cj);
@@ -210,6 +216,7 @@ public:
 	PackedInt32Array get_street_tiles(int64_t ci, int64_t cj);
 	Dictionary build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64_t tz, int64_t lod, double drive_side);
 	Dictionary build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_collision);
+	Dictionary build_water(int64_t ix, int64_t iz, bool near) const;
 	Dictionary build_scatter(int64_t lod, int64_t ix, int64_t iz);
 	PackedFloat32Array build_grass(int64_t gx, int64_t gz, double cell_size, double spacing);
 	Dictionary find_spawn(double near_x, double near_z, int64_t want_biome);
@@ -230,6 +237,9 @@ private:
 	uint64_t seed = 1;
 	double hilliness = 1.0;
 	double road_twist = 1.0;
+	std::unique_ptr<Land> land; // the shape of the land and its water
+	std::unique_ptr<Land> old_land; // the one before, in case a worker is still reading it
+	void new_land();
 
 	mutable std::shared_mutex mtx;
 	std::unordered_map<uint64_t, Cell> cells; // what each cell owns
@@ -253,7 +263,7 @@ private:
 	static uint64_t key(int64_t a, int64_t b) { return ((uint64_t)(uint32_t)a << 32) | (uint64_t)(uint32_t)b; }
 
 	void fields(double x, double z, Fields &f) const;
-	double height_from_fields(double x, double z, const Fields &f) const;
+	double height_from_fields(double x, double z, const Fields &f, Land::Water *water = nullptr) const;
 	NodeInfo node_at(int64_t ci, int64_t cj) const;
 	NodeInfo node_first(int64_t ci, int64_t cj) const;
 	NodeInfo place_at(int64_t ci, int64_t cj) const;

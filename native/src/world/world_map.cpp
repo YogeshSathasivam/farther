@@ -2,6 +2,7 @@
 // The picture is not made here. Each point gets its height, the light on it and what
 // covers it, and a shader paints that by day or by night, at any size.
 
+#include "land.h"
 #include "world_gen.h"
 #include "world_terrain.h"
 
@@ -16,6 +17,25 @@
 namespace godot {
 
 using namespace fnoise;
+
+// Metres of water over a point, below zero on dry land. Rivers are drawn a little wide
+// when seen from far off, and left out where they would only be specks.
+static double water_over(const Land &land, double x, double z, double h, double step) {
+	double deep = Land::SEA - h;
+	if (step > 48.0) {
+		return deep;
+	}
+	Land::Water w;
+	land.water(x, z, w);
+	if (w.lake > -1e8) {
+		deep = std::max(deep, w.lake - h);
+	}
+	const double gap = w.gap - step * 0.45;
+	if (gap < 60.0) {
+		deep = std::max(deep, gap <= 0.0 ? std::max(w.level - h, 0.6) : -0.1 - gap * 0.2);
+	}
+	return deep;
+}
 
 // A square of n steps a side with its corner at x0, z0. There is a point on every corner
 // and one row more all round, so neighbours share their edges and join without a seam.
@@ -36,8 +56,7 @@ Dictionary WorldGen::map_tile(double x0, double z0, double step, int64_t n) cons
 			const double x = x0 + (double)(i - 2) * step;
 			const double z = z0 + (double)(j - 2) * step;
 			Fields &f = ff[(size_t)(j * w + i)];
-			fields(x, z, f);
-			const double h = height_from_fields(x, z, f);
+			const double h = land->height_coarse(x, z, step, f);
 			hh[(size_t)(j * w + i)] = h;
 			lo = std::min(lo, h);
 			hi = std::max(hi, h);
@@ -77,7 +96,7 @@ Dictionary WorldGen::map_tile(double x0, double z0, double step, int64_t n) cons
 			const double field = farm * (0.3 + 0.7 * lerp(0.5, tint, parcels));
 			g[0] = Math::make_half_float((float)(h - base));
 			g[1] = Math::make_half_float((float)std::clamp(lit, -1.0, 1.0));
-			g[2] = Math::make_half_float((float)std::clamp(-0.15 - h, -60.0, 400.0));
+			g[2] = Math::make_half_float((float)std::clamp(water_over(*land, x, z, h, step), -60.0, 400.0));
 			g[3] = Math::make_half_float((float)field);
 			g += 4;
 			c[0] = (uint8_t)(clamp01(trees) * 255.0 + 0.5);

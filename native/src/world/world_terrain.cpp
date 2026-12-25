@@ -29,45 +29,52 @@ static inline int64_t ifloor(double v) {
 // ---------------------------------------------------------------------------
 
 void WorldGen::fields(double x, double z, Fields &f) const {
-	f.cont = fbm(seed + 11, x / 26000.0, z / 26000.0, 4) + 0.12;
-	f.coast = smoothstep(-0.20, -0.03, f.cont);
-	f.inland = smoothstep(-0.03, 0.30, f.cont);
-	double mfield = fbm(seed + 23, x / 15000.0, z / 15000.0, 3);
-	f.mount = smoothstep(0.10, 0.46, mfield + 0.3 * f.inland - 0.12) * f.inland;
-	f.hfield = clamp01(0.5 + 0.9 * fbm(seed + 37, x / 7000.0, z / 7000.0, 2));
-	f.moist = fbm(seed + 43, x / 12000.0, z / 12000.0, 3) + 0.08;
-	f.temp = fbm(seed + 47, x / 30000.0, z / 30000.0, 2);
-	f.desert = smoothstep(0.16, 0.36, -f.moist) * smoothstep(-0.18, 0.10, f.temp) * (1.0 - f.mount) * f.inland;
+	land->fields(x, z, f);
 }
 
-double WorldGen::height_from_fields(double x, double z, const Fields &f) const {
-	double hills = fbm(seed + 41, x / 1500.0, z / 1500.0, 5);
-	double amp = lerp(26.0, 165.0, f.hfield * f.hfield) * hilliness * (1.0 - 0.6 * f.desert);
-	double h = -80.0 * (1.0 - f.coast) + f.coast * (5.0 + 38.0 * f.inland);
-	// Land rises away from the sea, so beaches stay gentle and the interior rolls.
-	double rise = 0.2 + 0.8 * smoothstep(0.0, 0.5, f.inland);
-	h += hills * amp * (0.25 + 0.75 * f.coast) * rise;
-	// Smaller rises and dips between the big hills.
-	h += fbm(seed + 44, x / 430.0, z / 430.0, 3) * lerp(5.0, 17.0, f.hfield) * hilliness * f.coast * rise * (1.0 - 0.5 * f.desert);
-	if (f.mount > 0.002) {
-		double r = ridged(seed + 53, x / 4200.0, z / 4200.0, 6);
-		h += f.mount * (60.0 + r * 1450.0) * hilliness;
-		// Crags and gullies too small for the ranges themselves.
-		h += f.mount * (ridged(seed + 62, x / 210.0, z / 210.0, 4) - 0.35) * 16.0 * hilliness;
-	}
-	if (f.desert > 0.002) {
-		double warp = perlin(seed + 72, x / 900.0, z / 900.0) * 1.6;
-		double d = 1.0 - std::fabs(perlin(seed + 71, x / 260.0 + warp, z / 430.0));
-		h += f.desert * d * d * 13.0;
-	}
-	h += fbm(seed + 61, x / 85.0, z / 85.0, 3) * (1.2 + 3.0 * f.mount) * f.coast;
-	return h;
+double WorldGen::height_from_fields(double x, double z, const Fields &f, Land::Water *water) const {
+	return land->height(x, z, f, water);
 }
 
 double WorldGen::base_height(double x, double z) const {
-	Fields f;
-	fields(x, z, f);
-	return height_from_fields(x, z, f);
+	return land->height(x, z);
+}
+
+double WorldGen::water_level_at(double x, double z) const {
+	return land->water_level(x, z, land->height(x, z));
+}
+
+double WorldGen::river_gap(double x, double z) const {
+	Land::Water w;
+	land->water(x, z, w);
+	return w.gap;
+}
+
+Array WorldGen::rivers_near(double minx, double minz, double maxx, double maxz) const {
+	std::vector<std::shared_ptr<const Land::Reach>> found;
+	land->reaches(minx, minz, maxx, maxz, found);
+	Array out;
+	for (const auto &r : found) {
+		PackedFloat64Array points;
+		PackedFloat32Array falls;
+		points.resize((int64_t)r->line.size() * 4);
+		falls.resize((int64_t)r->line.size());
+		double *p = points.ptrw();
+		float *w = falls.ptrw();
+		for (const auto &q : r->line) {
+			*p++ = q.x;
+			*p++ = q.level;
+			*p++ = q.z;
+			*p++ = q.half;
+			*w++ = q.fall;
+		}
+		Dictionary d;
+		d["points"] = points;
+		d["falls"] = falls;
+		d["into_lake"] = r->into_lake;
+		out.push_back(d);
+	}
+	return out;
 }
 
 void WorldGen::splat(double x, double z, double h, double ny, const Fields &f, float &rock, float &sand, float &snow, float &dirt) const {
@@ -140,12 +147,18 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 	double step = size / N;
 	double ox = (double)ix * size, oz = (double)iz * size;
 	double widen = lod == 0 ? 0.0 : step * 0.75;
-	ensure_region(ox - step, oz - step, ox + size + step, oz + size + step);
+	// From 7 km away a road is too small to see, and making them all for the horizon takes long.
+	const bool with_roads = lod < 5;
+	if (with_roads) {
+		ensure_region(ox - step, oz - step, ox + size + step, oz + size + step);
+	}
 	std::shared_lock<std::shared_mutex> lock(mtx);
 
 	std::vector<float> hg((size_t)R * R);
+	std::vector<float> hg_base((size_t)R * R); // the same before roads shaped it
 	std::vector<float> rw((size_t)R * R);
 	std::vector<Fields> fg((size_t)R * R);
+	std::vector<float> above((size_t)R * R); // metres over the nearest water
 	std::vector<uint8_t> portal((size_t)R * R, 0); // see RoadHit
 	std::vector<uint8_t> inner((size_t)R * R, 0); // within the opening's width
 	std::vector<uint8_t> ground((size_t)R * R, 0); // 1 grass kept short on a site, 2 dug out, 3 trodden beside paving
@@ -153,8 +166,31 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 		for (int i = 0; i < R; i++) {
 			double x = ox + (double)(i - 1) * step, z = oz + (double)(j - 1) * step;
 			Fields &f = fg[(size_t)j * R + i];
-			fields(x, z, f);
-			double base = height_from_fields(x, z, f);
+			Land::Water water;
+			double base;
+			if (step < 48.0) {
+				land->fields(x, z, f);
+				base = land->height(x, z, f, &water);
+				if (step > 3.0 && water.gap < std::min(step * 0.8, 10.0)) {
+					base = std::min(base, water.level - 0.7); // or a river would come and go between the samples
+				}
+				float over = (float)(base - Land::SEA);
+				if (water.gap < 40.0) {
+					over = std::min(over, (float)(base - water.level) + (float)smoothstep(10.0, 40.0, water.gap) * 6.0f);
+				}
+				if (water.lake > -1e8) {
+					over = std::min(over, (float)(base - water.lake));
+				}
+				above[(size_t)j * R + i] = over;
+			} else {
+				base = land->height_coarse(x, z, step, f);
+				above[(size_t)j * R + i] = (float)(base - Land::SEA);
+			}
+			hg_base[(size_t)j * R + i] = (float)base;
+			if (!with_roads) {
+				hg[(size_t)j * R + i] = (float)base;
+				continue;
+			}
 			RoadHit hit;
 			road_query(x, z, base, widen, hit);
 			hg[(size_t)j * R + i] = (float)(hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base);
@@ -181,6 +217,10 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 	uvs.resize(vcount);
 	uv2s.resize(vcount);
 	cols.resize(vcount);
+	PackedByteArray kinds; // for the shader: height over water (0 at 1 m below, 1 at 5 m above), red rock country, dunes, sea cliffs
+	kinds.resize(vcount * 4);
+	uint8_t *kw = kinds.ptrw();
+	auto byte = [](double v) { return (uint8_t)(clamp01(v) * 255.0 + 0.5); };
 	Vector3 *vw = verts.ptrw();
 	Vector3 *nw = norms.ptrw();
 	Vector2 *uw = uvs.ptrw();
@@ -218,6 +258,10 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			uw[vi] = Vector2(rw[g], (float)(farm * (0.25 + 0.75 * tint)));
 			u2w[vi] = Vector2((float)clamp01(0.5 + f.moist * 1.4), (float)trees);
 			cw[vi] = Color(rock, sand, snow, dirt);
+			kw[vi * 4] = byte((h - hg_base[g] + above[g] + 1.0) / 6.0);
+			kw[vi * 4 + 1] = byte(f.mesa);
+			kw[vi * 4 + 2] = byte(f.dune);
+			kw[vi * 4 + 3] = byte(f.cliff * (1.0 - smoothstep(0.03, 0.08, f.cont)));
 		}
 	}
 	// The ground is left open where a road goes into a tunnel.
@@ -277,6 +321,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			uw[dst] = uw[src];
 			u2w[dst] = u2w[src];
 			cw[dst] = cw[src];
+			std::copy_n(kw + src * 4, 4, kw + dst * 4);
 		}
 		for (int k = 0; k < N; k++) {
 			int i0 = side == 0 ? k : (side == 1 ? N : (side == 2 ? k : 0));
@@ -319,6 +364,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 	out["uvs"] = uvs;
 	out["uv2s"] = uv2s;
 	out["colors"] = cols;
+	out["kinds"] = kinds;
 	out["indices"] = inds;
 	if (with_collision) {
 		PackedFloat32Array heights;
@@ -378,8 +424,9 @@ Dictionary WorldGen::build_scatter(int64_t lod, int64_t ix, int64_t iz) {
 			if (f.coast < 0.5) {
 				continue;
 			}
-			double base = height_from_fields(x, z, f);
-			if (base < 1.5) {
+			Land::Water water;
+			double base = height_from_fields(x, z, f, &water);
+			if (base < 1.5 || water.gap < 1.5 || base < water.lake + 0.4) {
 				continue;
 			}
 			double hx = base_height(x + 2.0, z), hz = base_height(x, z + 2.0);
@@ -470,8 +517,9 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 			double x = ox + ((double)i + r0) * spacing, z = oz + ((double)j + r1) * spacing;
 			Fields f;
 			fields(x, z, f);
-			double base = height_from_fields(x, z, f);
-			if (base < 1.8) {
+			Land::Water water;
+			double base = height_from_fields(x, z, f, &water);
+			if (base < 1.8 || water.gap < 0.2 || base < water.lake + 0.1) {
 				continue;
 			}
 			RoadHit hit;

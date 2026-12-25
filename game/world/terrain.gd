@@ -124,9 +124,10 @@ func _build(key: Vector3i) -> Dictionary:
 	arrays[Mesh.ARRAY_TEX_UV] = d["uvs"]
 	arrays[Mesh.ARRAY_TEX_UV2] = d["uv2s"]
 	arrays[Mesh.ARRAY_COLOR] = d["colors"]
+	arrays[Mesh.ARRAY_CUSTOM0] = d["kinds"]
 	arrays[Mesh.ARRAY_INDEX] = d["indices"]
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var out := {"mesh": mesh, "ox": d["origin_x"], "oz": d["origin_z"], "size": d["size"], "step": d["step"], "min_h": d["min_h"], "max_h": d["max_h"]}
 	if d.has("heights"):
 		var shape := HeightMapShape3D.new()

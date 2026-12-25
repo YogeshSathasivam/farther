@@ -25,6 +25,7 @@ varying vec3 wn;
 varying vec4 splat;
 varying vec2 road_farm;
 varying vec2 moist_trees;
+varying vec4 land; // height over water (0: 1 m below, 1: 5 m above), red rock country, dunes, sea cliffs
 
 float hash(vec2 p) {
 	p = fract(p * vec2(0.1031, 0.1030));
@@ -49,6 +50,7 @@ void vertex() {
 	splat = COLOR;
 	road_farm = UV;
 	moist_trees = UV2;
+	land = CUSTOM0;
 }
 
 void fragment() {
@@ -220,7 +222,11 @@ void fragment() {
 	// The road itself, where no road mesh is drawn far away.
 	col = mix(col, vec3(0.07, 0.07, 0.075), smoothstep(0.93, 0.995, road) * smoothstep(1800.0, 2300.0, dist));
 
-	float wet = wetness * (1.0 - snow);
+	// Banks and beaches are soaked just above the water, and the ground under it is silt and stones.
+	float over = land.x * 6.0 - 1.0 + (n_mid - 0.5) * 0.25;
+	float soaked = 1.0 - smoothstep(0.05, 0.4, over);
+	col = mix(col, vec3(0.13, 0.115, 0.085) * (0.7 + 0.6 * n_fine), (1.0 - smoothstep(-0.15, 0.12, over)) * 0.75 * (1.0 - splat.g * 0.8));
+	float wet = max(wetness, soaked) * (1.0 - snow);
 	col *= 1.0 - 0.35 * wet;
 	ALBEDO = col;
 	ROUGHNESS = mix(rough, 0.5, wet * 0.6);

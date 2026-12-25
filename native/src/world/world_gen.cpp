@@ -28,16 +28,25 @@ struct Vec2d {
 
 } // namespace
 
-WorldGen::WorldGen() {}
+WorldGen::WorldGen() {
+	new_land();
+}
 WorldGen::~WorldGen() {}
+
+void WorldGen::new_land() {
+	old_land = std::move(land);
+	land = std::make_unique<Land>(seed, hilliness);
+}
 
 void WorldGen::set_seed(int64_t p_seed) {
 	seed = (uint64_t)p_seed * 0x9e3779b97f4a7c15ULL + 0x1234567ULL;
+	new_land();
 	clear_cache();
 }
 
 void WorldGen::set_hilliness(double v) {
 	hilliness = v;
+	new_land();
 	clear_cache();
 }
 
@@ -965,7 +974,7 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 		splat(x, z, h, ny, f, rock, sand, snow, dirt);
 		if (hit.site && hit.site_out < 0.5 && (hit.paved_out < 0.0 || hit.site->kind == 2)) {
 			surf = hit.site->kind == 2 ? SURF_GRAVEL : SURF_ASPHALT;
-		} else if (h < -0.15) {
+		} else if (!std::isnan(land->water_level(x, z, h))) {
 			surf = SURF_WATER;
 		} else if (snow > 0.5f) {
 			surf = SURF_SNOW;
@@ -1252,6 +1261,9 @@ Dictionary WorldGen::find_spawn(double near_x, double near_z, int64_t want_biome
 	// want_biome: -1 any, 0 hills, 1 forest, 2 mountains, 3 desert, 4 coast, 5 farmland, 6 town
 	static const int DI[4] = { 1, 0, 1, 1 };
 	static const int DJ[4] = { 0, 1, 1, -1 };
+	if (want_biome < 6) {
+		land->nearest_country(near_x, near_z, (int)want_biome, near_x, near_z); // it may be a long way off
+	}
 	int64_t c0 = ifloor(near_x / CELL), d0 = ifloor(near_z / CELL);
 	Dictionary best;
 	double best_score = -1e18;
@@ -1426,6 +1438,9 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("surface_at", "x", "z"), &WorldGen::surface_at);
 	ClassDB::bind_method(D_METHOD("get_node", "ci", "cj", "k"), &WorldGen::get_node, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("get_cell", "ci", "cj"), &WorldGen::get_cell);
+	ClassDB::bind_method(D_METHOD("water_level_at", "x", "z"), &WorldGen::water_level_at);
+	ClassDB::bind_method(D_METHOD("river_gap", "x", "z"), &WorldGen::river_gap);
+	ClassDB::bind_method(D_METHOD("rivers_near", "min_x", "min_z", "max_x", "max_z"), &WorldGen::rivers_near);
 	ClassDB::bind_method(D_METHOD("has_road", "ci", "cj", "dir"), &WorldGen::has_road);
 	ClassDB::bind_method(D_METHOD("get_road", "ci", "cj", "dir"), &WorldGen::get_road);
 	ClassDB::bind_method(D_METHOD("build_road_section", "ci", "cj", "dir", "i0", "i1", "stride"), &WorldGen::build_road_section);
