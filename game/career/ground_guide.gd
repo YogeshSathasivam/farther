@@ -51,7 +51,7 @@ func mark(xform: Transform3D, size: Vector2, arrow: bool = true) -> void:
 		return
 	if not _shown:
 		_mat.set_shader_parameter("show", 0.0)
-		create_tween().tween_property(_mat, "shader_parameter/show", 0.85, 0.5)
+		create_tween().tween_property(_mat, "shader_parameter/show", 1.0, 0.5)
 	_shown = true
 	visible = true
 	good = false
@@ -113,8 +113,10 @@ func _build(arrow: bool) -> void:
 	var w := room.x * 0.5
 	var l := room.y * 0.5
 	var ring := [Vector2(-w, -l), Vector2(w, -l), Vector2(w, l), Vector2(-w, l)]
+	# A soft carpet inside, so that it stands out among a yard's own painted lines.
+	_band(st, Vector2(0.0, l), Vector2(0.0, -l), room.x, 0.3)
 	for i in 4:
-		_band(st, ring[i], ring[(i + 1) % 4], 0.16, 1.0)
+		_band(st, ring[i], ring[(i + 1) % 4], 0.24, 1.0)
 	if arrow:
 		# An arrow head at the end where the nose goes.
 		var tip := -l + 0.7
