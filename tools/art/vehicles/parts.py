@@ -118,7 +118,7 @@ def mirrors(b, piece):
         lean = (X - cx) * .10
         e = box(X, Yy, Z, (cx, y, z), (hx * 1.0, hy, hz), .038 * big)
         e = np.maximum(e, (np.sqrt((np.abs(X - cx) / hx) ** 3.0 + (np.abs(Z - z - lean) / hz) ** 3.0 + 1e-9) - k) * hz * .7)
-        arm = capsule(X, Yy, Z, (root - .03, y - .005, z - .105), (cx - hx * .45, y + .005, z - hz * .55), .017, .013)
+        arm = capsule(X, Yy, Z, (root - .008, y - .005, z - .105), (cx - hx * .45, y + .005, z - hz * .55), .017, .013)
         return smin(e, arm, .03)
     s = mesh(f, (root - .06, y - hy - .03, z - .16), (cx + hx + .03, y + hy + .03, z + hz + .03), .009)
     glass = loop([(cx - hx * .82, z - hz * .62), (cx - hx * .3, z - hz * .78), (cx + hx * .5, z - hz * .74), (cx + hx * .84, z - hz * .2), (cx + hx * .82, z + hz * .6), (cx + hx * .2, z + hz * .80), (cx - hx * .5, z + hz * .72), (cx - hx * .84, z + hz * .2)])

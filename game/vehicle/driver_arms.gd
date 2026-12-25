@@ -277,7 +277,8 @@ func _change_gear(dt: float) -> void:
 			plan.give_back(hand)
 	var there := GripPlan.ease_in_out(_shift / GO) * (1.0 - GripPlan.ease_in_out((_shift - GO - 0.22) / GO)) if _shift >= 0.0 else 0.0
 	_lever_arm.gone = there
-	var gate := _gate(_gear)
+	# A gearbox that changes by itself leaves the lever where it is while going forwards.
+	var gate := _gate(_gear if by_hand else mini(_gear, 1))
 	if _lever_at != gate:
 		# Out of one gear, across, and into the next.
 		var step_ := dt * 11.0

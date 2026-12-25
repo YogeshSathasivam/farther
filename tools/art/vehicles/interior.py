@@ -162,6 +162,48 @@ def rrect(cx, cz, hw, hh, r=.01):
     return fillet([(cx - hw, cz - hh, r), (cx + hw, cz - hh, r), (cx + hw, cz + hh, r), (cx - hw, cz + hh, r)])
 
 
+def onto_glass(b, v, inside=0.0):
+    """Points of the lining moved straight out to the glass, or to just inside it."""
+    p = A(v, float).copy()
+    for _ in range(5):
+        g = gradient(b.house, p)
+        d = np.clip(b.house(*p.T) + inside, -.12, .12)
+        p -= g / np.maximum((g * g).sum(1, keepdims=True), .25) * d[:, None]
+    return p
+
+
+def behind(b, view):
+    """An outline drawn on the glass, moved straight in to the lining behind it."""
+    return lambda v: view(onto_glass(b, v))
+
+
+def reveal(piece, b, sk, ao):
+    """Closes the gap between the edge of the lining and the glass, all round every window."""
+    hole = sk.id("hole")
+    e, fe = sk.edges()
+    a, c = np.zeros(len(e), int), np.zeros(len(e), int)
+    into = np.zeros((len(e), 3))
+    mid = sk.v[sk.t].mean(1)
+    for k in range(3):
+        np.add.at(a, fe[sk.lab == hole, k], 1)
+        np.add.at(c, fe[sk.lab != hole, k], 1)
+        into[fe[sk.lab == hole, k]] = mid[sk.lab == hole]
+    pick = np.flatnonzero((a == 1) & (c == 1))
+    if len(pick) == 0:
+        return
+    p, q = sk.v[e[pick, 0]], sk.v[e[pick, 1]]
+    out = lambda v: onto_glass(b, v, .004)
+    v = np.stack([p, q, out(p), out(q)], 1)
+    n = unit(np.cross(q - p, v[:, 2] - p))
+    flip = np.einsum("ij,ij->i", n, into[pick] - p) < 0
+    n[flip] *= -1
+    m = len(pick)
+    i = np.arange(m)[:, None] * 4
+    t = np.where(flip[:, None, None], A([[0, 2, 1], [1, 2, 3]], int)[None], A([[0, 1, 2], [1, 3, 2]], int)[None]) + i[:, :, None]
+    shade_ = np.stack([ao[e[pick, 0]], ao[e[pick, 1]], ao[e[pick, 0]] * .6, ao[e[pick, 1]] * .6], 1).reshape(-1)
+    piece.add("liner", v.reshape(-1, 3), np.repeat(n, 4, 0), t.reshape(-1, 3), None, shade_)
+
+
 def build_cabin(b, pieces):
     c = Cabin(b)
     o, S = c.o, b.spec
@@ -192,14 +234,14 @@ def build_cabin(b, pieces):
     sk = mesh(lining, lo, hi, .019, half=True)
     for cut in b.D["cuts"]:
         if cut[2] in ("ws", "rw"):
-            sk.cut(screen_view(b, cut[1], cut[2] == "ws"), "hole", length=.014)
+            sk.cut(behind(b, screen_view(b, cut[1], cut[2] == "ws")), "hole", length=.014)
         elif cut[2] == "sw":
-            sk.cut(side_view(b, cut[1]), "hole", length=.014)
+            sk.cut(behind(b, side_view(b, cut[1])), "hole", length=.014)
     sk.cut(lambda v: c.floor + .035 - v[:, 2] if False else v[:, 2] - c.floor - .030, "carpet", only="body", length=.03)
     belt = lambda v: b.belt(v[:, 1]) - .01 - v[:, 2]
     sk.cut(belt, "liner", only="body", length=.02)
     arm_z = c.hip + .20
-    door = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .30, arm_z + .052, .03), (c.yb - .07, arm_z + .052, .05), (c.yb - .03, arm_z + .16, .07), (c.ey - .32, arm_z + .19, .05)]), v[:, 1], v[:, 2]), .12)
+    door = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .30, arm_z + .052, .03), (c.yb - .13, arm_z + .052, .05), (c.yb - .10, arm_z + .16, .07), (c.ey - .32, arm_z + .19, .05)]), v[:, 1], v[:, 2]), .12)
     sk.cut(door, "leather_b", only="body", length=.016)
     pad = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .24, arm_z - .040, .02), (c.yb + .02, arm_z - .040, .03), (c.yb + .04, arm_z + .022, .03), (c.ey - .26, arm_z + .022, .02)]), v[:, 1], v[:, 2]), .12)
     sk.cut(pad, "leather_a", only="body", length=.016)
@@ -212,6 +254,7 @@ def build_cabin(b, pieces):
     n[sk.v[:, 0] == 0, 0] = 0
     ao = shade(field, sk.v, unit(n), (.015, .05, .12, .25), .42)
     half = Piece("half")
+    reveal(half, b, sk, ao)
     for i, nm in enumerate(sk.names):
         if nm == "hole" or not (sk.lab == i).any():
             continue
@@ -226,7 +269,7 @@ def build_cabin(b, pieces):
             half.add({"body": "in_soft"}.get(nm, nm), sk.v, n, t, None, ao)
     # Door pull and window switches.
     dw = lambda y, z: float(b.side(A(y), A(z))) - c.thick
-    y = c.yb - .13
+    y = c.yb - .21
     tube(half, "metal", [(dw(y - .06, arm_z + .10) - .012, y - .07, arm_z + .105), (dw(y, arm_z + .10) - .030, y - .035, arm_z + .110), (dw(y, arm_z + .10) - .030, y + .035, arm_z + .110), (dw(y + .06, arm_z + .10) - .010, y + .07, arm_z + .105)], .0075, 10, 1.3)
     for k in range(2):
         yy = c.yb - .17 - k * .045
