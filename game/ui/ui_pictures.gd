@@ -326,7 +326,7 @@ func _aim_large() -> void:
 	_cam.far = 120.0
 	var way := Vector3(-0.78, 0.17, -0.62).normalized() # where the camera stands, seen from the vehicle
 	var basis := Basis.looking_at(-way, Vector3.UP)
-	var ty := tan(deg_to_rad(_cam.fov * 0.5)) * 0.94
+	var ty := tan(deg_to_rad(_cam.fov * 0.5)) * 0.9 # room for the shadow to end in
 	var tx := ty * LARGE_SIZE.x / LARGE_SIZE.y
 	var far := 0.0
 	for i in 8:

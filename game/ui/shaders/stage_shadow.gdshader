@@ -35,5 +35,8 @@ void fragment() {
 		dark = max(dark, max(under_tyre(vec2(-tyre.x, axles[i])), under_tyre(vec2(tyre.x, axles[i]))));
 	}
 	ALBEDO = vec3(0.0);
-	ALPHA = (1.0 - (1.0 - hidden) * (1.0 - dark * 0.86)) * ends;
+	// Gone before the picture ends, or it would be cut off in a straight line.
+	vec2 edge = min(SCREEN_UV, 1.0 - SCREEN_UV);
+	float room = smoothstep(0.0, 0.07, edge.y) * smoothstep(0.0, 0.04, edge.x);
+	ALPHA = (1.0 - (1.0 - hidden) * (1.0 - dark * 0.86)) * ends * room;
 }
