@@ -40,6 +40,7 @@ func _town(start: int) -> void:
 	var me := Vector2(car.x + world.origin_x, car.z + world.origin_z)
 	var kinds := [0, 0, 0, 0]
 	var ends := 0
+	var edges := 0
 	var points := 0
 	var off := 0
 	var hits := 0
@@ -58,10 +59,17 @@ func _town(start: int) -> void:
 		var w: Walkways.Way = ways.ways[id]
 		kinds[w.kind] += 1
 		if w.kind == Walkways.Kind.STREET and w.mid.distance_to(me) < 200.0:
-			ends += 2
 			for join: Array in [w.from, w.to]:
-				if (ways.joins.get(join, []) as Array).size() < 2:
-					alone += 1
+				var met := (ways.joins.get(join, []) as Array).size() > 1
+				var arms: Array = [] if met else _arms(world, join[1], join[2])
+				# Where a country road without pavements comes in on that side, there is nothing to go on to.
+				if not met and not _paved_beside(arms, join[1], float(join[3]) * (1.0 if join[2] else -1.0)):
+					edges += 1
+					continue
+				ends += 1
+				alone += int(not met)
+				if not met and Args.has("verbose"):
+					print("    end: road %s, %s, side %d, arms %s" % [join[1], "start" if join[2] else "end", join[3], arms])
 		var along := 0.0
 		var last := 1e9
 		while along <= w.length:
@@ -106,6 +114,33 @@ func _town(start: int) -> void:
 	check(off <= deep * 0.01, "%d points are not on the ground" % off)
 	check(hits <= deep * 0.004, "%d places are shut from wall to kerb" % hits)
 	check(steep == 0, "%d steps higher than a kerb" % steep)
-	check(alone <= ends * 0.25, "%d of %d ends of pavements lead nowhere" % [alone, ends])
+	check(alone <= ends * 0.1, "%d of %d ends of pavements lead nowhere, and %d stop where a road without pavements comes in" % [alone, ends, edges])
 	session.queue_free()
 	await get_tree().process_frame
+
+
+## The roads that meet at one end of a road, in turn: which, how wide, their pavement and their direction in degrees.
+func _arms(world: World, key: Vector3i, starts: bool) -> Array:
+	for id: Vector3i in world.roads.nodes:
+		var arms: Array = world.roads.roads_at(id)
+		if not arms.any(func(a: Array) -> bool: return a[0] == key and a[1] == starts):
+			continue
+		var info: Dictionary = world.roads.nodes[id]
+		var out: Array = []
+		for a: Array in arms:
+			var d := world.roads.get_data(a[0])
+			var m := Walkways._mouth(d, a[1], info)
+			var r := Walkways._beside(d, m if a[1] else float(d["length"]) - m, 0.0, 0.0)
+			out.append({"road": a[0], "pave": float(d["pave"]) if d["in_town"] else 0.0, "half": snappedf(float(d["half_width"]), 0.1), "way": roundi(rad_to_deg(atan2(r[2] - float(info["z"]), r[0] - float(info["x"]))))})
+		out.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return p["way"] < q["way"])
+		return out
+	return []
+
+
+## Whether the road next to this one, going round the junction one way or the other, has pavements.
+func _paved_beside(arms: Array, key: Vector3i, way: float) -> bool:
+	for i in arms.size():
+		if arms[i]["road"] == key:
+			var next: Dictionary = arms[posmod(i + (1 if way > 0.0 else -1), arms.size())]
+			return next["road"] != key and next["pave"] >= 1.2
+	return false
