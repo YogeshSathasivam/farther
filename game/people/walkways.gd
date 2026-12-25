@@ -46,6 +46,7 @@ var _mids := {} # road key -> [middle, half its length], or null for one without
 
 
 var _queue: Array[Way] = []
+var _part := 0
 var _again := 0
 var _gone := PackedInt32Array() # ways whose posts can be forgotten
 var _box := BoxShape3D.new()
@@ -60,8 +61,18 @@ func _init(w: World) -> void:
 
 
 ## Looks which streets and junctions have come near or gone. Call now and then.
-func update(px: float, pz: float) -> void:
+func update(px: float, pz: float, all: bool = true) -> void:
 	var here := Vector2(px, pz)
+	_part = (_part + 1) % 3
+	if all or _part == 0:
+		_find_streets(here)
+	if all or _part == 1:
+		_find_corners(here)
+	if all or _part == 2:
+		_forget(here)
+
+
+func _find_streets(here: Vector2) -> void:
 	for key: Vector3i in world.roads.roads:
 		if not _mids.has(key):
 			var d: Dictionary = world.roads.get_data(key)
@@ -77,6 +88,9 @@ func update(px: float, pz: float) -> void:
 		if dist < LOAD:
 			_pieces[["street", key]] = null
 			world.jobs.add(maxf(dist, 0.0) + 300.0, _street.bind(world.roads.get_data(key), key), _accept.bind(["street", key]))
+
+
+func _find_corners(here: Vector2) -> void:
 	for id: Vector3i in world.roads.nodes:
 		var info: Dictionary = world.roads.nodes[id]
 		var dist := here.distance_to(Vector2(float(info["x"]), float(info["z"])))
@@ -89,6 +103,9 @@ func update(px: float, pz: float) -> void:
 			continue
 		_pieces[["node", id]] = null
 		world.jobs.add(dist + 300.0, _corner_ways.bind(info, arms), _accept.bind(["node", id]))
+
+
+func _forget(here: Vector2) -> void:
 	for piece: Array in _pieces.keys():
 		if _pieces[piece] == null:
 			continue

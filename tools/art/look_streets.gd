@@ -116,6 +116,8 @@ func _before(world: World, w: Walkways.Way) -> Transform3D:
 ## What people cost, frame by frame, with everything as the player has it.
 func _measure(people: People, seconds: float) -> void:
 	var all: Array[float] = []
+	var by_turn := [0.0, 0.0, 0.0, 0.0, 0.0] # the longest with each quarter of the thinking, and with none
+	var turn := -1
 	var native := 0.0
 	var beasts := 0.0
 	var fps := 0.0
@@ -124,8 +126,12 @@ func _measure(people: People, seconds: float) -> void:
 	while Time.get_ticks_msec() < end:
 		await get_tree().process_frame
 		all.append(people.last_ms)
+		var k := 4 if people._turn_of == turn else people._turn_of
+		turn = people._turn_of
+		by_turn[k] = maxf(by_turn[k], people.last_ms)
 		native += people.crowd.sim.get_usec() / 1000.0
 		beasts += (people.world.animals as Animals).last_ms
+	print("measured: longest frame when it looks for pavements %.2f, streets %.2f, who is missing %.2f, places %.2f, none of these %.2f ms" % by_turn)
 	fps = all.size() / ((Time.get_ticks_usec() - began) / 1e6)
 	var sum := 0.0
 	for ms in all:
