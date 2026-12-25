@@ -727,7 +727,7 @@ static var settle := [[0.08, 0.08, 0.08, 0.09, 0.11, 0.13], [0.13, 0.13, 0.13, 0
 static var settle_back := [[0.07, 0.07, 0.06, 0.06, 0.07, 0.08], [0.11, 0.11, 0.10, 0.10, 0.14, 0.15]]
 ## Share of the lock a key asks for the moment it goes down, and the seconds until it asks for all of it.
 static var TAP := [1.0, 1.0, 0.75, 0.45, 0.35, 0.30]
-static var GROW := [[0.10, 0.15, 0.30, 0.60, 0.60, 0.72], [0.10, 0.15, 0.30, 0.60, 0.38, 0.42]]
+static var GROW := [[0.10, 0.15, 0.30, 0.60, 0.54, 0.68], [0.10, 0.15, 0.30, 0.60, 0.34, 0.42]]
 
 
 ## Seconds until a held key asks for all of it: a car's nose follows at once, so it gets longer than a heavy vehicle's.
