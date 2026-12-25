@@ -6,8 +6,9 @@ extends Control
 
 signal is_ready
 
-const FADE := 1.3 # seconds from one shot to the next
-const SUN_HEIGHT := 0.115 # how high the sun stands: a hand above the horizon
+const CRUISE := 18.0 # metres a second at most: a film, not a race
+const FADE := 0.7 # seconds from one shot to the next
+const SUN_HEIGHT := 0.16 # how high the sun stands: a hand above the horizon, and over most hedges
 ## Kinds of country that look their best at sunrise.
 const STARTS := [0, 2, 4, 5]
 
@@ -20,7 +21,7 @@ var vehicle: Vehicle
 var visual: VehicleVisual
 var camera := Camera3D.new()
 var shot: FilmShots.Shot
-var where := Vector2(0.67, 0.56) # where on the screen the car is wanted
+var where := Vector2(0.69, 0.60) # where on the screen the car is wanted
 var shots_shown := 0
 
 var _view := SubViewport.new()
@@ -30,11 +31,13 @@ var _still := TextureRect.new()
 var _drive: Autodrive
 var _film: FilmShots
 var _time := 0.0
-var _where := Vector2(0.67, 0.56)
+var _where := Vector2(0.69, 0.60)
 var _best: FilmShots.Shot
 var _cutting := false
 var _fade := 0.0
 var _heading := Vector3.FORWARD
+var _look_again := 0.0 # seconds before planning again when nothing was good
+var _country := -1
 var _blocked := 0.0
 var _lens := CameraAttributesPractical.new()
 var _focus := 10.0
@@ -42,8 +45,9 @@ var _tyres: AudioStreamPlayer3D
 var _engine: AudioStreamPlayer3D
 var _birds: AudioStreamPlayer
 var _loud := 0.0
+var _ease := 1.0 # less sharp than a drive by this much, where the computer needs it
 var _running := true
-var _way: Array = []
+var _fill := OmniLight3D.new() # a reflector held beside the camera, for the car alone
 
 
 func _ready() -> void:
@@ -93,7 +97,7 @@ func match_window() -> void:
 	_view.size = full
 	_still_view.size = full
 	_view.scaling_3d_mode = root.scaling_3d_mode
-	_view.scaling_3d_scale = root.scaling_3d_scale
+	_view.scaling_3d_scale = clampf(root.scaling_3d_scale * _ease, 0.34, 1.0)
 	_view.use_taa = root.use_taa
 	_view.screen_space_aa = root.screen_space_aa
 	_view.use_debanding = root.use_debanding
@@ -114,10 +118,9 @@ func _prepare() -> void:
 		await tree.process_frame
 		if not is_inside_tree():
 			return
-	var start: int = int(Args.number("landing", STARTS[randi() % STARTS.size()]))
 	world = World.new()
 	world.name = "World"
-	world.options = {"in_slices": true, "own_place": true, "start": start, "time": _sunrise(), "time_speed": 0.0, "weather": "fair", "season": "summer", "without": ["traffic"]}
+	world.options = {"in_slices": true, "own_place": true, "time": _sunrise(), "time_speed": 0.0, "fill": 1.7, "weather": "fair", "season": "summer", "without": ["traffic"]}
 	_view.add_child(world)
 	await Slices.run(self, world.build_steps())
 	if not is_inside_tree():
@@ -165,24 +168,39 @@ func _prepare() -> void:
 		shot = null
 		measuring = false
 		began = Time.get_ticks_msec()
-	# The first shot, from the road that is there now; a few tries are made in every frame.
-	while _best == null or _best.score < 0.9:
-		_consider(4)
+	# The first shot. In a poor place drive on and look again, still out of sight.
+	while Time.get_ticks_msec() - began < 14000:
+		_best = await _film.plan(0.0, where, size.x / maxf(size.y, 1.0))
+		if not is_inside_tree() or _film == null:
+			return
+		if _best != null:
+			break
+		await tree.create_timer(0.6).timeout
+		if not is_inside_tree() or _film == null:
+			return
+	_cut()
+	# Even frames before anybody looks, and as sharp as this computer can hold.
+	var costs: Array[float] = []
+	if graphics != null:
+		RenderingServer.viewport_set_measure_render_time(view_rid(), true)
+	for i in 40:
 		await tree.process_frame
 		if not is_inside_tree():
 			return
-		if Time.get_ticks_msec() - began > 28000 or (_best != null and Time.get_ticks_msec() - began > 9000):
-			break
-	_cut()
-	# Even frames before anybody looks.
-	for i in 24:
-		await tree.process_frame
+		if graphics != null and i > 12:
+			costs.append(graphics.cost_of(view_rid()))
+	if not costs.is_empty():
+		costs.sort()
+		_ease = clampf(sqrt(13.5 / maxf(costs[costs.size() / 2], 1.0)), 0.5, 1.0)
+		match_window()
+		for i in 6:
+			await tree.process_frame
 	if not is_inside_tree():
 		return
 	share = 1.0
 	ready_to_show = true
 	if Args.has("warm-log"):
-		print("landing ready %.1f s after the start, country %d" % [Time.get_ticks_msec() / 1000.0, start])
+		print("landing ready %.1f s after the start, country %d" % [Time.get_ticks_msec() / 1000.0, _country])
 	is_ready.emit()
 
 
@@ -196,17 +214,16 @@ static func _sunrise() -> float:
 	return 6.0
 
 
-## A stretch of proper road to begin on: not a gravel track. Runs on a thread.
+## Where to begin. Runs on a thread, and asks the generator alone: the world itself is in use by the frame.
 func _find_road() -> Dictionary:
-	var spot := {}
-	for i in 6:
-		world.options["x"] = i * 5200.0
-		world.options["z"] = i * -3100.0
-		spot = world.find_spot("spawn")
-		var road := world.gen.nearest_road(spot["x"], spot["z"], 40.0)
-		if road.get("found", false) and int(road.get("cls", 0)) != 2:
-			break
-	return spot
+	var sun := Atmosphere.sun_direction(_sunrise(), float(Atmosphere.SEASONS["summer"]["declination"]))
+	var starts: Array = [int(Args.number("landing"))] if Args.has("landing") else STARTS
+	var luck := int(Args.number("film-seed")) if Args.has("film-seed") else randi()
+	var found := FilmShots.find_road(world.gen, sun, starts, luck)
+	if found.is_empty():
+		return world.find_spot("spawn")
+	_country = found["kind"]
+	return found["spot"]
 
 
 ## Lamps that glow but throw no beam: in this light a beam would only be a white patch on the road.
@@ -238,7 +255,19 @@ func _put_car(id: String, at: Transform3D) -> void:
 	_lens.auto_exposure_enabled = false
 	if world.atmosphere != null:
 		_lens = world.atmosphere.attributes.duplicate()
+		_lens.auto_exposure_scale *= 1.3
 	camera.attributes = _lens
+	# The car on a layer of its own as well, so that the reflector lights nothing else.
+	for part: Node in visual.find_children("*", "VisualInstance3D", true, false):
+		(part as VisualInstance3D).layers |= 1 << 18
+	if _fill.get_parent() == null:
+		_fill.light_cull_mask = 1 << 18
+		_fill.light_color = Color(1.0, 0.86, 0.72)
+		_fill.shadow_enabled = false
+		_fill.light_specular = 0.25
+		_fill.omni_attenuation = 0.6
+		_fill.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		_view.add_child(_fill)
 	for item: Array in [["traffic_tyres", 8.0], ["traffic_petrol", 5.0]]:
 		var p := AudioStreamPlayer3D.new()
 		p.bus = "Traffic" if AudioServer.get_bus_index("Traffic") >= 0 else "Master"
@@ -305,7 +334,7 @@ func _physics_process(dt: float) -> void:
 		return
 	var cmd := _drive.drive(vehicle, dt)
 	vehicle.in_steer = move_toward(vehicle.in_steer, float(cmd["steer"]), dt * 2.5)
-	vehicle.in_throttle = cmd["throttle"]
+	vehicle.in_throttle = float(cmd["throttle"]) * clampf((CRUISE - vehicle.speed) / 1.5, 0.0, 1.0)
 	vehicle.in_brake = cmd["brake"]
 	vehicle.in_clutch = 0.0
 	vehicle.in_handbrake = 0.0
@@ -326,23 +355,21 @@ func _process(dt: float) -> void:
 		_still.modulate.a = smoothstep(0.0, 1.0, _fade)
 		_still.visible = _fade > 0.0
 	var left := shot.seconds - _time
-	if left < 3.0 and not _cutting:
-		_consider(1)
-	if (left <= 0.0 or _blocked > 0.7) and not _cutting:
+	_look_again -= dt
+	if left < 3.5 and _best == null and _look_again <= 0.0 and not _film.planning and not _cutting:
+		_look_ahead(maxf(left, 0.6))
+	# With nothing good ahead the shot goes on a little, and the search with it.
+	if not _cutting and ((left <= 0.0 and _best != null) or left < -5.0 or _blocked > 0.5):
 		_change()
 	_film_it(dt)
 
 
-## Tries a few more ideas for the next shot and keeps the best.
-func _consider(tries: int) -> void:
-	if _way.is_empty() or Engine.get_process_frames() % 20 == 0 or not ready_to_show:
-		_way = _film.path(10.0)
-	for i in tries:
-		var s := _film.draft(_film.pick_kind(shot.kind if shot != null else ""), _way)
-		if Args.has("film"):
-			s = _film.draft(Args.text("film"), _way)
-		if _film.judge(s, _way) > 0.0 and (_best == null or s.score > _best.score):
-			_best = s
+func _look_ahead(after: float) -> void:
+	var s: FilmShots.Shot = await _film.plan(after, where, size.x / maxf(size.y, 1.0))
+	if is_inside_tree() and _film != null:
+		_best = s
+		if s == null:
+			_look_again = 0.8
 
 
 ## Keeps the last picture, then goes to the next shot while that picture fades.
@@ -361,25 +388,17 @@ func _change() -> void:
 
 
 func _cut() -> void:
-	# The ideas were for a car a little further back; make sure the one chosen still holds.
-	var way := _film.path(10.0)
-	if _best != null and (way.is_empty() or _film.judge(_best, way) <= 0.0):
-		_best = null
-	for i in 10:
-		if _best != null:
-			break
-		var s := _film.draft(_film.pick_kind(shot.kind if shot != null else ""), way)
-		if _film.judge(s, way) > 0.0:
-			_best = s
-	shot = _best if _best != null else _film.fallback(way)
+	shot = _best if _best != null else _film.fallback()
 	_best = null
-	_way = []
+	_film.recent.append(shot.kind)
+	if _film.recent.size() > 6:
+		_film.recent.pop_front()
 	_time = 0.0
 	_blocked = 0.0
 	shots_shown += 1
 	_heading = _level(-vehicle.global_transform.basis.z)
 	if Args.has("warm-log"):
-		print("shot %d: %s, score %.2f, raised %.1f m, %.0f km/h" % [shots_shown, shot.kind, shot.score, shot.lift, vehicle.speed_kmh()])
+		print("shot %d: %s, score %.2f, car seen %.0f%%, sun %.0f%%, calm %.0f%%, %.0f km/h" % [shots_shown, shot.kind, shot.score, shot.seen * 100.0, shot.lit * 100.0, shot.calm * 100.0, vehicle.speed_kmh()])
 	_film_it(0.0)
 
 
@@ -392,33 +411,28 @@ func _film_it(dt: float) -> void:
 	var xf := vehicle.get_global_transform_interpolated()
 	# The camera car follows the road, not every twitch of the wheel.
 	_heading = _level(_heading.lerp(_level(-xf.basis.z), 1.0 - exp(-dt * 2.4)))
-	var u := clampf(_time / shot.seconds, 0.0, 1.15)
-	var at := FilmShots.place(shot, u, xf.origin, _heading)
-	at.y = maxf(at.y, world.ground_at(at) + 0.35)
-	var car := xf.origin + Vector3.UP * float(vehicle.spec["height"]) * 0.5
-	var fov := FilmShots.lens(shot, u, at.distance_to(car), float(vehicle.spec["length"]))
-	var dir := (car - at).normalized()
-	# Turned a little away, so that the car stands where the menu leaves room for it.
-	var tall := tan(deg_to_rad(fov) * 0.5)
-	var wide := tall * size.x / maxf(size.y, 1.0)
-	var look := Basis.looking_at(dir, Vector3.UP)
-	look = look * Basis(Vector3.UP, atan((_where.x - 0.5) * 2.0 * wide)) * Basis(Vector3.RIGHT, atan((_where.y - 0.5) * 2.0 * tall))
-	var level := -look.z
-	camera.global_transform = Transform3D(Basis.looking_at(level, Vector3.UP), at)
-	camera.fov = fov
+	var u := clampf(_time / shot.seconds, 0.0, 1.6)
+	var car := xf.origin + Vector3.UP * _film.body.tall * 0.5
+	var got := FilmShots.pose(shot, u, xf, _heading, _film.body, _where, size.x / maxf(size.y, 1.0))
+	var view: Transform3D = got[0]
+	if not shot.rigid:
+		view.origin.y = maxf(view.origin.y, world.ground_at(view.origin) + 0.35)
+	var at := view.origin
+	camera.global_transform = view
+	camera.fov = got[1]
+	_fill.global_position = at + Vector3.UP * 1.5
+	_fill.omni_range = at.distance_to(car) * 1.8 + 6.0
+	_fill.light_energy = 1.5 if not shot.rigid else 0.5
 	_focus = at.distance_to(car)
 	var soft := GraphicsControl.level() >= 1 and shot.blur > 0.0
 	_lens.dof_blur_far_enabled = soft
 	_lens.dof_blur_far_distance = _focus + float(vehicle.spec["length"]) * 1.2
-	_lens.dof_blur_far_transition = maxf(_focus * 2.2, 18.0)
-	_lens.dof_blur_near_enabled = soft and shot.near_blur
-	_lens.dof_blur_near_distance = maxf(_focus * 0.62, 1.0)
-	_lens.dof_blur_near_transition = maxf(_focus * 0.35, 1.0)
+	_lens.dof_blur_far_transition = maxf(_focus * 3.0, 25.0)
 	_lens.dof_blur_amount = shot.blur
 	# Something in the way after all: go on to the next shot.
 	var q := PhysicsRayQueryParameters3D.create(at, car, 1)
 	q.exclude = [vehicle.get_rid()]
-	_blocked = _blocked + dt if not vehicle.get_world_3d().direct_space_state.intersect_ray(q).is_empty() else 0.0
+	_blocked = _blocked + dt if not shot.rigid and not vehicle.get_world_3d().direct_space_state.intersect_ray(q).is_empty() else 0.0
 
 
 func _sound(dt: float) -> void:

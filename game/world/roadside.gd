@@ -272,8 +272,12 @@ func _deliver(result: Dictionary, id: Vector4i) -> void:
 		mm.buffer = buffer
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
+		if what != POST:
+			# For the film behind the title, which looks past them: where each is, half its length, its top.
+			mmi.set_meta("row", buffer)
+			mmi.set_meta("size", Vector2(PANEL * 0.5, 1.3) if what == FENCE else Vector2(2.0, 0.85))
 		mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		mmi.visibility_range_end = [REACH, 240.0, REACH][what]
+		Fades.far(mmi, [REACH, 260.0, REACH][what], 50.0)
 		mmi.layers = 1 << (Scatter.SMALL_LAYER - 1)
 		node.add_child(mmi)
 		if what == FENCE:

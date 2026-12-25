@@ -508,7 +508,7 @@ func _update(dt: float) -> void:
 	var eye := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if world != null and eye != null and world.has_method("space_at"):
 		enclosed = world.space_at(eye.global_position)
-	env.ambient_light_energy = (1.0 + flash * 2.0) * lerpf(1.0, 0.07, enclosed)
+	env.ambient_light_energy = float(world.options.get("fill", 1.0)) * (1.0 + flash * 2.0) * lerpf(1.0, 0.07, enclosed)
 	rain_particles.visible = enclosed < 0.6
 	snow_particles.visible = enclosed < 0.6
 	# Nights are kept a little brighter than real, so driving stays possible.
