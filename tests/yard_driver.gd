@@ -10,7 +10,7 @@ const MOST := 110000 # moves looked at before it gives up
 
 ## How far the trailer folds with a key held down, in PlayerDriver._steer_trailer.
 const FOLD := 0.62
-const BACK := 6.0 # metres over which a trailer is brought back onto its line
+const BACK := 7.5 # metres over which a trailer is brought back onto its line
 
 var said := ""
 var path: Array = [] # what to drive: [rear axle x, z, heading, trailer's heading, 1 ahead or -1 back]
@@ -20,6 +20,7 @@ var touching := "" # what stood in the way when no line was found
 var session: DriveSession
 var _wb := 3.0
 var _rear := 1.5 # from the middle of the vehicle back to its rear axle
+var _still := 0.0
 var _hitch := 0.0 # from the rear axle ahead to where the trailer is held
 var _axle := 8.0 # from there back to the trailer's wheels
 var _tight := 0.1 # the sharpest bend, one over metres
@@ -578,7 +579,8 @@ func step(dt: float) -> bool:
 	var end_at := _led(end, pushed)
 	var end_way := ahead(end[3] if pushed else end[2]) * way
 	var left := (end_at - me).dot(end_way) if _seg_end - _near < 4 else (_seg_end - _near) * MOVE
-	if left < 0.06 or (_rest > 0.0 and left < 0.3):
+	_still = _still + dt if absf(v.speed) < 0.08 else 0.0
+	if left < 0.06 or (_rest > 0.0 and left < 0.3) or (way < 0 and _seg_end >= path.size() - 1 and left < 0.8 and _still > 1.5): # against the dock
 		_rest += dt
 		_hold()
 		if _rest > 0.7:

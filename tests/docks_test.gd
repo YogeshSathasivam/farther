@@ -97,7 +97,7 @@ func _yard(duty: Duty, f: Dictionary, drive: bool) -> void:
 		while not driver.step(1.0 / Engine.physics_ticks_per_second):
 			await get_tree().physics_frame
 			time += 1.0 / Engine.physics_ticks_per_second
-			if Args.has("verbose") and fmod(time, 6.0) < 1.0 / Engine.physics_ticks_per_second:
+			if Args.has("verbose") and fmod(time, 15.0) < 1.0 / Engine.physics_ticks_per_second:
 				print("        %d s: %s" % [int(time), driver.where()])
 		await _wait(0.8)
 		c = ParkingJudge.compare(body.global_transform, there)
