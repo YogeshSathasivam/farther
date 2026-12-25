@@ -247,14 +247,14 @@ const SPECS: Dictionary = {
 		"tyre_mu": 0.82, "tyre_mu_rear": 1.17, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.2, "tyre_relax_length": 0.35,
 		"ride_freq_front": 1.35, "ride_freq_rear": 1.5, "damping_ratio": 0.50, "travel_up": 0.085, "travel_down": 0.11,
 		"arb_front": 6500.0, "arb_rear": 300.0,
-		"cda": 0.68, "cda_side": 1.6, "cp_height": 0.1, "max_steer_deg": 38.0, "steer_ratio": 16.0, "steer_feel": 0.2, "lock_to_lock_deg": 1000.0,
+		"cda": 0.68, "cda_side": 1.6, "cp_height": 0.1, "max_steer_deg": 38.0, "steer_ratio": 16.0, "steer_feel": 0.2, "lock_to_lock_deg": 1060.0,
 		"ffb_ref": 5.5, "power_steering": 0.0,
 		"sound": {"layout": "i4", "level": 1.15, "exhaust": 1.0, "intake": 0.7, "mech": 0.75, "pipe": 1.9, "muffle": 0.50, "bright": 0.35, "drive": 0.35, "body": [150.0, 330.0, 760.0], "airbox": 240.0, "roughness": 0.65, "uneven": 0.55, "crackle": 0.25, "cabin": 104.0, "insulation": 0.15},
 		"assists": {"abs": 0.0, "tc": 0.0, "esc": 0.0},
 		"seat": Vector3(-0.29, 1.11, 0.02), "dial_kmh": 160.0, "paint": Color(0.30, 0.58, 0.60), "bonnet_cam": Vector3(0.0, 1.04, -0.62),
 		"look": {"rim": "rim_hubcap", "rim_colour": Color(0.82, 0.81, 0.76), "caliper": Color(0.1, 0.1, 0.11), "sidewall": 0.100, "roof": 2, "finish": 1, "trim": Color(0.52, 0.10, 0.07), "insert_dark": 0.0, "accent": "paint", "gauges": "vintage", "spoiler": 1},
 		"roll_centre": 0.12,
-		"measured": {"top": 146.0, "t100": 12.6, "brake": 49.9, "lat_g": 0.77}, # from tests/physics_test.gd
+		"measured": {"top": 146.0, "t100": 12.5, "brake": 49.2, "lat_g": 0.76}, # from tests/physics_test.gd
 	},
 	"camper": {
 		"name": "Norrin Meander", "make": "Norrin", "model": "Meander", "kind": "Camper van",
@@ -283,7 +283,7 @@ const SPECS: Dictionary = {
 		"seat": Vector3(-0.47, 1.76, -0.74), "glow": 0.30, "dial_kmh": 180.0, "paint": Color(0.80, 0.79, 0.75), "bonnet_cam": Vector3(0.0, 1.62, -1.95), "eye_pitch": -0.09,
 		"look": {"rim": "rim_van", "rim_colour": Color(0.50, 0.51, 0.53), "sidewall": 0.130, "blocky": 0.3, "finish": 1, "stripe": Color(0.16, 0.27, 0.27), "trim": Color(0.34, 0.31, 0.27), "accent": "rubber", "gauges": "dials", "spoiler": 1},
 		"roll_centre": 0.18,
-		"measured": {"top": 158.0, "t100": 15.0, "brake": 48.0, "lat_g": 0.74}, # from tests/physics_test.gd
+		"measured": {"top": 146.0, "t100": 17.7, "brake": 45.7, "lat_g": 0.85}, # from tests/physics_test.gd
 	},
 	"taxi": {
 		"name": "Corden Citizen", "make": "Corden", "model": "Citizen", "kind": "Taxi",
@@ -303,14 +303,14 @@ const SPECS: Dictionary = {
 		"tyre_mu": 1.0, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.15,
 		"ride_freq_front": 1.3, "ride_freq_rear": 1.45, "damping_ratio": 0.62, "travel_up": 0.095, "travel_down": 0.11,
 		"arb_front": 19000.0, "arb_rear": 13000.0,
-		"cda": 0.74, "cda_side": 2.5, "cp_height": 0.12, "max_steer_deg": 41.0, "steer_ratio": 14.5, "steer_feel": 0.35, "lock_to_lock_deg": 1020.0,
+		"cda": 0.74, "cda_side": 2.5, "cp_height": 0.12, "max_steer_deg": 41.0, "steer_ratio": 14.5, "steer_feel": 0.35, "lock_to_lock_deg": 1070.0,
 		"ffb_ref": 9.5, "power_steering": 0.65,
 		"sound": {"layout": "i4", "level": 0.80, "exhaust": 0.7, "intake": 0.5, "mech": 0.4, "pipe": 2.9, "muffle": 0.75, "bright": 0.35, "drive": 0.3, "body": [110.0, 250.0, 590.0], "airbox": 160.0, "roughness": 0.35, "uneven": 0.4, "cabin": 74.0, "insulation": 0.68},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.38, 1.38, 0.04), "dial_kmh": 200.0, "paint": Color(0.93, 0.60, 0.03), "bonnet_cam": Vector3(0.0, 1.24, -1.10),
 		"look": {"rim": "rim_cover", "rim_colour": Color(0.52, 0.53, 0.55), "sidewall": 0.110, "roof": 0, "finish": 1, "stripe": Color(0.012, 0.012, 0.014), "trim": Color(0.05, 0.055, 0.07), "accent": "black", "gauges": "dials", "stripe_finish": 4, "spoiler": 1},
 		"roll_centre": 0.12,
-		"measured": {"top": 210.0, "t100": 9.0, "brake": 43.1, "lat_g": 1.00}, # from tests/physics_test.gd
+		"measured": {"top": 210.0, "t100": 9.0, "brake": 43.1, "lat_g": 0.92}, # from tests/physics_test.gd
 	},
 	"bus": {
 		"name": "Marlo Boulevard 12", "make": "Marlo", "model": "Boulevard 12", "kind": "City bus",
@@ -332,7 +332,7 @@ const SPECS: Dictionary = {
 		"tyre_mu": 0.84, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.1, "tyre_relax_length": 0.9, "tyre_load_sens": 0.07,
 		"ride_freq_front": 1.2, "ride_freq_rear": 1.3, "damping_ratio": 0.62, "travel_up": 0.10, "travel_down": 0.11,
 		"arb_front": 150000.0, "arb_rear": 190000.0,
-		"cda": 4.7, "cda_side": 28.0, "cp_height": 0.35, "cp_forward": 0.1, "max_steer_deg": 48.0, "steer_ratio": 20.0, "steer_feel": 1.0, "lock_to_lock_deg": 1500.0,
+		"cda": 4.7, "cda_side": 28.0, "cp_height": 0.35, "cp_forward": 0.1, "max_steer_deg": 48.0, "steer_ratio": 20.0, "steer_feel": 1.0, "lock_to_lock_deg": 1460.0,
 		"ffb_ref": 26.0, "power_steering": 0.85,
 		"sound": {"layout": "i6", "fuel": "diesel", "level": 1.20, "exhaust": 0.8, "intake": 0.5, "mech": 0.75, "pipe": 3.4, "muffle": 0.68, "bright": 0.2, "drive": 0.35, "body": [58.0, 138.0, 330.0], "airbox": 84.0, "roughness": 0.4, "uneven": 0.3, "clatter": 0.55, "turbo": 0.7, "cabin": 44.0, "insulation": 0.55, "air": 0.8, "beeper": 1100.0},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
@@ -369,7 +369,7 @@ const SPECS: Dictionary = {
 		"seat": Vector3(-0.62, 2.72, -2.08), "glow": 0.30, "dial_kmh": 120.0, "paint": Color(0.03, 0.12, 0.30), "bonnet_cam": Vector3(0.0, 2.45, -3.22), "eye_pitch": -0.16,
 		"look": {"rim": "rim_hgv_front", "rim_rear": "rim_hgv_rear", "rim_colour": Color(0.66, 0.67, 0.68), "sidewall": 0.230, "blocky": 0.5, "grille": 1, "finish": 0, "stripe": Color(0.70, 0.71, 0.72), "trim": Color(0.11, 0.10, 0.095), "accent": "wood", "gauges": "heavy"},
 		"roll_centre": 0.45,
-		"measured": {"top": 141.0, "t100": 18.6, "brake": 51.2, "lat_g": 0.83}, # from tests/physics_test.gd
+		"measured": {"top": 141.0, "t100": 18.6, "brake": 51.2, "lat_g": 0.82}, # from tests/physics_test.gd
 	},
 }
 

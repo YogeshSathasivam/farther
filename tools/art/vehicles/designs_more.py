@@ -171,8 +171,8 @@ def classic(S):
         "wheel": {"sidewall": .100, "drum": True}, "spoiler": {"at": 3.02, "half": .42, "lip_mat": "paint"},
         "wipers": {"arms": (("wiper_l", -.33, .33, 84), ("wiper_r", .06, .33, 84)), "z": .945},
         "cabin_in": {"gear": "manual", "seats": "comfort", "seat_w": .215, "seat_tall": .50, "head": False, "visors": False, "rear": (.62, .0, .185, (-.225, .225)), "cabin_back": .98, "back_lean": -.45, "eye_drop": .655, "dash": .50, "dash_drop": .165, "dash_deep": .42,
-                     "door": .060, "arm_out": .022, "round_vents": True, "vents": [(-.45, .028, .028, .150), (.45, .028, .028, .150)], "slats": 3, "screen": (0, -.058, .062, .040), "strip": .095, "strip_h": .034, "wheel_r": .194, "grip": .0155, "spokes": 3, "hub": .042, "flat_bottom": False,
-                     "paddles": False, "keys": False, "spoke_mat": "chrome", "wheel_tilt": 30, "wheel_fwd": .40, "hood_w": .125, "hood_h": .062, "cluster_h": .056, "console_w": .080, "console_up": -.09, "cups": [], "console_accent": False, "buttons": 0, "knobs": (-.135, -.105, .105, .135), "knob_z": .152,
+                     "door": .060, "arm_out": .022, "round_vents": True, "vents": [(-.45, .028, .028, .150), (.45, .028, .028, .150)], "slats": 3, "screen": (0, -.058, .062, .040), "strip": .095, "strip_h": .034, "wheel_r": .192, "grip": .0155, "spokes": 3, "hub": .042, "flat_bottom": False,
+                     "paddles": False, "keys": False, "spoke_mat": "chrome", "wheel_tilt": 27, "wheel_fwd": .41, "hood_w": .125, "hood_h": .062, "cluster_h": .056, "console_w": .080, "console_up": -.09, "cups": [], "console_accent": False, "buttons": 0, "knobs": (-.135, -.105, .105, .135), "knob_z": .152,
                      "wrap": .5, "stack": .1, "knob": "gloss_black", "handbrake": True, "visor": -.02},
     }
 
@@ -266,7 +266,7 @@ def taxi(S):
         "handles": [(2.26, .905, .085), (3.17, .925, .080)], "mirror": {"at": 1.52, "rise": .095, "size": 1.10, "tall": .080}, "exhausts": [(.52, .265, .032, 1.3, .03)],
         "plate_front": (.345, -3), "plate_rear": (.700, -2, .010), "fin": 3.55, "wheel": {"sidewall": .110, "disc": .78}, "spoiler": {"at": 3.81, "half": .56, "rise": .10, "wing_half": .66},
         "wipers": {"arms": (("wiper_l", -.55, .62, 84), ("wiper_r", .04, .50, 84)), "z": 1.055},
-        "cabin_in": {"gear": "auto", "seats": "comfort", "seat_w": .255, "rear": (.98, .03, .26, (-.42, .42)), "cabin_back": 1.58, "back_lean": -.26, "eye_drop": .72, "dash": .56, "screen": (0, -.020, .130, .078, 8, 6), "strip": .128, "strip_h": .012, "wheel_r": .188, "flat_bottom": False,
+        "cabin_in": {"gear": "auto", "seats": "comfort", "seat_w": .255, "rear": (.98, .03, .26, (-.42, .42)), "cabin_back": 1.58, "back_lean": -.26, "eye_drop": .72, "dash": .56, "screen": (0, -.020, .130, .078, 8, 6), "strip": .128, "strip_h": .012, "wheel_r": .194, "flat_bottom": False,
                      "console_w": .100, "console_up": .02, "vents": [(-.62, .058, .024), (.62, .058, .024), (-.078, .058, .018, .150), (.078, .058, .018, .150)], "knob_z": .195, "buttons": .230, "fit": taxi_fit},
     }
 
