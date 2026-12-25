@@ -24,6 +24,11 @@ var indicator_lit := false
 ## 0 off, 1 slow, 2 fast.
 var wipers := 0
 
+## How full the tank is, 0 to 1. It only goes down while fuel_used is on (see Fuel), and an empty one stops the engine pulling.
+var fuel := 1.0
+var fuel_used := false
+var fitted := {} # parts bought in the career: {engine: 2, ...}. Set before setup()
+
 var rpm := 0.0
 var gear := 1
 var steer_torque := 0.0
@@ -40,7 +45,7 @@ var _last_velocity := Vector3.ZERO
 
 
 func setup(id: String) -> void:
-	setup_from(id, VehicleSpecs.get_spec(id))
+	setup_from(id, Upgrades.apply(VehicleSpecs.get_spec(id), fitted))
 
 
 func setup_from(id: String, new_spec: Dictionary) -> void:

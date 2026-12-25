@@ -1,0 +1,214 @@
+class_name WorldLink
+extends RefCounted
+## All that the career asks of the world, the map, the people and the vehicles, in one place. Where a part is
+## not there yet, a plain one stands in for it.
+
+const PLACES := "res://game/world/places.gd"
+const PEOPLE := "res://game/people/people.gd"
+
+var gen: WorldGen
+var world: World # null in the menus: finding work needs only the generator
+var nav: Navigator
+var places: Object
+var world_seed := 0
+
+
+func _init(world_gen: WorldGen, in_world: World = null, navigator: Navigator = null) -> void:
+	gen = world_gen
+	world = in_world
+	nav = navigator
+	world_seed = int(gen.get_seed())
+	if world != null and "places" in world and world.get("places") != null:
+		places = world.get("places")
+	elif ResourceLoader.exists(PLACES):
+		places = load(PLACES).new(gen)
+	else:
+		places = StandInPlaces.new(gen)
+
+
+# --- Spots: places beside a road where something is picked up or brought ---
+
+## What a job needs to know of a facility or a building: {x, z, name, kind, road, along, side}.
+static func spot(f: Dictionary, name: String = "") -> Dictionary:
+	return {"x": float(f["x"]), "z": float(f["z"]), "name": name if name != "" else String(f.get("name", "")), "kind": String(f.get("kind", "")) if f.get("kind") is String else "", "road": f["road"], "along": float(f["along"]), "side": int(f["side"]), "id": f.get("id", Vector3i.ZERO)}
+
+
+## Work is only taken to roads that a car can get to.
+func _reachable(f: Dictionary) -> bool:
+	return (f["road"] as Vector3i) != Vector3i.ZERO or float(f["along"]) > 0.0
+
+
+func facility_spots(x: float, z: float, reach: float, kinds: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for f: Dictionary in places.facilities_near(x, z, reach, kinds):
+		if _reachable(f):
+			var s := spot(f)
+			s["dist"] = f["dist"]
+			out.append(s)
+	return out
+
+
+## A building where somebody lives or works, between two distances from here, or {}. Always the same one for the same numbers.
+func address(rng: RandomNumberGenerator, x: float, z: float, least: float, most: float) -> Dictionary:
+	var towns: Array = []
+	for p: Dictionary in places.places_near(x, z, most + 600.0):
+		var r := float(p.get("radius", 300.0))
+		if float(p["dist"]) - r < most and float(p["dist"]) + r > least:
+			towns.append(p)
+	for go in 8:
+		if towns.is_empty():
+			return {}
+		var town: Dictionary = towns[rng.randi() % towns.size()]
+		var lots: Array = places.cell(town["cell"])["lots"]
+		for again in 10:
+			if lots.is_empty():
+				break
+			var l: Dictionary = lots[rng.randi() % lots.size()]
+			var d := Vector2(float(l["x"]) - x, float(l["z"]) - z).length()
+			if d < least or d > most or not _lived_in(l) or not _reachable(l):
+				continue
+			var s := spot(l, address_name(l, String(town["name"])))
+			s["town"] = town["name"]
+			s["dist"] = d
+			return s
+	return {}
+
+
+static func _lived_in(lot: Dictionary) -> bool:
+	return int(lot.get("use", 0)) <= 11 or int(lot.get("use", 0)) in [13, 24]
+
+
+func address_name(lot: Dictionary, town: String) -> String:
+	var road := String(places.road_name(lot["road"]))
+	var number := int(float(lot["along"]) / 9.0) * 2 + (1 if int(lot["side"]) < 0 else 2)
+	return "%d %s, %s" % [number, road, town] if road != "" else "%d %s" % [number, town]
+
+
+func town_at(x: float, z: float) -> String:
+	var p: Dictionary = places.place_near(x, z)
+	return String(p.get("name", ""))
+
+
+## The settlement nearest to a point, for telling where something is.
+func near_town(x: float, z: float) -> String:
+	var list: Array = places.places_near(x, z, 7000.0)
+	return String(list[0]["name"]) if not list.is_empty() else ""
+
+
+# --- The way there ---
+
+## Asks for the way to a spot. profile: car, bus or truck.
+func go(s: Dictionary, profile: String = "car") -> void:
+	if nav == null:
+		return
+	nav.failed = ""
+	if nav.has_method("go_to_point"):
+		var to := s.duplicate()
+		to["profile"] = profile
+		nav.call("go_to_point", to)
+		return
+	var key: Vector3i = s["road"]
+	var r := gen.get_road(key.x, key.y, key.z)
+	var pts: PackedFloat64Array = r["points"]
+	var total := 0.0
+	for i in range(1, pts.size() / 2):
+		total += Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]).length()
+	nav.go_to_landmark({"key": key, "along": clampf(float(s["along"]), 0.0, total), "length": total, "x": s["x"], "z": s["z"], "name": s["name"], "kind": 0})
+
+
+## Kilometres by road, as a guess before the way is known.
+static func guess_km(a: Dictionary, b: Dictionary) -> float:
+	return maxf(Vector2(float(a["x"]) - float(b["x"]), float(a["z"]) - float(b["z"])).length() * 1.32 / 1000.0, 0.3)
+
+
+## Seconds a driver in no hurry takes for a way of so many kilometres.
+static func drive_time(km: float, heavy: bool = false) -> float:
+	return km / (46.0 if heavy else 52.0) * 3600.0 + 25.0
+
+
+# --- Standing at the side of the road ---
+
+## Where to stand beside a spot when coming along its road one way: {at (in the scene), fwd, right, ready}.
+## Not ready while that road is still far off. width is that of the vehicle.
+func kerb(s: Dictionary, forward: bool, width: float) -> Dictionary:
+	var c := RoadCursor.new()
+	c.roads = world.roads
+	c.key = s["road"]
+	c.forward = forward
+	if not c.valid():
+		return {"ready": false}
+	c.set_along(clampf(float(s["along"]), 4.0, maxf(c.length() - 4.0, 4.0)))
+	var fwd := c.tangent()
+	var side := RoadCursor.side
+	var off := side * kerb_shift(c, width)
+	return {"ready": true, "at": c.lane_point(off), "fwd": fwd, "right": Vector3(-fwd.z, 0.0, fwd.x) * side, "edge": c.lane_point(side * (_edge(c) + 1.2)), "shift": off}
+
+
+static func _edge(c: RoadCursor) -> float:
+	return c.half_width()
+
+
+## From the middle of the road to the middle of a vehicle that stands at its edge.
+static func kerb_shift(c: RoadCursor, width: float) -> float:
+	return maxf(_edge(c) - width * 0.5 - 0.35, 0.0)
+
+
+func scene(x: float, z: float, up: float = 0.0) -> Vector3:
+	var p := Vector3(x - world.origin_x, 0.0, z - world.origin_z)
+	p.y = world.ground_at(p) + up
+	return p
+
+
+func world_xz(p: Vector3) -> Vector2:
+	return Vector2(p.x + world.origin_x, p.z + world.origin_z)
+
+
+## The lights at a junction for somebody coming along a road: 0 red, 1 amber, 2 green, -1 none.
+func light(node: Vector3i, key: Vector3i) -> int:
+	var t: Traffic = world.traffic
+	if t == null:
+		return -1
+	var s := t.signal_state(node, key)
+	return -1 if s < 0 else (0 if s == Traffic.SIG_RED else (1 if s == Traffic.SIG_AMBER else 2))
+
+
+# --- People ---
+
+## Somebody who waits at the roadside. Everything asked of them also works if nobody can be shown.
+func person(parent: Node, at: Vector3, facing: Vector3, look_seed: int) -> Rider:
+	var r := Rider.new()
+	parent.add_child(r)
+	r.appear(world, at, facing, look_seed)
+	return r
+
+
+# --- Vehicles ---
+
+## Where people get in: {name, step (in the vehicle)}, on the side of the kerb. which: 0 the first, 1 the second.
+static func door(v: Vehicle, which: int = 0) -> Dictionary:
+	var side := 1 if RoadCursor.side > 0.0 else -1
+	var found: Array[Dictionary] = []
+	for d: Dictionary in v.spec.get("doors", []):
+		if int(d["side"]) == side and String(d["name"]) != "driver":
+			found.append(d)
+	# In a car people like to sit in the back.
+	if v.spec.get("category", "car") != "bus":
+		found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a["name"]).begins_with("rear") and not String(b["name"]).begins_with("rear"))
+	if not found.is_empty():
+		return found[which % found.size()]
+	var long := float(v.spec["length"])
+	var z := -long * 0.36 if long > 8.0 else 0.5
+	if which > 0:
+		z = 0.4 if long > 8.0 else z
+	return {"name": "", "side": side, "kind": "none", "step": Vector3(side * (float(v.spec["width"]) * 0.5 + 0.55), 0.0, z)}
+
+
+## Opens or closes doors, if this vehicle has any that move. name "" is all of them.
+static func doors(visual: VehicleVisual, name: String, on: bool) -> void:
+	var d: Object = visual.get("doors") if visual != null and "doors" in visual else null
+	if d == null:
+		return
+	if name == "" and d.has_method("open_all"):
+		d.call("open_all", on)
+	elif d.has_method("open"):
+		d.call("open", name, on)

@@ -122,6 +122,18 @@ func _build_guides() -> void:
 		acts.driver = driver
 		acts.nav = nav
 		add_child(acts)
+		acts.duty = Duty.new()
+		acts.duty.name = "Duty"
+		acts.duty.session = self
+		acts.duty.world = world
+		acts.duty.nav = nav
+		acts.duty.driver = driver
+		acts.duty.acts = acts
+		acts.duty.career = Career.me() if bool(options.get("career", false)) else null
+		add_child(acts.duty)
+		var panel := JobPanel.new()
+		panel.duty = acts.duty
+		hud.add_sibling(panel)
 		acts.message.connect(hud.say)
 		acts.chime.connect(func() -> void:
 			if audio != null:
@@ -247,6 +259,8 @@ func _spawn_body(id: String) -> void:
 	vehicle = Vehicle.new()
 	vehicle.name = "PlayerVehicle"
 	add_child(vehicle)
+	if acts != null and acts.duty != null:
+		vehicle.fitted = acts.duty.fitted_for(id)
 	vehicle.setup(id)
 
 
@@ -292,7 +306,8 @@ func _spawn_join(id: String) -> void:
 		acts.attach(vehicle)
 	if world.has_method("set_player"):
 		world.set_player(vehicle, driver)
-	Settings.put_base("drive/vehicle", id)
+	if not bool(options.get("career", false)):
+		Settings.put_base("drive/vehicle", id)
 
 
 ## Starts the vehicle off with a trailer already hitched. Kinds are in TrailerSpecs; full is 0 to 1.
@@ -309,6 +324,11 @@ func _on_action(name: String) -> void:
 		"next_vehicle":
 			var i := VehicleSpecs.ORDER.find(vehicle.spec_id)
 			var next: String = VehicleSpecs.ORDER[(i + 1) % VehicleSpecs.ORDER.size()]
+			if acts != null and (acts.duty.career != null or acts.duty.busy()):
+				next = acts.duty.next_vehicle()
+				if next == "":
+					hud.say("Finish the job first" if acts.duty.busy() else "This is the only vehicle you have here")
+					return
 			var xf := vehicle.global_transform
 			xf.origin += Vector3.UP * 0.6
 			if world is World and smooth():

@@ -44,6 +44,7 @@ const KEYS := {
 	"indicator_right": [KEY_K],
 	"hazards": [KEY_U],
 	"wipers": [KEY_I],
+	"use": [KEY_ENTER, KEY_KP_ENTER, KEY_1],
 }
 
 const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "full_beam", "autodrive", "map", "menu", "low_range", "range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode", "indicator_left", "indicator_right", "hazards", "wipers"]
@@ -61,6 +62,7 @@ var brake := 0.0
 var clutch := 0.0
 var handbrake := 0.0
 var horn := false
+var use := false # the button for whatever is on offer: a request, doors, a pump
 var look := 0.0 # -1 left, 1 right
 var look_back := false
 var shifter_gear := 0 # H-shifter position: 0 neutral, 1..6, -1 reverse
@@ -293,6 +295,7 @@ func _physics_process(dt: float) -> void:
 		if wheel == null or gamepad < 0:
 			_scan_devices()
 
+	_read_use()
 	if wheel != null:
 		_read_wheel(dt)
 	if level == Level.WHEEL or level == Level.WHEEL_SHIFTER:
@@ -301,6 +304,10 @@ func _physics_process(dt: float) -> void:
 		return
 	_read_gamepad()
 	_read_keyboard()
+
+
+func _read_use() -> void:
+	use = Input.is_action_pressed("use") or bool(script_input.get("use", false)) or (gamepad >= 0 and Input.is_joy_button_pressed(gamepad, JOY_BUTTON_DPAD_LEFT)) or (wheel != null and _btn(_prev_buttons, "wheel/btn_use"))
 
 
 func _read_look_keys() -> void:
@@ -351,7 +358,7 @@ func _read_gamepad() -> void:
 	var buttons := {
 		"shift_up": JOY_BUTTON_B, "shift_down": JOY_BUTTON_X, "camera": JOY_BUTTON_Y, "menu": JOY_BUTTON_START,
 		"reset": JOY_BUTTON_BACK, "lights": JOY_BUTTON_DPAD_UP, "autodrive": JOY_BUTTON_DPAD_DOWN,
-		"map": JOY_BUTTON_DPAD_RIGHT, "low_range": JOY_BUTTON_DPAD_LEFT,
+		"map": JOY_BUTTON_DPAD_RIGHT, # D-pad left is "use", which also changes range when nothing else is on offer
 		"indicator_left": JOY_BUTTON_LEFT_SHOULDER, "indicator_right": JOY_BUTTON_RIGHT_SHOULDER,
 	}
 	for name: String in buttons:
@@ -412,6 +419,8 @@ func _read_wheel(dt: float) -> void:
 	if _prev_buttons.size() == buttons.size():
 		for name: String in map:
 			var i: int = Settings.v(map[name])
+			if name == "low_range" and i == int(Settings.v("wheel/btn_use")):
+				continue # one button for both: see Duty.use()
 			if i >= 0 and i < buttons.size() and buttons[i] == 1 and _prev_buttons[i] == 0 and is_wheel_level and enabled_for(name):
 				action.emit(name)
 	_prev_buttons = buttons

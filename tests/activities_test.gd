@@ -159,18 +159,16 @@ func _run() -> void:
 
 	# A delivery starts and sets a route.
 	await _wait(2.0)
-	places.clear()
-	nav.find_places(7)
-	for i in 300:
+	for i in 1500:
 		await get_tree().process_frame
-		if not places.is_empty():
+		if not (acts.duty.board.get("delivery", []) as Array).is_empty():
 			break
-	var started := acts.start_delivery(places)
+	var started := acts.start_delivery()
 	for i in 1500:
 		await get_tree().physics_frame
-		if acts.current != "delivery" or acts.delivery.get("state", "") == "driving":
+		if acts.job == null or (nav.has_route and not nav.planning):
 			break
-	check(started and nav.has_route, "a delivery starts with a route (%s)" % (String(acts.delivery.get("name", "")) if started else "none offered"))
+	check(started and nav.has_route, "a delivery starts with a route (%s)" % (String(acts.job.line) if acts.job != null else "none offered"))
 	check(acts.status_lines().size() >= 1, "the display shows the delivery")
 	acts.cancel()
 	check(acts.current == "" and not nav.has_route, "the delivery can be called off")

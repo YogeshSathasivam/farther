@@ -25,17 +25,13 @@ func _build() -> void:
 	var t := UiKit.title("THINGS TO DO", 40)
 	t.position = Vector2(-2, -4)
 	content.add_child(t)
-	if acts.current == "delivery":
-		_tile("CALL OFF", "The delivery to %s" % String(acts.delivery.get("name", "")), "box", _stop)
+	if acts.current == "job":
+		_tile("CALL OFF", acts.job.title, acts.job.icon, _stop)
 	elif acts.current == "trial":
 		_tile("STOP", "The time trial", "stopwatch", _stop)
 	else:
 		_tile("DELIVERY", "Carry something to a place some way off", "box", func() -> void:
-			if _places.is_empty():
-				_state = "No village or town within reach to deliver to"
-				_heads.queue_redraw()
-				return
-			acts.start_delivery(_places)
+			acts.start_delivery()
 			close())
 		_tile("TIME TRIAL", "This road, from a standing start", "stopwatch", func() -> void:
 			close()

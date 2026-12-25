@@ -1,0 +1,557 @@
+class_name Job
+extends RefCounted
+## One job: a line of steps carried out one after the other, a judgement of how it was driven, and pay.
+## Taxi, truck, bus and delivery jobs are made of the same steps; each kind fills in what is its own.
+##
+## A step: {do, spot, line, ...}. What can be done:
+##   via      pass by a place without stopping
+##   stop     stand at the side of the road beside a spot
+##   board    the people waiting get in
+##   leave    those on board get out
+##   wait     stand still for some seconds (loading), with a bar: seconds, sound
+##   call     whatever the kind of job wants: it goes on when _during() returns true
+##   dock     stand in a marked bay, tail first
+##   hitch    pick up a trailer that waits in a bay
+##   unhitch  leave it there
+
+signal finished(summary: Dictionary)
+
+const NEAR := 230.0 # metres from which the place to stop is shown
+const STILL := 0.45 # m/s that count as standing
+
+var duty: Duty
+var offer := {}
+var trade := "taxi"
+var kind := ""
+var title := ""
+var icon := "taxi"
+var line := ""
+var profile := "car"
+var pay := 0
+var pay_name := "Pay"
+var km := 0.0 # of the work itself, by road
+var tips := false
+var steps: Array[Dictionary] = []
+var at := -1
+var score := DriveScore.new()
+var time := 0.0
+var allowed := 0.0 # seconds from the start of the clock; 0 means no hurry
+var clock_on := false # the time that counts has begun
+var helped := false
+var over := false
+var bonus := 0
+var bonus_name := "Extra"
+var wish := 0 # -1 not kept, 1 kept, 0 none
+var riders: Array[Rider] = []
+var driven := 0.0 # metres with the load, on the way that is paid for
+
+var _still := 0.0
+var _asked := 0.0 # seconds until the way is asked for again
+var _tries := 0
+var _kerb := {}
+var _wait := 0.0
+var _told := ""
+var _begun := false
+var _moved := Vector2.ZERO
+var _leg_km := 0.0
+
+
+## Sets up from an offer. Called once by Duty before the first step.
+func prepare(d: Duty, from: Dictionary) -> void:
+	duty = d
+	offer = from
+	score.link = d.link
+	score.noticed.connect(_on_noticed)
+	trade = from["trade"]
+	kind = from.get("kind", "")
+	title = from.get("title", "Job")
+	icon = Economy.TRADES[trade]["icon"]
+	pay = int(from.get("pay", 0))
+	km = float(from.get("km", 1.0))
+	_plan()
+
+
+## For each kind of job: puts the steps together.
+func _plan() -> void:
+	pass
+
+
+func begin() -> void:
+	next()
+
+
+func step() -> Dictionary:
+	return steps[at] if at >= 0 and at < steps.size() else {}
+
+
+func next() -> void:
+	var done := step()
+	if not done.is_empty():
+		_ended(done)
+	at += 1
+	_still = 0.0
+	_tries = 0
+	_asked = 0.0
+	_kerb = {}
+	_wait = 0.0
+	_told = ""
+	_begun = false
+	duty.guide.clear()
+	if at < steps.size():
+		duty.halt({} if steps[at]["do"] in ["via", "stop"] else {"stay": true})
+	if at >= steps.size():
+		complete()
+		return
+	var s := step()
+	line = String(s.get("line", ""))
+	_started(s)
+	if s["do"] in ["via", "stop"] and s.has("spot"):
+		_go(s["spot"])
+
+
+## For each kind of job: something of its own at the beginning and the end of a step.
+func _started(_s: Dictionary) -> void:
+	pass
+
+
+func _ended(_s: Dictionary) -> void:
+	pass
+
+
+func _go(spot: Dictionary) -> void:
+	_asked = 3.0
+	duty.link.go(spot, profile)
+
+
+# --- Every tick ---
+
+func tick(dt: float) -> void:
+	if over:
+		return
+	var v := duty.vehicle
+	time += dt if clock_on else 0.0
+	var before := score.metres
+	score.tick(dt, v, duty.nav, duty.on_auto())
+	if clock_on:
+		driven += score.metres - before
+	var s := step()
+	if s.is_empty():
+		return
+	_still = _still + dt if absf(v.speed) < STILL and v.linear_velocity.length() < 0.9 else 0.0
+	match String(s["do"]):
+		"via":
+			_via(s, dt)
+		"stop":
+			_stop(s, dt)
+		"board":
+			_board(s)
+		"leave":
+			_leave(s)
+		"wait":
+			_waiting(s, dt)
+		"call":
+			if _during(s, dt):
+				next()
+		"dock":
+			_dock(s, dt)
+		"hitch":
+			_hitch(s, dt)
+		"unhitch":
+			_unhitch(s, dt)
+
+
+## For "call" steps: true when it is done.
+func _during(_s: Dictionary, _dt: float) -> bool:
+	return true
+
+
+func _far(spot: Dictionary) -> float:
+	return duty.where().distance_to(Vector2(float(spot["x"]), float(spot["z"])))
+
+
+## Keeps a way to the spot in the navigator, and gives up when there is none.
+func _guide(spot: Dictionary, dt: float) -> bool:
+	var nav := duty.nav
+	if nav.has_route or nav.planning:
+		if nav.has_route and _leg_km <= 0.0:
+			_leg_km = nav.route_length() / 1000.0
+			_way_known(_leg_km)
+		return true
+	_asked -= dt
+	if _asked <= 0.0 and _far(spot) > 90.0 and nav.on_road:
+		if nav.failed != "":
+			_tries += 1
+		if _tries >= 4:
+			return false
+		_leg_km = 0.0
+		_go(spot)
+	return true
+
+
+## For each kind of job: the way of this step has been worked out.
+func _way_known(_km: float) -> void:
+	pass
+
+
+func _via(s: Dictionary, dt: float) -> void:
+	if not _guide(s["spot"], dt):
+		next() # it was only the scenery
+	elif _far(s["spot"]) < float(s.get("reach", 90.0)):
+		duty.nav.clear_route()
+		next()
+
+
+## Which way along the road of a spot the vehicle comes.
+func _coming(spot: Dictionary) -> int:
+	var nav := duty.nav
+	if nav.on_road and nav.cursor.key == spot["road"]:
+		return 1 if nav.cursor.forward else 0
+	if nav.has_route and not nav.route.is_empty() and nav.route[-1]["key"] == spot["road"]:
+		return 1 if nav.route[-1]["forward"] else 0
+	return -1
+
+
+func _stop(s: Dictionary, dt: float) -> void:
+	var spot: Dictionary = s["spot"]
+	if not _guide(spot, dt):
+		call_off("There is no way there by road. Sorry!", false)
+		return
+	var v := duty.vehicle
+	var far := _far(spot)
+	if far > NEAR + 60.0:
+		if not _kerb.is_empty() and riders.is_empty():
+			_kerb = {}
+			duty.guide.clear()
+		return
+	var way := _coming(spot)
+	if way < 0:
+		return
+	if _kerb.is_empty() or int(_kerb.get("way", -1)) != way:
+		var k := duty.link.kerb(spot, way == 1, float(v.spec["width"]))
+		if not k["ready"]:
+			return
+		k["way"] = way
+		k["world"] = duty.link.world_xz(k["at"])
+		_kerb = k
+		var room := Vector2(float(v.spec["width"]) + 0.9, float(v.spec["length"]) + float(s.get("room", 5.0)))
+		duty.guide.mark(_standing(k), room)
+		_kerb_known(s, k)
+	else:
+		# The world may have moved under it.
+		var w: Vector2 = _kerb["world"]
+		_kerb["at"] = Vector3(w.x - duty.world.origin_x, (_kerb["at"] as Vector3).y, w.y - duty.world.origin_z)
+	duty.halt({"key": spot["road"], "along": float(spot["along"]), "shift": float(_kerb["shift"])})
+	var c := ParkingJudge.compare(v.global_transform, _standing(_kerb), true)
+	var long := float(s.get("room", 5.0)) * 0.5 + 3.0
+	var there := absf(float(c["ahead"])) < long and absf(float(c["side"])) < 2.4 and absf(float(c["angle"])) < 40.0
+	duty.guide.set_good(there)
+	if there and _still > 0.5:
+		s["gap"] = absf(float(c["side"]))
+		s["ahead"] = float(c["ahead"])
+		duty.nav.clear_route()
+		next()
+	elif _still > 2.5 and far < 70.0 and not there and _told != "closer":
+		_told = "closer"
+		duty.say("Stop inside the marked place" + (", a little further on" if float(c["ahead"]) < -long else ""), 4.0)
+	elif float(c["ahead"]) > 45.0 and absf(float(c["side"])) < 30.0 and duty.nav.cursor.key == spot["road"] and _told != "past" and v.speed > 3.0:
+		_told = "past"
+		duty.say("You have gone past. Turn round when you can.", 4.0)
+
+
+## For each kind of job: the place to stop is in sight.
+func _kerb_known(_s: Dictionary, _k: Dictionary) -> void:
+	pass
+
+
+static func _standing(k: Dictionary) -> Transform3D:
+	return Transform3D(Basis.looking_at(k["fwd"], Vector3.UP), k["at"])
+
+
+func _board(s: Dictionary) -> void:
+	if not _begun:
+		_begun = true
+		WorldLink.doors(duty.visual(), String(WorldLink.door(duty.vehicle)["name"]), true)
+		duty.sound("door_open", 0.7)
+		var i := 0
+		for r in riders:
+			r.board(duty.vehicle, WorldLink.door(duty.vehicle, i))
+			i += 1
+	var all := true
+	for r in riders:
+		all = all and (not is_instance_valid(r) or r.riding())
+	line = String(s.get("line", ""))
+	if _still <= 0.0 and duty.vehicle.speed > 1.5 and _told != "wait":
+		_told = "wait"
+		duty.say("Wait until everyone is in", 3.0)
+	if all:
+		_shut()
+		next()
+
+
+func _shut() -> void:
+	WorldLink.doors(duty.visual(), "", false)
+	duty.sound("door_shut", 0.8)
+
+
+func _leave(_s: Dictionary) -> void:
+	if not _begun:
+		_begun = true
+		WorldLink.doors(duty.visual(), String(WorldLink.door(duty.vehicle)["name"]), true)
+		duty.sound("door_open", 0.7)
+		_wait = 1.6
+		var i := 0
+		for r in riders:
+			if is_instance_valid(r):
+				r.leave(duty.vehicle, WorldLink.door(duty.vehicle, i), _away(i))
+			i += 1
+	_wait -= duty.dt
+	if _wait <= 0.0:
+		_shut()
+		riders.clear()
+		next()
+
+
+## Off the road and along it for a bit.
+func _away(i: int) -> Array[Vector3]:
+	var v := duty.vehicle
+	var side := RoadCursor.side
+	var right := v.global_transform.basis.x * side
+	var back := v.global_transform.basis.z
+	var door: Vector3 = v.global_transform * (WorldLink.door(v, i)["step"] as Vector3)
+	return [door + right * 1.6 + back * 0.4, door + right * (2.0 + i * 0.7) + back * (9.0 + i * 1.5)]
+
+
+func _waiting(s: Dictionary, dt: float) -> void:
+	if not _begun:
+		_begun = true
+		duty.sound(String(s.get("sound", "")), 0.6)
+	if absf(duty.vehicle.speed) < 0.8:
+		_wait += dt
+	elif _told != "wait":
+		_told = "wait"
+		duty.say(String(s.get("moving", "Stand still for a moment")), 3.0)
+	if _wait >= float(s["seconds"]):
+		next()
+
+
+# --- Yards: bays and trailers ---
+
+## The place of a bay in the scene for something of a given length: {xform (the middle of it), room}.
+func bay_place(bay: Dictionary, long: float, wide: float) -> Dictionary:
+	var yaw := float(bay["yaw"])
+	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
+	var tail := duty.link.scene(float(bay["x"]), float(bay["z"]))
+	var mid := tail + fwd * (long * 0.5 + 0.35)
+	mid.y = duty.world.ground_at(mid)
+	return {"xform": Transform3D(Basis.looking_at(fwd, Vector3.UP), mid), "room": Vector2(maxf(wide + 0.9, 3.4), long + 1.0)}
+
+
+func _dock(s: Dictionary, dt: float) -> void:
+	var v := duty.vehicle
+	var t: Node3D = duty.trailer()
+	var body: Node3D = t if t != null else v
+	var spec: Dictionary = t.get("spec") if t != null else v.spec
+	var place := bay_place(s["bay"], float(spec["length"]), float(spec["width"]))
+	var goal: Transform3D = place["xform"]
+	var far := body.global_position.distance_to(goal.origin)
+	if far > 160.0:
+		duty.guide.clear()
+		line = "Go back to %s" % String(s.get("name", "the yard"))
+		return
+	line = String(s.get("line", "Back into the marked bay"))
+	duty.guide.mark(goal, place["room"])
+	var c := ParkingJudge.compare(body.global_transform, goal)
+	duty.docking = {"c": c, "far": far, "body": body, "goal": goal, "room": place["room"]}
+	var right := absf(float(c["side"])) < 0.95 and absf(float(c["angle"])) < 7.0 and float(c["ahead"]) < 1.3 and float(c["ahead"]) > -0.9
+	duty.guide.set_good(right)
+	duty.offer_help("park", "Park it for me")
+	_wait = _wait + dt if right and _still > 0.0 else 0.0
+	if _wait > 0.9:
+		s["exact"] = ParkingJudge.accuracy(c, 1.6)
+		duty.docking = {}
+		if not helped and float(s["exact"]) > 80.0:
+			duty.say("Beautifully parked", 3.0)
+		next()
+
+
+## Puts everything where it belongs, for a part of the pay.
+func park_for_me() -> void:
+	var s := step()
+	if s.is_empty() or helped and duty.moving:
+		return
+	helped = true
+	if s["do"] == "dock":
+		var t: Node3D = duty.trailer()
+		var spec: Dictionary = t.get("spec") if t != null else duty.vehicle.spec
+		var goal: Transform3D = bay_place(s["bay"], float(spec["length"]), float(spec["width"]))["xform"]
+		if t != null:
+			# The lorry stands straight in front of its trailer.
+			var pin: Vector3 = t.call("pin_point") - t.global_position
+			var ahead := -t.global_transform.basis.z.dot(pin)
+			var fwd := -goal.basis.z
+			goal.origin += fwd * (ahead + (duty.vehicle.spec["hitch"] as Vector3).z)
+		duty.put(goal)
+	elif s["do"] == "hitch" and duty.waiting_trailer != null:
+		duty.hitch_now()
+
+
+func _hitch(s: Dictionary, _dt: float) -> void:
+	if not _begun:
+		_begun = true
+		duty.bring_trailer(String(s["trailer"]), float(s["full"]), bay_place(s["bay"], 13.6, 2.55)["xform"])
+	if duty.trailer() != null:
+		duty.docking = {}
+		next()
+		return
+	var t := duty.waiting_trailer
+	if t == null:
+		next() # trailers are not there in this version of the game: the load counts as picked up
+		return
+	line = String(s.get("line", "Back up to the trailer"))
+	var pin: Vector3 = t.call("pin_point")
+	var fwd := ParkingJudge._flat(-t.global_transform.basis.z)
+	var v := duty.vehicle
+	var goal := Transform3D(Basis.looking_at(fwd, Vector3.UP), pin + fwd * (v.spec["hitch"] as Vector3).z)
+	goal.origin.y = duty.world.ground_at(goal.origin)
+	duty.guide.mark(goal, Vector2(float(v.spec["width"]) + 0.7, float(v.spec["length"]) + 0.4))
+	var c := ParkingJudge.compare(v.global_transform, goal)
+	duty.docking = {"c": c, "far": v.global_position.distance_to(goal.origin), "body": v, "goal": goal, "room": Vector2(3.2, 7.2)}
+	var ready: bool = v.call("can_hitch") != null
+	duty.guide.set_good(ready)
+	if ready:
+		duty.offer_help("hitch", "Hitch the trailer")
+	else:
+		duty.offer_help("park", "Hitch it for me")
+
+
+func _unhitch(_s: Dictionary, _dt: float) -> void:
+	if duty.trailer() == null:
+		next()
+		return
+	duty.offer_help("unhitch", "Unhitch the trailer")
+	if _still > 2.5 and duty.on_auto_hands():
+		duty.unhitch()
+
+
+# --- What people say ---
+
+func _on_noticed(what: String, text: String) -> void:
+	if what == "speed" or what == "red":
+		duty.say(text, 3.5)
+	elif score.loaded:
+		_complain(what, text)
+
+
+## For each kind of job: who says it.
+func _complain(_what: String, text: String) -> void:
+	duty.say(text, 3.0)
+
+
+# --- The end ---
+
+func late() -> float:
+	if allowed <= 0.0:
+		return 0.0
+	return clampf((time - allowed) / maxf(allowed * 0.4, 60.0), 0.0, 1.0)
+
+
+func stars() -> float:
+	var f := score.facts()
+	f["late"] = late()
+	f["wish"] = wish
+	return Economy.stars_for(f)
+
+
+func complete() -> void:
+	if over:
+		return
+	over = true
+	duty.guide.clear()
+	duty.halt({})
+	var career := duty.career
+	var rated := stars()
+	# Being set down close to the end does not count as driving there.
+	var share := clampf(driven / maxf(km * 1000.0 * 0.6, 1.0), 0.0, 1.0)
+	var lent := career != null and duty.lent
+	var facts := {"pay": roundi(pay * share), "pay_name": pay_name, "stars": rated, "tip": tips, "bonus": roundi(bonus * share), "bonus_name": bonus_name, "lent": lent, "helped": helped, "auto": score.auto_share(),
+		"fines": score.speeding * int(Economy.FINES["speed"]) + score.reds * int(Economy.FINES["red"]),
+		"repairs": Economy.repair_cost(duty.vehicle.spec_id, score.knocks) if score.knocks > 0.0 else 0}
+	var sum := Economy.settle(facts)
+	var xp := Economy.xp_for_job(driven / 1000.0, rated, score.auto_share())
+	var out := {"trade": trade, "title": title, "stars": rated, "words": _words(), "lines": sum["lines"], "total": sum["total"], "xp": xp, "km": driven / 1000.0, "time": time, "level": 0, "paid": career != null}
+	if career != null:
+		if duty.lent:
+			career.bill = 0.0
+		out["level"] = career.finish_job({"trade": trade, "stars": rated, "total": sum["total"], "xp": xp, "km": driven / 1000.0, "title": title})
+	_goodbye(out)
+	finished.emit(out)
+
+
+func _words() -> Array:
+	var w := score.words()
+	if allowed > 0.0:
+		w.append(["On time" if time <= allowed else "%d min late" % ceili((time - allowed) / 60.0), time <= allowed])
+	return w
+
+
+## For each kind of job: a last word, and anything to add to the summary.
+func _goodbye(_out: Dictionary) -> void:
+	pass
+
+
+## Ends it without pay. mark: whether it counts against the driver.
+func call_off(why: String, mark: bool = true) -> void:
+	if over:
+		return
+	over = true
+	tidy()
+	if mark and duty.career != null:
+		duty.career.drop_job(trade)
+	duty.say(why, 5.0)
+	finished.emit({})
+
+
+## Takes everything of this job out of the world.
+func tidy() -> void:
+	duty.guide.clear()
+	duty.halt({})
+	duty.docking = {}
+	for r in riders:
+		if is_instance_valid(r):
+			r.dismiss()
+	riders.clear()
+
+
+# --- For the display and the map ---
+
+func target() -> Dictionary:
+	for i in range(maxi(at, 0), steps.size()):
+		if steps[i].has("spot"):
+			return steps[i]["spot"]
+	return {}
+
+
+func time_left() -> Variant:
+	if allowed <= 0.0:
+		return null
+	return maxf(allowed - time, 0.0)
+
+
+func share() -> float:
+	var s := step()
+	if s.get("do", "") == "wait":
+		return clampf(_wait / float(s["seconds"]), 0.0, 1.0)
+	return clampf(driven / maxf(km * 1000.0, 1.0), 0.0, 1.0) if clock_on else 0.0
+
+
+func card() -> Dictionary:
+	if over:
+		return {}
+	var out := {"title": title, "line": line, "icon": icon, "pay": pay, "pay_text": Economy.money(pay) if duty.career != null else "", "sub": "", "share": share(), "trade": trade}
+	var left: Variant = time_left()
+	if left != null:
+		out["time_left"] = left
+	var t := target()
+	if not t.is_empty():
+		out["target"] = {"x": t["x"], "z": t["z"], "name": t["name"]}
+	return out

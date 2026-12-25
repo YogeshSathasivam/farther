@@ -7,7 +7,6 @@ signal message(text: String, seconds: float)
 signal chime
 
 const PROFILE := "user://profile.cfg"
-const CARGO := ["garden furniture", "a crate of apples", "bicycle parts", "bags of flour", "a piano", "printer paper", "paint", "a market stall", "machine parts", "seed potatoes", "books for the library", "a wardrobe", "roof tiles", "sacks of coffee", "a prize pumpkin"]
 
 var world: World
 var vehicle: Vehicle
@@ -24,9 +23,8 @@ var trip_top := 0.0
 var trip_knocks := 0
 var trip_places := 0
 
-# What is going on now: "", "delivery", "trial".
+# What is going on now: "", "job", "trial".
 var current := ""
-var delivery: Dictionary = {}
 var trial: Dictionary = {}
 var drift_score := 0.0 # the slide in progress
 var drift_show := 0.0 # seconds to keep showing a finished slide
@@ -61,6 +59,8 @@ func _ready() -> void:
 func attach(v: Vehicle) -> void:
 	vehicle = v
 	v.impact.connect(_on_impact)
+	if duty != null:
+		duty.attach(v)
 
 
 func _exit_tree() -> void:
@@ -168,8 +168,6 @@ func _physics_process(dt: float) -> void:
 		_lap_tick(dt)
 	if current == "trial":
 		_trial_tick(dt)
-	elif current == "delivery":
-		_delivery_tick(dt)
 	_second -= dt
 	if _second <= 0.0:
 		_second = 0.5
@@ -205,6 +203,8 @@ func _bank_trip() -> void:
 
 
 func finish() -> void:
+	if duty != null:
+		duty.finish()
 	_bank_trip()
 	save()
 
@@ -212,8 +212,6 @@ func finish() -> void:
 func _on_impact(strength: float) -> void:
 	if strength > 2.0:
 		trip_knocks += 1
-		if current == "delivery":
-			delivery["knocks"] = float(delivery["knocks"]) + strength
 		if drift_score > 0.0 and strength > 3.0:
 			drift_score = 0.0
 			_drift_grace = 0.0
@@ -435,83 +433,53 @@ func _zone() -> void:
 		zone = {}
 
 
-# --- Deliveries ---
+# --- Jobs: see Duty and Job ---
 
-## Starts a delivery to a settlement some way off. places is what Navigator.find_places gave.
-func start_delivery(places: Array) -> bool:
-	if current != "" or not nav.on_road:
+var duty: Duty
+var job: Job # the job in hand, or null. The display and the map read its card()
+
+
+## Work that can be had near here with this vehicle, for the map.
+func job_offers() -> Array:
+	return duty.offers() if duty != null else []
+
+
+## A parcel or two from here to somewhere some way off, in free drive and in the career alike.
+func start_delivery() -> bool:
+	if current != "" or duty == null:
 		return false
-	var options: Array = []
-	for p: Dictionary in places:
-		if float(p["dist"]) > 3500.0 and float(p["dist"]) < 22000.0:
-			options.append(p)
-	if options.is_empty():
-		_say("Nowhere near enough needs anything delivered just now")
-		return false
-	options = options.slice(0, 6)
-	options.shuffle()
-	delivery = {"cargo": CARGO[randi() % CARGO.size()], "options": options, "time": 0.0, "knocks": 0.0, "start_distance": trip_distance, "state": "planning"}
-	current = "delivery"
-	_next_delivery_option()
-	return true
+	for o: Dictionary in duty.board.get("delivery", []):
+		if duty.cannot(o) == "":
+			return duty.start(o)
+	_say("Nobody near needs anything delivered just now")
+	return false
 
 
-## Tries the next place that might want the load; some cannot be reached by road from here.
-func _next_delivery_option() -> void:
-	var options: Array = delivery["options"]
-	if options.is_empty():
-		_say("Delivery called off: nowhere that wants it can be reached by road")
-		current = ""
-		delivery = {}
-		return
-	var pick: Dictionary = options.pop_front()
-	delivery["to"] = pick["cell"]
-	delivery["name"] = pick["name"]
-	delivery["type"] = pick["type"]
-	delivery["state"] = "planning"
-	nav.failed = ""
-	nav.go_to(pick["cell"], pick["name"], pick["type"])
+func count_delivery(metres: float) -> void:
+	_add("deliveries", 1.0)
+	_add("delivery_distance", metres)
 
 
-func _delivery_tick(dt: float) -> void:
-	delivery["time"] = float(delivery["time"]) + dt
-	if delivery["state"] == "arrived" and vehicle.linear_velocity.length() < 1.5:
-		var driven := trip_distance - float(delivery["start_distance"])
-		var care := clampf(1.0 - float(delivery["knocks"]) / 40.0, 0.0, 1.0)
-		var words := "not a scratch" if care > 0.97 else ("a few knocks" if care > 0.6 else "rather shaken")
-		_add("deliveries", 1.0)
-		_add("delivery_distance", driven)
-		_say("Delivered %s to %s: %s in %s, %s. Deliveries made: %d" % [delivery["cargo"], delivery["name"], distance_text(driven), clock(float(delivery["time"])), words, int(total("deliveries"))], 7.0, true)
-		current = ""
-		delivery = {}
-	elif delivery["state"] == "planning" and not nav.planning:
-		if nav.has_route:
-			delivery["state"] = "driving"
-			delivery["time"] = 0.0
-			_say("Delivery: take %s to %s, %s by road" % [delivery["cargo"], PlaceNames.full(_seed, delivery["to"], int(delivery["type"])), distance_text(nav.route_length())], 6.0, true)
-		else:
-			_next_delivery_option()
+## Keeps the most points of a parking challenge. True for a new best.
+func parking_best(id: String, points: float) -> bool:
+	return _best("parking", id, points, false)
 
 
 func _on_arrived(place: String) -> void:
-	if current == "delivery" and place == String(delivery.get("name", "")):
-		delivery["state"] = "arrived"
-		_say("You are here. Stop to unload.", 5.0)
-	else:
+	if current != "job": # a job says for itself what to do now
 		_say("You have arrived at %s" % place, 5.0, true)
 		if driver != null and driver.autodrive_on:
 			driver.set_autodrive(false, "you have arrived at %s" % place)
 
 
 func cancel() -> void:
-	if current == "delivery":
-		nav.clear_route()
-		_say("Delivery called off")
-	elif current == "trial":
+	if current == "job":
+		duty.cancel()
+		return
+	if current == "trial":
 		driver.active = true
 		_say("Time trial stopped")
 	current = ""
-	delivery = {}
 	trial = {}
 
 
@@ -588,9 +556,10 @@ func _finish_trial() -> void:
 ## Lines describing what is going on, for the corner of the screen.
 func status_lines() -> PackedStringArray:
 	var out: PackedStringArray = []
-	if current == "delivery":
-		out.append("Delivery: %s to %s" % [delivery["cargo"], delivery.get("name", "")])
-		out.append(clock(float(delivery["time"])) if delivery["state"] != "planning" else "Finding the way…")
+	if job != null:
+		var card := job.card()
+		out.append(String(card.get("title", "")))
+		out.append(String(card.get("line", "")))
 	elif current == "trial":
 		if float(trial["countdown"]) > 0.5:
 			out.append("Ready: %d" % int(ceil(float(trial["countdown"]) - 0.5)))

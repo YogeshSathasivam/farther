@@ -658,7 +658,7 @@ func _step_activity(dt: float) -> void:
 	_act_drawn = on
 	var cards := 0
 	if on:
-		cards = int(_job_shown()) + int(acts.current == "delivery" or (acts.current == "trial" and float(acts.trial.get("countdown", 0.0)) <= 0.5)) + int(not acts.lap.is_empty()) + int(not acts.zone.is_empty())
+		cards = int(_job_shown()) + int(acts.current == "trial" and float(acts.trial.get("countdown", 0.0)) <= 0.5) + int(not acts.lap.is_empty()) + int(not acts.zone.is_empty())
 	if cards != _cards:
 		_cards = cards
 		_lay_out()
@@ -676,15 +676,12 @@ func _draw_activity() -> void:
 	if _job_shown():
 		var left: Variant = _job.get("time_left")
 		var figure := String(left) if left is String else (Activities.clock(float(left)) if left != null else "")
-		y = _card(y, String(_job.get("icon", "box")), String(_job.get("title", "JOB")).to_upper(), String(_job.get("line", "")), String(_job.get("pay_text", _job.get("sub", ""))), figure, float(_job.get("share", -1.0)))
+		y = _card(y, String(_job.get("icon", "box")), String(_job.get("title", "JOB")).to_upper(), String(_job.get("line", "")), String(_job.get("sub", "")) if String(_job.get("sub", "")) != "" else String(_job.get("pay_text", "")), figure, float(_job.get("share", -1.0)))
 	if acts.current == "trial":
 		if float(acts.trial["countdown"]) > 0.5:
 			_draw_countdown(float(acts.trial["countdown"]) - 0.5)
 		else:
 			y = _draw_trial(y)
-	elif acts.current == "delivery":
-		var d := acts.delivery
-		y = _card(y, "box", "DELIVERY", String(d.get("name", "")), String(d["cargo"]).left(1).to_upper() + String(d["cargo"]).substr(1), Activities.clock(float(d["time"])) if d["state"] != "planning" else "...", -1.0)
 	if not acts.lap.is_empty():
 		var l := acts.lap
 		var best := float(l["best"])

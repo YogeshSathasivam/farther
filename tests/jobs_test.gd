@@ -1,0 +1,143 @@
+extends Node
+## Whole jobs in the real world, unattended: a taxi trip, a parcel, a load and a bus line, each from the offer to the
+## pay, on autodrive, with the career keeping the books in a file of its own.
+##   godot --headless --fixed-fps 30 --path . res://tests/jobs_test.tscn -- [--only=taxi,bus] [--start=7] [--minutes=9] [--verbose]
+
+var failures := 0
+var session: DriveSession
+var said: Array[String] = []
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func check(ok: bool, what: String) -> void:
+	print("  %s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failures += 1
+
+
+func _wait(seconds: float) -> void:
+	for i in int(seconds * Engine.physics_ticks_per_second):
+		await get_tree().physics_frame
+
+
+func _begin(vehicle: String, career: bool = true) -> void:
+	if session != null:
+		session.queue_free()
+		await get_tree().process_frame
+		await get_tree().process_frame
+	session = DriveSession.new()
+	get_tree().root.add_child(session)
+	session.start({"scene": "world", "vehicle": vehicle, "seed": int(Args.number("seed", 20261224)), "start": int(Args.number("start", 7)), "career": career})
+	(session.world as World).sync_loading = true
+	session.acts.message.connect(func(text: String, _s: float) -> void:
+		said.append(text)
+		if Args.has("verbose"):
+			print("    says: ", text))
+	await _wait(2.0)
+	var duty := session.acts.duty
+	duty.taking = false
+	for i in 900:
+		await get_tree().process_frame
+		if not duty.board.is_empty():
+			break
+
+
+func _run() -> void:
+	Traffic.apply_preset(Args.text("traffic", "empty"))
+	var c := Career.me()
+	for l: String in Economy.LICENCES:
+		if not c.has_licence(l):
+			c.licences.append(l)
+	c.xp = Economy.xp_for(5)
+	var only := Args.text("only", "taxi,delivery,truck,bus").split(",")
+	for trade in only:
+		var id: String = {"taxi": "taxi", "delivery": "hatchback", "truck": "truck", "bus": "bus"}[trade]
+		if not VehicleSpecs.ORDER.has(id):
+			print("  (there is no %s yet; a stand-in drives)" % id)
+			id = {"taxi": "sedan_ev", "bus": "truck"}[trade]
+		await _begin(id)
+		await _job(trade)
+	Career.tidy_up()
+	print("JOBS TEST %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _job(trade: String) -> void:
+	print(trade)
+	var duty := session.acts.duty
+	var career := duty.career
+	var list: Array = duty.board.get(trade, [])
+	check(not list.is_empty(), "there is work (%d offers)" % list.size())
+	for o: Dictionary in list:
+		print("    %s | %s | %s | %.1f km | %s | %.1f km away" % [o["title"], o["line"], o["sub"], o["km"], Economy.money(o["pay"]), float(o["away"]) / 1000.0])
+	if list.is_empty():
+		return
+	# The shortest of them, to save time.
+	var pick: Dictionary = list[0]
+	for o: Dictionary in list:
+		if float(o["km"]) + float(o["away"]) / 1000.0 < float(pick["km"]) + float(pick["away"]) / 1000.0:
+			pick = o
+	var money := career.money
+	var xp := career.xp
+	var jobs := career.jobs_done(trade)
+	duty.vehicle.fuel = 0.8
+	# With the vehicles that are not there yet, the check of the right kind is passed over.
+	var job := Duty.make(pick)
+	if duty.cannot(pick) == "":
+		check(duty.start(pick), "it is taken")
+	else:
+		print("    (%s)" % duty.cannot(pick))
+		session.acts.current = "job"
+		duty.job = job
+		session.acts.job = job
+		job.prepare(duty, pick)
+		job.score.attach(duty.vehicle)
+		job.finished.connect(duty._on_finished)
+		job.begin()
+	job = duty.job
+	var ended := [{}]
+	var over := [false]
+	duty.job_ended.connect(func(s: Dictionary) -> void:
+		ended[0] = s
+		over[0] = true)
+	await _wait(1.0)
+	var cards := {}
+	session.driver.set_autodrive(true)
+	var t := 0.0
+	var limit := Args.number("minutes", 9.0) * 60.0
+	var last := 0.0
+	while t < limit and not over[0]:
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		if duty.job != null:
+			var card := duty.job.card()
+			if not cards.has(card.get("line", "")):
+				cards[card.get("line", "")] = true
+				print("    t=%d  %s%s" % [int(t), card["line"], "   [%s]" % str(card["time_left"]) if card.has("time_left") else ""])
+			# Bays are for the helper here; steering a truck backwards is not what autodrive does.
+			if duty.help.get("id", "") == "park" and absf(duty.vehicle.speed) < 0.5 and not duty.job.helped:
+				duty.use_long()
+			elif duty.help.get("id", "") in ["hitch", "unhitch"]:
+				duty.use()
+			if not session.driver.autodrive_on and duty.job != null and not (duty.job.step().get("do", "") in ["dock", "hitch"]):
+				session.driver.set_autodrive(true)
+		if Args.has("verbose") and t - last > 15.0:
+			last = t
+			print("      t=%d %.1f km to go, %s in %d m, %d km/h, step %d, kerb %.2f" % [int(t), session.nav.remaining / 1000.0, session.nav.turn, int(session.nav.turn_dist), int(session.vehicle.speed_kmh()), duty.job.at if duty.job != null else -1, session.driver.autodrive._kerb])
+	check(over[0] and not (ended[0] as Dictionary).is_empty(), "it is done after %d s" % int(t))
+	if (ended[0] as Dictionary).is_empty():
+		return
+	var s: Dictionary = ended[0]
+	print("    ride: rough %.2f, care %.2f, harsh %s, knocks %.1f, over the limit %d, red %d" % [job.score.rough, job.score.care, job.score.harsh, job.score.knocks, job.score.speeding, job.score.reds])
+	print("    %.1f stars, %s, %s" % [s["stars"], s["words"], s["lines"]])
+	check(int(s["total"]) > 0 and career.money == money + int(s["total"]), "it pays %s, and the money is there" % Economy.money(s["total"]))
+	check(career.xp > xp and career.jobs_done(trade) == jobs + 1, "with %d experience, and the rating is now %.2f" % [career.xp - xp, career.rating(trade)])
+	check(int(s["total"]) < int(pick["pay"]) * 1.2, "autodrive does not earn the full pay")
+	check(float(s["stars"]) > 2.5, "autodrive drives it decently")
+	check(session.acts.current == "" and session.acts.job == null and not session.nav.has_route, "nothing is left over")
+	check(duty.vehicle.fuel < 0.8, "fuel was used: %.1f %s for %.1f km" % [(0.8 - duty.vehicle.fuel) * duty.fuel.tank, duty.fuel.unit(), s["km"]])
+	var kept := Career._read(career.path)
+	check(int(kept.get("money", -1)) == career.money, "and it is on file")

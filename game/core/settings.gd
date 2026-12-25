@@ -48,6 +48,7 @@ const DEFAULTS: Dictionary = {
 	"drive/trim": -1,
 	"drive/steer_rotation": 0, # degrees of wheel rotation lock to lock; 0 = as the vehicle was built
 	"drive/autodrive_style": "normal", # relaxed, normal, brisk
+	"drive/fuel": false, # fuel is used in free drive too; the career always does
 	"drive/autodrive_mode": "full", # full, cruise (speed only), lane (steering only)
 	# Controls
 	"controls/level": "auto", # auto, keyboard, gamepad, wheel
@@ -88,6 +89,7 @@ const DEFAULTS: Dictionary = {
 	"wheel/btn_look_right": 6,
 	"wheel/btn_low_range": 0,
 	"wheel/btn_range": -1, # high or low range of a lorry's gears; with a gear lever the paddles do it too
+	"wheel/btn_use": 0,
 	"wheel/btn_indicator_left": 20,
 	"wheel/btn_indicator_right": 19,
 	"wheel/btn_wipers": 23,
@@ -158,6 +160,7 @@ const DEFAULTS: Dictionary = {
 	"updates/skipped": "", # the version the player does not want
 	# Keys: 0 = the usual key
 	"keys/throttle": 0,
+	"keys/use": 0,
 	"keys/brake": 0,
 	"keys/steer_left": 0,
 	"keys/steer_right": 0,
