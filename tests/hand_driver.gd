@@ -26,6 +26,7 @@ var _lost := false
 var _knows := false
 var _turning := -1 # while it turns round in the road: which part of that
 var _pedal := 0.0
+var _stuck := 0.0
 var _speed := 0.0
 var _pull := 0.0
 var _start_shift := 0.0
@@ -148,6 +149,8 @@ func _leave_yard(dt: float, duty: Duty, v: Vehicle) -> bool:
 
 ## Where it is on its way, for the log.
 func where() -> String:
+	if _turning >= 0:
+		return "turning round, part %d, %s" % [_turning, Controls.script_input]
 	if path.is_empty():
 		return "no way"
 	var way := PackedStringArray()
@@ -366,19 +369,22 @@ func _turn_round(v: Vehicle) -> void:
 	var facing := fwd.dot(_way(near)) # -1 at first, 1 when it is round
 	var side := (me - path[near]).dot(_right(near)) # to the right of the new lane
 	_pedal = 0.0
+	# On a slope a gentle foot is not enough: press more the longer it does not move.
+	_stuck = _stuck + 1.0 / Engine.physics_ticks_per_second if absf(v.speed) < 0.25 else 0.0
+	var more := clampf((_stuck - 1.0) * 0.25, 0.0, 0.6)
 	match _turning:
 		0:
-			Controls.script_input = {"throttle": (1.0 if keys else 0.22) if v.speed < 2.2 else 0.0, "brake": 0.0, "steer": -1.0, "handbrake": 0.0}
+			Controls.script_input = {"throttle": (1.0 if keys else 0.22 + more) if v.speed < 2.2 else 0.0, "brake": 0.0, "steer": -1.0, "handbrake": 0.0}
 			if facing > -0.25 or side > 1.0:
 				_turning = 1
 		1:
 			# Holding the brake at a standstill is reverse, as with the keys.
 			var back := v.speed < -0.3
-			Controls.script_input = {"throttle": 0.0, "brake": (1.0 if keys else 0.35) if v.speed > -1.8 else 0.0, "steer": 1.0 if back or v.speed < 0.8 else 0.0, "handbrake": 0.0}
+			Controls.script_input = {"throttle": 0.0, "brake": (1.0 if keys else 0.35 + more) if v.speed > -1.8 else 0.0, "steer": 1.0 if back or v.speed < 0.8 else 0.0, "handbrake": 0.0}
 			if facing > 0.75 or side < -3.6 and back:
 				_turning = 2
 		2:
-			Controls.script_input = {"throttle": 1.0 if keys else 0.35, "brake": 0.0, "steer": -1.0 if v.speed > 0.0 else 0.0, "handbrake": 0.0}
+			Controls.script_input = {"throttle": 1.0 if keys else 0.35 + more, "brake": 0.0, "steer": -1.0 if v.speed > 0.0 else 0.0, "handbrake": 0.0}
 			if v.speed > 0.8:
 				_start_shift = clampf(side, -6.0, 6.0)
 				_turning = -1 if facing > 0.3 else 0
