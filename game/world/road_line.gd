@@ -55,6 +55,7 @@ func step(metres: float) -> bool:
 				way.place(cursor, way.length)
 				if not cursor.valid():
 					return false
+				cursor.lane = way.lane_out
 				lane = cursor.lane_offset(way.lane_out)
 				way = null
 			continue
@@ -77,6 +78,7 @@ func step(metres: float) -> bool:
 			else:
 				if not cursor._take_junction():
 					return false
+				entered = not cursor.joined # where lanes only part or come together nobody slows down
 				lane = cursor.lane_offset()
 	_look()
 	return true

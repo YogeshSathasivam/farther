@@ -361,7 +361,14 @@ func _look_ahead(car: TrafficCar) -> void:
 		var info: Dictionary = world.roads.nodes.get(node_id, {})
 		var line := jd - float(info.get("radius", 12.0)) - 3.5 - car.length * 0.5
 		var need := car.speed * car.speed / (2.0 * car.ease) + 10.0 + car.speed
-		if line < need:
+		if int(info.get("control", 0)) == RoadStreamer.MERGE:
+			# Lanes that come together: fall in behind whoever will be there first.
+			var first := _first_at_merge(car, node_id, near) if jd < 170.0 else []
+			if not first.is_empty() and float(first[0]) < gap:
+				gap = first[0]
+				gap_speed = first[1]
+				lead = first[2]
+		elif line < need:
 			if line < -1.5 or _request(car, node_id, line):
 				_grant(car, node_id)
 			else:
@@ -371,6 +378,7 @@ func _look_ahead(car: TrafficCar) -> void:
 	# People on the road are given time to cross.
 	if world.people != null:
 		stop_gap = minf(stop_gap, world.people.on_road_ahead(here, car.heading, minf(reach, 60.0), car.half_w + 0.6, car.length * 0.5 - 0.2) - car.length * 0.5 - 2.5)
+	_choose_lane(car, near, limit, gap, gap_speed)
 
 	# Moving across into a lane: never into the side of someone already there. Drop in
 	# behind whoever is level or ahead; anyone further back is left behind first.
@@ -414,7 +422,7 @@ func _look_ahead(car: TrafficCar) -> void:
 			car.passing = false
 			car.pass_obj = null
 			car.lane_target = car.lane_home
-	elif lead != null and gap < 14.0 and car.stopped_for > 3.5 and not car.waiting and jd > 70.0 and bool(Settings.v("traffic/overtaking")) and _is_blocker(lead):
+	elif lead != null and gap < 14.0 and car.stopped_for > 3.5 and not car.waiting and jd > 70.0 and c.lanes() == 1 and not bool(c.data()["one_way"]) and bool(Settings.v("traffic/overtaking")) and _is_blocker(lead):
 		var at_works: bool = site != null and site["truck"] == lead
 		var queue_beyond := false
 		if not at_works:
@@ -521,7 +529,7 @@ func _update_roadworks(ppos: Vector3) -> void:
 		var d: Dictionary = world.roads.roads[key]["data"]
 		var n := int(world.roads.roads[key]["n"])
 		var h := absi(hash([key, world.gen.get_seed(), 77]))
-		if float(h % 1000) / 1000.0 >= share * 0.6 or n < 120 or int(d["cls"]) == 2:
+		if float(h % 1000) / 1000.0 >= share * 0.6 or n < 120 or int(d["cls"]) == 2 or int(d["kind"]) != 0 or int(d["lanes"]) > 1:
 			continue
 		var idx := int(n * (0.3 + 0.4 * float((h / 1000) % 1000) / 1000.0))
 		var built: PackedByteArray = d["built"]
@@ -820,8 +828,8 @@ func _lane_clear(car: TrafficCar, offset: float, reach: float) -> bool:
 ## The way a vehicle takes through the junction ahead of a cursor, or null while it is not known. Cars of about the
 ## same size share theirs.
 func way_for(at: RoadCursor, car: TrafficCar) -> TurnWay:
-	if not at.valid():
-		return null
+	if not at.valid() or at.joins_ahead():
+		return null # where lanes part or come together everyone just drives on
 	var size: Variant = car.spec_id if car.trailer == null else "%s %s" % [car.spec_id, car.trailer.spec["name"] if car.trailer.spec.has("name") else car.trailer.length]
 	var room := car.body
 	if car.length < 5.0:
@@ -938,6 +946,80 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 		return j["from"] == car.cursor.key and clock - float(j["first"]) < 8.0
 	if sig < 0 and _must_yield(car, node_id):
 		return false
+	return true
+
+
+## Where lanes come together: [gap, speed, who] for the next one ahead on the other way in, or [].
+func _first_at_merge(car: TrafficCar, node_id: Vector3i, near: Array) -> Array:
+	var mine := car.cursor.next_road()
+	if mine.is_empty():
+		return []
+	var left := car.cursor.to_junction()
+	var here := _lane_beyond(car.cursor, mine)
+	var best := []
+	for o: TrafficCar in near:
+		if o.cursor == null or not o.is_moving_traffic() or o.cursor.key == car.cursor.key or o.cursor.junction_ahead() != node_id:
+			continue
+		var theirs := o.cursor.next_road()
+		if theirs != mine or _lane_beyond(o.cursor, theirs) != here:
+			continue
+		var ahead := left - o.cursor.to_junction()
+		if ahead < 0.0 or (ahead == 0.0 and o.get_instance_id() > car.get_instance_id()):
+			continue
+		var g := maxf(ahead - (o.length + car.length) * 0.5, 0.6)
+		# Far off there is time to open the gap gently.
+		g += left * 0.12
+		if best.is_empty() or g < float(best[0]):
+			best = [g, o.speed, o]
+	return best
+
+
+## The lane that somebody will be in on the road that comes next.
+func _lane_beyond(c: RoadCursor, next: Array) -> int:
+	var d: Dictionary = world.roads.roads[next[0]]["data"]
+	return c.lane_index() if c.kind() == 2 and int(d["kind"]) == 2 else int(d["lanes"]) - 1
+
+
+## Which lane of a motorway to be in: the one that leads the right way, an inner one to get by somebody
+## slower, and otherwise the outer one.
+func _choose_lane(car: TrafficCar, near: Array, limit: float, gap: float, gap_speed: float) -> void:
+	var c := car.cursor
+	var n := c.lanes()
+	if n < 2 or c.kind() != 2 or car.passing or car.lane_time < 3.0:
+		return
+	var now := c.lane_index()
+	var want := c.wanted_lane()
+	var to := now
+	if want >= 0:
+		to = now + signi(want - now)
+	elif bool(Settings.v("traffic/overtaking")) and now > (1 if n > 2 and float(car.spec["mass"]) > 3500.0 else 0) and gap < car.speed * 3.2 + 14.0 and gap_speed < limit * 0.88 and car.speed > 4.0 and _lane_open(car, near, now - 1, limit):
+		car.change_lane(now - 1)
+		return
+	elif now < n - 1 and car.lane_time > 7.0 and _lane_open(car, near, now + 1, limit):
+		to = now + 1
+	if to != now and _lane_open(car, near, to, car.speed if want >= 0 else limit):
+		car.change_lane(to)
+
+
+## Room in another lane: nobody level, nobody coming up fast behind, and worth moving to.
+func _lane_open(car: TrafficCar, near: Array, to: int, hope: float) -> bool:
+	var c := car.cursor
+	var s := c.along() * (1.0 if c.forward else -1.0)
+	for o: TrafficCar in near:
+		if o.cursor == null or o.cursor.key != c.key or o.cursor.forward != c.forward or o.cursor.lane_index() != to:
+			continue
+		var ahead := o.cursor.along() * (1.0 if c.forward else -1.0) - s
+		var room := (o.length + car.length) * 0.5 + 2.0
+		if ahead > -room and ahead < room:
+			return false
+		if ahead < 0.0 and -ahead < room + maxf(o.speed - car.speed, 0.0) * 4.0 + o.speed * 0.5:
+			return false
+		if ahead > 0.0 and ahead < room + car.speed * 1.6 and o.speed < minf(hope, car.speed + 1.5) * 0.92:
+			return false
+	if _player_cursor.valid() and _player_cursor.key == c.key and _player_cursor.forward == c.forward and _player_cursor.lane_index() == to:
+		var ahead := _player_cursor.along() * (1.0 if c.forward else -1.0) - s
+		if absf(ahead) < (_player_length + car.length) * 0.5 + 3.0 + (maxf(player.speed - car.speed, 0.0) * 4.0 if ahead < 0.0 else car.speed * 0.8):
+			return false
 	return true
 
 
@@ -1232,9 +1314,9 @@ func obstacle_for(v: Vehicle) -> Array:
 	if _player_pass == null and blocker != null and best < 20.0 and absf(v.speed) < 1.0 and _is_blocker(blocker) and c.to_junction() > 70.0:
 		_player_wait += 0.1
 		if _player_wait > 2.0:
-			var across := -2.0 * c.lane_offset() * 0.97
+			var across := _way_round(c)
 			var other := _scan_for_player(v, c, across)
-			if is_inf(float(other[0])) or float(other[0]) > 190.0:
+			if across != 0.0 and (is_inf(float(other[0])) or float(other[0]) > 190.0):
 				_player_pass = blocker
 				auto.pass_shift = across
 				_player_wait = 0.0
@@ -1286,6 +1368,14 @@ func obstacle_for(v: Vehicle) -> Array:
 	if is_inf(best):
 		return []
 	return [best, best_speed]
+
+
+## How far aside to go round something standing in the lane: over the other side of a road, or into the next lane of a
+## motorway. 0 where there is no room.
+func _way_round(c: RoadCursor) -> float:
+	if c.lanes() > 1:
+		return RoadCursor.side * float(c.data()["lane_width"]) * (-1.0 if c.lane_index() > 0 else 1.0)
+	return 0.0 if bool(c.data()["one_way"]) else -2.0 * c.lane_offset() * 0.97
 
 
 ## The nearest vehicle on the player's path, with the path moved sideways by shift: [distance, speed, vehicle].
@@ -1411,7 +1501,8 @@ func _manage() -> void:
 			remove(c)
 			stats["removed_stuck"] += 1
 	var heading := -player.global_transform.basis.z
-	_player_cursor.seat(ppos, heading, 60.0)
+	if _player_cursor.seat(ppos, heading, 60.0):
+		_player_cursor.take_lane()
 	_in_town = _player_cursor.valid() and (_player_cursor.built_up() or _town_ahead())
 	_judge_player(ppos, heading)
 	var want := _target_count()
@@ -1478,6 +1569,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 		return false # little goes on in the lanes
 	if bool(c.data()["one_way"]):
 		c.forward = RoadCursor.side > 0.0
+	c.lane = _rng.randi() % c.lanes() if c.kind() == 2 else -1
 	var lane := c.lane_offset()
 	var p := c.lane_point(lane)
 	var d := p.distance_to(ppos)
@@ -1522,6 +1614,8 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	var car := TrafficCar.new()
 	car.setup(self, id, colour, bool(Settings.v("traffic/collisions")))
 	car.cursor = c
+	if float(car.spec["mass"]) > 3500.0:
+		c.lane = -1
 	c.wander = 0.4 if town else 0.55
 	c.long = car.trailer != null or car.length > 8.0
 	c.seed_value = _rng.randi()

@@ -201,9 +201,131 @@ func road_name(key: Vector3i) -> String:
 
 ## The name of a road whose data is on hand.
 func name_of(key: Vector3i, d: Dictionary) -> String:
+	if int(d.get("name_id", 0)) >= 200000:
+		return "M%d" % (int(d["name_id"]) - 200000)
 	if not d.get("in_town", false):
 		return ""
 	var c := Vector2i(key.x, key.y)
 	var slot := key.z / 8192
 	var number := int(d["name_id"])
 	return street_name(_seed, c, slot, number, int(d["rank"]), int(d["district"]), place_name(_seed, d["to_cell"], 0) if number >= 100000 else "")
+
+
+## What a direction sign at a junction can say: for every arm that leads somewhere worth naming,
+## {road, starts, way, number, to: [{name, type, dist}], motorway}. way is the direction it leaves
+## in; number the motorway it leads to ("M4") or ""; the nearest place comes first. centre is set for a street that
+## leads to the middle of the town it is in, slip is set for one
+## that leaves a motorway, services if it only leads past parking and fuel. Slow the first time: ask on a worker.
+func signs(node: Vector3i) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var info := gen.get_node(node.x, node.y, node.z)
+	for arm: Array in info.get("arms", []):
+		var key: Vector3i = arm[0]
+		var starts: bool = arm[1]
+		var d := gen.get_road(key.x, key.y, key.z)
+		if not d.get("exists", false) or (bool(d["one_way"]) and starts != (RoadCursor.side > 0.0)):
+			continue
+		var pts: PackedFloat64Array = d["points"]
+		var n := pts.size() / 2
+		var i := mini(8, n - 1)
+		var p := Vector2(pts[i * 2], pts[i * 2 + 1]) if starts else Vector2(pts[(n - 1 - i) * 2], pts[(n - 1 - i) * 2 + 1])
+		var one := {"road": key, "starts": starts, "way": (p - Vector2(float(info["x"]), float(info["z"]))).normalized(), "number": "", "motorway": false, "centre": false, "to": []}
+		_lead(one, node, key, starts, d)
+		one["slip"] = int(d["kind"]) == 3 and int(info["control"]) == 4 # it bears off the motorway
+		one["services"] = one["slip"] and one["motorway"]
+		if one["services"]:
+			one["to"] = [] # all that is on the way back to the motorway
+			one["number"] = ""
+			one["motorway"] = false
+		if not (one["to"] as Array).is_empty() or one["number"] != "" or one["services"]:
+			out.append(one)
+	return out
+
+
+## Follows a way out of a junction until it comes to a place, or to nothing.
+func _lead(one: Dictionary, from: Vector3i, start: Vector3i, start_ahead: bool, first: Dictionary) -> void:
+	var key := start
+	var ahead := start_ahead
+	var d := first
+	var at := from
+	var gone := 0.0
+	var to: Array = one["to"]
+	for hop in 6:
+		gone += float(d["length"])
+		var kind := int(d["kind"])
+		if kind == 2:
+			one["motorway"] = true
+			one["number"] = name_of(key, d)
+			_add_place(to, d["to_cell"] if ahead else d["from_cell"], 0, at, gone)
+			return
+		if int(d["name_id"]) >= 100000 and d["in_town"]:
+			# The street that a road from outside goes on as leads there one way, and to the middle of the town the other.
+			var home := _home(key)
+			if home.is_empty() or _off(d, not ahead, home) < _off(d, ahead, home):
+				_add_place(to, d["to_cell"], 0, at, gone)
+			elif _off(d, not ahead, home) > 180.0:
+				one["centre"] = true
+				_add_place(to, Vector2i(key.x, key.y), key.z / 8192, at, gone)
+			return
+		var next: Vector3i = d["b_node"] if ahead else d["a_node"]
+		if not d["in_town"] and int(d["b_type"] if ahead else d["a_type"]) in [1, 2, 3]:
+			_add_place(to, Vector2i(next.x, next.y), next.z / 8192, at, gone)
+			return
+		if d["in_town"]:
+			return # an ordinary street
+		# On through a junction in open country, the straightest way.
+		var info := gen.get_node(next.x, next.y, next.z)
+		var pts: PackedFloat64Array = d["points"]
+		var m := pts.size() / 2
+		var heading := Vector2(pts[m * 2 - 2] - pts[m * 2 - 6], pts[m * 2 - 1] - pts[m * 2 - 5]) if ahead else Vector2(pts[0] - pts[4], pts[1] - pts[5])
+		heading = heading.normalized()
+		var best := -2.0
+		var pick: Array = []
+		for arm: Array in info.get("arms", []):
+			var k: Vector3i = arm[0]
+			if k == key:
+				continue
+			var q := gen.get_road(k.x, k.y, k.z)
+			if bool(q["one_way"]) and bool(arm[1]) != (RoadCursor.side > 0.0):
+				continue
+			var qp: PackedFloat64Array = q["points"]
+			var c := qp.size() / 2
+			var out := Vector2(qp[4] - qp[0], qp[5] - qp[1]) if arm[1] else Vector2(qp[c * 2 - 6] - qp[c * 2 - 2], qp[c * 2 - 5] - qp[c * 2 - 1])
+			var score := heading.dot(out.normalized())
+			if int(q["kind"]) == 3 and (kind != 3 or int(info["control"]) == 3):
+				score -= 3.0 # straight on past a motorway, not on to it, nor back on to it from an exit
+			if score > best:
+				best = score
+				pick = [k, arm[1], q]
+		if pick.is_empty():
+			return
+		at = next
+		key = pick[0]
+		ahead = pick[1]
+		d = pick[2]
+
+
+## The settlement that a street belongs to.
+func _home(key: Vector3i) -> Dictionary:
+	for p: Dictionary in cell(Vector2i(key.x, key.y))["places"]:
+		if int(p["slot"]) == key.z / 8192:
+			return p
+	return {}
+
+
+## Metres from one end of a road to the middle of a settlement: from its last point, or its first.
+static func _off(d: Dictionary, last: bool, home: Dictionary) -> float:
+	var pts: PackedFloat64Array = d["points"]
+	var i := pts.size() - 2 if last else 0
+	return Vector2(pts[i] - float(home["x"]), pts[i + 1] - float(home["z"])).length()
+
+
+func _add_place(to: Array, c: Vector2i, slot: int, near: Vector3i, gone: float) -> void:
+	if c.x == -2147483648:
+		return # a motorway without a junction before it meets others
+	for p: Dictionary in cell(c)["places"]:
+		if int(p["slot"]) == slot:
+			var from := gen.get_node(near.x, near.y, near.z)
+			var dist := maxf(gone, Vector2(float(p["x"]) - float(from["x"]), float(p["z"]) - float(from["z"])).length())
+			to.append({"name": p["name"], "type": int(p["type"]), "dist": dist, "cell": c, "slot": slot})
+			return

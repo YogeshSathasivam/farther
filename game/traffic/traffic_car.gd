@@ -55,6 +55,7 @@ var wreck_time := 0.0
 var rest_time := 0.0
 var hazard := false
 var _turn_way := 0
+var lane_time := 0.0 # seconds since it last changed lanes
 var _signal := 0
 var temporary := true # removed when far away; parked cars that belong to a town are not
 var world_pos := Vector3.ZERO # for standing cars: where they are in the world
@@ -163,7 +164,26 @@ func _show_indicator() -> void:
 	VehicleModel.show_signal(visual, way)
 
 
+## Over into another lane of the same road.
+func change_lane(to: int) -> void:
+	cursor.lane = to
+	lane_home = _lane()
+	lane_target = lane_home
+	lane_time = 0.0
+
+
+## Onto a road that runs on from the last one: the same place in the lane, measured from its own middle.
+func _run_on() -> void:
+	_key = cursor.key
+	var was := lane_home
+	lane_home = _lane()
+	lane += lane_home - was
+	lane_target = lane_home
+	passing = false
+
+
 func _drive(dt: float, near: bool) -> void:
+	lane_time += dt
 	if cursor.key != _key:
 		_key = cursor.key
 		lane_home = _lane()
@@ -223,6 +243,8 @@ func _drive(dt: float, near: bool) -> void:
 	elif dist > 0.0 and not cursor.advance(dist):
 		traffic.remove(self)
 		return
+	if cursor.key != _key and cursor.joined and not in_junction():
+		_run_on()
 	if not hold_lane:
 		lane = move_toward(lane, lane_target, dt * 1.4 * clampf(speed / 5.0, 0.15, 1.0))
 	_pose(dist, dt, near)
@@ -254,7 +276,7 @@ func lose_way() -> void:
 
 func _pose(dist: float, dt: float, near: bool) -> void:
 	var jd := cursor.to_junction()
-	if not in_junction() and cursor.junction_ahead() != conn_node and jd < 60.0:
+	if not in_junction() and cursor.junction_ahead() != conn_node and jd < 60.0 and not cursor.joins_ahead():
 		var next := next_way()
 		if next != null:
 			var begun := next.lead - jd - float(body["rear"])

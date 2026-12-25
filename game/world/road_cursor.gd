@@ -19,6 +19,9 @@ var wander := 0.0 # 0 always takes the straightest way on, 1 picks freely
 var seed_value := 0
 var turned_back := false
 var long := false # something long: keep off tracks, narrow lanes and sharp corners where there is a choice
+var lane := -1 # the lane kept to, counted from the middle of the road; -1 for the one nearest the edge
+var beside := 0.0 # where seat() found it, metres from the middle towards its own edge
+var joined := false # the last road began where lanes part or come together, not at a junction to slow down for
 
 
 func valid() -> bool:
@@ -36,6 +39,7 @@ func copy() -> RoadCursor:
 	c.wander = wander
 	c.seed_value = seed_value
 	c.long = long
+	c.lane = lane
 	return c
 
 
@@ -63,21 +67,35 @@ func built_up() -> bool:
 	return kind >= 1 and kind <= 3
 
 
+func kind() -> int:
+	return int(data()["kind"])
+
+
+func lanes() -> int:
+	return int(data()["lanes"])
+
+
+## The lane kept to, always a real one.
+func lane_index() -> int:
+	var n := lanes()
+	return n - 1 if lane < 0 else mini(lane, n - 1)
+
+
 ## A lane as a distance to the right of the centre line. Lane 0 is nearest the middle;
-## -1 is the one to drive in, which is the one nearest the edge.
+## -1 is the one being kept to.
 func lane_offset(i: int = -1) -> float:
-	return lane_of(data(), i)
+	return lane_of(data(), lane if i < 0 else i)
 
 
 ## The same for the data of any road, as WorldGen.get_road() gives it.
 static func lane_of(d: Dictionary, i: int = -1) -> float:
 	if int(d["cls"]) == 2:
 		return side * float(d["half_width"]) * 0.46
-	var lanes := int(d["lanes"])
-	if i < 0 or i >= lanes:
-		i = lanes - 1
+	var many := int(d["lanes"])
+	if i < 0 or i >= many:
+		i = many - 1
 	if bool(d["one_way"]):
-		return side * float(d["lane_width"]) * (i + 0.5 - lanes * 0.5)
+		return side * float(d["lane_width"]) * (i + 0.5 - many * 0.5)
 	return side * (float(d["median"]) * 0.5 + float(d["lane_width"]) * (i + 0.5))
 
 
@@ -225,14 +243,40 @@ func knows(node: Vector3i) -> bool:
 	return roads.nodes.has(node) and roads.roads_at(node).size() == (roads.nodes[node].get("arms", []) as Array).size()
 
 
+## The way on from the junction ahead, as [key, forward], or [] where the road data runs out.
+func next_road() -> Array:
+	var c := copy()
+	return [c.key, c.forward] if c._take_junction() else []
+
+
+## Whether lanes only part or come together ahead, with no junction to stop at.
+func joins_ahead() -> bool:
+	return int((roads.nodes.get(junction_ahead(), {}) as Dictionary).get("control", 0)) == RoadStreamer.MERGE
+
+
+## The lane that leads the right way on a motorway, or -1 when any will do.
+func wanted_lane() -> int:
+	if kind() != 2 or to_junction() > 70.0 + speed_limit() * 2.4:
+		return -1
+	var next := next_road()
+	return lanes() - 1 if not next.is_empty() and int(roads.roads[next[0]]["data"]["kind"]) != 2 else -1
+
+
+## Whether a road may be entered at one of its ends by those who keep to this side.
+static func may_enter(d: Dictionary, starts: bool) -> bool:
+	return not bool(d["one_way"]) or starts == (side > 0.0)
+
+
 func _take_junction() -> bool:
 	var node := junction_ahead()
+	var join := joins_ahead()
 	var pick: Array = plan.get(node, choices.get(node, []))
 	if not pick.is_empty() and pick[0] == key and plan.has(node):
 		# The route turns back here.
 		idx = float(count() - 1) if forward else 0.0
 		forward = not forward
 		turned_back = true
+		joined = false
 		return true
 	if pick.is_empty() or pick[0] == key or not roads.roads.has(pick[0]):
 		var dir_in := tangent()
@@ -242,7 +286,8 @@ func _take_junction() -> bool:
 		var h := hash(Vector4i(node.x, node.y, node.z, seed_value))
 		for o: Array in options:
 			var k: Vector3i = o[0]
-			if k == key:
+			var d: Dictionary = roads.roads[k]["data"]
+			if k == key or not may_enter(d, o[1]):
 				continue
 			var probe := RoadCursor.new()
 			probe.roads = roads
@@ -250,25 +295,28 @@ func _take_junction() -> bool:
 			probe.forward = o[1]
 			probe.idx = minf(3.0, float(roads.roads[k]["n"]) - 1.0) if o[1] else maxf(float(roads.roads[k]["n"]) - 4.0, 0.0)
 			var straight := probe.tangent().dot(dir_in)
+			if join and straight < 0.3:
+				continue # the other carriageway
 			var score := straight
 			if wander > 0.0:
 				score = lerpf(straight, float(hash(Vector2i(h, k.x * 7 + k.y * 13 + k.z)) % 1000) / 500.0 - 1.0, wander)
 				# Most of the traffic in a town keeps to its main streets.
 				score -= 0.12 * maxf(0.0, float(int(roads.roads[k]["data"]["rank"]) - int(data()["rank"])))
 			# Prefer not to leave a main road for a track.
-			var d: Dictionary = roads.roads[k]["data"]
 			score -= 0.25 * maxf(0.0, float(int(d["cls"]) - road_class()))
 			# Nor to go where the only way is back.
 			var end: Dictionary = roads.nodes.get(d["b_node" if o[1] else "a_node"], {})
 			if bool(end.get("dead_end", false)):
 				score -= 0.7
-			if long:
+			if join and int(d["kind"]) == 3:
+				score -= 0.55 if float(d["speed_limit"]) > 60.0 else 0.8 # most stay on the motorway, and few stop at services
+			if long and int(d["kind"]) != 3:
 				score -= (1.2 if int(d["cls"]) == 2 or int(d["rank"]) == 4 or float(d["half_width"]) < 2.9 else 0.0) + (0.6 if straight < -0.35 else 0.0)
 			if score > best_score:
 				best_score = score
 				pick = [k, o[1]]
 		var whole := knows(node)
-		if pick.is_empty() and not whole:
+		if pick.is_empty() and (not whole or join or bool(data()["one_way"])):
 			return false # its roads are not there yet: that does not make it a dead end
 		if pick.is_empty():
 			# Dead end: go to the very end, then turn round.
@@ -278,9 +326,13 @@ func _take_junction() -> bool:
 			return true
 		if whole:
 			choices[node] = pick # with roads still missing it could be another one a moment later
+	var was := kind()
 	key = pick[0]
 	forward = pick[1]
 	idx = 0.0 if forward else float(count() - 1)
+	joined = join
+	if not (join and was == 2 and kind() == 2):
+		lane = -1
 	return true
 
 
@@ -317,14 +369,15 @@ func follow(pos: Vector3) -> float:
 	# Passed the end of this road: carry on into the next.
 	if (forward and idx >= n - 1.001) or (not forward and idx <= 0.001):
 		if best > 9.0:
-			_take_junction()
+			if not _take_junction():
+				return best_lat if forward else -best_lat
 			return follow(pos) if valid() and best < 2500.0 and not turned_back else 0.0
 	return best_lat if forward else -best_lat
 
 
 ## Places the cursor on the road nearest a scene position, facing the given way.
 func seat(pos: Vector3, facing: Vector3, max_dist: float = 80.0) -> bool:
-	var hit := roads.gen.nearest_road(pos.x + roads.world.origin_x, pos.z + roads.world.origin_z, max_dist)
+	var hit := roads.gen.road_under(pos, facing, roads.world.origin_x, roads.world.origin_z, max_dist)
 	if not hit.get("found", false):
 		return false
 	var k: Vector3i = hit["key"]
@@ -333,6 +386,17 @@ func seat(pos: Vector3, facing: Vector3, max_dist: float = 80.0) -> bool:
 	key = k
 	idx = float(hit["index"]) + float(hit["t"])
 	forward = facing.dot(Vector3(float(hit["tx"]), 0.0, float(hit["tz"]))) >= 0.0
+	if bool(data()["one_way"]):
+		forward = side > 0.0
 	choices.clear()
 	turned_back = false
+	joined = false
+	lane = -1
+	beside = float(hit["lateral"]) * (1.0 if forward else -1.0) * side
 	return true
+
+
+## After seat(): on a motorway keeps to the lane it was found in.
+func take_lane() -> void:
+	if kind() == 2:
+		lane = clampi(int(floor((beside - float(data()["median"]) * 0.5) / float(data()["lane_width"]))), 0, lanes() - 1)

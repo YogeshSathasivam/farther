@@ -411,7 +411,7 @@ func _spawn_spot() -> Dictionary:
 	var want := int(options.get("start", Settings.v("world/start")))
 	var near_x := float(options.get("x", 0.0))
 	var near_z := float(options.get("z", 0.0))
-	if want >= 9 and want <= 11:
+	if want >= 9 and want <= 11: # and 12 is a motorway
 		# 9 a race circuit, 10 an airfield, 11 a quarry: start inside it.
 		var site := Landmarks.find(gen, near_x, near_z, {9: Landmarks.CIRCUIT, 10: Landmarks.AIRFIELD, 11: Landmarks.QUARRY}[want])
 		if not site.is_empty():

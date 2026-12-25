@@ -9,6 +9,7 @@ const ROW := 3.0 # metres between rows of the lining
 const LAMP_GAP := 18.0
 const WALL := 3.0 # height at which the arch begins
 const CROWN := 6.1
+const PIER := 1.6 # stone beside the mouth
 
 var world: World
 var _built: Dictionary = {} # Vector4i(ci, cj, dir, first sample) -> Node3D, or null while on its way
@@ -112,14 +113,36 @@ static func _arch(wide: float) -> PackedVector2Array:
 	return out
 
 
-func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
+## The tubes of a tunnel, as [middle, half of its carriageway, its pier on the left, on the right]: one, or two side
+## by side for a dual carriageway, with a thin wall in place of the barrier.
+static func tubes(d: Dictionary) -> Array:
 	var hw := float(d["half_width"])
-	var wide := hw + 1.9
+	var gap := float(d.get("median", 0.0)) * 0.5
+	if gap < 2.0:
+		return [[0.0, hw, PIER, PIER]]
+	var half := (hw - gap) * 0.5
+	var thin := gap - 1.9 # up to the middle, where the two meet
+	return [[-gap - half, half, PIER, thin], [gap + half, half, thin, PIER]]
+
+
+## The same spot of the road, seen from the middle of one of its tubes.
+static func _aside(row: Dictionary, off: float) -> Dictionary:
+	var out := row.duplicate()
+	out["o"] = (row["o"] as Vector3) + (row["right"] as Vector3) * off + Vector3.UP * (float(row["bank"]) * off)
+	return out
+
+
+func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
+	var pipes := tubes(d)
 	var pts: PackedFloat64Array = d["points"]
 	var ox := pts[i0 * 2]
 	var oz := pts[i0 * 2 + 1]
 	var shell := Shell.new()
-	var arch := _arch(wide)
+	var arch := _arch(float(pipes[0][1]) + 1.9)
+	var gap := LAMP_GAP if pipes.size() == 1 else LAMP_GAP * 1.5
+	var n := (d["y"] as PackedFloat32Array).size()
+	# A long one goes on in the next length of road: there is no mouth where the two meet.
+	var mouths := [i0 > 0 or pipes.size() == 1, i1 < n - 1 or pipes.size() == 1]
 	var rows := int((i1 - i0) * 6.0 / ROW)
 	var length := (i1 - i0) * 6.0
 	var lamps: Array = []
@@ -129,15 +152,20 @@ func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
 		var along := length * r / rows
 		var o := Vector3(float(at["x"]) - ox, float(at["y"]), float(at["z"]) - oz)
 		var right := Vector3(-float(at["tz"]), 0.0, float(at["tx"]))
-		var here := {"o": o, "right": right, "bank": float(at["bank"]), "along": along, "deep": smoothstep(0.0, 22.0, minf(along, length - along))}
+		var here := {"o": o, "right": right, "bank": float(at["bank"]), "along": along, "deep": smoothstep(0.0, 22.0, minf(along if mouths[0] else INF, length - along if mouths[1] else INF))}
 		if not prev.is_empty():
-			_ring(shell, prev, here, arch, hw)
-			if r % int(LAMP_GAP / ROW) == 3:
-				lamps.append([o + Vector3.UP * (CROWN - 0.75), right])
-				_lamp(shell, prev, here)
+			for pipe: Array in pipes:
+				var a := _aside(prev, pipe[0])
+				var b := _aside(here, pipe[0])
+				_ring(shell, a, b, arch, pipe[1])
+				if r % int(gap / ROW) == 3:
+					lamps.append([(b["o"] as Vector3) + Vector3.UP * (CROWN - 0.75), right])
+					_lamp(shell, a, b)
 		prev = here
 	for end in 2:
-		_front(shell, d, float(i0 if end == 0 else i1), 1.0 if end == 0 else -1.0, arch, hw, ox, oz)
+		if mouths[end]:
+			for pipe: Array in pipes:
+				_front(shell, d, float(i0 if end == 0 else i1), 1.0 if end == 0 else -1.0, arch, pipe, ox, oz)
 	shell.st.generate_tangents()
 	var shapes: Array = []
 	for faces: PackedVector3Array in [shell.faces, shell.high]:
@@ -187,10 +215,12 @@ func _lamp(shell: Shell, a: Dictionary, b: Dictionary) -> void:
 
 
 ## The stone front at one end. inward is +1 where the tunnel runs on along the road from here, -1 where it ends.
-func _front(shell: Shell, d: Dictionary, f: float, inward: float, arch: PackedVector2Array, hw: float, ox: float, oz: float) -> void:
+func _front(shell: Shell, d: Dictionary, f: float, inward: float, arch: PackedVector2Array, pipe: Array, ox: float, oz: float) -> void:
+	var hw: float = pipe[1]
 	var at := TownBuilder.road_at(d, f)
 	var o := Vector3(float(at["x"]) - ox, float(at["y"]), float(at["z"]) - oz)
 	var right := Vector3(-float(at["tz"]), 0.0, float(at["tx"]))
+	o += right * float(pipe[0]) + Vector3.UP * (float(at["bank"]) * float(pipe[0]))
 	var ahead := Vector3(float(at["tx"]), 0.0, float(at["tz"])) * inward
 	var ys: PackedFloat32Array = d["y"]
 	var i := int(f)
@@ -210,6 +240,8 @@ func _front(shell: Shell, d: Dictionary, f: float, inward: float, arch: PackedVe
 			uv.append(Vector2((p - o).dot(right), -(p - o).y))
 		return uv
 	for side: float in [-1.0, 1.0]:
+		var pier: float = pipe[2] if side < 0.0 else pipe[3]
+		var wings := pier >= PIER # between two tubes there is only the wall
 		# Face, from the arch outwards.
 		var outline: Array = [Vector2(wide, -3.0)]
 		for v in arch:
@@ -219,7 +251,7 @@ func _front(shell: Shell, d: Dictionary, f: float, inward: float, arch: PackedVe
 			var q: Vector2 = outline[k + 1]
 			var list: Array
 			if q.x >= wide - 0.001:
-				list = [put.call(p.x * side, p.y, OUT), put.call((wide + 1.6) * side, p.y, OUT), put.call((wide + 1.6) * side, q.y, OUT), put.call(q.x * side, q.y, OUT)]
+				list = [put.call(p.x * side, p.y, OUT), put.call((wide + pier) * side, p.y, OUT), put.call((wide + pier) * side, q.y, OUT), put.call(q.x * side, q.y, OUT)]
 			else:
 				list = [put.call(p.x * side, p.y, OUT), put.call(p.x * side, 9.2, OUT), put.call(q.x * side, 9.2, OUT), put.call(q.x * side, q.y, OUT)]
 			shell.quad(list, [-ahead, -ahead, -ahead, -ahead], flat.call(list), stones, true, q.y > WALL)
@@ -227,18 +259,18 @@ func _front(shell: Shell, d: Dictionary, f: float, inward: float, arch: PackedVe
 			var n := (right * -side * (1.0 if q.x >= wide - 0.001 else 0.4) + Vector3.DOWN * (0.0 if q.x >= wide - 0.001 else 1.0)).normalized()
 			list = [put.call(p.x * side, p.y, OUT), put.call(p.x * side, p.y, 0.1), put.call(q.x * side, q.y, 0.1), put.call(q.x * side, q.y, OUT)]
 			shell.quad(list, [n, n, n, n], [Vector2(0.0, k), Vector2(1.0, k), Vector2(1.0, k + 1), Vector2(0.0, k + 1)], stones, true, q.y > WALL)
-		var above := [put.call(wide * side, WALL, OUT), put.call((wide + 1.6) * side, WALL, OUT), put.call((wide + 1.6) * side, 9.2, OUT), put.call(wide * side, 9.2, OUT)]
+		var above := [put.call(wide * side, WALL, OUT), put.call((wide + pier) * side, WALL, OUT), put.call((wide + pier) * side, 9.2, OUT), put.call(wide * side, 9.2, OUT)]
 		shell.quad(above, [-ahead, -ahead, -ahead, -ahead], flat.call(above), stones, true, true)
 		# The wing walls.
 		var cols := 4
-		for k in cols:
-			var l0 := lerpf(wide + 1.6, reach, float(k) / cols)
-			var l1 := lerpf(wide + 1.6, reach, float(k + 1) / cols)
+		for k in cols if wings else 0:
+			var l0 := lerpf(wide + pier, reach, float(k) / cols)
+			var l1 := lerpf(wide + pier, reach, float(k + 1) / cols)
 			var list := [put.call(l0 * side, -3.0, OUT), put.call(l1 * side, -3.0, OUT), put.call(l1 * side, top.call(l1), OUT), put.call(l0 * side, top.call(l0), OUT)]
 			shell.quad(list, [-ahead, -ahead, -ahead, -ahead], flat.call(list), stones, true)
 		# A coping along the top, reaching back over the gap in the ground.
-		var laps := [0.0, wide + 1.6, reach]
-		for k in 2:
+		var laps := [0.0, wide + pier, reach]
+		for k in 2 if wings else 1:
 			var l0: float = laps[k]
 			var l1: float = laps[k + 1]
 			var h0: float = top.call(l0)
@@ -252,15 +284,16 @@ func _front(shell: Shell, d: Dictionary, f: float, inward: float, arch: PackedVe
 			shell.quad(under, [Vector3.DOWN, Vector3.DOWN, Vector3.DOWN, Vector3.DOWN], [Vector2(l0, 0.0), Vector2(l1, 0.0), Vector2(l1, 0.3), Vector2(l0, 0.3)], stones, false)
 			var back := [put.call(l0 * side, 5.0 if k == 1 else 6.6, BACK), put.call(l1 * side, 5.0, BACK), put.call(l1 * side, h1, BACK), put.call(l0 * side, h0, BACK)]
 			shell.quad(back, [ahead, ahead, ahead, ahead], flat.call(back), stones, false)
-		var tip := [put.call(reach * side, -3.0, OUT), put.call(reach * side, -3.0, BACK), put.call(reach * side, 6.0, BACK), put.call(reach * side, 6.0, OUT)]
-		var tn := right * side
-		shell.quad(tip, [tn, tn, tn, tn], [Vector2(0.0, 0.0), Vector2(4.5, 0.0), Vector2(4.5, -9.0), Vector2(0.0, -9.0)], stones, true)
+		if wings:
+			var tip := [put.call(reach * side, -3.0, OUT), put.call(reach * side, -3.0, BACK), put.call(reach * side, 6.0, BACK), put.call(reach * side, 6.0, OUT)]
+			var tn := right * side
+			shell.quad(tip, [tn, tn, tn, tn], [Vector2(0.0, 0.0), Vector2(4.5, 0.0), Vector2(4.5, -9.0), Vector2(0.0, -9.0)], stones, true)
 		# Paving where the ground was cut away in front.
 		var near := -4.6
 		var tone := Color(0.5, 0.0, 0.0)
 		# It leans with the road, or its edge would stand up through a banked one.
 		var lean := float(at["bank"]) * side * (hw + 0.4)
-		for part: Array in [[0.0, 0.0, hw + 0.4, lean], [hw + 0.4, lean, wide + 3.6, lean]]:
+		for part: Array in [[0.0, 0.0, hw + 0.4, lean], [hw + 0.4, lean, wide + (3.6 if wings else pier), lean]]:
 			var l0 := float(part[0]) * side
 			var l1 := float(part[2]) * side
 			var h0 := float(part[1]) - 0.13

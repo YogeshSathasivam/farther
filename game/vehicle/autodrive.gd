@@ -98,7 +98,11 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	if turn != null and not (turn.awkward and _turn_s > turn.lead - turn.mouth_in - 1.0):
 		_follow_turn(v, rx, rz, fwd, dt)
 	if turn == null:
+		var road := cursor.key
+		var middle := cursor.lane_offset() if cursor.valid() else 0.0
 		var lateral := cursor.follow(pos) if cursor.valid() else INF
+		if cursor.key != road and cursor.joined and cursor.valid() and _lane_at != INF:
+			_lane_at += cursor.lane_offset() - middle # the same place, measured from the middle of the road that runs on
 		# Facing the wrong way or standing beside the road for a while: look for it again.
 		var off := cursor.valid() and (cursor.tangent().dot(fwd) < -0.3 or absf(lateral) > cursor.half_width() + 5.0)
 		_astray = _astray + dt if off else 0.0
@@ -171,7 +175,7 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 		elif next == null or reach < room:
 			ahead.advance(reach)
 			if ahead.valid():
-				target = ahead.lane_point(lane)
+				target = ahead.lane_point(lane + (ahead.lane_offset() - cursor.lane_offset() if ahead.key != cursor.key and ahead.joined else 0.0))
 		steer = _steer_to(v, target, speed)
 		if (target - pos).dot(fwd) < 0.0:
 			steer = 1.0 if (target - pos).cross(fwd).y < 0.0 else -1.0 # it is behind: turn right round
@@ -226,8 +230,8 @@ func _know(v: Vehicle) -> void:
 
 ## The way through the junction ahead of c, or null if there is none or it is not ready yet.
 func _next_way(c: RoadCursor, urgent: bool = true) -> TurnWay:
-	if not c.valid():
-		return null
+	if not c.valid() or c.joins_ahead():
+		return null # where lanes only part or come together one just drives on: a slip road begins on the outer lane
 	var node := c.junction_ahead()
 	var pick: Array = c.plan.get(node, c.choices.get(node, []))
 	var question: Dictionary = {}
@@ -492,7 +496,7 @@ func _speed_ahead(v: Vehicle, speed: float, hard: bool = false) -> float:
 			break
 		var way := _next_way(on, false) if leg > 0 or turn != null else _next_way(on)
 		var room := on.to_junction() - (way.lead if way != null else 0.0)
-		if done == 0.0:
+		if done == 0.0 and way != null:
 			room += float(_body["rear"])
 		var here := limit if hard else _limit(on, snow, wet)
 		var prev := on.tangent()
@@ -518,7 +522,7 @@ func _speed_ahead(v: Vehicle, speed: float, hard: bool = false) -> float:
 			way.place(on, way.length)
 		else:
 			# No way through it known: carefully.
-			if not hard:
+			if not hard and not on.joins_ahead():
 				allowed = minf(allowed, _by(minf(9.0 * style + 1.0, here), done, a_dec, speed))
 			if not on._take_junction():
 				break

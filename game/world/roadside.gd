@@ -22,6 +22,10 @@ var _post_pieces: Array = []
 func _ready() -> void:
 	_build_meshes()
 	world.shifted.append(_on_shift)
+	var signs: Node3D = preload("res://game/world/road_signs.gd").new()
+	signs.name = "Signs"
+	signs.set("world", world)
+	add_child(signs)
 
 
 static func _box(st: SurfaceTool, size: Vector3, at: Vector3, turn: Vector3 = Vector3.ZERO) -> void:
@@ -168,6 +172,9 @@ func _work(d: Dictionary, key: Vector3i, i0: int, i1: int) -> Dictionary:
 	var oz := pts[i0 * 2 + 1]
 	var out: Array = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
 	var cls := int(d["cls"])
+	if int(d.get("kind", 0)) >= 2:
+		_fast(d, i0, i1, ox, oz, out[RAIL])
+		return {"ox": ox, "oz": oz, "lists": out}
 	for side: float in [-1.0, 1.0]:
 		var drops: PackedFloat32Array = d["drop_r"] if side > 0.0 else d["drop_l"]
 		# Whole fields are fenced or not, a few hundred metres at a time.
@@ -223,6 +230,29 @@ func _work(d: Dictionary, key: Vector3i, i0: int, i1: int) -> Dictionary:
 					var t := Vector3(float(mid["tx"]), 0.0, float(mid["tz"]))
 					_place(out[POST], p - Vector3(-t.z, 0.0, t.x) * 0.5, p + Vector3(-t.z, 0.0, t.x) * 0.5, 1.0, 1.0)
 	return {"ox": ox, "oz": oz, "lists": out}
+
+
+## A motorway or a slip road: steel barriers back to back down the middle, and along each side
+## where the ground falls away or a bridge carries it, but never where two roads run together.
+func _fast(d: Dictionary, i0: int, i1: int, ox: float, oz: float, rails: PackedFloat32Array) -> void:
+	var bridge: PackedByteArray = d["bridge"]
+	var beside: PackedByteArray = d["beside"]
+	var gen := world.gen
+	for i in range(i0, i1):
+		for k in 2:
+			var f := i + k * 0.5
+			if float(d["median"]) > 1.0:
+				for face: float in [-1.0, 1.0]:
+					_place(rails, _beside(gen, d, f, face * 0.12, ox, oz, true), _beside(gen, d, f + 0.5, face * 0.12, ox, oz, true), 4.0, face)
+			for side: float in [-1.0, 1.0]:
+				if beside[i] == 1 or beside[i + 1] == 1:
+					continue
+				var edge: PackedFloat32Array = d["right"] if side > 0.0 else d["left"]
+				var drops: PackedFloat32Array = d["drop_r"] if side > 0.0 else d["drop_l"]
+				var up := bridge[i] == 1 or bridge[i + 1] == 1
+				if up or (drops[i] < -2.0 and drops[i + 1] < -2.0):
+					var out := side * (lerpf(edge[i], edge[i + 1], k * 0.5 + 0.25) + (0.25 if up else 0.8))
+					_place(rails, _beside(gen, d, f, out, ox, oz, true), _beside(gen, d, f + 0.5, out, ox, oz, true), 4.0, -side)
 
 
 ## A point beside the road, on the ground or level with the road's own edge.

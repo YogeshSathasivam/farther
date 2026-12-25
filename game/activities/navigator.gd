@@ -117,6 +117,8 @@ func _locate() -> void:
 	cursor.roads = world.roads
 	var pos := vehicle.global_position
 	var fwd := -vehicle.global_transform.basis.z
+	# Where a slip road leaves a motorway the two lie on top of each other: it is taken to go the way the route does.
+	cursor.plan = _plan_for_autodrive if has_route and cursor.valid() and cursor.joins_ahead() else {}
 	var lateral := cursor.follow(pos) if cursor.valid() else INF
 	if is_inf(lateral) or absf(lateral) > 25.0:
 		cursor.seat(pos, fwd, 60.0)

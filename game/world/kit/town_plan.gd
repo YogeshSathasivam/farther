@@ -80,7 +80,7 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 		if not d.get("exists", false):
 			continue
 		if d.get("in_town", false):
-			_street(gen, tiles, d, key, clear, style_at(cell, (d["points"] as PackedFloat64Array)[0], (d["points"] as PackedFloat64Array)[1]))
+			_street(gen, tiles, d, key, clear, style_at(cell, (d["points"] as PackedFloat64Array)[0], (d["points"] as PackedFloat64Array)[1]), _views(gen, d, drive_side, key, cell.get("facilities", [])))
 			_parking(gen, tiles, d, key, drive_side)
 		else:
 			_town_signs(gen, tiles, d, drive_side)
@@ -220,8 +220,24 @@ static func road_at(d: Dictionary, f: float) -> Dictionary:
 	return TownBuilder.road_at(d, f)
 
 
+## From where on each side of a street drivers read the direction sign before its next junction: side -> [from, to, ...].
+static func _views(gen: WorldGen, d: Dictionary, drive_side: float, key: Vector3i, facilities: Array) -> Dictionary:
+	var out := {-1: PackedFloat32Array(), 1: PackedFloat32Array()}
+	var length := float(d["length"])
+	for last: bool in [false, true]:
+		var id: Vector3i = d["b_node" if last else "a_node"]
+		if not RoadSigns.says_something(gen.get_node(id.x, id.y, id.z)):
+			continue
+		var side := (1 if last else -1) * (1 if drive_side > 0.0 else -1)
+		var gap := RoadSigns.town_gap(key, length, last, side, facilities)
+		var row: PackedFloat32Array = out[side]
+		row.append_array([length - gap - 24.0, length - gap + 1.0] if last else [gap - 1.0, gap + 24.0])
+		out[side] = row
+	return out
+
+
 ## The two kerbs of a street, in pieces that each lie in one square.
-static func _street(gen: WorldGen, tiles: Dictionary, d: Dictionary, key: Vector3i, clear: Dictionary, style: int) -> void:
+static func _street(gen: WorldGen, tiles: Dictionary, d: Dictionary, key: Vector3i, clear: Dictionary, style: int, views: Dictionary) -> void:
 	var length := float(d["length"])
 	var n: int = (d["y"] as PackedFloat32Array).size()
 	var pave := float(d.get("pave", 0.0))
@@ -264,7 +280,7 @@ static func _street(gen: WorldGen, tiles: Dictionary, d: Dictionary, key: Vector
 				away.append(out)
 			if over or id != here or i == steps:
 				if away.size() > 1:
-					_tile(tiles, (here.x + 0.5) * TILE, (here.y + 0.5) * TILE)["streets"].append({"points": points, "away": away, "s0": from, "pave": pave, "district": int(d["district"]), "side": side, "length": length, "clear": free, "seed": seed_value, "style": style})
+					_tile(tiles, (here.x + 0.5) * TILE, (here.y + 0.5) * TILE)["streets"].append({"points": points, "away": away, "s0": from, "pave": pave, "district": int(d["district"]), "side": side, "length": length, "clear": free, "view": views[side], "seed": seed_value, "style": style})
 				points = PackedFloat64Array()
 				away = PackedVector3Array()
 				if not over and i < steps:

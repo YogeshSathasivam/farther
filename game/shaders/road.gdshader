@@ -25,6 +25,7 @@ varying vec4 vc;
 // Lanes each way, their width, the strip in the middle and the parking strip at the edge,
 // in metres. No lanes: an open road with one each way. Below 0: bare asphalt; below -1: paint.
 // Ten more: a junction over which a street of so many lanes runs straight on.
+// A last number of -1 is a motorway, -2 a slip road and -3 one that still lies against the motorway.
 varying flat vec4 plan;
 
 float hash(vec2 p) {
@@ -61,14 +62,15 @@ void fragment() {
 	bool over = plan.x > 9.5;
 	float lanes = over ? plan.x - 10.0 : plan.x;
 	bool bare = junction || over || plan.x < -0.5;
-	bool street = plan.x > 0.5;
+	bool fast = plan.w < -0.5;
+	bool street = plan.x > 0.5 && !fast;
 	float dist = length(VERTEX);
 	float near = clamp(1.0 - dist / 110.0, 0.0, 1.0);
 	float n = noise(wp.xz * 1.3);
 	float nf = mix(0.5, noise(wp.xz * 19.0), near);
 	float nl = noise(wp.xz * 0.07);
 	float npatch = noise(wp.xz * 0.023 + 7.0);
-	float gravel_road = bare ? 0.0 : step(1.5, cls);
+	float gravel_road = bare || fast ? 0.0 : step(1.5, cls);
 
 	// Wheel tracks: polished darker on asphalt, compacted on gravel.
 	float lane = hw * 0.5;
@@ -79,6 +81,11 @@ void fragment() {
 		if (a > hw) {
 			in_lane = 100.0;
 		}
+	} else if (fast) {
+		// A slip road is measured from the middle of its one lane.
+		lane = plan.y * 0.5;
+		float from = plan.w > -1.5 ? a - plan.z * 0.5 : lat + lane;
+		in_lane = from < 0.0 || from > plan.x * plan.y ? 100.0 : mod(from, plan.y);
 	}
 	float track = 0.0;
 	if (!bare) {
@@ -124,7 +131,7 @@ void fragment() {
 			nm = unpack(texture(gravel_normal, uvg));
 		}
 		nm = mix(vec3(0.0, 0.0, 1.0), nm, near);
-		if (a > hw - 0.45) {
+		if (a > hw - 0.45 || fast) {
 			vec2 uvg = wp.xz / 2.6;
 			vec3 tg = clamp(texture(gravel_albedo, uvg).rgb / gravel_mean, 0.0, 3.0);
 			verge = vec3(0.205, 0.188, 0.162) * mix(vec3(dot(tg, vec3(0.3333))), tg, 0.55);
@@ -210,7 +217,38 @@ void fragment() {
 					(1.0 - smoothstep(0.045, 0.045 + at, tick)) * step(hw, a) * clamp(0.09 / at, 0.0, 1.0));
 		}
 	}
-	float paint = max(edge * (cls < 0.5 || street ? 1.0 : 0.8), centre) * line_fade * (1.0 - gravel_road);
+	if (fast) {
+		// Long dashes between the lanes, and an unbroken line at each side of them.
+		float mp = fract(along / 18.0);
+		float md = fwidth(along) / 18.0;
+		float long_dash = mix(smoothstep(0.0, md, mp) * (1.0 - smoothstep(0.333, 0.333 + md, mp)), 0.333, clamp(md * 4.0, 0.0, 1.0));
+		centre = 0.0;
+		if (plan.w > -1.5) {
+			float run = a - plan.z * 0.5;
+			edge = max(1.0 - smoothstep(0.075, 0.075 + aa, abs(run - 0.12)), 1.0 - smoothstep(0.1, 0.1 + aa, abs(run - plan.x * plan.y - 0.1)));
+			for (float k = 1.0; k < plan.x - 0.5; k += 1.0) {
+				centre = max(centre, (1.0 - smoothstep(0.075, 0.075 + aa, abs(run - k * plan.y))) * long_dash);
+			}
+		} else {
+			edge = 1.0 - smoothstep(0.075, 0.075 + aa, abs(lat - lane - 0.1));
+			float inner_line = 1.0 - smoothstep(0.1, 0.1 + aa, abs(lat + lane + 0.1));
+			float room = cls - lane; // paving left over between it and the motorway
+			if (plan.w < -2.5 && room < 0.6) {
+				// Side by side: short thick dashes, to be crossed.
+				float sp = fract(along / 6.0);
+				float sd = fwidth(along) / 6.0;
+				inner_line *= mix(smoothstep(0.0, sd, sp) * (1.0 - smoothstep(0.5, 0.5 + sd, sp)), 0.5, clamp(sd * 4.0, 0.0, 1.0));
+			}
+			edge = max(edge, inner_line);
+			if (plan.w < -2.5 && lat < -lane - 0.35 && room > 0.6) {
+				// The nose between the two is hatched.
+				float hp = fract((along + lat * 1.4) / 4.5);
+				float hd = fwidth(along + lat * 1.4) / 4.5;
+				centre = mix(smoothstep(0.0, hd, hp) * (1.0 - smoothstep(0.22, 0.22 + hd, hp)), 0.22, clamp(hd * 4.0, 0.0, 1.0));
+			}
+		}
+	}
+	float paint = max(edge * (cls < 0.5 || street || fast ? 1.0 : 0.8), centre) * line_fade * (1.0 - gravel_road);
 	if (plan.x < -1.5) {
 		paint = 1.0;
 	}
@@ -226,9 +264,12 @@ void fragment() {
 	float walled = max(vc.g, smoothstep(0.0, 0.3, 1.0 - vc.a)) * (1.0 - gravel_road);
 	float firm = max(vc.b, walled);
 	float inner = hw - 0.02 + ragged * (1.0 - firm) + (street ? plan.w + 1.0 : 0.0);
+	if (fast) {
+		inner = a + (vc.b - 0.9) * 0.4 + ragged * 0.3 * (1.0 - walled); // the mesh itself says where the paving ends
+	}
 	float on_road = 1.0 - smoothstep(-0.02, 0.02 + fwidth(a), a - inner);
 	float verge_lum = dot(verge, vec3(0.3333)) / 0.185;
-	float strewn = smoothstep(1.25, 1.5, verge_lum + (a - inner) * 2.2 + (n - 0.5) * 0.5) * step(hw - 0.45, a) * (1.0 - firm);
+	float strewn = smoothstep(1.25, 1.5, verge_lum + (a - inner) * 2.2 + (n - 0.5) * 0.5) * step(hw - 0.45, a) * (1.0 - firm) * (fast ? 0.0 : 1.0);
 	on_road *= 1.0 - strewn * 0.9;
 	float lip = smoothstep(-0.09, 0.0, a - inner) * on_road;
 	surface *= 1.0 - 0.45 * lip * (1.0 - firm);

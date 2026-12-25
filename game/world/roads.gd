@@ -9,6 +9,7 @@ const LOD_DIST := [520.0, 1150.0, 2100.0]
 const LOD_STRIDE := [1, 2, 4]
 const TILE := 256.0 # streets and junctions are merged into squares of this size (WorldGen::TILE)
 const TILE_DIST := [260.0, 700.0, 2300.0] # from the nearest edge of what a square covers; only the first is solid
+const MERGE := 4 # the kind of junction that is only a place where lanes part or come together, with no surface of its own
 const CUSTOM := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 
 var gen: WorldGen
@@ -26,6 +27,7 @@ var _tiles: Dictionary = {} # Vector4i(cell, square) -> how it is drawn now
 var _timer := 0.0
 var cell_added: Callable # told of each cell that arrives, and what it holds
 var cell_removed: Callable
+var revision := 0 # goes up whenever roads or junctions come or go
 
 
 func _ready() -> void:
@@ -88,6 +90,7 @@ func _accept_cell(result: Dictionary, cell: Vector2i) -> void:
 	if int(cells.get(cell, 1)) == 1: # gone again, or already here
 		return
 	cells[cell] = 1
+	revision += 1
 	for node: Dictionary in result["nodes"]:
 		nodes[node["id"]] = node
 	var keys: Array[Vector3i] = result["keys"]
@@ -192,6 +195,7 @@ func update(fx: float, fz: float, dt: float) -> void:
 		cells.erase(cell)
 		if not owned.has(cell):
 			continue
+		revision += 1
 		for id: Vector3i in owned[cell]["ids"]:
 			nodes.erase(id)
 		for key: Vector3i in owned[cell]["keys"]:
@@ -263,7 +267,11 @@ func _build_section(key: Vector3i, i0: int, i1: int, lod: int) -> Dictionary:
 	arrays[Mesh.ARRAY_COLOR] = d["colors"]
 	arrays[Mesh.ARRAY_INDEX] = d["indices"]
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if d.has("custom"):
+		arrays[Mesh.ARRAY_CUSTOM0] = d["custom"]
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, CUSTOM)
+	else:
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var out := {"mesh": mesh, "ox": d["origin_x"], "oz": d["origin_z"]}
 	if d.has("faces"):
 		var shape := ConcavePolygonShape3D.new()
