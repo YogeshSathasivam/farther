@@ -38,7 +38,7 @@ CAST = {
     "m_shirt": man(38, INDIAN, "young_caucasian_male2", "short02", ["toigo_wool_pants", "namuhekam_male_polo_shirt", "shoes01"], ["everyday", "driver"], extra=OVAL),
     "m_sweater": man(52, F, "middleage_african_male", "afro01", ["toigo_wool_pants", "toigo_fisherman_sweater", "shoes01"], ["everyday", "cool"], weight=0.66),
     "f_sweater": woman(34, C, "young_caucasian_female2", "long01", ["toigo_wool_pants", "toigo_fisherman_sweater", "toigo_ankle_boots_female"], ["everyday", "cool"], extra=OVAL),
-    "f_long_skirt": woman(56, C, "middleage_caucasian_female", "toigo_curled_under_bob", ["toigo_long_full_skirt", "toigo_basic_tucked_t-shirt", "toigo_ballet_flats"], ["everyday", "summer"], weight=0.6),
+    "f_long_skirt": woman(56, C, "middleage_caucasian_female", "toigo_curled_under_bob", ["toigo_basic_tucked_t-shirt", "toigo_long_full_skirt", "toigo_ballet_flats"], ["everyday", "summer"], weight=0.6),
     "f_indian": woman(29, INDIAN, "young_african_female", "braid01", ["female_casualsuit01", "shoes06"], ["everyday", "summer"], extra=OVAL),
     # Warm days
     "m_tee": man(24, F, "young_african_male", "afro01", ["male_casualsuit04", "shoes05"], ["jogger", "summer", "student"], extra=OVAL, weight=0.45, height=0.54),
@@ -55,6 +55,7 @@ CAST = {
     "m_worker": man(36, C, "young_caucasian_male", "short04", ["male_casualsuit04", "toigo_ankle_boots_male", "own_vest"], ["worker"], extra=SQUARE, muscle=0.64),
     "f_worker": woman(33, F, "middleage_african_female", "ponytail01", ["female_casualsuit01", "toigo_ankle_boots_female", "own_vest"], ["worker"], muscle=0.55),
     "m_dungarees": man(50, C, "middleage_caucasian_male", "short02", ["male_worksuit01", "shoes01"], ["worker"], "eyebrow006", weight=0.62),
+    "m_worker_cold": man(43, C, "young_caucasian_male2", "short02", ["male_casualsuit01", "toigo_ankle_boots_male", "own_short_coat", "own_vest", "own_beanie"], ["worker_cold"], "eyebrow006", SQUARE, muscle=0.6, weight=0.58),
     # Cold days
     "m_coat": man(58, C, "middleage_caucasian_male", "short04", ["male_casualsuit01", "shoes01", "own_long_coat", "own_scarf"], ["winter"], "eyebrow006", SQUARE, weight=0.6),
     "m_beanie": man(26, MIXED, "young_asian_male", "short02", ["male_casualsuit01", "shoes04", "own_short_coat", "own_beanie"], ["winter", "student"], extra=OVAL),

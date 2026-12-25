@@ -298,21 +298,15 @@ def _box_uv(uv, name):
 def _cap(name, game, J, Part, sheet, page):
     """A hood drawn up or a woollen hat, over the scalp."""
     import wardrobe as wd
+    if name == "own_hood":
+        return _hood(game, J, Part, sheet, page)
     b = mh.base()
     f = _faces("body")
     w = mh.base_weights()
     eye = (J["l-eye"] + J["r-eye"]) * 0.5
     top = game[mh.group_verts("body")][:, 1].max()
     mid = game[f].mean(axis=1)
-    hood = name == "own_hood"
-    # Behind a line that runs from the forehead down past the ears.
-    if hood:
-        line = eye[2] + 0.018 + np.clip((eye[1] + 0.03 - mid[:, 1]) * 0.25, 0.0, 0.05)
-        sel = (mid[:, 1] > J["neck"][1] - 0.01) & ((mid[:, 2] > line) | (mid[:, 1] > eye[1] + 0.052)) & (np.abs(mid[:, 0]) < 0.13)
-    else:
-        low = eye[1] + 0.036 - np.clip((mid[:, 2] - eye[2]) * 0.55, 0.0, 0.055)
-        sel = mid[:, 1] > low
-    f = f[sel]
+    f = f[mid[:, 1] > eye[1] + 0.036 - np.clip((mid[:, 2] - eye[2]) * 0.55, 0.0, 0.055)]
     used = np.unique(f)
     new = np.full(len(game), -1)
     new[used] = np.arange(len(used))
@@ -321,18 +315,69 @@ def _cap(name, game, J, Part, sheet, page):
     # A round shape a little larger than the skull: the ears and nape vanish under it.
     d = p - c
     n = d / np.maximum(np.linalg.norm(d, axis=1), 1e-9)[:, None]
-    p = _smooth(p, f, 14, 0.6) + n * (0.030 if hood else 0.017)
-    if hood:
-        p[:, 2] += np.clip((p[:, 2] - c[2]) * 0.18, 0.0, 0.03)
-        # The brim stands out over the forehead and beside the cheeks.
-        front = np.clip((c[2] - 0.035 - p[:, 2]) / 0.05, 0.0, 1.0)
-        p[:, 2] -= 0.022 * front
-        p[:, 1] += 0.006 * front * (p[:, 1] > eye[1])
+    p = _smooth(p, f, 14, 0.6) + n * 0.017
     a = np.arctan2(d[:, 0], -d[:, 2]) / (2 * math.pi) + 0.5
     q = np.dstack([a[f], np.clip((top + 0.03 - p[f][..., 1]) / 0.30, 0, 1)])
     m = q[:, :1, 0]
     q[..., 0] = np.where(q[..., 0] - m > 0.5, q[..., 0] - 1, np.where(q[..., 0] - m < -0.5, q[..., 0] + 1, q[..., 0]))
-    return Part(p, f, _box_uv(q, "plain" if hood else "knit"), w[used], sheet, page, wd.SLOT_ID["outer" if hood else "accent"], 620, 160, name)
+    return Part(p, f, _box_uv(q, "knit"), w[used], sheet, page, wd.SLOT_ID["accent"], 620, 160, name)
+
+
+def _hood(game, J, Part, sheet, page):
+    """A rain hood drawn up: a loose shell round the skull, open from the forehead to under the chin, its brim turned in."""
+    import wardrobe as wd
+    eye = (J["l-eye"] + J["r-eye"]) * 0.5
+    low = J["neck"][1] + 0.02
+    body = np.array(mh.group_verts("body"))
+    head = game[body]
+    head = head[(head[:, 1] > low) & (np.abs(head[:, 0]) < 0.12) & (head[:, 2] > eye[2] - 0.025)]
+    c = np.array([0.0, eye[1] + 0.02, eye[2] + 0.085])
+    # Cloth lies on what sticks out most, so it follows the hull of the head and not its ears.
+    rng = np.random.default_rng(3)
+    u = rng.normal(size=(4000, 3))
+    u /= np.linalg.norm(u, axis=1)[:, None]
+    far = ((head - c) @ u.T).max(axis=0)
+    round_, deep = 30, 13
+    rows = []
+    for i in range(-2, deep + 1):
+        row = []
+        for k in range(round_ + 1):
+            phi = math.pi + 2 * math.pi * k / round_  # from under the chin, up over the head and down again
+            start = math.radians(47.0 - 17.0 * math.cos(phi))
+            t = max(i, 0) / deep
+            th = start + (math.radians(176.0) - start) * t
+            d = np.array([math.sin(th) * math.sin(phi), math.sin(th) * math.cos(phi), -math.cos(th)])
+            k_ = u @ d
+            r = float((far[k_ > 0.2] / k_[k_ > 0.2]).min()) + 0.017
+            up = max(math.cos(phi), 0.0)
+            r += 0.014 * math.exp(-(((math.degrees(th) - 140.0) / 28.0) ** 2)) * up  # loose at the crown
+            q = c + d * r
+            q[2] -= 0.020 * up * max(1.0 - t * 4.0, 0.0)  # and out over the forehead
+            if i < 0:  # the brim, turned in
+                q = q - d * (0.007 if i == -1 else 0.012) + np.array([0.0, 0.0, 0.002 if i == -1 else 0.022])
+            q[1] = max(q[1], low)
+            row.append(q)
+        rows.append(row)
+    p = np.array(rows).reshape(-1, 3)
+    wide = round_ + 1
+    f, uv = [], []
+    for i in range(len(rows) - 1):
+        for k in range(round_):
+            a, b_, e, g = i * wide + k, i * wide + k + 1, (i + 1) * wide + k + 1, (i + 1) * wide + k
+            at = lambda j: (j % wide / round_, (j // wide) / (len(rows) - 1))
+            if p[[a, b_, e, g], 1].max() < low + 0.003:  # the floor of it, inside the collar
+                continue
+            for tri in ((a, b_, e), (a, e, g)):
+                f.append(tri)
+                uv.append([at(j) for j in tri])
+    f, uv = np.array(f), np.array(uv)
+    # Faces look outward.
+    n = np.cross(p[f[:, 1]] - p[f[:, 0]], p[f[:, 2]] - p[f[:, 0]])
+    out = np.einsum("ij,ij->i", n, p[f].mean(axis=1) - c)
+    if out[len(out) // 3:].mean() < 0:
+        f, uv = f[:, ::-1].copy(), uv[:, ::-1].copy()
+    near = np.array([body[np.argmin(((game[body] - q) ** 2).sum(axis=1))] for q in p])
+    return Part(p, f, _box_uv(uv, "plain"), mh.base_weights()[near], sheet, page, wd.SLOT_ID["outer"], 1000, 220, "own_hood")
 
 
 def _scarf(game, J, Part, sheet, page):

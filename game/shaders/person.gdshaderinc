@@ -124,6 +124,7 @@ void fragment() {
 		} else {
 			albedo *= 1.0 - 0.45 * wet;
 			rough = mix(rough, 0.42, wet * 0.7);
+			BACKLIGHT = albedo * 0.1;
 		}
 	} else if (kind.y < 1.5) { // skin
 #ifdef STILL
@@ -134,7 +135,7 @@ void fragment() {
 		albedo = PICK(skin_tex, vec3(UV, tint.a >= 0.0 ? tint.a : kind.x)).rgb * tint.rgb;
 		rough = mix(0.52, 0.3, wet);
 		shine = 0.35;
-		BACKLIGHT = albedo * vec3(0.16, 0.075, 0.05);
+		BACKLIGHT = albedo * vec3(0.17, 0.125, 0.105); // light goes a little way round and through
 	} else { // hair, brows and lashes
 		vec4 t = PICK(hair_tex, vec3(UV, kind.x));
 #ifndef FAR
@@ -148,13 +149,13 @@ void fragment() {
 		if (kind.x > BROWS - 0.5) { // hairs too fine to shine; lashes are always dark
 			shine = 0.0;
 			rough = 1.0;
-			albedo = UV.y > 0.25 ? vec3(0.075, 0.045, 0.034) : albedo * vec3(0.62, 0.58, 0.54);
+			albedo = UV.y > 0.25 ? vec3(0.075, 0.045, 0.034) : mix(albedo * vec3(0.62, 0.58, 0.54), vec3(0.15, 0.095, 0.068), 0.4); // skin shows between them
 		}
 		BACKLIGHT = albedo * 0.25;
 	}
 	ALBEDO = albedo;
 	ROUGHNESS = rough;
 	SPECULAR = shine;
-	AO = shade;
+	AO = max(shade, 0.3); // the deepest folds are dark, not black
 	AO_LIGHT_AFFECT = 0.25;
 }

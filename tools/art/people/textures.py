@@ -103,7 +103,7 @@ def garment(name, size):
             wide = lin(np.asarray(pic.filter(ImageFilter.MedianFilter(9)), np.float32))
             l = np.where(m, np.clip(l / np.maximum(wide, 0.01), 0.6, 1.5) * l[m].mean(), l)
         mean = max(float(np.median(l[m])), 1e-4)
-        t = np.clip(l / mean, 0.0, 3.6)
+        t = np.clip(l / mean, g.get("least", 0.0), 3.6)
         out[m, :3] = (0.25 * t[m])[:, None]
         out[m, 3] = 1.0
         detail[m] = t[m]
@@ -116,7 +116,9 @@ def garment(name, size):
         n = np.asarray(Image.open(nfile).convert("RGB").resize((size, size), Image.LANCZOS), np.float32) / 127.5 - 1.0
         n[~inside] = [0.0, 0.0, 1.0]
     else:
-        n = bump_normal(np.clip(detail, 0, 2), 0.9 if size >= 512 else 0.6)
+        # Past the edge the cloth goes on, or every seam would look like a cliff.
+        on = spread(np.clip(detail, 0, 2)[..., None], inside, 4)[..., 0]
+        n = bump_normal(on, 0.9 if size >= 512 else 0.6)
         n[~inside] = [0.0, 0.0, 1.0]
     rough = np.full((size, size), ROUGH.get(name, 0.42 if name in LEATHER else 0.86), np.float32)
     surf = np.dstack([n[..., 0] * 0.5 + 0.5, n[..., 1] * 0.5 + 0.5, rough, np.ones((size, size), np.float32)])
@@ -186,6 +188,19 @@ def hair_page(p):
     return np.dstack([enc(col), p[..., 3]])
 
 
+def calm(d):
+    """Some of the skins are far redder than the others: brings those back among them."""
+    a = lin(d)
+    r, g, _ = np.median(a[100:460, 300:724].reshape(-1, 3), axis=0)
+    grey = a @ np.array([0.2126, 0.7152, 0.0722], np.float32)
+    l = float(np.median(grey[100:460, 300:724]))
+    most = 2.05 if l > 0.15 else 2.45
+    if r / g <= most:
+        return d
+    k = l * (most - 1.0) / (r - l - most * (g - l))
+    return enc(grey[..., None] + (a - grey[..., None]) * k)
+
+
 def skin():
     cols = 5
     rows = (len(wd.SKINS) + cols - 1) // cols
@@ -205,7 +220,7 @@ def skin():
         # The strip beside the forehead has the maker's web address on it, outside every face: plain skin instead.
         d = np.asarray(page).copy()
         d[505:560, 0:190] = np.median(d[440:500, 200:320].reshape(-1, 3), axis=0)
-        page = Image.fromarray(d)
+        page = Image.fromarray(calm(d))
         a[(i // cols) * PAGE:(i // cols + 1) * PAGE, (i % cols) * PAGE:(i % cols + 1) * PAGE] = np.asarray(page)
     save(a, "skin", cols, rows, True)
 

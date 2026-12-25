@@ -390,6 +390,8 @@ def assemble(name):
     layers(clothes)
     trim_shoes(clothes)
     for c in clothes:
+        if c.near >= 1000:
+            even_hems(c, J["neck"][1] - 0.12)
         c.normals()
     used = np.unique(f)
     under = np.zeros(len(v), bool)
@@ -490,6 +492,29 @@ def head_weights(p, J):
     w[:, B["head"]] = 1.0 - k
     w[:, B["chest"]] = k
     return w
+
+
+def edges(part):
+    """Which points lie on an open edge."""
+    e = np.sort(np.concatenate([part.f[:, [0, 1]], part.f[:, [1, 2]], part.f[:, [2, 0]]]), axis=1)
+    lone, count = np.unique(e, axis=0, return_counts=True)
+    out = np.zeros(len(part.p), bool)
+    out[lone[count == 1].ravel()] = True
+    return out
+
+
+def even_hems(part, below, rounds=6):
+    """Pushing cloth outward leaves its open edges wavy: evens those below a height, each along its own line."""
+    e = np.sort(np.concatenate([part.f[:, [0, 1]], part.f[:, [1, 2]], part.f[:, [2, 0]]]), axis=1)
+    lone, count = np.unique(e, axis=0, return_counts=True)
+    lone = lone[count == 1]
+    n = np.bincount(lone.ravel(), minlength=len(part.p))
+    on = (n == 2) & (part.p[:, 1] < below)
+    for _ in range(rounds):
+        total = np.zeros_like(part.p)
+        np.add.at(total, lone[:, 0], part.p[lone[:, 1]])
+        np.add.at(total, lone[:, 1], part.p[lone[:, 0]])
+        part.p[on] = part.p[on] * 0.5 + total[on] / 2.0 * 0.5
 
 
 def shade(parts, rays=40, reach=0.22):
@@ -747,6 +772,9 @@ def write(name, folder):
             eye = J["l-eye"]
             front = np.clip((-(c.p[:, 2] - eye[2]) + 0.05) / 0.05, 0, 1) * np.clip((c.p[:, 1] - J["neck"][1] - 0.02) / 0.04, 0, 1)
             keep = 0.15 + 0.6 * front
+        elif c.sheet == CLOTH:
+            # Hems, cuffs and collars show most: a ragged edge is seen before a coarse fold.
+            keep = np.where(edges(c), 0.9, 0.2)
         near.append(reduce(c, c.near, keep))
         if c.mid:
             mid.append(reduce(c, c.mid, keep))

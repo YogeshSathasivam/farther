@@ -100,7 +100,7 @@ func colours(who: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
 	var hair: Array[Color] = HAIRS if fair else HAIRS.slice(0, 3)
 	if rng.randf() < clampf((age - 42.0) / 24.0, 0.0, 1.0):
 		hair = GREYS
-	var outer := HIVIS if cast.tags[who].has("worker") else OUTERS
+	var outer := HIVIS if (cast.tags[who].has("worker") or cast.tags[who].has("worker_cold")) else OUTERS
 	for list: Array[Color] in [TOPS, BOTTOMS, SHOES, outer, ACCENTS, hair, IRISES if fair else IRISES.slice(0, 2)]:
 		var c := list[rng.randi() % list.size()].srgb_to_linear()
 		var k := rng.randf_range(0.88, 1.12)

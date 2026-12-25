@@ -8,7 +8,7 @@ SLOTS = ["keep", "top", "bottom", "shoes", "outer", "accent", "hair", "skin", "i
 SLOT_ID = {n: i for i, n in enumerate(SLOTS)}
 
 # name: size of its place on a page (1 a whole page, 2 a quarter, 4 a sixteenth), zones, slot of the rest, extras.
-# blank: boxes of texture painted over with the cloth around them (printed emblems).
+# blank: boxes of texture painted over with the cloth around them (printed emblems). least: how dark its darkest is.
 GARMENTS = {
     "male_casualsuit01": dict(size=1, zones=[(0.36, 0.0, 0.71, 1.0, "bottom"), (0.0, 0.0, 0.31, 0.3, "shoes"), (0.72, 0.0, 0.9, 0.2, "shoes")], rest="top"),
     "male_casualsuit03": dict(size=1, zones=[(0.145, 0.0, 0.435, 0.6, "bottom"), (0.05, 0.0, 0.16, 0.25, "bottom"), (0.476, 0.0, 0.84, 0.575, "bottom"), (0.45, 0.0, 0.84, 0.25, "bottom")], rest="top", but=[(0.79, 0.19, 1.0, 0.56, "top")]),
@@ -26,7 +26,7 @@ GARMENTS = {
     "female_sportsuit01": dict(size=1, zones=[(0.0, 0.43, 0.76, 1.0, "bottom")], rest="top"),
     "toigo_fisherman_sweater": dict(size=1, zones=[], rest="top"),
     "toigo_wool_pants": dict(size=2, zones=[], rest="bottom"),
-    "namuhekam_male_polo_shirt": dict(size=2, zones=[], rest="top"),
+    "namuhekam_male_polo_shirt": dict(size=2, zones=[], rest="top", least=0.55),
     "toigo_basic_tucked_t-shirt": dict(size=2, zones=[], rest="top"),
     "toigo_long_full_skirt": dict(size=2, zones=[], rest="bottom", plain=True),
     "toigo_shift_dress": dict(size=2, zones=[], rest="top"),
