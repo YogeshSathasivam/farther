@@ -117,6 +117,7 @@ static func seat(visual: VehicleVisual, root: Node3D, parts: Dictionary, own: Di
 	d.legs = parts.get("driver_legs")
 	d.torso = parts.get("driver_torso")
 	d.head = parts.get("driver_head")
+	DriverHead.put_on(d.head as MeshInstance3D)
 	d.lever = parts.get("gear_lever")
 	d._take_place()
 	if visual.driven:

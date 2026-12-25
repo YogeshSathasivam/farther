@@ -25,6 +25,19 @@ const int POSE_BONES = 37; // with the five places things are held at
 #define PICK(tex, at) texture(tex, at)
 #endif
 
+#ifdef STILL
+uniform vec4 looks[8];
+
+void vertex() {
+	// Blinks now and then.
+	float t = TIME + 0.7 * sin(TIME * 0.37);
+	float shut = 1.0 - smoothstep(0.03, 0.11, abs(mod(t, 3.9) - 0.2));
+	VERTEX += CUSTOM2.xyz * (CUSTOM2.w > 1.5 ? 0.0 : (CUSTOM2.w > 0.5 ? shut : 0.0));
+	vec4 code = floor(COLOR * 255.0 + 0.5);
+	kind = vec4(code.xyz, 0.0);
+	state = vec4(code.w / 255.0, 0.0, 1.0, 0.0);
+}
+#else
 void bone(int row, int b, float w, inout vec4 a, inout vec4 c, inout vec4 d) {
 	a += texelFetch(pose_tex, ivec2(b * 3, row), 0) * w;
 	c += texelFetch(pose_tex, ivec2(b * 3 + 1, row), 0) * w;
@@ -73,6 +86,7 @@ void vertex() {
 	kind = vec4(code.xyz, float(who));
 	state = vec4(code.w / 255.0, more.z, more.w, 0.0);
 }
+#endif
 
 void fragment() {
 	if (state.z < 0.999) {
@@ -84,7 +98,12 @@ void fragment() {
 	}
 	int who = int(kind.w + 0.5);
 	int slot = int(kind.z + 0.5);
-	vec4 look = texelFetch(look_tex, ivec2(slot == 8 ? 7 : (slot == 7 || slot == 0 ? 0 : slot), who), 0);
+	int which = slot == 8 ? 7 : (slot == 7 || slot == 0 ? 0 : slot);
+#ifdef STILL
+	vec4 look = looks[which];
+#else
+	vec4 look = texelFetch(look_tex, ivec2(which, who), 0);
+#endif
 	float shade = state.x, wet = state.y;
 	vec3 albedo;
 	float rough = 0.85, shine = 0.4;
@@ -107,7 +126,11 @@ void fragment() {
 			rough = mix(rough, 0.42, wet * 0.7);
 		}
 	} else if (kind.y < 1.5) { // skin
+#ifdef STILL
+		vec4 tint = looks[0];
+#else
 		vec4 tint = texelFetch(look_tex, ivec2(0, who), 0);
+#endif
 		albedo = PICK(skin_tex, vec3(UV, tint.a >= 0.0 ? tint.a : kind.x)).rgb * tint.rgb;
 		rough = mix(0.52, 0.3, wet);
 		shine = 0.35;
