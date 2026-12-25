@@ -307,14 +307,14 @@ func _drive(offer: Dictionary, half: bool) -> void:
 			duty.use_long()
 			hand.gave_up = false
 		stood = stood + dt if absf(session.vehicle.speed) < 0.6 else 0.0
-		if stood > 100.0:
+		if stood > (240.0 if Args.text("traffic", "empty") != "empty" else 100.0): # a queue may take its time
 			var v := session.vehicle
 			var a: Autodrive = session.driver.autodrive
 			print("    it stands at %.0f, %.0f: %s" % [duty.where().x, duty.where().y, hand.where()])
 			for o: TrafficCar in (session.world as World).traffic.cars:
 				var r := v.to_local(o.global_position)
 				if r.length() < 60.0:
-					print("    near it: a car %.1f m ahead and %.1f m to the right, state %s, %.1f km/h, %.1f m long, turned %.0f" % [-r.z, r.x, TrafficCar.State.keys()[o.state], o.speed * 3.6, o.length, rad_to_deg((-v.global_transform.basis.z).signed_angle_to(o.heading, Vector3.UP))])
+					print("    near it: a car %.1f m ahead and %.1f m to the right, state %s, %.1f km/h, %.1f m long, turned %.0f, on %s, %.0f m to the junction, waits for: %s" % [-r.z, r.x, TrafficCar.State.keys()[o.state], o.speed * 3.6, o.length, rad_to_deg((-v.global_transform.basis.z).signed_angle_to(o.heading, Vector3.UP)), o.cursor.key if o.cursor != null else null, o.cursor.to_junction() if o.cursor != null and o.cursor.valid() else 0.0, o.refused])
 			print("    keys %s, level %d, enabled %s, driver on %s; throttle %.2f brake %.2f handbrake %.2f, gear %d, %.0f rpm, stalled %s, fuel %.2f, held %s, %s; ahead %s; touches %s" % [Controls.script_input, Controls.level, Controls.enabled, session.driver.active, v.in_throttle, v.in_brake, v.in_handbrake, v.gear, v.rpm, v.out[Vehicle.O_STALLED], v.fuel, v.frozen_input, "paused" if get_tree().paused else "running", a.obstacle_ahead.call(v) if a.obstacle_ahead.is_valid() else [], v.get_colliding_bodies()])
 			break
 	hand.let_go()
