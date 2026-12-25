@@ -94,6 +94,9 @@ public:
 	// Level of the lake whose water may cover part of a square 32 m across (128 m at level 1), or -1e9.
 	double lake_square(int level, int64_t ix, int64_t iz) const;
 
+	// Works out the ground of a box that is about to be needed, on several threads at once.
+	void prepare(double minx, double minz, double maxx, double maxz) const;
+
 	size_t tile_count() const;
 	void evict_far(double x, double z, double radius) const;
 

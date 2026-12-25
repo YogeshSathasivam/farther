@@ -348,6 +348,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	double minz = std::min(a.z, b.z) - ROAD_MARGIN, maxz = std::max(a.z, b.z) + ROAD_MARGIN;
 	int64_t gx0 = ifloor(minx / G), gz0 = ifloor(minz / G);
 	int W = (int)(ifloor(maxx / G) - gx0) + 1, H = (int)(ifloor(maxz / G) - gz0) + 1;
+	land->prepare(std::min(a.x, b.x) - 300.0, std::min(a.z, b.z) - 300.0, std::max(a.x, b.x) + 300.0, std::max(a.z, b.z) + 300.0);
 	std::vector<float> hcache((size_t)W * H, NAN);
 	auto hget = [&](int gx, int gz) -> float {
 		float &v = hcache[(size_t)gz * W + gx];

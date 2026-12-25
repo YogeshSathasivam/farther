@@ -9,7 +9,7 @@ var failed := 0
 
 
 func _init() -> void:
-	for s in SEEDS:
+	for s: int in Array(Args.text("seeds").split(",")).map(func(t: String) -> int: return int(t)) if Args.has("seeds") else SEEDS:
 		_world(s)
 	print("bridge test: ", "PASSED" if failed == 0 else "FAILED")
 	quit(0 if failed == 0 else 1)

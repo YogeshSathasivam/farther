@@ -9,7 +9,7 @@ const CORNERS := [Vector2i(3, -9), Vector2i(-9, -9), Vector2i(-2, -2), Vector2i(
 
 func _init() -> void:
 	var failed := false
-	for sd: int in WORLDS:
+	for sd: int in Array(Args.text("seeds").split(",")).map(func(t: String) -> int: return int(t)) if Args.has("seeds") else WORLDS:
 		var g := WorldGen.new()
 		g.seed = sd
 		var spots := 0

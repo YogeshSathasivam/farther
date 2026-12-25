@@ -47,11 +47,13 @@ Dictionary WorldGen::build_water(int64_t ix, int64_t iz, bool near) const {
 				tz /= tl;
 				// The surface runs on under the banks, so that no gap shows where the land is drawn roughly.
 				const double wide = p.half + 11.0;
-				const double across[5] = { -wide, -p.half, 0.0, p.half, wide };
+				// Where it meets the sea a river takes on the sea's look and sinks gently under its surface.
+			const double tidal = 1.0 - smoothstep(0.15, 1.1, (double)p.level);
+			const double across[5] = { -wide, -p.half, 0.0, p.half, wide };
 				for (double a : across) {
-					verts.push_back(Vector3((float)(p.x - tz * a - ox), p.level, (float)(p.z + tx * a - oz)));
+					verts.push_back(Vector3((float)(p.x - tz * a - ox), (float)(p.level - 0.45 * tidal), (float)(p.z + tx * a - oz)));
 					uvs.push_back(Vector2((float)a, p.half));
-					cols.push_back(Color((float)(tx * 0.5 + 0.5), (float)(tz * 0.5 + 0.5), (float)clamp01(p.fall * 12.0), 0.0f));
+					cols.push_back(Color((float)(tx * 0.5 + 0.5), (float)(tz * 0.5 + 0.5), (float)clamp01(p.fall * 12.0), (float)tidal));
 				}
 			}
 			for (int32_t k = 0; k + 1 < (int32_t)line.size(); k++) {

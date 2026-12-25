@@ -9,7 +9,7 @@ var failed := 0
 
 
 func _init() -> void:
-	for s in SEEDS:
+	for s: int in Array(Args.text("seeds").split(",")).map(func(t: String) -> int: return int(t)) if Args.has("seeds") else SEEDS:
 		_order(s)
 		_seams(s)
 		_rivers(s)

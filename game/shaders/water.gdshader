@@ -123,9 +123,9 @@ void fragment() {
 	vec3 under = textureLod(screen_tex, bent, 0.0).rgb;
 
 	// Lakes are dark and clear, rivers a little brown or green, the sea blue-green.
-	vec3 shallow = mix(mix(vec3(0.05, 0.11, 0.08), vec3(0.075, 0.1, 0.06), river), vec3(0.06, 0.2, 0.19), open);
+	vec3 shallow = mix(mix(vec3(0.05, 0.11, 0.08), vec3(0.075, 0.1, 0.06), river), vec3(0.045, 0.125, 0.125), open);
 	vec3 body = mix(mix(vec3(0.008, 0.028, 0.032), vec3(0.02, 0.035, 0.025), river), vec3(0.01, 0.045, 0.07), open);
-	vec3 clear = exp(-through * mix(mix(vec3(0.75, 0.4, 0.45), vec3(0.85, 0.55, 0.7), river), vec3(0.6, 0.28, 0.25), open));
+	vec3 clear = exp(-through * mix(mix(vec3(0.75, 0.4, 0.45), vec3(0.85, 0.55, 0.7), river), vec3(0.62, 0.36, 0.37), open));
 	vec3 colour = mix(shallow, body, smoothstep(0.0, 5.0, deep));
 
 	// Foam: a thin line at the edge, breakers on a beach, white water where a river drops.

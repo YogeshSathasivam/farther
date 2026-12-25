@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <functional>
 #include <mutex>
 #include <thread>
 
@@ -1323,6 +1326,90 @@ void Land::reaches(double minx, double minz, double maxx, double maxz, std::vect
 size_t Land::tile_count() const {
 	std::shared_lock<std::shared_mutex> lock(mtx);
 	return tiles[0].size() + tiles[1].size() + tiles[2].size();
+}
+
+namespace {
+
+// Two threads that lend a hand with new land. They are never joined: they sleep until the game ends.
+class Helpers {
+	std::mutex m;
+	std::condition_variable cv;
+	std::deque<std::function<void()>> jobs;
+
+public:
+	static const int COUNT = 2;
+	Helpers() {
+		for (int i = 0; i < COUNT; i++) {
+			std::thread([this] {
+				for (;;) {
+					std::function<void()> job;
+					{
+						std::unique_lock<std::mutex> lock(m);
+						cv.wait(lock, [this] { return !jobs.empty(); });
+						job = std::move(jobs.front());
+						jobs.pop_front();
+					}
+					job();
+				}
+			}).detach();
+		}
+	}
+	void add(std::function<void()> job) {
+		{
+			std::lock_guard<std::mutex> lock(m);
+			jobs.push_back(std::move(job));
+		}
+		cv.notify_one();
+	}
+	static Helpers &get() {
+		static Helpers *all = new Helpers();
+		return *all;
+	}
+};
+
+} // namespace
+
+void Land::prepare(double minx, double minz, double maxx, double maxz) const {
+	struct Work {
+		std::vector<std::pair<int64_t, int64_t>> list;
+		std::mutex m;
+		std::condition_variable cv;
+		size_t next = 0;
+		int busy = 0;
+	};
+	auto work = std::make_shared<Work>();
+	{
+		std::shared_lock<std::shared_mutex> lock(mtx);
+		for (int64_t iz = ifloor(minz / TILE); iz <= ifloor(maxz / TILE); iz++) {
+			for (int64_t ix = ifloor(minx / TILE); ix <= ifloor(maxx / TILE); ix++) {
+				if (tiles[0].find(key(ix, iz)) == tiles[0].end()) {
+					work->list.push_back({ ix, iz });
+				}
+			}
+		}
+	}
+	if (work->list.size() < 2) {
+		return;
+	}
+	// A helper that comes when everything has been taken already touches nothing but the list.
+	auto lend = [this, work]() {
+		std::unique_lock<std::mutex> lock(work->m);
+		while (work->next < work->list.size()) {
+			const auto at = work->list[work->next++];
+			work->busy++;
+			lock.unlock();
+			tile(0, at.first, at.second);
+			lock.lock();
+			work->busy--;
+		}
+		work->cv.notify_all();
+	};
+	for (int i = 0; i < std::min<int>(Helpers::COUNT, (int)work->list.size() - 1); i++) {
+		Helpers::get().add(lend);
+	}
+	lend();
+	std::unique_lock<std::mutex> lock(work->m);
+	work->cv.wait(lock, [&] { return work->busy == 0; });
 }
 
 // Forgets land far from a point. What is far is looked up beside the readers, then taken out one

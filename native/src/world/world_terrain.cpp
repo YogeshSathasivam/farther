@@ -80,9 +80,11 @@ Array WorldGen::rivers_near(double minx, double minz, double maxx, double maxz) 
 void WorldGen::splat(double x, double z, double h, double ny, const Fields &f, float &rock, float &sand, float &snow, float &dirt) const {
 	double steep = 1.0 - ny;
 	double n = perlin(seed + 91, x / 37.0, z / 37.0);
-	double r = smoothstep(0.16, 0.34, steep + n * 0.04) + f.mount * smoothstep(500.0, 1100.0, h) * 0.5;
+	// Banks of sand low by the water may stand steeper than grass does before bare rock shows.
+	const double low = 0.14 * (1.0 - smoothstep(2.0, 5.0, h));
+	double r = smoothstep(0.16 + low, 0.34 + low, steep + n * 0.04) + f.mount * smoothstep(500.0, 1100.0, h) * 0.5;
 	// Sand by the water, its upper edge wandering in and out of the grass behind it.
-	double beach = h < 4.0 ? (1.0 - smoothstep(1.25, 2.3, h + n * 0.7 + 0.5 * perlin(seed + 93, x / 11.0, z / 11.0))) * (1.0 - smoothstep(0.05, 0.25, steep)) : 0.0;
+	double beach = h < 4.0 ? (1.0 - smoothstep(1.25, 2.3, h + n * 0.7 + 0.5 * perlin(seed + 93, x / 11.0, z / 11.0))) * (1.0 - smoothstep(0.12, 0.34, steep)) : 0.0;
 	double s = std::max(beach, f.desert * (1.0 - r * 0.6));
 	double snowline = 900.0 - f.temp * 500.0;
 	double sn = smoothstep(snowline - 90.0, snowline + 90.0, h + n * 70.0) * (1.0 - smoothstep(0.30, 0.55, steep));

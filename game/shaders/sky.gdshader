@@ -36,13 +36,13 @@ vec3 milky_way(vec3 d) {
 	if (band < 0.02) {
 		return vec3(0.0);
 	}
-	vec2 at = vec2(atan(dot(d, cross(POLE, CENTRE)), dot(d, CENTRE)) / TAU, b * 0.55);
-	float puff = textureLod(noise_tex, at * vec2(3.0, 3.0) + 0.2, 1.0).r;
-	float fine = textureLod(noise_tex, at * vec2(9.0, 8.0) + 0.6, 0.0).r;
+	vec2 at = vec2(atan(dot(d, cross(POLE, CENTRE)), dot(d, CENTRE)), asin(clamp(b, -1.0, 1.0))) / TAU; // the same scale both ways, or it looks combed
+	float puff = textureLod(noise_tex, at * 2.0 + 0.2, 1.0).r;
+	float fine = textureLod(noise_tex, at * 7.0 + 0.6, 0.0).r;
 	float lane = smoothstep(0.1, 0.0, abs(b + (puff - 0.5) * 0.16)) * smoothstep(0.35, 0.6, fine * 0.55 + puff * 0.45);
 	float heart = 0.45 + 0.55 * pow(max(dot(d, CENTRE), 0.0), 2.0);
-	float glow = band * heart * smoothstep(0.2, 0.85, puff * 0.6 + fine * 0.45) * (1.0 - 0.8 * lane);
-	return mix(vec3(0.55, 0.65, 1.0), vec3(1.0, 0.86, 0.7), heart * band) * glow * 0.11;
+	float glow = band * heart * (0.3 + 0.7 * smoothstep(0.25, 0.8, puff * 0.6 + fine * 0.45)) * (1.0 - 0.7 * lane);
+	return mix(vec3(0.55, 0.65, 1.0), vec3(1.0, 0.86, 0.7), heart * band) * glow * 0.055;
 }
 
 // Curtains of light about a hundred kilometres up, green below and red to violet above.
@@ -103,19 +103,20 @@ void sky() {
 	col += vec3(0.006, 0.014, 0.045) * twilight * (0.4 + 0.6 * up_dir.y);
 
 	float mu = dot(dir, sun);
+	vec3 heaven = vec3(0.0); // what stands behind every cloud: stars, the Milky Way
 
 	if (!AT_CUBEMAP_PASS && dir.y > -0.02) {
 		// Stars.
 		if (night > 0.01) {
 			vec3 sd = star_turn * dir;
-			col += milky_way(sd) * night * (1.0 - 0.8 * moon_lit * moon_up) * smoothstep(0.02, 0.3, dir.y);
+			heaven += milky_way(sd) * night * (1.0 - 0.8 * moon_lit * moon_up) * smoothstep(0.02, 0.3, dir.y);
 			vec3 cell = floor(sd * 190.0);
 			float h = hash3(cell);
 			vec3 centre = (cell + 0.5 + (vec3(hash3(cell + 3.1), hash3(cell + 7.7), hash3(cell + 11.3)) - 0.5) * 0.6) / 190.0;
 			float d = length(normalize(centre) - sd);
 			float big = fract(h * 57.0);
 			float star = step(0.988, h) * smoothstep(0.0011 + 0.0009 * big * big, 0.0003, d) * (0.8 + 0.2 * sin(TIME * (2.0 + h * 5.0) + h * 80.0));
-			col += vec3(0.8, 0.85, 1.0) * star * night * (0.15 + 2.2 * big * big * big) * smoothstep(0.0, 0.2, dir.y);
+			heaven += vec3(0.8, 0.85, 1.0) * star * night * (0.15 + 2.2 * big * big * big) * smoothstep(0.0, 0.2, dir.y);
 			// Now and then a shooting star.
 			float slot = floor(TIME / 9.0);
 			float when = (TIME - slot * 9.0 - 6.0 * hash3(vec3(slot, 1.7, 5.1))) / 0.7;
@@ -126,7 +127,7 @@ void sky() {
 				float along = dot(dir - from, way) - when * 0.34;
 				float across = length(dir - from - way * dot(dir - from, way));
 				float trail = smoothstep(-0.11, 0.0, along) * step(along, 0.0);
-				col += vec3(0.85, 0.95, 1.0) * trail * smoothstep(0.0016, 0.0004, across) * sin(when * PI) * night * 2.2;
+				heaven += vec3(0.85, 0.95, 1.0) * trail * smoothstep(0.0016, 0.0004, across) * sin(when * PI) * night * 2.2;
 			}
 		}
 		// Sun disc with a soft edge, and its glare.
@@ -136,6 +137,7 @@ void sky() {
 		// Moon: a ball lit by the sun, so its phase is always the right one.
 		float mm = dot(dir, moon);
 		float moon_disc = smoothstep(0.99990, 0.99993, mm) * moon_up;
+		heaven *= 1.0 - moon_disc;
 		if (moon_disc > 0.0) {
 			vec3 rel = (dir - moon * mm) / 0.0141;
 			vec3 mn = normalize(rel - moon * sqrt(max(1.0 - dot(rel, rel), 0.0)));
@@ -178,11 +180,15 @@ void sky() {
 		col = mix(col, lit * 0.8 + ambient * 0.6 + col * 0.2, hc * 0.45);
 		vec4 c = mix(dome(dome_old, dir, cloud_shift - dome_old_shift), dome(dome_new, dir, cloud_shift - dome_new_shift), dome_fade);
 		col = mix(col, c.rgb, c.a);
+		float open = 1.0 - c.a;
+		heaven *= open * open * open * (1.0 - 0.7 * hc);
 		// Overcast: a grey ceiling replaces what is left of the blue.
 		float ceiling = smoothstep(0.75, 1.0, cloud_cover);
 		vec3 grey = (ambient * 0.8 + sun_col * 0.25) * mix(0.9, 0.3, cloud_dark);
 		col = mix(col, mix(grey, c.rgb, c.a * 0.6), ceiling * 0.85 * smoothstep(-0.02, 0.1, dir.y));
+		heaven *= 1.0 - ceiling;
 	}
+	col += heaven;
 	// Haze near the ground, and fog or rain closing in.
 	float low = 1.0 - smoothstep(0.0, mix(0.12, 0.9, haze), abs(dir.y));
 	col = mix(col, haze_color, clamp(low * (0.25 + haze) + haze * 0.6, 0.0, 1.0));

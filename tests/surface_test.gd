@@ -2,7 +2,7 @@ extends Node
 ## Is the road smooth to drive on? Follows roads in several kinds of country, feeling
 ## the solid surface under a wheel every quarter metre, and looks for steps, kinks,
 ## too much cross-slope, and ledges between road, shoulder and land.
-##   godot --headless --path . res://tests/surface_test.tscn
+##   godot --headless --path . res://tests/surface_test.tscn [-- --seed=7]
 
 const REACH := 420.0 # metres felt either side of the start, all of it close enough to be solid
 const STEP := 0.25
@@ -49,7 +49,7 @@ func _place(p: Vector3) -> String:
 
 func _run() -> void:
 	world = World.new()
-	world.options = {"start": 0, "seed": 20261224}
+	world.options = {"start": 0, "seed": int(Args.number("seed", 20261224.0))}
 	world.sync_loading = true
 	get_tree().root.add_child(world)
 	for start: int in [0, 1, 2, 4, 5, 7]:
