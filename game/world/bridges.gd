@@ -106,7 +106,11 @@ static func _underside(length: float, stone: bool, height: float) -> Array:
 
 
 func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
-	var gen := world.gen
+	return build(world.gen, d, i0, i1)
+
+
+## The mesh and the solid shape of one bridge, from its first sample to its last.
+func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 	var hw := float(d["half_width"])
 	var pts: PackedFloat64Array = d["points"]
 	var n := pts.size() / 2
@@ -137,8 +141,9 @@ func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
 	var tone := Color(1.0, 0.0, 0.0) if stone else Color(0.5, 0.0, 0.0)
 	var tones := [tone, tone, tone, tone]
 	var prev: Dictionary = {}
+	var tight := _tight(d, int(f0), int(f1), out)
 	for row: Array in rows:
-		var at := TownBuilder.road_at(d, f0 + float(row[0]) / 6.0)
+		var at := TownBuilder.curve_at(d, f0 + float(row[0]) / 6.0)
 		var o := Vector3(float(at["x"]) - ox, float(at["y"]), float(at["z"]) - oz)
 		var right := Vector3(-float(at["tz"]), 0.0, float(at["tx"]))
 		var under := o.y - float(row[1])
@@ -148,6 +153,8 @@ func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
 				ground = minf(ground, gen.base_height(float(at["x"]) + right.x * out * side, float(at["z"]) + right.z * out * side))
 			under = minf(ground - 0.8, o.y - 1.5)
 		var here := {"o": o, "right": right, "bank": float(at["bank"]), "s": float(row[0]), "under": under, "ahead": Vector3(float(at["tx"]), 0.0, float(at["tz"]))}
+		for side: float in [-1.0, 1.0]:
+			here[side] = tight and _on_road(d, f0 + float(row[0]) / 6.0, float(at["x"]) + right.x * inner * side, float(at["z"]) + right.z * inner * side)
 		if not prev.is_empty():
 			_piece(shell, prev, here, out, inner, top, tones, stone)
 		prev = here
@@ -158,6 +165,31 @@ func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
 	shape.backface_collision = true
 	shape.set_faces(shell.faces)
 	return {"ox": ox, "oz": oz, "mesh": shell.st.commit(), "shape": shape}
+
+
+## Whether the road bends so sharply between two of its samples that a wall on the inside of the bend would
+## come to stand on the road.
+static func _tight(d: Dictionary, i0: int, i1: int, out: float) -> bool:
+	var pts: PackedFloat64Array = d["points"]
+	for i in range(maxi(i0, 1), mini(i1 + 1, pts.size() / 2 - 1)):
+		var a := Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1])
+		var b := Vector2(pts[i * 2 + 2] - pts[i * 2], pts[i * 2 + 3] - pts[i * 2 + 1])
+		if absf(a.angle_to(b)) * (out + 3.0) > (a.length() + b.length()) * 0.5:
+			return true
+	return false
+
+
+## Whether a place beside the road at sample f is on the road's own carriageway a little further along.
+static func _on_road(d: Dictionary, f: float, x: float, z: float) -> bool:
+	var pts: PackedFloat64Array = d["points"]
+	var room := float(d["half_width"]) + 1.3
+	for i in range(maxi(int(f) - 6, 0), mini(int(f) + 7, pts.size() / 2 - 1)):
+		# From the place itself, so that the numbers stay small.
+		var a := Vector2(pts[i * 2] - x, pts[i * 2 + 1] - z)
+		var b := Vector2(pts[i * 2 + 2] - x, pts[i * 2 + 3] - z)
+		if Geometry2D.get_closest_point_to_segment(Vector2.ZERO, a, b).length() < room:
+			return true
+	return false
 
 
 ## One length of the bridge: both walls, the coping on them, and the underside.
@@ -177,6 +209,8 @@ func _piece(shell: Tunnels.Shell, a: Dictionary, b: Dictionary, out: float, inne
 		shell.quad([at.call(a, -out, a["under"]), at.call(a, out, a["under"]), at.call(b, out, b["under"]), at.call(b, -out, b["under"])], [n, n, n, n], [Vector2(0.0, 0.0), Vector2(out * 2.0, 0.0), Vector2(out * 2.0, -h), Vector2(0.0, -h)], tones, false)
 		return
 	for side: float in [-1.0, 1.0]:
+		if a[side] or b[side]:
+			continue # the road itself lies there
 		var ta: float = deck.call(a, side) + top
 		var tb: float = deck.call(b, side) + top
 		var n0: Vector3 = (a["right"] as Vector3) * side
@@ -204,18 +238,23 @@ func _rails(shell: Tunnels.Shell, d: Dictionary, f0: float, length: float, hw: f
 	var tones := [tone, tone, tone, tone]
 	var uv := [Vector2(0.0, 0.5), Vector2(1.0, 0.5), Vector2(1.0, 0.6), Vector2(0.0, 0.6)]
 	var count := int(length / 2.5)
+	var tight := _tight(d, int(f0), int(f0 + length / 6.0), hw + SHOULDER + WALL)
 	for side: float in [-1.0, 1.0]:
 		var before := Vector3.ZERO
+		var stood := false
 		for k in count + 1:
-			var at := TownBuilder.road_at(d, f0 + length * k / count / 6.0)
+			var at := TownBuilder.curve_at(d, f0 + length * k / count / 6.0)
 			var right := Vector3(-float(at["tz"]), 0.0, float(at["tx"]))
 			var ahead := Vector3(float(at["tx"]), 0.0, float(at["tz"]))
 			var foot := Vector3(float(at["x"]) - ox, float(at["y"]) + float(at["bank"]) * side * lat + top + 0.1, float(at["z"]) - oz) + right * (lat * side)
+			if tight and _on_road(d, f0 + length * k / count / 6.0, float(at["x"]) + right.x * lat * side, float(at["z"]) + right.z * lat * side):
+				stood = false
+				continue
 			for f: Array in [[right, ahead], [-right, ahead], [ahead, right], [-ahead, right]]:
 				var n: Vector3 = f[0]
 				var w: Vector3 = (f[1] as Vector3) * 0.04
 				shell.quad([foot + n * 0.04 - w, foot + n * 0.04 + w, foot + n * 0.04 + w + Vector3.UP * 0.62, foot + n * 0.04 - w + Vector3.UP * 0.62], [n, n, n, n], uv, tones, false)
-			if k > 0:
+			if stood:
 				for h: float in [0.28, 0.58]:
 					for f: Array in [[right * 0.05, Vector3.UP * 0.05], [right * -0.05, Vector3.UP * 0.05], [Vector3.UP * 0.05, right * 0.05]]:
 						var o: Vector3 = Vector3.UP * h + (f[0] as Vector3)
@@ -223,6 +262,7 @@ func _rails(shell: Tunnels.Shell, d: Dictionary, f0: float, length: float, hw: f
 						var n: Vector3 = (f[0] as Vector3).normalized()
 						shell.quad([before + o - w, foot + o - w, foot + o + w, before + o + w], [n, n, n, n], uv, tones, false)
 			before = foot
+			stood = true
 
 
 func _deliver(result: Dictionary, id: Vector4i) -> void:

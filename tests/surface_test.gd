@@ -35,6 +35,12 @@ func _feel(x: float, z: float, from_y: float) -> float:
 		var first := _felt
 		var beside := _ray(x + 0.02, z + 0.02, from_y)
 		if not is_nan(beside) and beside > y + 0.05 and beside < y + 0.4 and not _felt.contains("/Terrain/"):
+			# On a steep road two centimetres aside is higher or lower: the middle of both sides is not.
+			var road := _felt
+			var across := _ray(x - 0.02, z - 0.02, from_y)
+			if not is_nan(across) and absf(across - beside) < 0.02 and not _felt.contains("/Terrain/"):
+				beside = (beside + across) * 0.5
+			_felt = road
 			return beside
 		_felt = first
 	return y

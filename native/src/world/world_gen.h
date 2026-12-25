@@ -138,6 +138,7 @@ public:
 		double firm() const { return half_width + shoulder; } // for driving on
 		double wide() const { return half_width + park + pave + shoulder; }
 		double paved(size_t i) const { return right.empty() ? half_width + park : (double)std::max(left[i], right[i]); }
+		double tightest = 1e4; // radius in metres of its tightest bend, measured over 12 m each way and point by point
 		Site site; // kind 0 when it turned out to be in the way of something
 		Site planned;
 		std::vector<Site> spots, spots_planned; // the small places along it, and as first planned
@@ -158,6 +159,21 @@ public:
 	// A road between the middles of two cells, before settlements cut it up.
 	typedef std::vector<std::unique_ptr<Road>> Roads;
 	typedef std::vector<std::shared_ptr<const Road>> RawRoads;
+
+	// Where a road is given room in the corners it has at the ends of its straight pieces. See ease_ends().
+	struct Ease {
+		double keep_a = 0.0, keep_b = 0.0; // so many metres from either end stay as they are
+		double stop_a = 1e9, stop_b = 1e9; // and everything beyond so many
+		// Made: whatever lay beyond `until` metres along the road lies `by` metres further along now.
+		double until_a = 0.0, by_a = 0.0, until_b = 0.0, by_b = 0.0;
+		int pin_a = 0, far_a = 0, pin_b = 0, far_b = 0; // points from either end: still up to pin, moved up to far
+		int was_a = 0, was_b = 0; // the point `far` as it was numbered before
+		double along(double s) const { return s + (s >= until_a ? by_a : 0.0) + (s >= until_b ? by_b : 0.0); }
+	};
+	struct Eased {
+		std::shared_ptr<const Road> road;
+		Ease ease;
+	};
 
 	struct Settlement {
 		town::Plan plan;
@@ -357,6 +373,8 @@ private:
 	mutable Land::Once raw_made[4], places_made; // so that no two threads lay out the same roads or streets
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Road>> raw_cache[4]; // by direction
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const Eased>> eased_cache[4]; // eased_road() by direction
+	static void keep_unmoved(Road &r, const Road &raw, const Ease &ease);
 	mutable std::unordered_map<uint64_t, double> toil_cache; // edge_toil() by road
 	mutable std::unordered_map<uint64_t, bool> built_cache[4]; // edge_exists() by direction
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Settlements>> place_cache;
@@ -431,7 +449,10 @@ private:
 	void settle_cell(int64_t ci, int64_t cj);
 	void index_site(const Site &st);
 	bool site_is_free(const Road &road, const Site &s) const;
-	std::unique_ptr<Road> generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const;
+	static bool has_corner(const Road &raw, const Ease &ease);
+	static double tightest_bend(const Road &r);
+	std::shared_ptr<const Eased> eased_road(int64_t ci, int64_t cj, int dir) const;
+	std::unique_ptr<Road> generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b, Ease *ease = nullptr) const;
 	void place_site(Road &road) const;
 	void place_spots(Road &road) const;
 	void site_query(double x, double z, double base, double widen, bool road_owns, RoadHit &hit) const;

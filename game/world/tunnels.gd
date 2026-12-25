@@ -148,7 +148,7 @@ func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
 	var lamps: Array = []
 	var prev: Dictionary = {}
 	for r in rows + 1:
-		var at := TownBuilder.road_at(d, i0 + (i1 - i0) * float(r) / rows)
+		var at := TownBuilder.curve_at(d, i0 + (i1 - i0) * float(r) / rows)
 		var along := length * r / rows
 		var o := Vector3(float(at["x"]) - ox, float(at["y"]), float(at["z"]) - oz)
 		var right := Vector3(-float(at["tz"]), 0.0, float(at["tx"]))
@@ -217,7 +217,7 @@ func _lamp(shell: Shell, a: Dictionary, b: Dictionary) -> void:
 ## The stone front at one end. inward is +1 where the tunnel runs on along the road from here, -1 where it ends.
 func _front(shell: Shell, d: Dictionary, f: float, inward: float, arch: PackedVector2Array, pipe: Array, ox: float, oz: float) -> void:
 	var hw: float = pipe[1]
-	var at := TownBuilder.road_at(d, f)
+	var at := TownBuilder.curve_at(d, f)
 	var o := Vector3(float(at["x"]) - ox, float(at["y"]), float(at["z"]) - oz)
 	var right := Vector3(-float(at["tz"]), 0.0, float(at["tx"]))
 	o += right * float(pipe[0]) + Vector3.UP * (float(at["bank"]) * float(pipe[0]))

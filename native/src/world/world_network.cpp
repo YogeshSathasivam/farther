@@ -192,6 +192,124 @@ void WorldGen::raw_ahead(std::vector<std::array<int64_t, 3>> want) const {
 	together(want.size(), [&](size_t i) { raw_road(want[i][0], want[i][1], (int)want[i][2]); });
 }
 
+// Where easing its ends did not move a road, it stays the raw one in all else too: its heights, bridges and
+// tunnels. In between it comes from the one height to the other by degrees.
+void WorldGen::keep_unmoved(Road &r, const Road &raw, const Ease &ease) {
+	const int n = (int)r.x.size(), m = (int)raw.x.size(), shift = ease.far_a > 0 ? ease.was_a - ease.far_a : 0;
+	auto take = [&](int i, int from) {
+		r.y[i] = raw.y[from];
+		r.bank[i] = raw.bank[from];
+		r.drop_l[i] = raw.drop_l[from];
+		r.drop_r[i] = raw.drop_r[from];
+		r.bridge[i] = raw.bridge[from];
+		r.tunnel[i] = raw.tunnel[from];
+	};
+	auto window = [&](int i0, int i1, int raw0, int raw1) { // moved between these two, and the same points of the raw road
+		const double d0 = raw.y[raw0] - r.y[i0], d1 = raw.y[raw1] - r.y[i1], run = i1 - i0;
+		const double g0 = (raw.y[raw0] - raw.y[raw0 - 1]) - (r.y[i0 + 1] - r.y[i0]), g1 = (raw.y[raw1 + 1] - raw.y[raw1]) - (r.y[i1] - r.y[i1 - 1]);
+		for (int i = i0 + 1; i < i1; i++) {
+			const double t = (i - i0) / run, t2 = t * t, t3 = t2 * t;
+			const double off = d0 * (2.0 * t3 - 3.0 * t2 + 1.0) + g0 * run * (t3 - 2.0 * t2 + t) + d1 * (3.0 * t2 - 2.0 * t3) + g1 * run * (t3 - t2);
+			r.y[i] += (float)off;
+			r.drop_l[i] -= (float)off;
+			r.drop_r[i] -= (float)off;
+		}
+	};
+	if (ease.far_a > 0) {
+		window(ease.pin_a, ease.far_a, ease.pin_a, ease.was_a);
+	}
+	if (ease.far_b > 0) {
+		window(n - 1 - ease.far_b, n - 1 - ease.pin_b, m - 1 - ease.was_b, m - 1 - ease.pin_b);
+	}
+	for (int i = 0; i < n; i++) {
+		if (i <= ease.pin_a || ease.far_a == 0 || i >= ease.far_a) {
+			if (ease.far_a > 0 && i <= ease.pin_a) {
+				take(i, i);
+			} else if (ease.far_b == 0 || i <= n - 1 - ease.far_b) {
+				take(i, i + shift);
+			} else if (i >= n - 1 - ease.pin_b) {
+				take(i, m - n + i);
+			}
+		}
+	}
+	for (int i = 0; i < n; i++) {
+		int j = i;
+		while (j < n && r.tunnel[j]) {
+			j++;
+		}
+		std::vector<float> s((size_t)(j - i), 0.0f);
+		for (int k = i + 1; k < j; k++) {
+			s[k - i] = s[k - i - 1] + (float)std::hypot(r.x[k] - r.x[k - 1], r.z[k] - r.z[k - 1]);
+		}
+		for (int k = i; k < j; k++) {
+			r.inside[k] = std::min(s[k - i], s.back() - s[k - i]);
+		}
+		i = j;
+	}
+}
+
+// The road as it is built between its two places: the raw one, but for a corner nobody could drive round. Only
+// for such a one the road is laid out once more. The places at its ends and on its way, planned with the raw
+// road, keep it as it was as far as their streets and lots go.
+std::shared_ptr<const WorldGen::Eased> WorldGen::eased_road(int64_t ci, int64_t cj, int dir) const {
+	const uint64_t k = key(ci, cj);
+	auto &cache = eased_cache[dir];
+	{
+		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		auto it = cache.find(k);
+		if (it != cache.end()) {
+			return it->second;
+		}
+	}
+	auto made = std::make_shared<Eased>();
+	made->road = raw_road(ci, cj, dir);
+	if (made->road) {
+		const Road &raw = *made->road;
+		// How far from its middle a place needs the road as it was.
+		auto reach = [&](const Settlement *s, int64_t wi, int64_t wj, bool starts) {
+			double far = 0.0;
+			for (size_t w = 0; s && w < s->ways.size(); w++) {
+				if (s->ways[w].ci != wi || s->ways[w].cj != wj || s->ways[w].dir != dir || s->ways[w].starts != starts) {
+					continue;
+				}
+				far = s->plan.pieces[w].empty() ? 30.0 : s->plan.pieces[w].back().s1 + 30.0;
+				for (const auto *list : { &s->plan.lots, &s->plan.facilities }) {
+					for (const town::Lot &l : *list) {
+						if (l.arm == (int)w && l.piece < 0) {
+							far = std::max(far, l.along + l.w * 0.5 + 3.0);
+						}
+					}
+				}
+			}
+			return far;
+		};
+		Ease ease;
+		const std::shared_ptr<const Settlements> here = settlements(ci, cj), there = settlements(ci + DI[dir], cj + DJ[dir]);
+		ease.keep_a = reach((*here)[0].get(), ci, cj, true);
+		ease.keep_b = reach((*there)[0].get(), ci, cj, false);
+		if (const Settlement *hamlet = (*here)[(size_t)dir + 1].get()) {
+			const double at = hamlet->ways[0].at;
+			ease.stop_a = at - reach(hamlet, ci, cj, false);
+			ease.stop_b = raw.length - at - reach(hamlet, ci, cj, true);
+		}
+		// Bridges over motorways, their ramps and the slip roads that join there were planned with the raw road.
+		for (const Crossing &c : raw.crossings) {
+			ease.stop_a = std::min(ease.stop_a, c.along - 360.0);
+			ease.stop_b = std::min(ease.stop_b, raw.length - c.along - 360.0);
+		}
+		if (has_corner(raw, ease)) {
+			std::unique_ptr<Road> r = generate_road(ci, cj, dir, raw.a, raw.b, &ease);
+			if (ease.far_a > 0 || ease.far_b > 0) {
+				keep_unmoved(*r, raw, ease);
+				made->ease = ease;
+				made->road = std::move(r);
+			}
+		}
+	}
+	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	return cache.emplace(k, made).first->second;
+}
+
 WorldGen::RawRoads WorldGen::raw_roads(int64_t ci, int64_t cj) const {
 	RawRoads out;
 	for (int dir = 0; dir < 4; dir++) {
@@ -899,6 +1017,7 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 		const int64_t bi = ci + DI[dir], bj = cj + DJ[dir];
 		std::shared_ptr<const Settlements> there = settlements(bi, bj);
 		const Settlement *hamlet = (*out.places)[(size_t)dir + 1].get();
+		const std::shared_ptr<const Eased> eased = eased_road(ci, cj, dir);
 		const std::vector<Part> parts = raw_parts(ci, cj, dir);
 		for (size_t p = 0; p < parts.size(); p++) {
 			const Part &q = parts[p];
@@ -910,17 +1029,19 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 			if (q.last < 2) {
 				s1 = q.last == 1 ? edge(hamlet, ci, cj, false, b) : edge((*there)[0].get(), bi, bj, false, b);
 			}
-			auto r = cut_road(*raw, s0, s1);
+			auto r = cut_road(*eased->road, eased->ease.along(s0), eased->ease.along(s1));
 			r->ci = ci;
 			r->cj = cj;
 			r->dir = dir + 4 * (int)p;
 			r->a = a;
 			r->b = b;
 			settle_ends(*r, 60.0);
+			r->tightest = tightest_bend(*r);
 			// Where it crosses a motorway its height is settled already.
 			std::vector<std::array<double, 2>> keep;
 			for (const Crossing &c : raw->crossings) {
-				keep.push_back({ c.along - s0 - 340.0, c.along - s0 + 340.0 });
+				const double at = eased->ease.along(c.along) - eased->ease.along(s0);
+				keep.push_back({ at - 340.0, at + 340.0 });
 			}
 			leave_land(*r, keep);
 			r->town_a = q.first < 2 ? houses_along(*r, q.first == 1 ? hamlet : (*out.places)[0].get(), true) : 0.0;
@@ -1127,6 +1248,9 @@ int64_t WorldGen::evict_far(double x, double z, double radius) {
 	};
 	prune(node_cache);
 	for (auto &one : raw_cache) {
+		prune(one);
+	}
+	for (auto &one : eased_cache) {
 		prune(one);
 	}
 	for (auto &one : built_cache) {
@@ -1747,6 +1871,11 @@ Dictionary WorldGen::lot_dict(const Settlement &s, const town::Lot &l, const Cel
 					}
 				}
 				double to = w.at - (p.empty() ? 0.0 : p.back().s1);
+				if (raw) {
+					const std::shared_ptr<const Eased> eased = eased_road(w.ci, w.cj, w.dir);
+					from = eased->ease.along(from);
+					to = eased->ease.along(to);
+				}
 				along = std::max((raw ? to - from : 0.0) - along, 0.0);
 				side = -side;
 			}

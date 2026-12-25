@@ -72,6 +72,9 @@ void WorldGen::clear_cache() {
 	for (auto &one : raw_cache) {
 		one.clear();
 	}
+	for (auto &one : eased_cache) {
+		one.clear();
+	}
 	place_cache.clear();
 	route_cache.clear();
 	toil_cache.clear();
@@ -486,6 +489,161 @@ static void round_bends(std::vector<Vec2d> &p, std::vector<uint8_t> &under, int 
 	}
 }
 
+static double least_radius(int cls) {
+	return cls == 0 ? 33.0 : (cls == 1 ? 27.0 : 17.0);
+}
+
+// The sharpest bend between two points of a line, as the part of the radius it may have: 2 is a bend of
+// half that radius. Measured over 12 m each way, and point by point.
+static double sharpest(const std::vector<Vec2d> &p, int from, int to, double radius) {
+	double most = 0.0;
+	for (int i = std::max(from, 2); i <= to && i + 2 < (int)p.size(); i++) {
+		const double ax = p[i].x - p[i - 2].x, az = p[i].z - p[i - 2].z, bx = p[i + 2].x - p[i].x, bz = p[i + 2].z - p[i].z;
+		most = std::max(most, std::fabs(std::atan2(ax * bz - az * bx, ax * bx + az * bz)) * 2.0 / (std::hypot(ax, az) + std::hypot(bx, bz) + 1e-9));
+		// All of it at one point is a corner too, though the next may turn back again.
+		const double cx = p[i].x - p[i - 1].x, cz = p[i].z - p[i - 1].z, dx = p[i + 1].x - p[i].x, dz = p[i + 1].z - p[i].z;
+		most = std::max(most, std::fabs(std::atan2(cx * dz - cz * dx, cx * dx + cz * dz)) * 2.0 / (std::hypot(cx, cz) + std::hypot(dx, dz) + 1e-9));
+	}
+	return most * radius;
+}
+
+// A road leaves its junction straight, and that piece is held still while the rest is shaped. Where the
+// rest sets off another way, all of the turn is left to the last point held: a corner no lorry gets
+// round, or even a fold. This gives such a corner room, by moving the road there and nothing else: it
+// stays where it is near the junction (or the town) and from some 200 m beyond the corner.
+static constexpr double SHARP = 1.92; // sharpest(): from here on a corner is given room
+
+static void ease_ends(std::vector<Vec2d> &p, std::vector<uint8_t> &under, int held, double radius, WorldGen::Ease &ease) {
+	const double STEP = WorldGen::ROAD_STEP, most = STEP / radius * 0.92;
+	double raw_length = 0.0;
+	for (size_t i = 1; i < p.size(); i++) {
+		raw_length += std::hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z);
+	}
+	const int half_way = (int)p.size() / 2;
+	for (int end = 0; end < 2; end++) {
+		if (end == 1) {
+			std::reverse(p.begin(), p.end());
+			std::reverse(under.begin(), under.end());
+		}
+		const int n = (int)p.size();
+		std::vector<double> s((size_t)n, 0.0);
+		for (int i = 1; i < n; i++) {
+			s[i] = s[i - 1] + std::hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z);
+		}
+		const double keep = end == 0 ? ease.keep_a : ease.keep_b, stop = end == 0 ? ease.stop_a : ease.stop_b;
+		int pin = std::max(5, held / 2), far = std::min(held + 40, half_way - 4);
+		while (pin < n - 1 && s[pin - 3] < keep) {
+			pin++;
+		}
+		while (far > pin && s[far] > stop) {
+			far--;
+		}
+		if (pin >= held + 4 || far < held + 14 || sharpest(p, std::max(pin, held - 6), held + 6, radius) < SHARP) {
+			continue;
+		}
+		std::vector<Vec2d> w(p.begin() + pin - 3, p.begin() + far + 1), best;
+		double least = 1e9;
+		for (int round = 0; round < 60; round++) {
+			const int m = (int)w.size();
+			for (int pass = 0; pass < 40; pass++) {
+				for (int i = 1; i + 1 < m; i++) {
+					const double ax = w[i].x - w[i - 1].x, az = w[i].z - w[i - 1].z, bx = w[i + 1].x - w[i].x, bz = w[i + 1].z - w[i].z;
+					const double turn = std::fabs(std::atan2(ax * bz - az * bx, ax * bx + az * bz));
+					const double allowed = most * (std::hypot(ax, az) + std::hypot(bx, bz)) / (2.0 * STEP);
+					if (turn <= allowed) {
+						continue;
+					}
+					// The middle point gives way, and its neighbours the other way: so the bend spreads along the road.
+					const double k = 0.45 * (1.0 - allowed / turn), mx = ((w[i - 1].x + w[i + 1].x) * 0.5 - w[i].x) * k, mz = ((w[i - 1].z + w[i + 1].z) * 0.5 - w[i].z) * k;
+					for (int q = -1; q <= 1; q++) {
+						if (i + q >= 3 && i + q < m - 3) {
+							w[i + q].x += mx * (q == 0 ? 1.0 : -0.5);
+							w[i + q].z += mz * (q == 0 ? 1.0 : -0.5);
+						}
+					}
+				}
+			}
+			// Evenly spaced again, between the points that stay.
+			std::vector<double> at((size_t)m, 0.0);
+			for (int i = 3; i < m - 2; i++) {
+				at[i] = i == 3 ? std::hypot(w[3].x - w[2].x, w[3].z - w[2].z) : at[i - 1] + std::hypot(w[i].x - w[i - 1].x, w[i].z - w[i - 1].z);
+			}
+			const double length = at[m - 3];
+			const int parts = std::max(6, (int)std::lround(length / STEP));
+			std::vector<Vec2d> even(w.begin(), w.begin() + 3);
+			for (int i = 1, k = 2; i < parts; i++) {
+				const double to = length * i / parts;
+				while (k + 1 < m - 3 && at[k + 1] < to) {
+					k++;
+				}
+				const double t = clamp01((to - at[k]) / std::max(at[k + 1] - at[k], 1e-6));
+				even.push_back({ lerp(w[k].x, w[k + 1].x, t), lerp(w[k].z, w[k + 1].z, t) });
+			}
+			even.insert(even.end(), w.end() - 3, w.end());
+			w.swap(even);
+			const double now = sharpest(w, 2, (int)w.size() - 3, radius);
+			if (now < least) {
+				least = now;
+				best = w;
+			}
+			if (now < 1.1) {
+				break;
+			}
+		}
+		if (best.empty() || least > SHARP) {
+			continue; // no room for it
+		}
+		std::vector<uint8_t> bored(best.size());
+		for (size_t i = 0; i < best.size(); i++) {
+			bored[i] = under[(size_t)(pin - 3) + (size_t)std::lround((double)i * (far - pin + 3) / (double)(best.size() - 1))];
+		}
+		double more = -(s[far] - s[pin - 3]);
+		for (size_t i = 1; i < best.size(); i++) {
+			more += std::hypot(best[i].x - best[i - 1].x, best[i].z - best[i - 1].z);
+		}
+		(end == 0 ? ease.until_a : ease.until_b) = end == 0 ? s[far] : raw_length - s[pin - 3];
+		(end == 0 ? ease.by_a : ease.by_b) = more;
+		(end == 0 ? ease.pin_a : ease.pin_b) = pin - 3;
+		(end == 0 ? ease.far_a : ease.far_b) = pin - 3 + (int)best.size() - 1;
+		(end == 0 ? ease.was_a : ease.was_b) = far;
+		best.insert(best.end(), p.begin() + far + 1, p.end());
+		best.insert(best.begin(), p.begin(), p.begin() + pin - 3);
+		bored.insert(bored.end(), under.begin() + far + 1, under.end());
+		bored.insert(bored.begin(), under.begin(), under.begin() + pin - 3);
+		p.swap(best);
+		under.swap(bored);
+	}
+	std::reverse(p.begin(), p.end());
+	std::reverse(under.begin(), under.end());
+}
+
+double WorldGen::tightest_bend(const Road &r) {
+	std::vector<Vec2d> p(r.x.size());
+	for (size_t i = 0; i < p.size(); i++) {
+		p[i] = { r.x[i], r.z[i] };
+	}
+	return 1.0 / std::max(sharpest(p, 4, (int)p.size() - 5, 1.0), 1e-4);
+}
+
+// Whether a road as first laid out has such a corner where it may be moved.
+bool WorldGen::has_corner(const Road &raw, const Ease &ease) {
+	const int n = (int)raw.x.size();
+	std::vector<Vec2d> p((size_t)n);
+	std::vector<double> s((size_t)n, 0.0);
+	for (int i = 0; i < n; i++) {
+		p[i] = { raw.x[i], raw.z[i] };
+		s[i] = i == 0 ? 0.0 : s[i - 1] + std::hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z);
+	}
+	int i0 = 2, i1 = n - 3;
+	while (i0 < i1 && s[i0] < ease.keep_a) {
+		i0++;
+	}
+	while (i1 > i0 && s[n - 1] - s[i1] < ease.keep_b) {
+		i1--;
+	}
+	return sharpest(p, i0, i1, least_radius(raw.cls)) >= SHARP;
+}
+
 // Smoothing draws a road off the slope it climbs: across a gully, or through a spur. This moves it
 // sideways, uphill where it would stand above the land and downhill where it would lie under it, until
 // it follows the hillside as a mountain road does. steep: the most it may climb; a, b: its two ends.
@@ -559,7 +717,7 @@ bool WorldGen::worth_building(int cls, bool above, double top, double length) {
 	return top > (above ? VIADUCT : TUNNEL)[cls] && (length <= (above ? SPAN : BORE)[cls] || top > BANK);
 }
 
-std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const {
+std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b, Ease *ease) const {
 	auto road = std::make_unique<Road>();
 	road->ci = ci;
 	road->cj = cj;
@@ -982,13 +1140,16 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	laplace(pts, road->cls == 0 ? 60 : (road->cls == 1 ? 36 : 20), 1, &yields);
 	{
 		const int held = std::max(2, (int)(stub * 0.7 / WorldGen::ROAD_STEP));
-		const double radius = road->cls == 0 ? 33.0 : (road->cls == 1 ? 27.0 : 17.0);
+		const double radius = least_radius(road->cls);
 		auto land_at = [this](double x, double z) { return base_height(x, z); };
 		open_bends(pts, under, held, land_at);
 		hug_slopes(pts, under, held, radius, gtop * 0.92, a, b, land_at);
 		open_bends(pts, under, held, land_at);
 		round_bends(pts, under, held, radius);
 		laplace(pts, 10, held); // into a bend and out of it by degrees
+		if (ease) {
+			ease_ends(pts, under, held, radius, *ease);
+		}
 	}
 
 	size_t n = pts.size();
@@ -1777,6 +1938,7 @@ Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 	d["town_a"] = r->town_a;
 	d["town_b"] = r->town_b;
 	d["length"] = r->length;
+	d["tightest"] = r->tightest; // below 14 m or so no bus and no lorry with a trailer gets round in its lane
 	d["points"] = pts;
 	d["y"] = ys;
 	d["bank"] = banks;
