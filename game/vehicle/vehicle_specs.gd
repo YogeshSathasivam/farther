@@ -42,7 +42,7 @@ const SPECS: Dictionary = {
 		"measured": {"top": 238.0, "t100": 6.9, "brake": 39.8, "lat_g": 0.96}, # from tests/physics_test.gd
 	},
 	"coupe": {
-		"name": "Halden GT-6", "make": "Halden", "model": "GT-6", "kind": "Sports coupe",
+		"name": "Halden Larkspur", "make": "Halden", "model": "Larkspur", "kind": "Sports coupe",
 		"blurb": "Rear-wheel drive and beautifully balanced. Will slide if you ask it to.",
 		"category": "car", "seats": 4, "seat_points": [Vector3(0.37, 0.36, 0.27), Vector3(0.33, 0.38, 0.89), Vector3(-0.33, 0.38, 0.89)],
 		"doors": [{"name": "driver", "pos": Vector3(-0.92, 0.26, 0.22), "step": Vector3(-1.47, 0.0, 0.22), "side": -1, "kind": "hinged"}, {"name": "passenger", "pos": Vector3(0.92, 0.26, 0.22), "step": Vector3(1.47, 0.0, 0.22), "side": 1, "kind": "hinged"}],
@@ -204,7 +204,7 @@ const SPECS: Dictionary = {
 		"measured": {"top": 295.0, "t100": 5.4, "brake": 37.7, "lat_g": 0.92}, # from tests/physics_test.gd
 	},
 	"suv": {
-		"name": "Brannock Summit", "make": "Brannock", "model": "Summit", "kind": "Performance SUV",
+		"name": "Brannock Highfell", "make": "Brannock", "model": "Highfell", "kind": "Performance SUV",
 		"blurb": "Tall, plush and quicker than it has any right to be. At home on gravel too.",
 		"category": "car", "seats": 4, "seat_points": [Vector3(0.41, 0.68, 0.02), Vector3(0.38, 0.72, 0.94), Vector3(-0.38, 0.72, 0.94)],
 		"doors": [{"name": "driver", "pos": Vector3(-0.99, 0.35, -0.03), "step": Vector3(-1.54, 0.0, -0.03), "side": -1, "kind": "hinged"}, {"name": "passenger", "pos": Vector3(0.99, 0.35, -0.03), "step": Vector3(1.54, 0.0, -0.03), "side": 1, "kind": "hinged"}, {"name": "rear_left", "pos": Vector3(-0.99, 0.35, 0.87), "step": Vector3(-1.54, 0.0, 0.87), "side": -1, "kind": "hinged"}, {"name": "rear_right", "pos": Vector3(0.99, 0.35, 0.87), "step": Vector3(1.54, 0.0, 0.87), "side": 1, "kind": "hinged"}],
@@ -313,7 +313,7 @@ const SPECS: Dictionary = {
 		"measured": {"top": 210.0, "t100": 9.0, "brake": 43.1, "lat_g": 0.92}, # from tests/physics_test.gd
 	},
 	"bus": {
-		"name": "Marlo Boulevard 12", "make": "Marlo", "model": "Boulevard 12", "kind": "City bus",
+		"name": "Marlo Kerbside 12", "make": "Marlo", "model": "Kerbside 12", "kind": "City bus",
 		"blurb": "Twelve metres, two doors and ninety people who are all standing up. Be gentle.",
 		"category": "bus", "seats": 34, "seat_points": [Vector3(-0.97, 0.8, -1.72), Vector3(-0.53, 0.8, -1.72), Vector3(0.97, 0.8, -1.72), Vector3(0.53, 0.8, -1.72), Vector3(-0.97, 0.8, -0.97), Vector3(-0.53, 0.8, -0.97), Vector3(0.97, 0.8, -0.97), Vector3(0.53, 0.8, -0.97), Vector3(-0.97, 0.8, -0.22), Vector3(-0.53, 0.8, -0.22), Vector3(0.97, 0.8, -0.22), Vector3(0.53, 0.8, -0.22), Vector3(-0.97, 1.16, 2.28), Vector3(-0.53, 1.16, 2.28), Vector3(0.97, 1.16, 2.28), Vector3(0.53, 1.16, 2.28), Vector3(-0.97, 1.32, 3.05), Vector3(-0.53, 1.32, 3.05), Vector3(0.97, 1.32, 3.05), Vector3(0.53, 1.32, 3.05), Vector3(-0.97, 1.16, 3.83), Vector3(-0.53, 1.16, 3.83), Vector3(0.97, 1.16, 3.83), Vector3(0.53, 1.16, 3.83), Vector3(-0.97, 1.16, 4.55), Vector3(-0.53, 1.16, 4.55), Vector3(0.97, 1.16, 4.55), Vector3(0.53, 1.16, 4.55), Vector3(-0.96, 1.16, 5.23), Vector3(-0.48, 1.16, 5.23), Vector3(0, 1.16, 5.23), Vector3(0.48, 1.16, 5.23), Vector3(0.96, 1.16, 5.23)],
 		"doors": [{"name": "front", "pos": Vector3(1.27, 0.34, -4.35), "step": Vector3(1.95, 0.0, -4.35), "side": 1, "kind": "plug", "width": 1.20}, {"name": "middle", "pos": Vector3(1.27, 0.34, 0.95), "step": Vector3(1.95, 0.0, 0.95), "side": 1, "kind": "plug", "width": 1.25}],
@@ -342,7 +342,7 @@ const SPECS: Dictionary = {
 		"measured": {"top": 118.0, "t100": 32.9, "brake": 48.5, "lat_g": 0.79}, # from tests/physics_test.gd
 	},
 	"lorry": {
-		"name": "Karrow Meridian 510", "make": "Karrow", "model": "Meridian 510", "kind": "Lorry",
+		"name": "Karrow Farhaul 510", "make": "Karrow", "model": "Farhaul 510", "kind": "Lorry",
 		"blurb": "Twelve gears, three axles and a bed behind the seats. Brings a trailer, or simply the horizon.",
 		"category": "truck", "seats": 2, "seat_points": [Vector3(0.62, 1.96, -2.08)],
 		"doors": [{"name": "driver", "pos": Vector3(-1.25, 1.42, -2.10), "step": Vector3(-1.85, 0.0, -2.20), "side": -1, "kind": "hinged"}, {"name": "passenger", "pos": Vector3(1.25, 1.42, -2.10), "step": Vector3(1.85, 0.0, -2.20), "side": 1, "kind": "hinged"}],

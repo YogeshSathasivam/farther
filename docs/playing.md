@@ -28,11 +28,11 @@ All eight are available from the start. The figures come from the game's own phy
 | Vehicle | Kind | Drive | Weight | Top speed | 0 to 100 km/h | Cornering, g |
 |---|---|---|---|---|---|---|
 | Tavi Sprint | Hot hatch | FWD | 1210 kg | 238 km/h | 6.9 s | 0.96 |
-| Halden GT-6 | Sports coupe | RWD | 1420 kg | 284 km/h | 5.3 s | 1.00 |
+| Halden Larkspur | Sports coupe | RWD | 1420 kg | 284 km/h | 5.3 s | 1.00 |
 | Rourke Thunder 440 | Muscle car | RWD | 1740 kg | 295 km/h | 5.4 s | 0.92 |
 | Vireo Falcata | Supercar | AWD | 1550 kg | 361 km/h | 3.1 s | 1.14 |
 | Ohmara S1 | Electric saloon | AWD | 2050 kg | 234 km/h | 3.9 s | 1.04 |
-| Brannock Summit | Performance SUV | AWD | 2140 kg | 266 km/h | 5.4 s | 0.90 |
+| Brannock Highfell | Performance SUV | AWD | 2140 kg | 266 km/h | 5.4 s | 0.90 |
 | Brannock Ridge 4x4 | Pickup | AWD | 2250 kg | 205 km/h | 8.2 s | 0.80 |
 | Karrow Hauler 75 | Box truck | RWD | 5500 kg | 132 km/h | 21.2 s | 0.80 |
 

@@ -35,10 +35,10 @@ const DEFAULTS := {
 
 ## -1 always means "as it left the factory".
 const PAINTS: Array = [
-	["Alpine White", Color(0.86, 0.86, 0.84)], ["Silver", Color(0.55, 0.57, 0.6)], ["Graphite", Color(0.12, 0.13, 0.14)], ["Jet Black", Color(0.012, 0.012, 0.015)],
+	["Paper White", Color(0.86, 0.86, 0.84)], ["Silver", Color(0.55, 0.57, 0.6)], ["Graphite", Color(0.12, 0.13, 0.14)], ["Jet Black", Color(0.012, 0.012, 0.015)],
 	["Racing Red", Color(0.62, 0.02, 0.02)], ["Ember Orange", Color(0.92, 0.3, 0.01)], ["Signal Yellow", Color(0.92, 0.66, 0.02)], ["Forest Green", Color(0.03, 0.17, 0.07)],
-	["Deep Teal", Color(0.01, 0.24, 0.27)], ["Midnight Blue", Color(0.012, 0.05, 0.22)], ["Riviera Blue", Color(0.02, 0.26, 0.62)], ["Plum", Color(0.2, 0.02, 0.15)],
-	["Champagne", Color(0.55, 0.46, 0.33)], ["Lime", Color(0.38, 0.72, 0.04)], ["Nardo Grey", Color(0.36, 0.38, 0.39)], ["Copper", Color(0.5, 0.19, 0.07)],
+	["Deep Teal", Color(0.01, 0.24, 0.27)], ["Midnight Blue", Color(0.012, 0.05, 0.22)], ["Harbour Blue", Color(0.02, 0.26, 0.62)], ["Plum", Color(0.2, 0.02, 0.15)],
+	["Champagne", Color(0.55, 0.46, 0.33)], ["Lime", Color(0.38, 0.72, 0.04)], ["Pebble Grey", Color(0.36, 0.38, 0.39)], ["Copper", Color(0.5, 0.19, 0.07)],
 ]
 const RIM_COLOURS: Array = [["Silver", Color(0.72, 0.73, 0.75)], ["Gunmetal", Color(0.16, 0.165, 0.18)], ["Gloss Black", Color(0.02, 0.02, 0.022)], ["White", Color(0.85, 0.85, 0.84)], ["Bronze", Color(0.4, 0.24, 0.1)], ["Gold", Color(0.72, 0.5, 0.16)], ["Red", Color(0.6, 0.03, 0.03)]]
 const CALIPERS: Array = [["Red", Color(0.68, 0.02, 0.015)], ["Yellow", Color(0.9, 0.62, 0.02)], ["Blue", Color(0.03, 0.16, 0.6)], ["Black", Color(0.03, 0.03, 0.032)], ["Silver", Color(0.6, 0.61, 0.63)], ["Orange", Color(0.9, 0.28, 0.01)], ["Green", Color(0.2, 0.62, 0.05)]]
