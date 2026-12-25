@@ -24,7 +24,7 @@ var _pressed := 0.0
 
 func setup(spec: Dictionary) -> void:
 	kind = String(spec.get("fuel", "electric" if spec.get("electric", false) else ("diesel" if float(spec["mass"]) > 2500.0 else "petrol")))
-	tank = float(spec.get("tank", 64.0 if kind == "electric" else (55.0 if float(spec["mass"]) < 2500.0 else 130.0)))
+	tank = float(spec.get("tank", 64.0 if kind == "electric" else (60.0 if float(spec["mass"]) < 2500.0 else 130.0)))
 	var curve: Array = spec["torque_curve"]
 	_idle = float(spec.get("idle_rpm", 0.0))
 	_cda = float(spec.get("cda", 0.7))

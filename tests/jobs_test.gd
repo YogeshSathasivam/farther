@@ -149,7 +149,7 @@ func _job(trade: String) -> void:
 		if session.nav.replans != replans:
 			replans = session.nav.replans
 			if Args.has("verbose"):
-				var ac := session.driver.autodrive.cursor
+				var ac: RoadCursor = session.driver.autodrive.cursor
 				print("        new way at t=%d: %s; autodrive is on %s, %.1f m beside it, going %d km/h" % [int(t), session.nav.replan_reason, ac.key, ac.follow(session.vehicle.global_position) if ac.valid() else INF, int(session.vehicle.speed_kmh())])
 		if Args.has("verbose") and t - last > 15.0:
 			last = t
