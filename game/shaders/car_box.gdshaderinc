@@ -12,7 +12,11 @@ vec3 in_car(vec3 place) {
 }
 
 // How far a plant's tip must come down to lie under the floor; it starts to bend a hand's breadth outside.
+// Only what grows from the ground the vehicle stands on: not the grass on a hill over a tunnel, or on a bank above.
 float under_floor(vec3 at, vec3 half_size) {
+	if (at.y > half_size.y + 3.0) {
+		return 0.0;
+	}
 	float out_by = max(max(abs(at.x) - half_size.x, abs(at.z) - half_size.z), 0.0);
 	return out_by < 0.4 && half_size.x > 0.0 ? max(at.y - (half_size.y - 0.04 + out_by * 3.0), 0.0) : 0.0;
 }
