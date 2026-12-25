@@ -49,6 +49,7 @@ var _still := 0.0
 var _asked := 0.0 # seconds until the way is asked for again
 var _tries := 0
 var _kerb := {}
+var _room_wait := 0.0
 var _wait := 0.0
 var _told := ""
 var _begun := false
@@ -241,6 +242,14 @@ func _stop(s: Dictionary, dt: float) -> void:
 		var w: Vector2 = _kerb["world"]
 		_kerb["at"] = Vector3(w.x - duty.world.origin_x, (_kerb["at"] as Vector3).y, w.y - duty.world.origin_z)
 	duty.halt({"key": spot["road"], "along": float(spot["along"]), "shift": float(_kerb["shift"])})
+	_room_wait -= dt
+	if _room_wait <= 0.0 and far > 25.0:
+		# Room to pull in, too: cars appear along the street as one comes near.
+		_room_wait = 0.5
+		var half := (float(v.spec["length"]) + float(s.get("room", 5.0))) * 0.5
+		var fwd: Vector3 = _kerb["fwd"]
+		var at_kerb: Vector3 = _kerb["at"]
+		duty.link.clear_parked(at_kerb - fwd * (half + 12.0), at_kerb + fwd * (half + 3.0), 2.0)
 	var c := ParkingJudge.compare(v.global_transform, _standing(_kerb), true)
 	var long := float(s.get("room", 5.0)) * 0.5 + 3.0
 	var there := absf(float(c["ahead"])) < long and absf(float(c["side"])) < 2.4 and absf(float(c["angle"])) < 40.0
@@ -547,7 +556,7 @@ func share() -> float:
 func card() -> Dictionary:
 	if over:
 		return {}
-	var out := {"title": title, "line": line, "icon": icon, "pay": pay, "pay_text": Economy.money(pay) if duty.career != null else "", "sub": "", "share": snappedf(share(), 0.01), "trade": trade}
+	var out := {"title": title, "line": line, "icon": icon, "pay": pay, "pay_text": Economy.money(pay) if duty.career != null and pay > 0 else "", "sub": "", "share": snappedf(share(), 0.01), "trade": trade}
 	var left: Variant = time_left()
 	if left != null:
 		out["time_left"] = left if left is String else ceilf(float(left)) # whole seconds, so that the sat-nav draws no more than it must

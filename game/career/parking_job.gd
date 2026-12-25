@@ -5,7 +5,7 @@ extends Job
 const KINDS := {
 	"bay": {"name": "Bay parking", "par": 22.0, "about": "Drive into the space, nose first."},
 	"reverse": {"name": "Reverse into a bay", "par": 32.0, "about": "Back into the space."},
-	"parallel": {"name": "Parallel parking", "par": 38.0, "about": "Between two cars at the side of the road."},
+	"parallel": {"name": "Parallel parking", "par": 38.0, "about": "Park between the two cars."},
 	"dock": {"name": "Loading dock", "par": 55.0, "about": "Back up to the door, straight and close."},
 }
 
@@ -83,20 +83,8 @@ func _set_out() -> void:
 
 ## Cars that the town parked where the challenge needs room go away. The town comes in bit by bit, so this looks again.
 func _make_room() -> void:
-	var t: Traffic = duty.world.traffic
-	if t == null:
-		return
-	var way := from.origin - goal.origin
-	for car: TrafficCar in t.cars.duplicate():
-		if car.temporary or _cars.has(car) or not is_instance_valid(car):
-			continue
-		var p := car.global_position - goal.origin
-		var along := clampf(p.dot(way) / maxf(way.length_squared(), 1.0), 0.0, 1.0)
-		var free := room.y * 0.5 + 2.6 if kind == "parallel" else room.x * 1.5 + 0.4
-		if p.length() < free or along > 0.0 and (p - way * along).length() < 2.6:
-			t.remove(car)
-			if duty.world.towns != null:
-				duty.world.towns.set("parked_count", int(duty.world.towns.get("parked_count")) - 1)
+	duty.link.clear_parked(goal.origin, goal.origin, room.y * 0.5 + 2.6 if kind == "parallel" else room.x * 1.5 + 0.4, _cars)
+	duty.link.clear_parked(goal.origin, from.origin, 2.6, _cars)
 
 
 var _look_wait := 0.0

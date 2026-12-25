@@ -165,8 +165,27 @@ func kerb(s: Dictionary, forward: bool, width: float) -> Dictionary:
 	return {"ready": true, "at": c.lane_point(off), "fwd": fwd, "right": Vector3(-fwd.z, 0.0, fwd.x) * side, "edge": c.lane_point(side * (_edge(c) + 1.2)), "shift": off}
 
 
+## From the middle of the road to the kerb, with the strip where cars park.
 static func _edge(c: RoadCursor) -> float:
-	return c.half_width()
+	return c.half_width() + float(c.data().get("park", 0.0))
+
+
+## Takes away the cars that the town parked near a line between two points, all but those in keep. They come back
+## with the town another time.
+func clear_parked(a: Vector3, b: Vector3, reach: float, keep: Array = []) -> void:
+	var t: Traffic = world.traffic
+	if t == null:
+		return
+	var way := b - a
+	for car: TrafficCar in t.cars.duplicate():
+		if not is_instance_valid(car) or car.temporary or keep.has(car):
+			continue
+		var p := car.global_position - a
+		var along := clampf(p.dot(way) / maxf(way.length_squared(), 1.0), 0.0, 1.0)
+		if (p - way * along).length() < reach:
+			t.remove(car)
+			if world.towns != null:
+				world.towns.set("parked_count", int(world.towns.get("parked_count")) - 1)
 
 
 ## From the middle of the road to the middle of a vehicle that stands at its edge.

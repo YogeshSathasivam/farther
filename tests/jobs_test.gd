@@ -52,7 +52,7 @@ func _run() -> void:
 		if not c.has_licence(l):
 			c.licences.append(l)
 	c.xp = Economy.xp_for(5)
-	var only := Args.text("only", "taxi,delivery,truck,bus").split(",")
+	var only := Args.text("only", "taxi,delivery,truck,bus").replace("+", ",").split(",")
 	for trade in only:
 		var id: String = {"taxi": "taxi", "delivery": "hatchback", "truck": "truck", "bus": "bus"}[trade]
 		if not VehicleSpecs.ORDER.has(id):

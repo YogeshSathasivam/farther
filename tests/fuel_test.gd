@@ -83,6 +83,7 @@ func _use(v: Vehicle, f: Fuel, kmh: float, seconds: float) -> Array:
 	for i in int(45.0 * Engine.physics_ticks_per_second):
 		await get_tree().physics_frame
 		hold = _pedal(v, kmh, hold)
+		f.burn(v, 1.0 / Engine.physics_ticks_per_second) # as in the game, where it never pauses
 		calm = calm + 1 if absf(v.speed_kmh() - kmh) < 0.4 else 0
 		if calm > 4 * Engine.physics_ticks_per_second:
 			break
@@ -122,6 +123,7 @@ func _town(v: Vehicle, f: Fuel) -> Array:
 		v.in_throttle = 0.0
 		v.in_brake = 0.6
 		await get_tree().physics_frame
+		f.burn(v, 1.0 / Engine.physics_ticks_per_second)
 	var used := f.used
 	var metres := 0.0
 	v.fuel = 1.0
