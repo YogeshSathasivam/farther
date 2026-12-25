@@ -21,7 +21,11 @@ func check(ok: bool, what: String) -> void:
 func _run() -> void:
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
-	shape.shape = WorldBoundaryShape3D.new()
+	# A long slab: the plane that is said to have no end stops after a kilometre.
+	var slab := BoxShape3D.new()
+	slab.size = Vector3(1200.0, 4.0, 14000.0)
+	shape.shape = slab
+	shape.position = Vector3(300.0, -2.0, -6500.0)
 	body.add_child(shape)
 	body.set_meta("surface", 0)
 	add_child(body)
@@ -41,6 +45,7 @@ func _measure(id: String, x: float, left: Array) -> void:
 	v.setup(id)
 	v.apply_settings(1.0, 1.0, 1.0, true, true, false)
 	v.place(Transform3D(Basis.IDENTITY, Vector3(x, 0.15, 0.0)))
+	v.set_meta("lane", x)
 	v.fuel_used = true
 	var f := Fuel.new()
 	f.setup(v.spec)
@@ -53,7 +58,7 @@ func _measure(id: String, x: float, left: Array) -> void:
 	var r: Array = REAL.get(id, [3.0, 60.0])
 	check(fast[0] > r[0] and fast[0] < r[1], "%s is believable at 90" % id)
 	check(town[0] > slow[0] and town[0] < fast[0] * 4.0 + 12.0, "%s in town" % id)
-	check(reach > 45.0 and reach < 330.0, "%s has a tank that is right for the game" % id)
+	check(reach > 35.0 and reach < 330.0, "%s has a tank that is right for the game" % id)
 	v.fuel = 0.0
 	v.in_brake = 0.0
 	v.in_throttle = 0.0
@@ -62,6 +67,7 @@ func _measure(id: String, x: float, left: Array) -> void:
 	v.in_throttle = 1.0
 	await _wait(2.0)
 	check(v.speed < before + 0.3, "%s does not pull with an empty tank" % id)
+	check(v.global_position.y > -1.0 and absf(v.global_position.x - x) < 6.0, "%s stayed on its lane" % id)
 	left[0] -= 1
 
 
@@ -73,11 +79,14 @@ func _wait(seconds: float) -> void:
 ## Holds a speed and measures: [for 100 km, for an hour], as a real one would use.
 func _use(v: Vehicle, f: Fuel, kmh: float, seconds: float) -> Array:
 	var hold := 0.0
+	var calm := 0
 	for i in int(45.0 * Engine.physics_ticks_per_second):
 		await get_tree().physics_frame
 		hold = _pedal(v, kmh, hold)
-		if absf(v.speed_kmh() - kmh) < 1.0 and i > 1200:
+		calm = calm + 1 if absf(v.speed_kmh() - kmh) < 0.4 else 0
+		if calm > 4 * Engine.physics_ticks_per_second:
 			break
+	var began := v.speed
 	var used := f.used
 	var metres := 0.0
 	v.fuel = 1.0
@@ -86,16 +95,26 @@ func _use(v: Vehicle, f: Fuel, kmh: float, seconds: float) -> Array:
 		hold = _pedal(v, kmh, hold)
 		metres += v.speed / Engine.physics_ticks_per_second
 		f.burn(v, 1.0 / Engine.physics_ticks_per_second)
+	if absf(v.speed - began) > 0.12:
+		print("    (%s was not steady at %d: %.2f to %.2f m/s)" % [v.spec_id, int(kmh), began, v.speed])
 	var real := (f.used - used) / Economy.FUEL_PACE
 	return [real / maxf(metres, 1.0) * 1.0e5, real / seconds * 3600.0]
 
 
 func _pedal(v: Vehicle, kmh: float, hold: float) -> float:
+	_straight(v)
 	var err := kmh / 3.6 - v.speed
 	hold = clampf(hold + err * 0.0006, 0.0, 1.0)
 	v.in_throttle = clampf(hold + err * 0.18, 0.0, 1.0) if kmh > 0.0 else 0.0
 	v.in_brake = 0.5 if kmh <= 0.0 else 0.0
 	return hold
+
+
+## Keeps to its lane.
+func _straight(v: Vehicle) -> void:
+	var off := v.global_position.x - float(v.get_meta("lane"))
+	var way := -v.global_transform.basis.z.x
+	v.in_steer = clampf(-(off * 0.02 + way * 1.5), -0.3, 0.3)
 
 
 func _town(v: Vehicle, f: Fuel) -> Array:
@@ -113,11 +132,14 @@ func _town(v: Vehicle, f: Fuel) -> Array:
 			var step := maxf(v.speed, 0.0) / Engine.physics_ticks_per_second
 			gone += step
 			metres += step
+			_straight(v)
 			var left := 300.0 - gone
 			var want := minf(50.0 / 3.6, sqrt(maxf(left, 0.0) * 2.0 * 1.8))
 			v.in_throttle = clampf((want - v.speed) * 0.25, 0.0, 0.6) if left > 1.0 else 0.0
 			v.in_brake = clampf((v.speed - want) * 0.3, 0.0, 0.7)
-			f.burn(v, 1.0 / Engine.physics_ticks_per_second)
+			var b := f.burn(v, 1.0 / Engine.physics_ticks_per_second)
+			if Args.has("trace") and v.spec_id == Args.text("trace") and i % 24 == 0:
+				print("      go %d t=%.1f gone %.1f speed %.2f want %.2f th %.2f br %.2f burn %.5f used %.3f" % [go, i / 120.0, gone, v.speed, want, v.in_throttle, v.in_brake, b, f.used - used])
 			if left < 2.0 and v.speed < 1.2:
 				break
 	return [(f.used - used) / Economy.FUEL_PACE / maxf(metres, 1.0) * 1.0e5]

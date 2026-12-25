@@ -151,7 +151,8 @@ func _physics_process(dt: float) -> void:
 		sim.set_inputs(0.0, 0.0, 1.0, 0.0, 1.0)
 		behind = 1.0
 	else:
-		sim.set_inputs(in_steer, throttle, brake, in_clutch, in_handbrake)
+		var dry := fuel_used and fuel <= 0.0
+		sim.set_inputs(in_steer, 0.0 if dry else throttle, brake, 1.0 if dry else in_clutch, in_handbrake)
 	if trailer != null:
 		trailer.in_brake = behind
 		trailer.in_handbrake = in_handbrake

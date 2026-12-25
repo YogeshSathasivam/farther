@@ -409,7 +409,7 @@ func _step_lamps() -> void:
 	var way := int(ind) if ind != null else 0
 	var lit := way != 0 and vehicle.indicator_lit
 	var wipers: Variant = vehicle.get("wipers")
-	var state := "%d%d%d%d%d%d%s%s" % [int(o[Vehicle.O_ABS] > 0.5), int(o[Vehicle.O_TC] > 0.5), int(o[Vehicle.O_ESC] > 0.5), int(vehicle.in_handbrake > 0.1), way if lit else 0, int(wipers != null and float(wipers) > 0.0), driver.range_text() if driver != null else "", driver.auto_mode() if driver != null and driver.autodrive_on else ""]
+	var state := "%d%d%d%d%d%d%s%s%d" % [int(o[Vehicle.O_ABS] > 0.5), int(o[Vehicle.O_TC] > 0.5), int(o[Vehicle.O_ESC] > 0.5), int(vehicle.in_handbrake > 0.1), way if lit else 0, int(wipers != null and float(wipers) > 0.0), driver.range_text() if driver != null else "", driver.auto_mode() if driver != null and driver.autodrive_on else "", int(vehicle.fuel * 40.0) if vehicle.fuel_used else -1]
 	if state != _lamp_state:
 		_lamp_state = state
 		_lamps.set_meta("way", way if lit else 0)
@@ -439,6 +439,12 @@ func _draw_lamps() -> void:
 		UiIcons.draw(_lamps, "handbrake", Vector2(0, 76.0 * _u), 28.0 * _u, _alert())
 	elif _lamps.get_meta("wipers", false):
 		UiIcons.draw(_lamps, "wiper", Vector2(0, 76.0 * _u), 24.0 * _u, UiKit.TEXT)
+	if vehicle.fuel_used:
+		var f := clampf(vehicle.fuel, 0.0, 1.0)
+		var tint := _alert() if f < Duty.VERY_LOW else (_warn() if f < Duty.LOW else UiKit.TEXT)
+		UiIcons.draw(_lamps, "fuel", Vector2(-50.0, 95.0) * _u, 14.0 * _u, tint)
+		_lamps.draw_rect(Rect2(-38.0 * _u, 93.0 * _u, 86.0 * _u, 4.0 * _u), Color(1, 1, 1, 0.2))
+		_lamps.draw_rect(Rect2(-38.0 * _u, 93.0 * _u, 86.0 * _u * f, 4.0 * _u), tint)
 	# What is driving or changing the car, as plates over the dial.
 	var chips: PackedStringArray = []
 	if driver != null and driver.autodrive_on:
@@ -713,7 +719,12 @@ func _card(y: float, icon: String, head: String, line: String, sub: String, figu
 	var fw := UiKit.text_width("num", figure, int(34.0 * _u))
 	var room := w - 66.0 * _u - fw - 34.0 * _u
 	UiKit.write_mid(_activity, "bold", tx, y + 19.0 * _u, head, int(14.0 * _u), UiKit.ACCENT_HI)
-	UiKit.write_mid(_activity, "strong", tx, y + (42.0 if sub != "" else 50.0) * _u, line, int(18.0 * _u), UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, room)
+	# Long lines are written smaller first, and only then cut.
+	var px := int(18.0 * _u)
+	var long := UiKit.text_width("strong", line, px)
+	if long > room:
+		px = maxi(int(px * room / long), int(14.0 * _u))
+	UiKit.write_mid(_activity, "strong", tx, y + (42.0 if sub != "" else 50.0) * _u, line, px, UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, room)
 	if sub != "":
 		UiKit.write_mid(_activity, "body", tx, y + 64.0 * _u, sub, int(14.0 * _u), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
 	UiKit.write_mid(_activity, "num", -fw - 18.0 * _u, y + h * 0.5, figure, int(34.0 * _u), UiKit.TEXT)
