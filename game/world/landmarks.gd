@@ -113,7 +113,7 @@ static func start_of(s: Dictionary) -> Array:
 		way = Vector2(1.0, 0.0)
 	elif int(s["kind"]) == CIRCUIT:
 		var line := WorldGen.circuit_line()
-		var flip := -1.0 if bool(s["flip"]) else 1.0
+		var flip := _hand(s) * (-1.0 if bool(s["flip"]) else 1.0)
 		var near := 0
 		for i in line.size():
 			if Vector2(line[i].x, line[i].y).distance_squared_to(Vector2(20.0, -84.0)) < Vector2(line[near].x, line[near].y).distance_squared_to(Vector2(20.0, -84.0)):
@@ -131,7 +131,8 @@ static func start_of(s: Dictionary) -> Array:
 
 ## The middle of a circuit's track, as places in the world three metres apart, the way it is raced.
 static func line_of(s: Dictionary) -> PackedVector2Array:
-	var x := Vector2(float(s["ux"]), float(s["uz"])) * _hand(s) * (-1.0 if bool(s["flip"]) else 1.0)
+	# As the ground is paved for it: whichever side of the road the circuit lies on, only "flip" mirrors it.
+	var x := Vector2(float(s["ux"]), float(s["uz"])) * (-1.0 if bool(s["flip"]) else 1.0)
 	var z := Vector2(float(s["vx"]), float(s["vz"]))
 	var out := PackedVector2Array()
 	for p in WorldGen.circuit_line():
