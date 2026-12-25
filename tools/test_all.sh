@@ -5,6 +5,8 @@ cd "$(dirname "$0")/.."
 MINUTES=3
 [ "$1" = "quick" ] && MINUTES=1
 JOBS="${JOBS:-5}"
+# One import first: what starts side by side must find everything registered already.
+tools/import.sh || { echo "The import failed, so no test was run"; exit 1; }
 T="$(mktemp -d)"
 N=0
 run() {
