@@ -95,8 +95,24 @@ func _file() -> void:
 	_put(c.path, JSON.stringify(later))
 	c = _again()
 	check(c.money == 4321 and FileAccess.file_exists(c.path + ".newer"), "a file from a later version is read as far as it goes, and kept")
+	# What this version does not know is neither used nor lost, over several rounds of playing and saving.
+	var strange := {"version": 99, "money": 4321, "wings": {"left": 2}, "licences": ["car", "taxi", "rocket"], "ratings": {"taxi": [4.5, 3], "space": [4.9, 7]},
+		"vehicles": {"hatchback": {"given": true, "fitted": {"tyres": 1, "wings": 2, "engine": 5}, "fuel": 0.5, "km": 10.0}, "spaceship": {"given": false, "km": 3.0}},
+		"held": {"v": 7, "title": "To the moon", "line": "Fly", "vehicle": "spaceship"}}
+	_put(c.path, JSON.stringify(strange))
+	c = _again()
+	check(c.licences == (["car", "taxi"] as Array[String]) and not c.owns("spaceship") and not c.ratings.has("space") and c.fitted("hatchback", "engine") == Economy.upgrade_steps("engine") and c.fitted("hatchback", "wings") == 0 and c.held.is_empty(), "what a later version has is not used here")
+	for i in 3:
+		c.earn(10, "A job here")
+		c.save()
+		c = _again()
+	c.vehicles["hatchback"]["fitted"]["tyres"] = 2
+	c.save(true)
+	var raw := Career._read(c.path)
+	check(int(raw["money"]) == 4351 and raw["licences"] == ["car", "taxi", "rocket"] and raw["wings"] == {"left": 2.0} and raw["ratings"]["space"] == [4.9, 7.0] and raw["held"].get("title") == "To the moon", "but it stays in the file: licence, rating, job in hand and what it cannot even name")
+	check(raw["vehicles"].has("spaceship") and raw["vehicles"]["hatchback"]["fitted"] == {"tyres": 2.0, "wings": 2.0, "engine": 5.0}, "and so do its vehicles and parts, beside what is bought here: %s" % str(raw["vehicles"]["hatchback"]["fitted"]))
 	c.start_again()
-	check(c.money == Economy.START_MONEY and c.fresh, "starting again")
+	check(not Career._read(c.path).has("wings") and c.money == Economy.START_MONEY and c.fresh, "starting again")
 	check(FileAccess.file_exists(c.path + ".old"), "keeps the old career once")
 	c = _again()
 	check(c.money == Economy.START_MONEY and c.trouble == "", "and is saved at once")

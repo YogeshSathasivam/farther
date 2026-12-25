@@ -37,6 +37,7 @@ var bill := 0.0 # knocks between jobs, not paid yet
 var held := {} # the job in hand, as HeldJob packs it
 var known := {} # who one has worked for: name -> [jobs, stars on average, the day of the last one]
 var special_day := 0 # the last day on which the job of the day was done
+var _unknown := {} # what the file held that this version does not know: kept, and written back
 var _dirty := false
 var _writing := -1 # the task that writes the file during a drive
 var _wrote := true
@@ -441,12 +442,49 @@ func tell_time(hours: float) -> bool:
 # --- The file ---
 
 func _give() -> Dictionary:
-	return {"version": VERSION, "money": money, "xp": xp, "ratings": ratings, "licences": licences, "vehicles": vehicles, "active": active, "day": day, "clock": clock,
-		"home_seed": home_seed, "at": at, "days": days, "log": log, "stats": stats, "medals": medals, "seen": seen, "bill": bill, "fresh": fresh, "held": held, "known": known, "special_day": special_day}
+	return _with_unknown({"version": VERSION, "money": money, "xp": xp, "ratings": ratings, "licences": licences, "vehicles": vehicles, "active": active, "day": day, "clock": clock,
+		"home_seed": home_seed, "at": at, "days": days, "log": log, "stats": stats, "medals": medals, "seen": seen, "bill": bill, "fresh": fresh, "held": held, "known": known, "special_day": special_day})
+
+
+## Puts back what _take() did not know, so that a game of another version never eats a part of a career.
+func _with_unknown(d: Dictionary) -> Dictionary:
+	if _unknown.is_empty():
+		return d
+	for k: Variant in _unknown["parts"]:
+		d[k] = _unknown["parts"][k]
+	if not (_unknown["licences"] as Array).is_empty():
+		var all_licences: Array = []
+		all_licences.append_array(licences)
+		all_licences.append_array(_unknown["licences"])
+		d["licences"] = all_licences
+	if not (_unknown["ratings"] as Dictionary).is_empty():
+		d["ratings"] = ratings.merged(_unknown["ratings"])
+	if held.is_empty() and not (_unknown["held"] as Dictionary).is_empty():
+		d["held"] = _unknown["held"]
+	var all := vehicles.merged(_unknown["vehicles"])
+	for id: String in _unknown["fitted"]:
+		if not vehicles.has(id):
+			continue # sold since then
+		var v: Dictionary = (all[id] as Dictionary).duplicate()
+		var parts: Dictionary = (v["fitted"] as Dictionary).duplicate()
+		for part: Variant in _unknown["fitted"][id]:
+			# A part that goes further than this version knows: only as long as nothing else has been fitted since.
+			if not Economy.UPGRADES.has(part) or int(parts.get(part, 0)) == Economy.upgrade_steps(part):
+				parts[part] = _unknown["fitted"][id][part]
+		v["fitted"] = parts
+		all[id] = v
+	d["vehicles"] = all
+	return d
 
 
 ## Takes what a file said, one thing at a time. Whatever is missing or makes no sense is left as it was at the start.
 func _take(d: Dictionary) -> void:
+	_unknown = {}
+	var strange := {"parts": {}, "licences": [], "vehicles": {}, "fitted": {}, "ratings": {}, "held": {}}
+	var mine := _give()
+	for k: Variant in d:
+		if not mine.has(k):
+			strange["parts"][k] = d[k]
 	money = clampi(int(_num(d.get("money"), Economy.START_MONEY)), 0, 999999999)
 	xp = clampi(int(_num(d.get("xp"), 0.0)), 0, 99999999)
 	day = clampi(int(_num(d.get("day"), 1.0)), 1, 999999)
@@ -459,14 +497,21 @@ func _take(d: Dictionary) -> void:
 	for trade: String in Economy.TRADES:
 		var pair: Array = r[trade] if r.get(trade) is Array and (r[trade] as Array).size() >= 2 else [4.0, 0]
 		ratings[trade] = [clampf(_num(pair[0], 4.0), 1.0, 5.0), maxi(int(_num(pair[1], 0.0)), 0)]
+	for trade: Variant in r:
+		if not Economy.TRADES.has(trade):
+			strange["ratings"][trade] = r[trade]
 	licences = ["car"]
 	for l: Variant in _list(d.get("licences")):
+		if l is String and not Economy.LICENCES.has(l) and not strange["licences"].has(l):
+			strange["licences"].append(l)
 		if l is String and Economy.LICENCES.has(l) and not licences.has(l):
 			licences.append(l)
 	vehicles = {}
 	var owned := _dict(d.get("vehicles"))
 	for id: Variant in owned:
 		if not (id is String and VehicleSpecs.ORDER.has(id) and owned[id] is Dictionary):
+			if id is String and owned[id] is Dictionary:
+				strange["vehicles"][id] = owned[id]
 			continue
 		var v := _new_vehicle(bool(owned[id].get("given", false)) if owned[id].get("given") is bool else false)
 		v["fuel"] = clampf(_num(owned[id].get("fuel"), 1.0), 0.0, 1.0)
@@ -476,6 +521,12 @@ func _take(d: Dictionary) -> void:
 			var step := clampi(int(_num(parts.get(part), 0.0)), 0, Economy.upgrade_steps(part))
 			if step > 0:
 				v["fitted"][part] = step
+		var more := {}
+		for part: Variant in parts:
+			if not Economy.UPGRADES.has(part) or _num(parts[part], 0.0) > Economy.upgrade_steps(part):
+				more[part] = parts[part]
+		if not more.is_empty():
+			strange["fitted"][id] = more
 		vehicles[id] = v
 	if vehicles.is_empty():
 		vehicles["hatchback"] = _new_vehicle(true)
@@ -488,6 +539,7 @@ func _take(d: Dictionary) -> void:
 		vehicles[id]["wear"] = clampf(_num(_dict(_dict(d.get("vehicles")).get(id)).get("wear"), 0.0), 0.0, 1.3)
 	held = _dict(d.get("held"))
 	if HeldJob.about(held).is_empty() or HeldJob.offer_of(held).is_empty():
+		strange["held"] = held
 		held = {}
 	known = {}
 	var people := _dict(d.get("known"))
@@ -524,6 +576,10 @@ func _take(d: Dictionary) -> void:
 	for k: Variant in h:
 		if k is String:
 			seen[k] = true
+	for k: String in strange:
+		if not strange[k].is_empty():
+			_unknown = strange
+			break
 
 
 static func _num(v: Variant, fallback: float) -> float:
