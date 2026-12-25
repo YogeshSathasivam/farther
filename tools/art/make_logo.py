@@ -218,11 +218,14 @@ class Name:
         return settle([(lean(word, self.LEAN), CREAM), (lean(self.sun, self.LEAN), SUN)])
 
 
+EDGE = 1.0  # clear space round every design, so that its outermost edges are drawn soft too
+
+
 def settle(parts):
     points = [q for shape, _c in parts for p in shape for q in p]
     x0, y0 = min(q[0] for q in points), min(q[1] for q in points)
     x1, y1 = max(q[0] for q in points), max(q[1] for q in points)
-    return [(move(shape, -x0, -y0), c) for shape, c in parts], x1 - x0, y1 - y0
+    return [(move(shape, EDGE - x0, EDGE - y0), c) for shape, c in parts], x1 - x0 + 2 * EDGE, y1 - y0 + 2 * EDGE
 
 
 # ---------------------------------------------------------------- the symbol
@@ -313,7 +316,7 @@ def when(name, path):
     _parts, w, h = name.parts()
     n, k = (int(round(w * 2)), int(round(h * 2))), 2.0
     left = min(x - y * name.LEAN for p in name.road for x, y in p)
-    px, y = np.meshgrid((np.arange(n[0]) + 0.5) / k, (np.arange(n[1]) + 0.5) / k)
+    px, y = np.meshgrid((np.arange(n[0]) + 0.5) / k - EDGE, (np.arange(n[1]) + 0.5) / k - EDGE)
     x = px + left + y * name.LEAN  # upright again
     p = np.array(name.path)
     far = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
@@ -350,8 +353,9 @@ def splash(path):
     parts, w, h = Name().parts()
     img = Image.new("RGB", (3200, 1800), INK)
     k = min(SPLASH_BOX[0] / w, SPLASH_BOX[1] / h) * 2
-    picture = paint(parts, w, h, round(h * k), over=4)
-    img.paste(picture, ((3200 - picture.width) // 2, round(SPLASH_MIDDLE * 2 - picture.height / 2)), picture)
+    dx, dy = (3200 / k - w) / 2, SPLASH_MIDDLE * 2 / k - h / 2  # to a part of a pixel, as the game places it
+    picture = paint([(move(shape, dx, dy), c) for shape, c in parts], 3200 / k, 1800 / k, 1800, over=4).crop((0, 0, 3200, 1800))
+    img.paste(picture, (0, 0), picture)
     img.save(path, optimize=True)
     print("wrote splash.png")
 
