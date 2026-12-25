@@ -7,6 +7,7 @@ signal pressed
 var title := ""
 var line := "" # smaller words under the title
 var picture: Texture2D
+var place := "" # instead of a picture: the name of a photograph, see UiPictures.named
 var icon := ""
 var vehicle := "" # shows this vehicle's side view
 var on_draw: Callable # extra drawing, called with (tile, box, glow)
@@ -92,8 +93,8 @@ func _draw() -> void:
 	if e > 0.0:
 		draw_rect(box.grow(5.0), Color(0, 0, 0, 0.35 * e))
 	draw_rect(box, Color(UiKit.INK, 0.86))
-	if picture != null:
-		UiPictures.cover(self, picture, top, Color(0.72, 0.72, 0.74).lerp(Color.WHITE, e), 1.0 + 0.06 * e)
+	if picture != null or place != "":
+		UiPictures.cover(self, picture if picture != null else UiPictures.named(place), top, Color(0.72, 0.72, 0.74).lerp(Color.WHITE, e), 1.0 + 0.06 * e)
 	else:
 		draw_rect(top, Color(0.5, 0.52, 0.55, 0.12 + 0.05 * e))
 	if vehicle != "":

@@ -309,6 +309,7 @@ func begin_drive(opts: Dictionary) -> void:
 	loading = null
 	Fades.watched = true
 	Stock.let_go()
+	UiPictures.let_go()
 	session.hud.hidden_for_photo = false
 	session.driver.active = true
 	Controls.enabled = true
@@ -656,6 +657,7 @@ func quit_game() -> void:
 
 func _exit_tree() -> void:
 	Stock.stop()
+	SpeedBlur.let_go()
 
 
 func _notification(what: int) -> void:

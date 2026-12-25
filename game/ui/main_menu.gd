@@ -87,7 +87,7 @@ func _build() -> void:
 	for link: Array in [[3, 5], [4, 6]]:
 		_tiles[link[0]].focus_neighbor_bottom = _tiles[link[0]].get_path_to(_tiles[link[1]])
 		_tiles[link[1]].focus_neighbor_top = _tiles[link[1]].get_path_to(_tiles[link[0]])
-	_tiles[CAREER].picture = UiPictures.named("career") if UiPictures.named("career") != null else UiPictures.place(7)
+	_tiles[CAREER].place = "career" if UiPictures.exists("career") else UiPictures.place_name(7)
 	_tiles[GARAGE].on_draw = func(t: UiTile, box: Rect2, _e: float) -> void:
 		var c := VehicleSpecs.card(t.vehicle)
 		UiKit.draw_badge(t, box.position + Vector2(10, 10), c["class"], int(c["rating"]), 22.0)
@@ -107,7 +107,7 @@ func _build() -> void:
 ## Brings the tiles up to date with what was chosen on other screens.
 func refresh() -> void:
 	var start := int(Settings.base("world/start"))
-	_tiles[FREE].picture = UiPictures.place(start)
+	_tiles[FREE].place = UiPictures.place_name(start)
 	var place: String = UiPictures.PLACES.get(start, UiPictures.PLACES[-1])[1]
 	var weather := ""
 	for w: Array in SettingsMenu.WEATHERS:

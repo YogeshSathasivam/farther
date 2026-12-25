@@ -22,6 +22,8 @@ const PLACES := {
 }
 
 static var _loaded := {}
+static var _small := {}
+static var _coming: PackedStringArray = [] # being read on a thread
 static var _side_views := {} # "id:look" -> Texture2D
 static var _queue: Array = [] # [id, key]
 static var _worker: UiPictures
@@ -36,14 +38,55 @@ var _posing := false # a vehicle is being put in front of the camera
 
 ## The photograph for a kind of start, or null when it has not been taken.
 static func place(start: int) -> Texture2D:
-	return named(String(PLACES.get(start, PLACES[-1])[0]))
+	return named(place_name(start))
 
 
+static func place_name(start: int) -> String:
+	return PLACES.get(start, PLACES[-1])[0]
+
+
+static func exists(name: String) -> bool:
+	return ResourceLoader.exists("res://assets/ui/places/%s.jpg" % name)
+
+
+## Reading one takes 60 ms, so that is done on a thread. Until it is there this gives the small version, and
+## afterwards everything in the group "vehicle_pictures" is drawn again: ask for it in _draw().
 static func named(name: String) -> Texture2D:
-	if not _loaded.has(name):
-		var path := "res://assets/ui/places/%s.jpg" % name
-		_loaded[name] = load(path) if ResourceLoader.exists(path) else null
-	return _loaded[name]
+	if _loaded.has(name):
+		return _loaded[name]
+	var path := "res://assets/ui/places/%s.jpg" % name
+	if not ResourceLoader.exists(path):
+		_loaded[name] = null
+	elif not is_instance_valid(_worker):
+		_loaded[name] = load(path)
+	elif not name in _coming:
+		_coming.append(name)
+		ResourceLoader.load_threaded_request(path)
+	return _loaded[name] if _loaded.has(name) else small(name)
+
+
+## The same for a small box: 480 pixels wide. They are kept, being small.
+static func small(name: String) -> Texture2D:
+	if not _small.has(name):
+		var path := "res://assets/ui/places/small/%s.jpg" % name
+		_small[name] = load(path) if ResourceLoader.exists(path) else null
+	return _small[name]
+
+
+## No menu shows them any more.
+static func let_go() -> void:
+	_loaded.clear()
+
+
+## Takes in what the threads have read.
+func _collect() -> void:
+	for i in range(_coming.size() - 1, -1, -1):
+		var path := "res://assets/ui/places/%s.jpg" % _coming[i]
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			continue
+		_loaded[_coming[i]] = ResourceLoader.load_threaded_get(path)
+		_coming.remove_at(i)
+		get_tree().call_group("vehicle_pictures", "queue_redraw")
 
 
 ## Draws a picture to fill a box, cutting off what does not fit. shift moves it sideways, -1 to 1.
@@ -109,6 +152,7 @@ func _ready() -> void:
 
 
 func _process(_dt: float) -> void:
+	_collect()
 	if DisplayServer.get_name() == "headless":
 		return
 	if _wait > 0:

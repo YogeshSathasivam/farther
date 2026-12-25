@@ -8,8 +8,8 @@ signal garage
 
 const WEATHER_ICONS := {"dynamic": "dynamic", "clear": "clear", "fair": "fair", "cloudy": "cloudy", "overcast": "overcast", "rain": "rain", "storm": "storm", "fog": "fog", "snow": "snow"}
 
-var _photo: Texture2D
-var _old_photo: Texture2D
+var _photo := "" # names, see UiPictures.named
+var _old_photo := ""
 var _mix := 1.0
 var _tint := Color.WHITE
 var _places: UiStrip
@@ -23,17 +23,18 @@ var _car_hover := false
 
 func _build() -> void:
 	_slide = Vector2(0, 26)
-	_photo = UiPictures.place(int(Settings.base("world/start")))
+	add_to_group("vehicle_pictures") # drawn again when a photograph has come
+	_photo = UiPictures.place_name(int(Settings.base("world/start")))
 	_tint = _light()
 	var places: Array = []
 	for p: Array in SettingsMenu.STARTS:
-		places.append([p[0], String(UiPictures.PLACES[p[0]][1]).trim_prefix("A ").trim_prefix("AN "), UiPictures.place(p[0])])
+		places.append([p[0], String(UiPictures.PLACES[p[0]][1]).trim_prefix("A ").trim_prefix("AN "), UiPictures.place_name(p[0])])
 	_places = UiStrip.make("", places, func() -> Variant: return int(Settings.base("world/start")), func(v: Variant) -> void: Settings.put_base("world/start", v))
 	_places.photos = true
 	_places.tall = 148.0
 	_places.changed.connect(func() -> void:
 		_old_photo = _photo
-		_photo = UiPictures.place(int(Settings.base("world/start")))
+		_photo = UiPictures.place_name(int(Settings.base("world/start")))
 		_mix = 0.0)
 	content.add_child(_places)
 	_lines = UiKit.vbox(6)
@@ -167,9 +168,9 @@ func _draw() -> void:
 	var full := Rect2(Vector2.ZERO, size)
 	var zoom := 1.03
 	draw_rect(full, UiKit.INK)
-	if _mix < 1.0 and _old_photo != null:
-		UiPictures.cover(self, _old_photo, full, _tint, zoom)
-	UiPictures.cover(self, _photo, full, Color(_tint, _mix), zoom)
+	if _mix < 1.0 and _old_photo != "":
+		UiPictures.cover(self, UiPictures.named(_old_photo), full, _tint, zoom)
+	UiPictures.cover(self, UiPictures.named(_photo), full, Color(_tint, _mix), zoom)
 	_fall(0.0, size.y * 0.26, 0.5, 0.0)
 	_fall(size.y * 0.36, size.y * 0.66, 0.0, 0.66)
 	_fall(size.y * 0.66, size.y, 0.66, 0.92)
