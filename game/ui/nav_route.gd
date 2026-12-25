@@ -53,15 +53,22 @@ static func make(gen: WorldGen, legs: Array, along: float, dest: Vector2, side: 
 	paths[0] = _cut(paths[0], skip, INF)
 	var last := paths.size() - 1
 	paths[last] = _cut(paths[last], 0.0, _nearest(paths[last], dest))
+	# What is drawn goes round the roundabouts; the turns are worked out from the roads as they meet.
+	var drawn := paths.duplicate()
+	for i in last:
+		var to: Variant = legs[i].get("to")
+		var node := gen.get_node(to.x, to.y, to.z) if to is Vector3i else {}
+		if int(node.get("control", 0)) == 3 and float(node.get("ring", 0.0)) > 0.0:
+			_go_round(drawn, i, Vector2(float(node["x"]), float(node["z"])), float(node["ring"]), side)
 	var ends := PackedFloat32Array()
 	var total := 0.0
 	for i in paths.size():
-		var long := _long(paths[i])
+		var long := _long(drawn[i])
 		total += long
 		ends.append(total)
 		var limit := float(roads[i].get("speed_limit", 80.0))
 		r.seconds += long / maxf(limit / 3.6 * 0.86, 3.0) + 2.0
-		r.line.append_array(paths[i])
+		r.line.append_array(drawn[i])
 	r._measure()
 	for i in paths.size() - 1:
 		r._turn(gen, legs, roads, paths, i, ends[i], side)
@@ -182,6 +189,45 @@ static func _end_way(pts: PackedFloat64Array) -> Vector2:
 		if b.distance_to(a) >= REACH or i == 0:
 			return (a - b).normalized()
 	return Vector2.ZERO
+
+
+## Lets path i end where it meets the ring round a node, and the next one begin there and go round to its exit.
+static func _go_round(paths: Array[PackedFloat64Array], i: int, middle: Vector2, ring: float, side: float) -> void:
+	var into := paths[i]
+	var out := paths[i + 1]
+	var a := into.size() / 2 - 1
+	while a >= 0 and middle.distance_to(Vector2(into[a * 2], into[a * 2 + 1])) < ring:
+		a -= 1
+	var b := 0
+	while b < out.size() / 2 and middle.distance_to(Vector2(out[b * 2], out[b * 2 + 1])) < ring:
+		b += 1
+	if a < 0 or b >= out.size() / 2 or a == into.size() / 2 - 1 or b == 0:
+		return # it begins or ends on the ring, or does not come to it
+	var from := _on_ring(Vector2(into[a * 2], into[a * 2 + 1]), Vector2(into[a * 2 + 2], into[a * 2 + 3]), middle, ring)
+	var to := _on_ring(Vector2(out[b * 2], out[b * 2 + 1]), Vector2(out[b * 2 - 2], out[b * 2 - 1]), middle, ring)
+	into = into.slice(0, a * 2 + 2)
+	into.append_array([from.x, from.y])
+	var start := (from - middle).angle()
+	var way := (to - middle).angle()
+	# Driving on the right one goes round against the clock, seen from above.
+	var turn := -fposmod(start - way, TAU) if side > 0.0 else fposmod(way - start, TAU)
+	if absf(turn) < 0.1:
+		turn = -TAU * signf(side) # back the way one came
+	var round_it := PackedFloat64Array([from.x, from.y])
+	var n := maxi(int(absf(turn) / 0.25), 1)
+	for k in range(1, n):
+		var p := middle + Vector2.from_angle(start + turn * k / n) * ring
+		round_it.append_array([p.x, p.y])
+	round_it.append_array([to.x, to.y])
+	round_it.append_array(out.slice(b * 2))
+	paths[i] = into
+	paths[i + 1] = round_it
+
+
+## Where the line from a point outside a ring to one inside it crosses it.
+static func _on_ring(outside: Vector2, inside: Vector2, middle: Vector2, ring: float) -> Vector2:
+	var t := Geometry2D.segment_intersects_circle(outside, inside, middle, ring)
+	return outside.lerp(inside, clampf(t, 0.0, 1.0)) if t >= 0.0 else outside
 
 
 static func _long(pts: PackedFloat64Array) -> float:

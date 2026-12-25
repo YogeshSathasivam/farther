@@ -77,6 +77,7 @@ func setup(in_world: World, with_nav: Navigator, with_acts: Activities) -> void:
 	_names.store = painter.store
 	_names.most = 5 if is_round else 12
 	_names.sign_words = not is_round
+	_names.road_gap = 60.0 if is_round else 520.0
 	_names.steady = 0.45
 	_names.share_out = true
 	_names.near_places = false
@@ -252,7 +253,8 @@ func _want_mpp() -> float:
 		var d := float(_says["far"])
 		if d < 420.0:
 			# The junction stays well inside the frame on the way up to it.
-			out = clampf((d + 30.0) / (open * 0.95), 0.62, wide)
+			# With north up there is only half the map ahead, so it opens a little wider for it.
+			out = clampf((d + 30.0) / (open * 0.95), 0.62, wide) if not north_up() else clampf((d + 30.0) / (open * 0.5), 0.62, wide * 1.7)
 	return out
 
 
@@ -409,6 +411,7 @@ func _find_road(dt: float) -> void:
 		_road_task = -1
 		if _road_found != _road:
 			_road = _road_found
+			_names.leave_out = _road
 			_wait = 0.0
 	var key := nav.cursor.key if nav.on_road and nav.cursor.valid() else Vector3i(0, 0, -1)
 	if key == _road_key and _road_age < 2.0:
@@ -485,10 +488,10 @@ func _draw_bezel() -> void:
 		var way := Vector2.from_angle(TAU * i / 16.0 - PI * 0.5)
 		var long := (6.0 if i % 4 == 0 else 3.4) * u
 		_compass.draw_line(way * r, way * (r - long), Color(1, 1, 1, 0.8 if i % 4 == 0 else 0.45), (1.8 if i % 4 == 0 else 1.2) * u, true)
-	_compass.draw_colored_polygon(PackedVector2Array([Vector2(0, -r - 1.0 * u), Vector2(4.6 * u, -r + 6.0 * u), Vector2(-4.6 * u, -r + 6.0 * u)]), Color("ff4b3a"))
-	var px := int(11.0 * u)
-	_compass.draw_string_outline(UiKit.font("bold"), Vector2(-10.0 * u, -r + 15.6 * u), "N", HORIZONTAL_ALIGNMENT_CENTER, 20.0 * u, px, int(3.0 * u), Color(UiKit.INK, 0.8))
-	_compass.draw_string(UiKit.font("bold"), Vector2(-10.0 * u, -r + 15.6 * u), "N", HORIZONTAL_ALIGNMENT_CENTER, 20.0 * u, px, Color.WHITE)
+	_compass.draw_colored_polygon(PackedVector2Array([Vector2(0, -r - 1.0 * u), Vector2(5.4 * u, -r + 6.6 * u), Vector2(-5.4 * u, -r + 6.6 * u)]), Color("ff4b3a"))
+	var px := int(12.5 * u)
+	_compass.draw_string_outline(UiKit.font("bold"), Vector2(-10.0 * u, -r + 17.0 * u), "N", HORIZONTAL_ALIGNMENT_CENTER, 20.0 * u, px, int(3.0 * u), Color(UiKit.INK, 0.8))
+	_compass.draw_string(UiKit.font("bold"), Vector2(-10.0 * u, -r + 17.0 * u), "N", HORIZONTAL_ALIGNMENT_CENTER, 20.0 * u, px, Color.WHITE)
 
 
 ## Where the signs lie over the map, so that no name is written under them.

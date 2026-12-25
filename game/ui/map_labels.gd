@@ -29,6 +29,8 @@ var kept_clear: Array[Rect2] = [] # where nothing may be written
 var bounds := Rect2() # where writing may stand; the whole control when empty
 var ball := 0.0 # when above 0, only within a circle of this radius round the middle of bounds
 var sign_words := true # false leaves signs without their names
+var road_gap := 520.0 # points between two places where the name of the same road may stand
+var leave_out := "" # a road whose name is written elsewhere
 var steady := 0.13 # seconds between choosing again
 var share_out := false # chooses a little in each picture instead of all at once, for a map that must never cost much
 var cost := 0.0 # milliseconds spent drawing since somebody last set it to 0
@@ -47,6 +49,7 @@ var _next := 0 # the label of the cell, or the item, to look at next
 var _box := Rect2()
 var _plan: Dictionary = {} # id -> Item: what there is room for
 var _plan_grid: Dictionary = {}
+var _plan_roads: Dictionary = {} # names of roads in it, when each is written only once
 
 static var _widths: Dictionary = {}
 static var _letters: Dictionary = {} # Vector2i(size, letter) -> width, in the font of road names
@@ -115,6 +118,7 @@ func _begin() -> void:
 	_sorted = false
 	_found.clear()
 	_plan.clear()
+	_plan_roads.clear()
 	_next = 0
 	_cells.clear()
 	var c := MapSource.CELL
@@ -155,10 +159,13 @@ func _go_on(until: int) -> void:
 	while _next < mini(_found.size(), 420) and _plan.size() < most and Time.get_ticks_usec() < until:
 		var it := _found[_next]
 		_next += 1
+		if ball > 0.0 and it.kind == "road" and (_plan_roads.has(it.text) or it.text == leave_out):
+			continue # a small map says each name once
 		# What is written already stays on its side of the sign while there is room for it.
 		if (it.alpha > 0.0 and _lay(it, false)) or _lay(it, true):
 			_book(it)
 			_plan[it.id] = it
+			_plan_roads[it.text] = true
 	_grid = shown
 	if _next < mini(_found.size(), 420) and _plan.size() < most:
 		return
@@ -260,7 +267,7 @@ func _offer_road(l: Dictionary, mpp: float, box: Rect2, found: Array[Item]) -> v
 	if not shield and length < _width("strong", l["text"], size) * mpp * 1.15:
 		return
 	# Written again every so often along a long road, always at the same spots.
-	var gap := pow(2.0, ceilf(log(maxf(520.0 * mpp, 1.0)) / log(2.0)))
+	var gap := pow(2.0, ceilf(log(maxf(road_gap * mpp, 1.0)) / log(2.0)))
 	var count := maxi(int(length / gap), 1)
 	for k in count:
 		var metre := length * (k + 0.5) / count

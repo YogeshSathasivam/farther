@@ -108,7 +108,7 @@ func _places() -> void:
 func _turns() -> void:
 	var towns := _towns()
 	var got := {}
-	for t: Dictionary in towns.slice(0, 5):
+	for t: Dictionary in towns.slice(0, 8):
 		for way: Vector2 in [Vector2(9000, 0), Vector2(-3000, 7000), Vector2(0, -9000)]:
 			s.vehicle.place(s.world.teleport(t["x"], t["z"]))
 			await _wait(1.0)
@@ -127,10 +127,12 @@ func _turns() -> void:
 			await _wait(0.5)
 			var route := face.route
 			var from := face._metres
-			for step: Dictionary in s.nav.steps.duplicate(true):
+			var steps: Array = s.nav.steps.duplicate(true)
+			print("from %s: %d steps, %d with a roundabout, %d with advice on lanes" % [t["name"], steps.size(), steps.filter(func(d: Dictionary) -> bool: return int(d["exit"]) > 0).size(), steps.filter(func(d: Dictionary) -> bool: return not (d.get("lanes", []) as Array).is_empty()).size()])
+			for step: Dictionary in steps:
 				var hint: Array = step.get("lanes", [])
-				var kind := "ring" if int(step["exit"]) > 0 else "lanes"
-				if int(step["way"]) == 2 or float(step.get("dist", 0.0)) < 200.0 or (kind == "lanes" and hint.is_empty()) or int(got.get(kind, 0)) >= int(Args.number("each", 3)):
+				var kind := "lanes" if not hint.is_empty() else "ring"
+				if int(step["way"]) == 2 or float(step.get("dist", 0.0)) < 200.0 or (kind == "ring" and int(step["exit"]) == 0) or int(got.get(kind, 0)) >= int(Args.number("each", 3)):
 					continue
 				var metre := from + float(step["dist"])
 				var at := route.at(metre - 110.0)
@@ -138,7 +140,7 @@ func _turns() -> void:
 				s.vehicle.place(s.world.teleport(at.x, at.y, Vector3(on.x, 0.0, on.y), 40.0))
 				await _wait(2.5)
 				got[kind] = int(got.get(kind, 0)) + 1
-				print("%s %d in %s: %s, navigator says '%s' exit %d in %.0f m, lanes %s; the line says '%s' %s in %.0f m" % [kind, got[kind], t["name"], step["text"], s.nav.turn, s.nav.exit_number, s.nav.turn_dist, s.nav.lanes_hint, face._says.get("turn"), face._says.get("sign"), float(face._says.get("far", 0.0))])
+				print("%s %d in %s: %s, navigator says '%s' exit %d in %.0f m, advice for %d lanes; the line says '%s' %s in %.0f m" % [kind, got[kind], t["name"], step["text"], s.nav.turn, s.nav.exit_number, s.nav.turn_dist, s.nav.lanes_hint.size(), face._says.get("turn"), face._says.get("sign"), float(face._says.get("far", 0.0))])
 				await _shot("%s%d" % [kind, got[kind]])
 			if int(got.get("ring", 0)) >= 3 and int(got.get("lanes", 0)) >= 3:
 				return

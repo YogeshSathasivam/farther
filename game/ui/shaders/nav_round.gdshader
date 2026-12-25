@@ -10,7 +10,7 @@ void fragment() {
 	vec2 p = (UV - 0.5) * (across + 2.0 * pad);
 	float r = across * 0.5;
 	float d = length(p);
-	float soft = max(fwidth(d), 0.0001);
+	float soft = max(fwidth(p.x), 0.01); // d itself does not change across the very middle
 	vec3 c = texture(TEXTURE, clamp(p / across + 0.5, 0.0, 1.0)).rgb;
 	// Towards the edge the map sinks into the dark, where the marks of the compass stand.
 	float sink = smoothstep(r - 34.0 * one, r - 3.0 * one, d);

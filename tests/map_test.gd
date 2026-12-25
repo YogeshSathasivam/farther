@@ -203,6 +203,19 @@ func _way() -> void:
 		var quick := r.progress(off.x, off.y)
 		wrong += int(absf(quick - r._search(off.x, off.y, 0, r.gone.size() - 1).y) > 0.5)
 	check(wrong == 0, "and the nearest part of it is found from far off as well")
+	var round_well := true
+	for side: float in [1.0, -1.0]:
+		var two: Array[PackedFloat64Array] = [PackedFloat64Array([0.0, 100.0, 0.0, 30.0, 0.0, 0.0]), PackedFloat64Array([0.0, 0.0, 0.0, -9.0, 0.0, -100.0])]
+		NavRoute._go_round(two, 0, Vector2.ZERO, 16.0, side)
+		var all := two[0].duplicate()
+		all.append_array(two[1])
+		var out_most := 0.0
+		for i in all.size() / 2:
+			var p := Vector2(all[i * 2], all[i * 2 + 1])
+			round_well = round_well and p.length() > 15.9
+			out_most = maxf(out_most, p.x * side) # on the right one passes east of it on the way north
+		round_well = round_well and absf(out_most - 16.0) < 0.3
+	check(round_well, "the way goes round a roundabout, on the side one drives")
 	var back := NavRoute.make(gen, [{"key": key, "forward": false, "length": 0.0, "to": road["a_node"]}], 500.0, Vector2(pts[0], pts[1]), 1.0)
 	check(absf(back.length - 500.0) < 30.0, "and the other way along the same road")
 
