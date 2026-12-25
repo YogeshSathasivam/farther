@@ -1,7 +1,7 @@
 extends Node
 ## Do the wheels stand on the road that is drawn? Measures the gap below every wheel in millimetres, standing and
 ## at speed, for the player's vehicle, traffic and trailers, and takes pictures from the side at wheel height.
-##   tools/godot_run.sh 300 --windowed --resolution 1100x620 res://tools/art/look_stand.tscn -- --quit=290 --out=/path/prefix [--vehicles=coupe,bus|all] [--in=noon,grey,rain,snow,night] [--start=5] [--no-pictures] [--preset=high]
+##   tools/godot_run.sh 300 --windowed --resolution 1100x620 res://tools/art/look_stand.tscn -- --quit=290 --out=/path/prefix [--vehicles=coupe,bus|all] [--in=noon,grey,rain,snow,night] [--start=5] [--no-pictures] [--preset=high] [--moving --seconds=60 --near=x,z --pictures=12]
 
 # hour, weather, wet, snow lying
 const KINDS := {
@@ -14,6 +14,7 @@ var world: World
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_run.call_deferred()
 
 
@@ -219,16 +220,43 @@ func _ride(session: DriveSession, id: String, home: Transform3D, cam: Camera3D) 
 func _moving() -> void:
 	var way: Array[float] = []
 	var turns: Array[float] = []
+	var cam := Camera3D.new()
+	cam.fov = 38.0
+	add_child(cam)
+	var near := Args.text("near", "").split_floats(",", false) # a junction to wait at, metres in the world
+	var worst := 0.0
+	var taken := 0
 	for i in int(Args.number("seconds", 60)) * 2:
 		await _ticks(maxi(Engine.physics_ticks_per_second / 2, 1))
 		for c: TrafficCar in world.traffic.cars:
 			if c.state != TrafficCar.State.DRIVING:
 				continue
+			var turning: bool = c.get("turn") != null or (c.get("conn") is Dictionary and not (c.get("conn") as Dictionary).is_empty()) # older versions keep it in "conn"
+			var own: Array[float] = []
 			for w: Node3D in c.visual["wheels"]:
 				var g := _gap(w.global_position, float(c.spec["wheel_radius"]))
-				if is_nan(g):
-					continue
-				(turns if c.turn != null else way).append(g)
+				if not is_nan(g):
+					own.append(g)
+			(turns if turning else way).append_array(own)
+			if not turning or own.size() < 4 or not Args.has("out"):
+				continue
+			var at := Vector2(c.global_position.x + world.origin_x, c.global_position.z + world.origin_z)
+			var wanted: bool = own.min() < worst - 4.0 if near.is_empty() else at.distance_to(Vector2(near[0], near[1])) < 14.0
+			if not wanted or taken >= int(Args.number("pictures", 12)):
+				continue
+			worst = own.min()
+			taken += 1
+			print("turn %d: %s at %.1f,%.1f heading %.2f, grade %.3f: %s mm" % [taken, c.spec_id, at.x, at.y, atan2(c.heading.x, c.heading.z), c.heading.y, own])
+			# the owner's view: from the side the wheels show, a little above
+			var side := Vector3(c.heading.z, 0.0, -c.heading.x).normalized()
+			cam.current = true
+			cam.look_at_from_position(c.global_position + side * 6.5 + Vector3.UP * 3.2, c.global_position + Vector3.UP * 0.5)
+			get_tree().paused = true
+			for k in 8:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("%s_turn%02d.png" % [Args.text("out", "stand"), taken])
+			get_tree().paused = false
 	_spread("traffic on its way", way)
 	_spread("traffic in turns", turns)
 
