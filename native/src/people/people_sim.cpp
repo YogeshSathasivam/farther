@@ -202,12 +202,14 @@ void PeopleSim::place(int id, double x, double y, double z, double yaw) {
 	f.z = z;
 	f.yaw = (float)yaw;
 	f.frame = -1;
+	f.homing = false;
 }
 
 void PeopleSim::play(int id, int clip, double fade) {
 	ERR_FAIL_COND(!alive(id));
 	ERR_FAIL_INDEX(clip, CLIPS);
 	folk[id].doing = BUSY;
+	folk[id].homing = false;
 	change(folk[id], clip, (float)fade);
 }
 

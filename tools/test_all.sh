@@ -88,6 +88,7 @@ run "knock-over signs, fences and skid marks" godot --fixed-fps 30 res://tests/k
 run "through a tunnel both ways" godot --fixed-fps 30 res://tests/tunnel_test.tscn
 run "steering wheel and hands, every vehicle" godot --fixed-fps 60 res://tests/hands_test.tscn
 run "people in the streets" godot --fixed-fps 60 res://tests/people_test.tscn
+run "nobody walks in the road" godot --fixed-fps 30 res://tests/people_roads_test.tscn
 run "where people walk" godot res://tests/walkways_test.tscn
 run "animals" godot --fixed-fps 60 res://tests/animals_test.tscn
 run "airfield, quarry and circuit" godot --fixed-fps 30 res://tests/landmark_test.tscn

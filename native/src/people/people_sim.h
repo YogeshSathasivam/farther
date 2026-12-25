@@ -124,6 +124,7 @@ private:
 		double x, z;
 		float vx, vz, hx, hz, half_l, half_w;
 		bool player;
+		float bend = 0.0f, tx = 0.0f, tz = 0.0f; // how much its way turns per metre, and the way it went when that was measured
 	};
 	struct Post {
 		double x, z;
@@ -146,6 +147,9 @@ private:
 		bool loose = true; // looks after itself: walks, makes room, gets clear of cars
 		float flee_x = 0.0f, flee_z = 0.0f, flee_v = 0.0f, flee_t = 0.0f, calm = 0.0f;
 		int flee_from = -1;
+		bool homing = false; // stood here when a car came: goes back to it
+		double home_x = 0.0, home_z = 0.0;
+		float home_yaw = 0.0f;
 		bool told_held = false;
 		int model = 0;
 		float scale = 1.0f;
@@ -183,6 +187,7 @@ private:
 	void make_room(Folk &f, int id);
 	void look_for_posts(Folk &f);
 	void keep_off_posts(Folk &f);
+	bool walled(const Folk &f, float dx, float dz, float far) const;
 	bool get_clear(Folk &f, int id, float dt);
 	void keep_out(Folk &f, int id, float dt);
 	Spot on_path(Folk &f, float at, Vector3 &dir) const;

@@ -111,11 +111,30 @@ func _cars_at_crowds() -> void:
 					worst = minf(worst, out)
 					if out < 0.15:
 						touched += 1
+	_stands_again(crowd)
 	sim.clear()
 	check(touched == 0, "no car touched anybody in %d runs through 60 people at 6 to 180 km/h (nearest %.2f m)" % [runs, worst])
 	check(worst < 1.0, "and they do not run from cars that are far off")
 	check(told > runs * 5, "they jumped clear %d times" % told)
 	check(gone < runs * 60 * 0.04, "%d of %d had nowhere to go and were taken away" % [gone, runs * 60])
+
+
+## Somebody who stood when a car came goes back to the same place, and does not stay in the road.
+func _stands_again(crowd: PeopleCrowd) -> void:
+	var sim := crowd.sim
+	sim.clear()
+	var id := sim.add(0, 0.6, 0.0, 0.0, 1.0, 1.0, crowd.colours(0, RandomNumberGenerator.new()), 3)
+	sim.play(id, PeopleCrowd.Clip.STAND, 0.0)
+	var far := 0.0
+	var z := 30.0
+	for i in 60 * 12:
+		z -= 10.0 * DT
+		sim.set_threats(PackedFloat64Array([0.0, z, 0.0, -10.0, 0.0, -1.0, 2.3, 0.95, 1.0]))
+		sim.draw(DT, Vector3(0.0, 2.0, 10.0), 0.0, 0.0)
+		var p := sim.get_place(id)
+		far = maxf(far, Vector2(p[0] - 0.6, p[2]).length())
+	var at := sim.get_place(id)
+	check(far > 0.5 and Vector2(at[0] - 0.6, at[2]).length() < 0.1 and sim.doing(id) == 0, "somebody who stood jumped %.1f m aside and is back, %.2f m from where they stood" % [far, Vector2(at[0] - 0.6, at[2]).length()])
 
 
 ## The renderer must look for people where they are, however far off the scene's origin is, and nobody may be missing in

@@ -36,6 +36,7 @@ void PeopleSim::follow(int id, const PackedFloat64Array &points, double speed, d
 	f.hold_at = 1e9f;
 	f.told_held = false;
 	f.doing = WALKING;
+	f.homing = false;
 	// Start from where the person stands, not from the line.
 	Vector3 dir;
 	const Spot s = on_path(f, 0.0f, dir);
@@ -186,10 +187,30 @@ void PeopleSim::set_loose(int id, bool on) {
 }
 
 void PeopleSim::set_threats(const PackedFloat64Array &list) {
-	threats.clear();
+	std::vector<Threat> before;
+	before.swap(threats);
 	for (int i = 0; i + 8 < list.size(); i += 9) {
 		const double *p = list.ptr() + i;
-		threats.push_back({ p[0], p[1], (float)p[2], (float)p[3], (float)p[4], (float)p[5], (float)p[6], (float)p[7], p[8] > 0.5 });
+		Threat t{ p[0], p[1], (float)p[2], (float)p[3], (float)p[4], (float)p[5], (float)p[6], (float)p[7], p[8] > 0.5 };
+		const float v = std::sqrt(t.vx * t.vx + t.vz * t.vz);
+		if (v > 1.5f) {
+			t.tx = t.vx / v;
+			t.tz = t.vz / v;
+			for (const Threat &b : before) {
+				const float gone = (float)std::hypot(t.x - b.x, t.z - b.z);
+				if (gone > 3.0f || b.player != t.player || b.half_l != t.half_l || (b.tx == 0.0f && b.tz == 0.0f)) {
+					continue;
+				}
+				t.bend = b.bend;
+				if (gone > 0.01f) {
+					const float turned = std::atan2(b.tx * t.tz - b.tz * t.tx, b.tx * t.tx + b.tz * t.tz);
+					const float k = std::clamp(turned / gone, -0.16f, 0.16f);
+					t.bend += (k - t.bend) * std::min(gone * 0.5f, 1.0f); // settles over a few metres
+				}
+				break;
+			}
+		}
+		threats.push_back(t);
 	}
 }
 
@@ -312,6 +333,23 @@ void PeopleSim::make_room(Folk &f, int id) {
 }
 
 // True while a car is coming at them and they see to nothing else.
+// Whether a wall or a post stands within some metres that way.
+bool PeopleSim::walled(const Folk &f, float dx, float dz, float far) const {
+	for (float at = 0.3f; at < far + 0.3f; at += 0.35f) {
+		const double x = f.x + dx * at, z = f.z + dz * at;
+		auto it = posts.find(post_key(x, z));
+		if (it == posts.end()) {
+			continue;
+		}
+		for (const Post &p : it->second) {
+			if (std::hypot(p.x - x, p.z - z) < p.r + 0.2) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 bool PeopleSim::get_clear(Folk &f, int id, float dt) {
 	int from = -1;
 	float soon = 1e9f, out_x = 0.0f, out_z = 0.0f, need = 0.0f;
@@ -325,11 +363,19 @@ bool PeopleSim::get_clear(Folk &f, int id, float dt) {
 		if (v < 0.6f) {
 			continue;
 		}
-		const float wx = t.vx / v, wz = t.vz / v;
+		float wx = t.vx / v, wz = t.vz / v;
 		const float ahead = dx * wx + dz * wz;
-		const float side = dx * -wz + dz * wx;
+		float side = dx * -wz + dz * wx;
+		if (ahead > 0.0f && t.bend != 0.0f) {
+			// It is in a bend: whoever stands beside the road there is not in its way.
+			const float turned = std::clamp(ahead * t.bend, -0.9f, 0.9f);
+			side -= 0.5f * turned * ahead;
+			const float c = std::cos(turned), s = std::sin(turned), ox = wx;
+			wx = ox * c - wz * s;
+			wz = ox * s + wz * c;
+		}
 		// How wide and long the car is the way it moves; sliding sideways it sweeps with its length.
-		const float c = std::fabs(wx * t.hx + wz * t.hz), sn = std::sqrt(std::max(0.0f, 1.0f - c * c));
+		const float c = std::fabs(t.vx * t.hx + t.vz * t.hz) / v, sn = std::sqrt(std::max(0.0f, 1.0f - c * c));
 		const float wide = t.half_w * c + t.half_l * sn + BODY;
 		const float along = t.half_l * c + t.half_w * sn;
 		const float when = (ahead - along - BODY) / v;
@@ -355,20 +401,20 @@ bool PeopleSim::get_clear(Folk &f, int id, float dt) {
 	}
 	const bool fresh = f.doing != CLEARING;
 	if (fresh) {
-		// Of the two ways out, not into a wall when the other is nearly as short.
-		if (!f.path.empty() && f.doing != BUSY) {
-			Vector3 dir;
-			on_path(f, f.gone, dir);
-			const float r = out_x * -dir.z + out_z * dir.x; // towards the right of their line
-			const float room = r > 0.0f ? f.room_r - f.lat : f.room_l + f.lat;
-			if (std::fabs(r) > 0.3f && need * std::fabs(r) > room + 0.1f) {
-				const Threat &t = threats[from];
-				const float wide = 2.0f * (t.half_w + BODY + CLEAR) - need;
-				if (wide / std::max(soon, 0.05f) < 7.5f || room < 0.1f) {
-					out_x = -out_x;
-					out_z = -out_z;
-					need = wide + 0.15f;
-				}
+		if (f.doing == BUSY) {
+			f.homing = true;
+			f.home_x = f.x;
+			f.home_z = f.z;
+			f.home_yaw = f.yaw;
+		}
+		// Across in front of the car only when a wall stands in the shorter way out.
+		if (!posts.empty() && walled(f, out_x, out_z, need)) {
+			const Threat &t = threats[from];
+			const float wide = 2.0f * (t.half_w + BODY + CLEAR) - need;
+			if (wide / std::max(soon, 0.05f) < 7.5f && !walled(f, -out_x, -out_z, wide)) {
+				out_x = -out_x;
+				out_z = -out_z;
+				need = wide + 0.15f;
 			}
 		}
 		f.flee_x = out_x;
@@ -485,11 +531,33 @@ void PeopleSim::walk(Folk &f, int id, float dt) {
 		}
 		if (f.calm <= 0.0f) {
 			f.want_yaw = 0.0f;
-			if (f.path.empty()) {
+			if (f.path.empty() && !f.homing) {
 				f.doing = BUSY;
 				change(f, f.idle, 0.4f);
 			} else {
 				f.doing = BACK;
+				f.flee_t = 0.0f;
+			}
+		}
+	} else if (f.doing == BACK && f.homing) {
+		// Back to where they stood, and turned the same way.
+		const float tx = (float)(f.home_x - f.x), tz = (float)(f.home_z - f.z), l = std::sqrt(tx * tx + tz * tz);
+		f.flee_t += dt;
+		if (l > 0.04f && f.flee_t < 9.0f) { // or something stands there now
+			f.now = towards(f.now, std::min(std::max(f.pace, 1.6f), 0.35f + l * 1.6f), 3.0f, dt);
+			const float step = std::min(f.now * dt, l);
+			f.x += tx / l * step;
+			f.z += tz / l * step;
+			f.yaw = turn_to(f.yaw, std::atan2(-tx, -tz), 4.5f * dt);
+			f.speed = f.now;
+			gait_clip(f, f.now);
+		} else {
+			f.now = f.speed = 0.0f;
+			change(f, f.idle, 0.4f);
+			f.yaw = turn_to(f.yaw, f.home_yaw, 3.0f * dt);
+			if (std::fabs(std::remainder(f.home_yaw - f.yaw, 6.2831853f)) < 0.03f) {
+				f.homing = false;
+				f.doing = BUSY;
 			}
 		}
 	} else if (f.doing == BACK && !f.path.empty()) {
@@ -506,7 +574,7 @@ void PeopleSim::walk(Folk &f, int id, float dt) {
 		if (l < 0.3f || (f.lat > -f.room_l - 0.05f && f.lat < f.room_r + 0.05f)) {
 			f.doing = WALKING;
 		} else {
-			f.now = towards(f.now, f.pace, 3.0f, dt);
+			f.now = towards(f.now, std::max(f.pace, 1.6f), 3.0f, dt);
 			f.x += tx / l * f.now * dt;
 			f.z += tz / l * f.now * dt;
 			f.yaw = turn_to(f.yaw, std::atan2(-tx, -tz), 4.5f * dt);
@@ -575,7 +643,7 @@ void PeopleSim::walk(Folk &f, int id, float dt) {
 		f.y = s.y + f.y_off;
 	}
 	if (f.doing == CLEARING || f.doing == SHAKEN || f.doing == BACK) {
-		if (!f.path.empty()) {
+		if (!f.path.empty() && !f.homing) {
 			Vector3 dir;
 			const Spot s = on_path(f, f.gone, dir);
 			const float lat = (float)((f.x - s.x) * -dir.z + (f.z - s.z) * dir.x);

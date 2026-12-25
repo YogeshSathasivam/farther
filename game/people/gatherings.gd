@@ -230,6 +230,11 @@ func _free_way(a: PackedFloat64Array, b: PackedFloat64Array) -> bool:
 	return hit.is_empty() or hit[0] > 0.999
 
 
+func _on_road(x: float, z: float) -> bool:
+	var at := world.gen.surface_at(x, z)
+	return at[1] >= 0.0 and at[10] < 0.0 and at[4] < at[3] + 0.3
+
+
 func _free_place(s: Spot) -> PackedFloat64Array:
 	for tries in 4:
 		var u := _rng.randf_range(-s.half.x, s.half.x)
@@ -237,7 +242,7 @@ func _free_place(s: Spot) -> PackedFloat64Array:
 		var x := s.x - s.face.y * u + s.face.x * v
 		var z := s.z + s.face.x * u + s.face.y * v
 		var y := people.ground(x, s.y + 0.1, z)
-		if absf(y - s.y) < 0.5 and _free(x, y, z):
+		if absf(y - s.y) < 0.5 and not _on_road(x, z) and _free(x, y, z):
 			return PackedFloat64Array([x, y, z])
 	return PackedFloat64Array()
 

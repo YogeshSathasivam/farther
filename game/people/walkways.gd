@@ -501,7 +501,13 @@ static func _rim(info: Dictionary, a: Dictionary, b: Dictionary, count: int, rou
 				var f3 := f2 * f
 				line.append(p0 * (2.0 * f3 - 3.0 * f2 + 1.0) - away_a * l * (f3 - 2.0 * f2 + f) + p1 * (3.0 * f2 - 2.0 * f3) + away_b * l * (f3 - f2))
 	line.append(p1)
-	return line
+	# Points on top of each other have no direction to step aside from.
+	var out := PackedVector2Array([line[0]])
+	for i in range(1, line.size() - 1):
+		if line[i].distance_to(out[-1]) > 0.25 and line[i].distance_to(p1) > 0.25:
+			out.append(line[i])
+	out.append(p1)
+	return out
 
 
 static func _made(out: Array, line: PackedFloat64Array, what: Kind, d: Dictionary, from: Array, to: Array, node: Vector3i, road: Vector3i, room: float) -> Way:
