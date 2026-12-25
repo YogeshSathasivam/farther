@@ -15,6 +15,7 @@ var said := ""
 
 var _route: Array = []
 var _step := -2
+var _turning := -1 # while it turns round in the road: which part of that
 var _pedal := 0.0
 var _speed := 0.0
 var _pull := 0.0
@@ -46,6 +47,9 @@ func step(dt: float) -> void:
 		_route = nav.route
 		_build(job.step())
 	_buttons(duty, job)
+	if _turning >= 0 and path.size() >= 4:
+		_turn_round(v)
+		return
 	if path.size() < 4 or not (job.step().get("do", "") in ["via", "stop"]):
 		_hold()
 		return
@@ -119,6 +123,38 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	if v.speed < 0.6 and want > 0.5:
 		_pedal = maxf(_pedal, 0.2)
 	Controls.script_input = {"throttle": maxf(_pedal, 0.0), "brake": maxf(-_pedal, 0.0), "steer": steer, "handbrake": 0.0}
+
+
+## The way leads back where it came from: forwards to the left, back to the right, and off.
+func _turn_round(v: Vehicle) -> void:
+	var fwd := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
+	var near := 0
+	var best := INF
+	var me := Vector2(v.global_position.x + session.world.origin_x, v.global_position.z + session.world.origin_z)
+	for i in mini(path.size(), 30):
+		if path[i].distance_squared_to(me) < best:
+			best = path[i].distance_squared_to(me)
+			near = i
+	at = near
+	var facing := fwd.dot(_way(near)) # -1 at first, 1 when it is round
+	var side := (me - path[near]).dot(_right(near)) # to the right of the new lane
+	_pedal = 0.0
+	match _turning:
+		0:
+			Controls.script_input = {"throttle": 0.22 if v.speed < 2.2 else 0.0, "brake": 0.0, "steer": -1.0, "handbrake": 0.0}
+			if facing > -0.25 or side > 1.0:
+				_turning = 1
+		1:
+			# Holding the brake at a standstill is reverse, as with the keys.
+			var back := v.speed < -0.3
+			Controls.script_input = {"throttle": 0.0, "brake": 0.35 if v.speed > -1.8 else 0.0, "steer": 1.0 if back or v.speed < 0.8 else 0.0, "handbrake": 0.0}
+			if facing > 0.75 or side < -3.6 and back:
+				_turning = 2
+		2:
+			Controls.script_input = {"throttle": 0.35, "brake": 0.0, "steer": -1.0 if v.speed > 0.0 else 0.0, "handbrake": 0.0}
+			if v.speed > 0.8:
+				_start_shift = clampf(side, -6.0, 6.0)
+				_turning = -1 if facing > 0.3 else 0
 
 
 func _way(i: int) -> Vector2:
@@ -212,6 +248,8 @@ func _build(s: Dictionary) -> void:
 			at = i
 	_start_shift = clampf((me - path[at]).dot(_right(at)), -6.0, 6.0) if yard.is_empty() else 0.0
 	_pedal = 0.0
+	var fwd := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
+	_turning = 0 if yard.is_empty() and fwd.dot(_way(at)) < -0.4 else -1
 
 
 func _put(pts: PackedVector2Array, p: Vector2, fast: float) -> void:

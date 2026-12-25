@@ -55,6 +55,8 @@ var _line_base := Vector2i.ZERO
 var _past := 0.0 # metres of the last road that lie beyond the destination
 var _plan_for_autodrive: Dictionary = {}
 var _leads_on := false # the route was asked for with autodrive on, so it does not begin by turning round
+const TURN_COST := {"car": 45.0, "bus": 600.0, "truck": 600.0} # seconds that turning round in the road counts for
+
 var replans := 0 # times a new way had to be found after leaving the route
 var replan_reason := ""
 
@@ -334,8 +336,8 @@ func _go(dest: Dictionary) -> void:
 	var forward := cursor.forward
 	var at := cursor.along()
 	_result = {}
-	# Autodrive does not turn round in the road, so its routes always lead on from here.
-	var turn_cost := 1.0e6 if (driver != null and driver.autodrive_on) else 45.0
+	# Autodrive does not turn round in the road, so its routes always lead on from here. Something long can hardly do it.
+	var turn_cost := 1.0e6 if (driver != null and driver.autodrive_on) else TURN_COST[dest["profile"]]
 	_leads_on = driver != null and driver.autodrive_on
 	var profile: int = PROFILES.get(dest["profile"], 0)
 	var side := RoadCursor.side
