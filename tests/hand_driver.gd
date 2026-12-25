@@ -40,6 +40,7 @@ var in_yard: YardDriver
 var gave_up := false # it could not get into the bay: the game's helper has to
 var tries := 0
 var _after := 0.0
+var _known := {} # junctions whose way is in the path
 var _line_p := PackedVector2Array()
 var _line_way := PackedFloat64Array()
 
@@ -208,9 +209,13 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	# Others on the road: the same eyes as autodrive has, but driven by hand.
 	var auto := session.driver.autodrive
 	var aside := 0.0
-	if auto.obstacle_ahead.is_valid() and session.acts.nav.cursor.valid():
+	if session.acts.nav.cursor.valid():
 		auto.cursor = session.acts.nav.cursor.copy()
+		auto.cursor.plan = session.acts.nav._plan_for_autodrive
 		auto._know(v)
+		auto._plans.tick(dt)
+		_look_at_junction(auto)
+	if auto.obstacle_ahead.is_valid() and session.acts.nav.cursor.valid():
 		var o: Array = auto.obstacle_ahead.call(v)
 		if not o.is_empty():
 			want = minf(want, maxf(0.0, float(o[1]) + (float(o[0]) - 6.0 - v.speed * 0.9) * 0.5))
@@ -281,6 +286,67 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	if v.speed < 0.6 and want > 0.5:
 		_pedal = maxf(_pedal, 0.2)
 	Controls.script_input = {"throttle": maxf(_pedal, 0.0), "brake": maxf(-_pedal, 0.0), "steer": steer, "handbrake": 0.0}
+
+
+## The way through the junction ahead for a vehicle of this size, as it is worked out for autodrive, in place of the
+## simple curve that the path had there: a long one has to swing out, or its back goes over the corner.
+func _look_at_junction(auto: Autodrive) -> void:
+	var c := auto.cursor
+	var node := c.junction_ahead()
+	if _known.has(node) or not c.plan.has(node) or c.to_junction() > 140.0:
+		return
+	var way := auto._next_way(c)
+	if way == null:
+		return
+	_known[node] = true
+	if way.awkward:
+		return
+	var behind := float(auto._body["rear"]) # the way is that of the rear axle, the path that of the middle
+	var n := maxi(int(way.length / 2.0), 2)
+	var fresh := PackedVector2Array()
+	var quick := PackedFloat32Array()
+	for i in n + 1:
+		var s := way.length * i / n
+		fresh.append(way.point(s) + way.direction(s) * behind + Vector2(way.ox, way.oz))
+		quick.append(clampf(sqrt(BEND / maxf(absf(way.bend(s)), 0.0005)), 2.2, 30.0))
+	var a := _nearest(fresh[0], at, at + 130)
+	var b := _nearest(fresh[n], a, a + n * 2 + 30)
+	if a < at + 2 or b <= a or b >= path.size() - 1:
+		return
+	# Over to the lane it begins in, and back from the one it ends in.
+	var off_a := (fresh[0] - path[a]).dot(_right(a))
+	var off_b := (fresh[n] - path[b]).dot(_right(b))
+	var moved := path.duplicate()
+	for i in range(maxi(at, a - 30), a):
+		moved[i] = path[i] + _right(i) * off_a * smoothstep(float(maxi(at, a - 30)), float(a), float(i))
+	for i in range(b, mini(b + 30, path.size())):
+		moved[i] = path[i] + _right(i) * off_b * smoothstep(float(b + 30), float(b), float(i))
+	var top := minf(pace[a], pace[b]) if b < pace.size() else pace[a]
+	for i in quick.size():
+		quick[i] = minf(quick[i], maxf(top, 6.0))
+	path = moved.slice(0, a) + fresh + moved.slice(b + 1)
+	pace = pace.slice(0, a) + quick + pace.slice(b + 1)
+	var more := fresh.size() - (b - a + 1)
+	for i in range(mini(a + n, pace.size() - 2), at, -1):
+		pace[i] = minf(pace[i], sqrt(pace[i + 1] * pace[i + 1] + 2.0 * EASY * 2.0))
+	for l: Dictionary in lights:
+		if int(l["at"]) > b:
+			l["at"] = int(l["at"]) + more
+		elif int(l["at"]) >= a - 3:
+			l["at"] = _nearest(l["near"], maxi(a - 3, 0), a + n)
+	if gate_at >= 0:
+		gate_at = path.size() - 1
+
+
+func _nearest(p: Vector2, from: int, to: int) -> int:
+	var hit := from
+	var best := INF
+	for i in range(from, mini(to, path.size())):
+		var d := path[i].distance_squared_to(p)
+		if d < best:
+			best = d
+			hit = i
+	return hit
 
 
 ## The same with keys: somebody who knows the car pictures where it goes with left, right or nothing, and taps the brake.
@@ -508,6 +574,7 @@ func _build(s: Dictionary) -> void:
 			pts.resize(end + 1)
 			_limit.resize(end + 1)
 	_even(pts)
+	_known.clear()
 	at = 0
 	var best := INF
 	for i in mini(path.size(), 60):

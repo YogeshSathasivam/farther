@@ -240,6 +240,7 @@ func _drive(offer: Dictionary, half: bool) -> void:
 	var since := 0.0 # metres of this step with everything on board
 	var step := -1
 	var told := 0.0
+	var ways := session.nav.replans
 	ended = {}
 	var hits := func(b: Node) -> void:
 		var v := session.vehicle
@@ -266,6 +267,9 @@ func _drive(offer: Dictionary, half: bool) -> void:
 		if String(job.card().get("line", "")) != line:
 			line = job.card()["line"]
 			print("    t=%d  %s" % [int(t), line])
+		if session.nav.replans != ways:
+			ways = session.nav.replans
+			print("    a new way at %d s, %d, %d: %s, %.2f km" % [int(t), int(duty.where().x), int(duty.where().y), session.nav.replan_reason, session.nav.remaining / 1000.0])
 		if t > told:
 			told = t + 60.0
 			print("    at %d s: %d, %d, %d km/h, %.2f km to go, %d s of computing" % [int(t), int(duty.where().x), int(duty.where().y), int(session.vehicle.speed_kmh()), session.nav.remaining / 1000.0, Time.get_ticks_msec() / 1000])
