@@ -25,6 +25,7 @@ wait
 run "same world from the same number" godot -s tests/determinism_test.gd
 run "streets, lots and junctions fit together" godot -s tests/network_test.gd
 run "smooth roads, no gaps between pieces" godot res://tests/surface_test.tscn
+run "building kit: every use, style and distance" godot res://tests/kit_test.tscn
 run "problem report" godot -s tests/report_test.gd
 run "sound" godot res://tests/audio_test.tscn
 run "closes while still loading" tools/godot_run.sh 90 --headless res://tests/quit_test.tscn

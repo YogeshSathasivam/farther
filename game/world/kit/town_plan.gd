@@ -1,0 +1,335 @@
+class_name TownPlan
+extends RefCounted
+## Shares out what a cell of the map holds (lots, facilities, streets, blocks, farms) among squares of a
+## town, in the form the building kit takes. Runs on a worker thread: it touches nothing in the scene.
+
+const TILE := 128.0
+const KERB := 0.13
+const STEP := 4.0 # metres between the points of a kerb
+## What each use of a lot (LotUse) is called in the building kit, in the order of its numbers.
+const NAMES := ["house", "terrace", "flats", "shop", "office", "tower", "school", "church", "hospital", "station", "hotel", "hall", "stadium", "factory", "warehouse", "barn", "park", "square", "car_park", "fuel", "bus_stop", "bus_depot", "taxi_rank", "depot", "cafe", "services"]
+## Uses whose walls may touch the next building's.
+const ROWS := ["terrace", "shop", "office", "hotel", "flats"]
+## Uses with a wide way in for vehicles, where nothing may stand at the kerb.
+const GATES := {"factory": 13.0, "warehouse": 13.0, "fuel": 22.0, "bus_depot": 16.0, "depot": 18.0, "services": 20.0, "car_park": 9.0, "parking": 9.0, "hospital": 12.0, "station": 14.0, "stadium": 14.0, "school": 6.0}
+
+static var _numbers := {} # name -> number in the kit
+
+
+static func number_of(name: String) -> int:
+	if _numbers.is_empty():
+		var all := BuildingKit.new().use_names()
+		var table := {}
+		for i in all.size():
+			table[all[i]] = i
+		_numbers = table
+	return _numbers.get(name, 0)
+
+
+## Vector2i -> what stands on that square: {lots, streets, trees, spots, signs}. roads: the cell's roads.
+static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Array, drive_side: float) -> Dictionary:
+	var tiles := {}
+	var clear := {} # [road, side] -> stretches to keep free, from and to by turns
+	var by_side := {} # [road, side] -> lots along it
+	var made: Array = []
+	for group: String in ["lots", "facilities"]:
+		for l: Dictionary in cell.get(group, []):
+			var use := int(l["use"])
+			if use < 0 or use >= NAMES.size():
+				continue
+			var name: String = NAMES[use]
+			if name == "car_park" and l.has("spaces"):
+				name = "parking"
+			var h := absi(int(l["seed"]))
+			if name == "house" and float(l["w"]) > 14.5 and h % 100 < 34 and int(l["district"]) == 6:
+				name = "semi"
+			var lot := {"x": float(l["x"]), "z": float(l["z"]), "y": float(l["y"]), "yaw": float(l["yaw"]), "w": float(l["w"]), "d": float(l["d"]), "use": number_of(name), "name": name, "seed": h, "style": style_at(cell, float(l["x"]), float(l["z"])), "left": false, "right": false}
+			_own_things(lot, l)
+			made.append(lot)
+			if l.has("road"):
+				var key := [l["road"], int(l["side"])]
+				if not by_side.has(key):
+					by_side[key] = []
+				by_side[key].append([float(l["along"]), lot])
+				var half := float(l["w"]) * 0.5 + 1.0 if name in ["bus_stop", "taxi_rank"] else minf(float(GATES.get(name, 0.0)), float(l["w"]) * 0.5)
+				if half > 0.0:
+					if not clear.has(key):
+						clear[key] = PackedFloat32Array()
+					var row: PackedFloat32Array = clear[key]
+					row.append_array([float(l["along"]) - half, float(l["along"]) + half])
+					clear[key] = row
+	for key: Array in by_side:
+		_join(by_side[key])
+	for lot: Dictionary in made:
+		_tile(tiles, lot["x"], lot["z"])["lots"].append(lot)
+		if lot.has("spots"):
+			_tile(tiles, lot["x"], lot["z"])["spots"].append_array(lot["spots"])
+	for b: Dictionary in cell.get("blocks", []):
+		_plant_block(gen, tiles, b)
+	for d: Dictionary in roads:
+		if not d.get("exists", false):
+			continue
+		if d.get("in_town", false):
+			_street(tiles, d, clear, style_at(cell, (d["points"] as PackedFloat64Array)[0], (d["points"] as PackedFloat64Array)[1]))
+			_parking(tiles, d, drive_side)
+		else:
+			_town_signs(gen, tiles, d, drive_side)
+			_farms(gen, tiles, d, cell)
+	return tiles
+
+
+## The way of building of the settlement nearest to a point.
+static func style_at(cell: Dictionary, x: float, z: float) -> int:
+	var best := 1e18
+	var style := absi(hash(cell.get("cell", 7))) % 6
+	var places: Array = cell.get("places", [cell["place"]] if cell.has("place") else [])
+	for p: Dictionary in places:
+		if not p.has("style"):
+			continue
+		var dx := float(p["x"]) - x
+		var dz := float(p["z"]) - z
+		if dx * dx + dz * dz < best:
+			best = dx * dx + dz * dz
+			style = int(p["style"])
+	return style
+
+
+## Loading bays and parking spaces, in the lot's own measure: metres to the right and towards the street.
+static func _own_things(lot: Dictionary, l: Dictionary) -> void:
+	var yaw: float = lot["yaw"]
+	var extra := PackedFloat32Array()
+	var spots: Array = []
+	var h := int(lot["seed"])
+	for part: String in ["bays", "spaces"]:
+		for s: Dictionary in l.get(part, []):
+			var dx := float(s["x"]) - float(lot["x"])
+			var dz := float(s["z"]) - float(lot["z"])
+			extra.append_array([dx * cos(yaw) - dz * sin(yaw), float(s["y"]) - float(lot["y"]), dx * sin(yaw) + dz * cos(yaw), float(s["yaw"]) - yaw, float(s.get("w", 3.6)), float(s.get("d", 14.0))])
+			if part == "spaces":
+				h = absi(hash(h + 1))
+				var nose := Vector3(sin(float(s["yaw"])), 0.0, cos(float(s["yaw"])))
+				spots.append([float(s["x"]), float(s["y"]) + 0.05, float(s["z"]), nose if h % 5 > 0 else -nose, float(h % 1000) / 1000.0, float((h / 1000) % 1000) / 1000.0])
+	if not extra.is_empty():
+		lot["extra"] = extra
+	if not spots.is_empty():
+		lot["spots"] = spots
+
+
+## Tells buildings that stand wall to wall about each other.
+static func _join(row: Array) -> void:
+	row.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for i in row.size() - 1:
+		var a: Dictionary = row[i][1]
+		var b: Dictionary = row[i + 1][1]
+		if not (a["name"] in ROWS and b["name"] in ROWS):
+			continue
+		if absf(float(row[i + 1][0]) - float(row[i][0]) - (float(a["w"]) + float(b["w"])) * 0.5) > 0.35 or absf(angle_difference(a["yaw"], b["yaw"])) > 0.07 or absf(float(a["y"]) - float(b["y"])) > 1.2:
+			continue
+		var yaw: float = a["yaw"]
+		var right := (float(b["x"]) - float(a["x"])) * cos(yaw) - (float(b["z"]) - float(a["z"])) * sin(yaw) > 0.0
+		a["right" if right else "left"] = true
+		b["left" if right else "right"] = true
+
+
+static func _tile(tiles: Dictionary, x: float, z: float) -> Dictionary:
+	var id := Vector2i(int(floor(x / TILE)), int(floor(z / TILE)))
+	if not tiles.has(id):
+		tiles[id] = {"lots": [], "streets": [], "signs": [], "spots": [], "trees": PackedFloat64Array()}
+	return tiles[id]
+
+
+static func _put_tree(tiles: Dictionary, x: float, y: float, z: float, size: float) -> void:
+	var tile := _tile(tiles, x, z)
+	var trees: PackedFloat64Array = tile["trees"]
+	trees.append_array([x, y, z, size])
+	tile["trees"] = trees
+
+
+## Trees inside a block: a few in back gardens, many in parks and on ground nobody could build on.
+static func _plant_block(gen: WorldGen, tiles: Dictionary, b: Dictionary) -> void:
+	var line: PackedFloat64Array = b["outline"]
+	var n := line.size() / 2
+	if n < 3:
+		return
+	var poly := PackedVector2Array()
+	var ox := line[0]
+	var oz := line[1]
+	var lo := Vector2(1e9, 1e9)
+	var hi := -lo
+	for i in n:
+		var p := Vector2(line[i * 2] - ox, line[i * 2 + 1] - oz)
+		poly.append(p)
+		lo = lo.min(p)
+		hi = hi.max(p)
+	var use := int(b["use"])
+	var garden := use == 26
+	var gap := 26.0 if garden else (13.0 if use == 27 else 17.0)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(b["seed"])
+	var y := lo.y + gap * 0.5
+	while y < hi.y:
+		var x := lo.x + gap * 0.5
+		while x < hi.x:
+			var p := Vector2(x + rng.randf_range(-0.45, 0.45) * gap, y + rng.randf_range(-0.45, 0.45) * gap)
+			var size := rng.randf_range(0.5, 1.0) * (0.8 if garden else 1.0)
+			if Geometry2D.is_point_in_polygon(p, poly):
+				var s := gen.surface_at(ox + p.x, oz + p.y)
+				if s[4] > 7.0 and s[6] > 1.0 and s[7] < 0.7:
+					_put_tree(tiles, ox + p.x, s[6], oz + p.y, size)
+			x += gap
+		y += gap
+
+
+## Where a road runs, a number of points along it: {x, z, tx, tz, y, bank}.
+static func road_at(d: Dictionary, f: float) -> Dictionary:
+	return TownBuilder.road_at(d, f)
+
+
+## The two kerbs of a street, in pieces that each lie in one square.
+static func _street(tiles: Dictionary, d: Dictionary, clear: Dictionary, style: int) -> void:
+	var length := float(d["length"])
+	var n: int = (d["y"] as PackedFloat32Array).size()
+	var pave := float(d.get("pave", 0.0))
+	if n < 2 or pave < 1.0:
+		return
+	var per := (n - 1) / length
+	var hw := float(d["half_width"])
+	var kerb := hw + float(d.get("park", 0.0))
+	var s0 := float(d["a_radius"]) + 3.0
+	var s1 := length - float(d["b_radius"]) - 3.0
+	var bridge: PackedByteArray = d["bridge"]
+	if s1 - s0 < 12.0:
+		return
+	var steps := maxi(2, int(ceil((s1 - s0) / STEP)))
+	var seed_value := absi(hash([d["a_node"], d["b_node"]]))
+	for side: int in [-1, 1]:
+		var free: PackedFloat32Array = PackedFloat32Array(clear.get([d.get("key"), side], PackedFloat32Array()))
+		free.append_array([-100.0, s0 + 4.0, s1 - 4.0, length + 100.0])
+		var points := PackedFloat64Array() # x, y, z
+		var away := PackedVector3Array()
+		var from := 0.0
+		var here := Vector2i(1 << 30, 0)
+		for i in steps + 1:
+			var s := s0 + (s1 - s0) * i / steps
+			var r := road_at(d, s * per)
+			var out := Vector3(-float(r["tz"]), 0.0, float(r["tx"])) * side
+			var x := float(r["x"]) + out.x * kerb
+			var z := float(r["z"]) + out.z * kerb
+			var y := float(r["y"]) + float(r["bank"]) * side * kerb + KERB
+			var over := bridge[clampi(int(s * per), 0, bridge.size() - 1)] != 0
+			var id := Vector2i(int(floor(x / TILE)), int(floor(z / TILE)))
+			if points.is_empty():
+				here = id
+				from = s
+			if not over:
+				points.append_array([x, y, z])
+				away.append(out)
+			if over or id != here or i == steps:
+				if away.size() > 1:
+					_tile(tiles, (here.x + 0.5) * TILE, (here.y + 0.5) * TILE)["streets"].append({"points": points, "away": away, "s0": from, "pave": pave, "district": int(d["district"]), "side": side, "length": length, "clear": free, "seed": seed_value, "style": style})
+				points = PackedFloat64Array()
+				away = PackedVector3Array()
+				if not over and i < steps:
+					# The next piece takes up where this one ends.
+					points.append_array([x, y, z])
+					away.append(out)
+					here = id
+					from = s
+
+
+## One car to a bay (road.gdshader draws them 5.8 metres long, counted from the start of the street).
+static func _parking(tiles: Dictionary, d: Dictionary, drive_side: float) -> void:
+	var park := float(d.get("park", 0.0))
+	if park <= 1.5:
+		return
+	var length := float(d["length"])
+	var n: int = (d["y"] as PackedFloat32Array).size()
+	var per := (n - 1) / length
+	var hw := float(d["half_width"])
+	var s0 := float(d["a_radius"]) + 7.0
+	var s1 := length - float(d["b_radius"]) - 7.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = absi(hash([d["a_node"], d["b_node"]]))
+	var bay := int(ceil((s0 + 2.0) / 5.8))
+	while (bay + 1) * 5.8 < s1 - 2.0:
+		var r := road_at(d, (bay + 0.5) * 5.8 * per)
+		for side: float in [-1.0, 1.0]:
+			var right := Vector2(-float(r["tz"]), float(r["tx"])) * side
+			var x := float(r["x"]) + right.x * (hw + park * 0.5)
+			var z := float(r["z"]) + right.y * (hw + park * 0.5)
+			var along := Vector3(float(r["tx"]), 0.0, float(r["tz"])) * side * drive_side
+			_tile(tiles, x, z)["spots"].append([x, float(r["y"]) + float(r["bank"]) * side * hw + 0.03, z, along, rng.randf(), rng.randf()])
+		bay += 1
+
+
+## Where a road from the country comes into a settlement: the limit there, and the end of it on the way out.
+static func _town_signs(gen: WorldGen, tiles: Dictionary, d: Dictionary, drive_side: float) -> void:
+	var n: int = (d["y"] as PackedFloat32Array).size()
+	var per := (n - 1) / float(d["length"])
+	for start: bool in [true, false]:
+		var type := int(d["a_type"] if start else d["b_type"])
+		if type < 1 or type > 3 or float(d["length"]) < 120.0:
+			continue
+		var s := (float(d["a_radius"]) + 24.0) * per
+		var r := road_at(d, s if start else n - 1.0 - s)
+		var inbound := Vector2(float(r["tx"]), float(r["tz"])) * (-1.0 if start else 1.0)
+		for which in 2:
+			var travel := inbound if which == 0 else -inbound
+			var right := Vector2(-travel.y, travel.x) * drive_side
+			var x := float(r["x"]) + right.x * (float(d["half_width"]) + 1.5)
+			var z := float(r["z"]) + right.y * (float(d["half_width"]) + 1.5)
+			_tile(tiles, x, z)["signs"].append([x, gen.surface_at(x, z)[6], z, Vector3(-travel.x, 0.0, -travel.y), "50" if which == 0 else str(int(d["speed_limit"]))])
+
+
+## Farms beside open roads, which the generator marks along the road: a house, barns and a truck in the yard.
+static func _farms(gen: WorldGen, tiles: Dictionary, d: Dictionary, cell: Dictionary) -> void:
+	var built: PackedByteArray = d["built"]
+	var i := 0
+	while i < built.size():
+		if built[i] != 4:
+			i += 1
+			continue
+		var j := i
+		while j + 1 < built.size() and built[j + 1] == 4:
+			j += 1
+		if j - i >= 3:
+			_farm(gen, tiles, d, i, j, cell)
+		i = j + 1
+
+
+static func _farm(gen: WorldGen, tiles: Dictionary, road: Dictionary, i0: int, i1: int, cell: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([road["a_node"], road["b_node"], i0])
+	var n: int = (road["y"] as PackedFloat32Array).size()
+	var step := float(road["length"]) / maxf(n - 1.0, 1.0)
+	var side := 1.0 if rng.randf() < 0.5 else -1.0
+	var hw := float(road["half_width"])
+	var pos := float(i0)
+	var first := true
+	while pos < i1 - 2.0:
+		var house := first or rng.randf() < 0.25
+		var wide := 14.0 if house else rng.randf_range(16.0, 22.0)
+		var deep := 13.0 if house else 15.0
+		var r := road_at(road, pos + wide / step * 0.5)
+		var out := Vector2(-float(r["tz"]), float(r["tx"])) * side
+		var along := Vector2(float(r["tx"]), float(r["tz"]))
+		var c := Vector2(float(r["x"]), float(r["z"])) + out * (hw + rng.randf_range(8.0, 11.0) + deep * 0.5)
+		var lo := 1e9
+		var hi := -1e9
+		for e: Array in [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.0, 0.0]]:
+			var q := c + along * (wide * float(e[0])) + out * (deep * float(e[1]))
+			var s := gen.surface_at(q.x, q.y)
+			if s[4] < hw + 6.0 or s[6] < 1.2 or s[7] > 0.5:
+				hi = 1e9
+			lo = minf(lo, s[6])
+			hi = maxf(hi, s[6])
+		if hi - lo > 2.4:
+			pos += 1.0
+			continue
+		var yaw := atan2(-out.x, -out.y)
+		_tile(tiles, c.x, c.y)["lots"].append({"x": c.x, "z": c.y, "y": hi - 0.1, "yaw": yaw, "w": wide, "d": deep, "use": number_of("farmhouse" if house else "barn"), "name": "farmhouse" if house else "barn", "seed": rng.randi() % 1000000, "style": style_at(cell, c.x, c.y), "left": false, "right": false, "foot": hi - lo + 0.8})
+		if first:
+			var yard := c + along * (wide * 0.5 + 4.0)
+			_tile(tiles, yard.x, yard.y)["spots"].append([yard.x, gen.surface_at(yard.x, yard.y)[6] + 0.03, yard.y, Vector3(out.x, 0.0, out.y), rng.randf() * 0.5, 0.6])
+		first = false
+		pos += (wide + 9.0) / step
