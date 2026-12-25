@@ -220,6 +220,8 @@ func _process(dt: float) -> void:
 	names.kept_clear = [Rect2(panel.position, panel.size).grow(4.0), Rect2(0, size.y - 62.0, size.x, 62.0), Rect2(at - Vector2(19, 19), Vector2(38, 38)), _corner_box]
 	if _card_box.size.x > 0.0:
 		names.kept_clear.append(_card_box.grow(4.0))
+	for spot: Vector2 in _pins:
+		names.kept_clear.append(Rect2(to_screen(spot) - Vector2(17, 43), Vector2(34, 48)))
 	names.step(dt)
 	if _news and Engine.get_process_frames() % 20 == 0:
 		_news = false
@@ -673,6 +675,7 @@ func _on_card(at: Vector2) -> bool:
 
 var _card_box := Rect2()
 var _corner_box := Rect2()
+var _pins: Array[Vector2] = [] # where pins stand; no name is written under them
 
 
 func _click(at: Vector2) -> bool:
@@ -693,14 +696,18 @@ func _scroll_steps(at: Vector2, way: float) -> bool:
 func _draw_over() -> void:
 	_hot.clear()
 	_card_box = Rect2()
+	_pins.clear()
 	if nav.has_route:
-		_pin(to_screen(Vector2(nav.dest_x, nav.dest_z)), UiKit.ACCENT)
+		_pins.append(Vector2(nav.dest_x, nav.dest_z))
+		_pin(to_screen(_pins[-1]), UiKit.ACCENT)
 	if not selected.is_empty() and not _is_goal(selected):
-		_pin(to_screen(Vector2(selected["x"], selected["z"])), Color("2b333c") if painter.night < 0.5 else UiKit.PLATE)
+		_pins.append(Vector2(selected["x"], selected["z"]))
+		_pin(to_screen(_pins[-1]), Color("2b333c") if painter.night < 0.5 else UiKit.PLATE)
 	var card := NavFace.job_card(acts)
 	var target: Variant = card.get("target")
 	if target is Dictionary and (target as Dictionary).has("x"):
-		_pin(to_screen(Vector2(target["x"], target["z"])), Color("8a4fb0"))
+		_pins.append(Vector2(target["x"], target["z"]))
+		_pin(to_screen(_pins[-1]), Color("8a4fb0"))
 	if not _hover.is_empty() and _hover.has("x"):
 		_over.draw_arc(to_screen(Vector2(_hover["x"], _hover["z"])), 17.0, 0.0, TAU, 40, UiKit.ACCENT, 2.5, true)
 	_draw_me()
