@@ -230,7 +230,9 @@ func _open_studio() -> void:
 	if slides != null:
 		slides.hold(true)
 	get_viewport().disable_3d = false
+	graphics.posing = true
 	showroom = Showroom.new()
+	showroom.tree_exiting.connect(func() -> void: graphics.posing = false)
 	add_child(showroom)
 	showroom.frame("garage", true)
 	for i in 3:

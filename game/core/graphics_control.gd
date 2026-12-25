@@ -84,6 +84,14 @@ func base_scale() -> float:
 
 ## Real lines of the window. (The visible rectangle is in interface units, which
 ## stay near 900 however fine the screen is, so it must not be used here.)
+## In the garage the vehicle stands still under hard light: there smoothing over time is the best, and nothing blurs.
+var posing := false:
+	set(on):
+		if on != posing:
+			posing = on
+			apply()
+
+
 func screen_lines() -> float:
 	return lines_said if lines_said > 0.0 else float(get_window().size.y)
 
@@ -130,7 +138,7 @@ func apply() -> void:
 	var lv := level()
 	var smooth := String(Settings.v("graphics/smoothing"))
 	if smooth == "auto":
-		smooth = "fast" if lv == 0 else "clear"
+		smooth = "best" if posing else ("fast" if lv == 0 else "clear")
 	if Args.has("no-aa"):
 		smooth = "off"
 	vp.use_taa = smooth == "best" and not temporal
