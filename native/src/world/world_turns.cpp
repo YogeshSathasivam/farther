@@ -762,7 +762,7 @@ PackedFloat64Array WorldGen::plan_shunt(Vector3i node, Vector2 start, Vector2 fa
 	};
 	const P2 from = P2{ start.x, start.y } - g, face = unit({ facing.x, facing.y });
 	const Pose first{ dot(from, ahead), dot(from, side), std::atan2(dot(face, side), dot(face, ahead)) };
-	// It may stand nearer to the kerb already than it is meant to come; then no nearer than that.
+	// It may stand nearer to the kerb already than it is meant to come; then no nearer than that, and only where it stands.
 	double keep = room;
 	while (keep > -1.0 && !fits(first, keep)) {
 		keep -= 0.1;
@@ -795,7 +795,7 @@ PackedFloat64Array WorldGen::plan_shunt(Vector3i node, Vector2 start, Vector2 fa
 				const double k = lock * b * 0.5, go = GO * gear, turn = k * go;
 				const double mid = now.p.h + turn * 0.5;
 				const Pose p{ now.p.x + std::cos(mid) * go, now.p.z + std::sin(mid) * go, wrap(now.p.h + turn) };
-				if (std::abs(p.x) > 60.0 || std::abs(p.z) > 60.0 || !fits(p, keep)) {
+				if (std::abs(p.x) > 60.0 || std::abs(p.z) > 60.0 || !fits(p, std::hypot(p.x - first.x, p.z - first.z) < 3.0 ? keep : room)) {
 					continue;
 				}
 				double cost = now.cost + GO * (gear > 0 ? 1.0 : 1.2) + 0.15 * std::abs(b - now.bend);

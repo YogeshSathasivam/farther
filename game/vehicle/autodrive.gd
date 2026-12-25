@@ -400,6 +400,8 @@ func _plan_shunt(here: Vector2, faces: Vector2) -> void:
 	for room: float in [0.35, 0.2, 0.05, -0.3]:
 		_moves = world.gen.plan_shunt(turn.node, here, faces, gate, out, _body, room)
 		if not _moves.is_empty():
+			if Args.has("trace"):
+				print("         a way to turn back with %.2f m to spare" % room)
 			return
 
 
@@ -411,8 +413,8 @@ func _steer_turn(v: Vehicle, rx: float, rz: float, fwd: Vector3, speed: float) -
 	if _kerb > 0.0 and cursor.valid():
 		off -= (_halt_shift - cursor.lane_offset(turn.lane_in if cursor.key == turn.from else turn.lane_out)) * smoothstep(0.0, 1.0, _kerb)
 	var askew := t.angle_to(Vector2(fwd.x, fwd.z)) # to the right is positive
-	var ease_in := maxf(maxf(base * 0.85, 2.4), speed * 0.75) # metres in which to put it right
-	var want := turn.bend(_turn_s + speed * 0.28 + 0.4)
+	var ease_in := maxf(maxf(base * 0.6, 2.4), speed * 0.4) # metres in which to put it right
+	var want := turn.bend(_turn_s + speed * 0.2 + 0.4)
 	want -= 1.9 / ease_in * askew
 	var back := minf(GENTLE / maxf(speed * speed, 1.0), 1.9 * 0.7 / ease_in)
 	want -= clampf(1.9 * off / (ease_in * ease_in), -back, back)
