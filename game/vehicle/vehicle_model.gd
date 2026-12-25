@@ -123,7 +123,7 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 	for n: String in ["driver_legs", "driver_torso", "driver_head"]:
 		if meshes.has(n):
 			(meshes[n] as MeshInstance3D).visibility_range_end = 90.0
-	visual.driver = DriverArms.seat(visual, root, meshes, own) if visual.is_player else null
+	visual.driver = DriverArms.seat(visual, root, meshes, own) if visual.is_player or visual.driven else null
 	if visual.driver == null:
 		for n: String in ["driver_legs", "driver_torso", "driver_head"]:
 			if meshes.has(n):

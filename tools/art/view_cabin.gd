@@ -3,7 +3,7 @@ extends Node3D
 ## Several vehicles, or --vehicle=all, go under each other.
 ##   tools/godot_run.sh 90 --windowed --resolution 800x500 res://tools/art/view_cabin.tscn -- --vehicle=coupe --out=/path/prefix
 ##     [--views=eye,right,left,front,out] [--steer=0,45,90,180,360]  degrees at the wheel, reached at --rate=400 a second
-##     [--steer=0,m110,m130]  an m stops there without letting the hands settle   [--gear=2] [--dir=/folder/with/glb] [--night]
+##     [--steer=0,m110,m130]  an m stops there without letting the hands settle   [--lever=1]  hand on the gear lever, 0.5 is half way   [--dir=/folder/with/glb] [--night]
 
 ## From the driver's eye: offset, what to look at (also from the eye), field of view.
 const LOOKS := {
@@ -82,6 +82,9 @@ func _ready() -> void:
 		for k in steps.size():
 			var mid := steps[k].begins_with("m")
 			_turn_to(deg_to_rad(float(steps[k].trim_prefix("m"))), not mid, deg_to_rad(Args.number("rate", 400.0)))
+			if Args.has("lever") and car.driver._lever_arm != null:
+				car.driver._lever_arm.gone = Args.number("lever", 1.0)
+				car.driver.pose(0.0)
 			for col in views.size():
 				var look: Array = LOOKS[views[col]]
 				cam.fov = look[2]

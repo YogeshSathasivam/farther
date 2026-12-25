@@ -119,6 +119,8 @@ static func seat(visual: VehicleVisual, root: Node3D, parts: Dictionary, own: Di
 	d.head = parts.get("driver_head")
 	d.lever = parts.get("gear_lever")
 	d._take_place()
+	if visual.driven:
+		d.seen = Seen.WHOLE
 	return d
 
 

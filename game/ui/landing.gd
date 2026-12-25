@@ -239,6 +239,7 @@ func _put_car(id: String, at: Transform3D) -> void:
 	_view.add_child(vehicle)
 	vehicle.setup(id)
 	visual = VehicleVisual.new()
+	visual.driven = true
 	vehicle.add_child(visual)
 	visual.setup(vehicle, VehicleSpecs.paint_colour(id))
 	vehicle.surface_lookup = world.surface_at

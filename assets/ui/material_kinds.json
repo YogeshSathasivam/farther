@@ -12,6 +12,7 @@
 {"class":"StandardMaterial3D","emission_enabled":true,"emission_operator":1.0,"metadata/face":true},
 {"class":"StandardMaterial3D","emission_enabled":true},
 {"class":"StandardMaterial3D","normal_enabled":true,"uv1_triplanar":true,"vertex_color_use_as_albedo":true},
+{"class":"StandardMaterial3D","normal_enabled":true,"vertex_color_use_as_albedo":true},
 {"class":"StandardMaterial3D","vertex_color_use_as_albedo":true},
 {"class":"StandardMaterial3D"}
 ]

@@ -31,6 +31,7 @@ var screen: MeshInstance3D
 var plate_text := ""
 var ride := 0.0
 var is_player := false
+var driven := false ## someone sits at the wheel although it is not the player's car, as in the film behind the title
 var mirror: ShaderMaterial
 var glow: OmniLight3D
 var plate_lamp: OmniLight3D
@@ -103,16 +104,17 @@ func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) 
 	set_lights(lights_on)
 
 
-## The faint glow of the instruments on the dash and the wheel, for driving in the dark.
+## The faint light in the cabin for driving in the dark. It hangs in the middle by the mirror, well away
+## from arms that pass over the wheel, and has no shine of its own to show in the windscreen.
 func _build_glow() -> void:
 	glow = OmniLight3D.new()
 	var seat: Vector3 = spec["seat"]
-	glow.position = seat + Vector3(0.0, -0.10, -0.34)
+	glow.position = Vector3(seat.x * 0.25, seat.y + 0.01, seat.z - 0.30)
 	glow.omni_range = 1.5
-	glow.omni_attenuation = 1.4
-	glow.light_energy = 0.22
+	glow.omni_attenuation = 1.0
+	glow.light_energy = 0.42
 	glow.light_color = Color(0.82, 0.90, 1.0)
-	glow.light_specular = 0.3
+	glow.light_specular = 0.0
 	glow.visible = false
 	add_child(glow)
 
