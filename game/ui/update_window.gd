@@ -185,7 +185,13 @@ func _row(list: Array) -> void:
 		b.focus_next = right
 		b.focus_neighbor_top = b.get_path_to(b)
 		b.focus_neighbor_bottom = b.get_path_to(b)
-	_buttons[0].grab_focus.call_deferred()
+	_focus.call_deferred()
+
+
+## A moment later, when the page may already be another one.
+func _focus() -> void:
+	if not _buttons.is_empty() and _buttons[0].is_inside_tree():
+		_buttons[0].grab_focus()
 
 
 func _progress_words() -> String:

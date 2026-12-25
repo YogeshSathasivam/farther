@@ -94,6 +94,7 @@ static func prepare(image: String, version: String, app: String, work: String) -
 	var problem := _copy(disk.path_join("Farther.app"), app)
 	if _run("/usr/bin/hdiutil", ["detach", disk]) != 0:
 		_run("/usr/bin/hdiutil", ["detach", "-force", disk])
+	DirAccess.remove_absolute(disk) # only when empty, so never the image's own files
 	if problem == "":
 		problem = check(staged(app), app, version)
 	if problem == "" and not AppSwap.settle(staged(app)):
