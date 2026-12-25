@@ -80,8 +80,8 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 		if not d.get("exists", false):
 			continue
 		if d.get("in_town", false):
-			_street(tiles, d, key, clear, style_at(cell, (d["points"] as PackedFloat64Array)[0], (d["points"] as PackedFloat64Array)[1]))
-			_parking(tiles, d, drive_side)
+			_street(gen, tiles, d, key, clear, style_at(cell, (d["points"] as PackedFloat64Array)[0], (d["points"] as PackedFloat64Array)[1]))
+			_parking(gen, tiles, d, key, drive_side)
 		else:
 			_town_signs(gen, tiles, d, drive_side)
 			_farms(gen, tiles, d, cell)
@@ -183,6 +183,8 @@ static func _plant_block(gen: WorldGen, tiles: Dictionary, b: Dictionary, made: 
 	var gap := 17.0 if garden else (13.0 if use == 27 else 17.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(b["seed"])
+	var spots := PackedFloat64Array() # x, z
+	var rest := PackedFloat64Array() # height and size
 	var y := lo.y + gap * 0.5
 	while y < hi.y:
 		var x := lo.x + gap * 0.5
@@ -191,10 +193,16 @@ static func _plant_block(gen: WorldGen, tiles: Dictionary, b: Dictionary, made: 
 			var size := rng.randf_range(0.5, 1.0) * (0.8 if garden else 1.0)
 			if Geometry2D.is_point_in_polygon(p, poly) and not _on_lot(p, paved):
 				var s := gen.surface_at(ox + p.x, oz + p.y)
-				if s[4] > 7.0 and s[6] > 1.0 and s[7] < 0.7 and not _paved_near(gen, ox + p.x, oz + p.y):
-					_put_tree(tiles, ox + p.x, s[6], oz + p.y, size)
+				if s[4] > 7.0 and s[6] > 1.0 and s[7] < 0.7:
+					spots.append_array([ox + p.x, oz + p.y])
+					rest.append_array([s[6], size])
 			x += gap
 		y += gap
+	# The outline knows nothing of rounded corners and roundabouts, which reach into the block.
+	var taken := gen.on_tarmac(spots, 2.5)
+	for i in taken.size():
+		if taken[i] == 0:
+			_put_tree(tiles, spots[i * 2], rest[i * 2], spots[i * 2 + 1], rest[i * 2 + 1])
 
 
 ## Whether a point lies on one of these lots.
@@ -207,21 +215,13 @@ static func _on_lot(p: Vector2, lots: Array) -> bool:
 	return false
 
 
-## Whether a road, a pavement or the ring of a roundabout is here or a step away.
-static func _paved_near(gen: WorldGen, x: float, z: float) -> bool:
-	for off: Vector2 in [Vector2.ZERO, Vector2(1.5, 0.0), Vector2(-1.5, 0.0), Vector2(0.0, 1.5), Vector2(0.0, -1.5)]:
-		if gen.surface_at(x + off.x, z + off.y)[0] == 0.0:
-			return true
-	return false
-
-
 ## Where a road runs, a number of points along it: {x, z, tx, tz, y, bank}.
 static func road_at(d: Dictionary, f: float) -> Dictionary:
 	return TownBuilder.road_at(d, f)
 
 
 ## The two kerbs of a street, in pieces that each lie in one square.
-static func _street(tiles: Dictionary, d: Dictionary, key: Vector3i, clear: Dictionary, style: int) -> void:
+static func _street(gen: WorldGen, tiles: Dictionary, d: Dictionary, key: Vector3i, clear: Dictionary, style: int) -> void:
 	var length := float(d["length"])
 	var n: int = (d["y"] as PackedFloat32Array).size()
 	var pave := float(d.get("pave", 0.0))
@@ -236,12 +236,13 @@ static func _street(tiles: Dictionary, d: Dictionary, key: Vector3i, clear: Dict
 	if s1 - s0 < 12.0:
 		return
 	if s1 - s0 > 40.0:
-		_name_signs(tiles, d, s0, s1, per, kerb, pave)
+		_name_signs(gen, tiles, d, s0, s1, per, kerb, pave)
 	var steps := maxi(2, int(ceil((s1 - s0) / STEP)))
 	var seed_value := absi(hash([d["a_node"], d["b_node"]]))
 	for side: int in [-1, 1]:
 		var free: PackedFloat32Array = PackedFloat32Array(clear.get([key, side], PackedFloat32Array()))
 		free.append_array([-100.0, s0 + 4.0, s1 - 4.0, length + 100.0])
+		free.append_array(_crossed(gen, d, key, side, s0, s1, per, kerb))
 		var points := PackedFloat64Array() # x, y, z
 		var away := PackedVector3Array()
 		var from := 0.0
@@ -274,9 +275,37 @@ static func _street(tiles: Dictionary, d: Dictionary, key: Vector3i, clear: Dict
 					from = s
 
 
+## The stretches of one pavement, from and to by turns, where another road, a junction or a roundabout lies
+## across it: streets that part at a sharp angle do so well past the end of the junction.
+static func _crossed(gen: WorldGen, d: Dictionary, key: Vector3i, side: int, s0: float, s1: float, per: float, kerb: float) -> PackedFloat32Array:
+	const GAP := 3.0
+	const BESIDE := 4.0 # posts may stand this far into what is kept free (furnish_street)
+	var n := ceili((s1 - s0) / GAP) + 1
+	var probes := PackedFloat64Array()
+	for i in n:
+		var r := road_at(d, minf(s0 + i * GAP, s1) * per)
+		var far := (kerb + 1.2) * side
+		probes.append_array([float(r["x"]) - float(r["tz"]) * far, float(r["z"]) + float(r["tx"]) * far])
+	var taken := gen.on_tarmac(probes, 1.3, key)
+	var out := PackedFloat32Array()
+	var i := 0
+	while i < n:
+		if taken[i] == 0:
+			i += 1
+			continue
+		var j := i
+		while j + 1 < n and taken[j + 1] != 0:
+			j += 1
+		var from := s0 + i * GAP - GAP - BESIDE
+		var to := s0 + j * GAP + GAP + BESIDE
+		out.append_array([-100.0 if from < s0 + 8.0 else from, float(d["length"]) + 100.0 if to > s1 - 8.0 else to])
+		i = j + 1
+	return out
+
+
 ## The name of a street, at both ends of each stretch between junctions, on the right and facing the junction.
 ## Stretches that lie in one line carry the same name.
-static func _name_signs(tiles: Dictionary, d: Dictionary, s0: float, s1: float, per: float, kerb: float, pave: float) -> void:
+static func _name_signs(gen: WorldGen, tiles: Dictionary, d: Dictionary, s0: float, s1: float, per: float, kerb: float, pave: float) -> void:
 	var a := road_at(d, s0 * per)
 	var b := road_at(d, s1 * per)
 	var line := Vector2(float(b["x"]) - float(a["x"]), float(b["z"]) - float(a["z"]))
@@ -290,11 +319,13 @@ static func _name_signs(tiles: Dictionary, d: Dictionary, s0: float, s1: float, 
 		var far := kerb + maxf(pave - 0.2, 0.6)
 		var x := float(at["x"]) + out.x * far
 		var z := float(at["z"]) + out.y * far
+		if gen.on_tarmac(PackedFloat64Array([x, z]), 0.4)[0] != 0:
+			continue
 		_tile(tiles, x, z)["signs"].append([x, float(at["y"]) + float(at["bank"]) * far * float(end[1]) + KERB, z, Vector3(-out.x, 0.0, -out.y), name])
 
 
 ## One car to a bay (road.gdshader draws them 5.8 metres long, counted from the start of the street).
-static func _parking(tiles: Dictionary, d: Dictionary, drive_side: float) -> void:
+static func _parking(gen: WorldGen, tiles: Dictionary, d: Dictionary, key: Vector3i, drive_side: float) -> void:
 	var park := float(d.get("park", 0.0))
 	if park <= 1.5:
 		return
@@ -306,6 +337,8 @@ static func _parking(tiles: Dictionary, d: Dictionary, drive_side: float) -> voi
 	var s1 := length - float(d["b_radius"]) - 7.0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = absi(hash([d["a_node"], d["b_node"]]))
+	var spots: Array = []
+	var ends := PackedFloat64Array() # the middle and both ends of each car
 	var bay := int(ceil((s0 + 2.0) / 5.8))
 	while (bay + 1) * 5.8 < s1 - 2.0:
 		var r := road_at(d, (bay + 0.5) * 5.8 * per)
@@ -314,8 +347,14 @@ static func _parking(tiles: Dictionary, d: Dictionary, drive_side: float) -> voi
 			var x := float(r["x"]) + right.x * (hw + park * 0.5)
 			var z := float(r["z"]) + right.y * (hw + park * 0.5)
 			var along := Vector3(float(r["tx"]), 0.0, float(r["tz"])) * side * drive_side
-			_tile(tiles, x, z)["spots"].append([x, float(r["y"]) + float(r["bank"]) * side * hw + 0.03, z, along, rng.randf(), rng.randf()])
+			spots.append([x, float(r["y"]) + float(r["bank"]) * side * hw + 0.03, z, along, rng.randf(), rng.randf()])
+			ends.append_array([x, z, x + along.x * 2.3, z + along.z * 2.3, x - along.x * 2.3, z - along.z * 2.3])
 		bay += 1
+	# None where another street or a roundabout comes in from the side.
+	var taken := gen.on_tarmac(ends, 1.1, key)
+	for i in spots.size():
+		if taken[i * 3] + taken[i * 3 + 1] + taken[i * 3 + 2] == 0:
+			_tile(tiles, spots[i][0], spots[i][2])["spots"].append(spots[i])
 
 
 ## Where a road from the country comes into a settlement: the limit there, and the end of it on the way out.

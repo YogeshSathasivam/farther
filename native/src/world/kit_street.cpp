@@ -877,7 +877,7 @@ void furnish_street(Site &s, const StreetSide &st) {
 			if (x < st.s0) {
 				continue;
 			}
-			bool here = x > 8.0f && x < st.length - 8.0f;
+			bool here = x > 8.0f && x < st.length - 8.0f && free_at(x, 0.5f);
 			if (!here) {
 				continue;
 			}

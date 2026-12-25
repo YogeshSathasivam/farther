@@ -203,6 +203,9 @@ public:
 	double height(double x, double z);
 	PackedFloat32Array biome_at(double x, double z) const;
 	PackedFloat32Array surface_at(double x, double z);
+	// For each place (x, z by turns) 1 where a road, a junction with its rounded corners or a roundabout has
+	// tarmac within margin metres. Not counted: the road with the key `own`, the pavements and the islands' edges.
+	PackedByteArray on_tarmac(const PackedFloat64Array &places, double margin, Vector3i own);
 	// Level of the sea, lake or river over a place, or NAN when it is dry.
 	double water_level_at(double x, double z) const;
 	// Metres to the edge of the nearest river, negative on it. Large when there is none within about 80 m.
@@ -295,6 +298,7 @@ private:
 	void make_cell(int64_t ci, int64_t cj, Cell &out) const;
 	void town_ground(double x, double z, RoadHit &hit) const;
 	void place_query(double x, double z, double base, double widen, RoadHit &hit, double &land) const;
+	bool tarmac_here(double x, double z, double margin, Vector3i own, const Vector2i *home) const;
 	const NodeInfo *find_node(int64_t ci, int64_t cj, int64_t k) const;
 	static Dictionary node_dict(const NodeInfo &n);
 	Dictionary lot_dict(const Settlement &s, const town::Lot &l, const Cell &cell, int64_t ci, int64_t cj, int64_t number) const;

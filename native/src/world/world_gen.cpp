@@ -1828,6 +1828,7 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("height", "x", "z"), &WorldGen::height);
 	ClassDB::bind_method(D_METHOD("biome_at", "x", "z"), &WorldGen::biome_at);
 	ClassDB::bind_method(D_METHOD("surface_at", "x", "z"), &WorldGen::surface_at);
+	ClassDB::bind_method(D_METHOD("on_tarmac", "places", "margin", "own"), &WorldGen::on_tarmac, DEFVAL(Vector3i(0, 0, -1)));
 	ClassDB::bind_method(D_METHOD("get_node", "ci", "cj", "k"), &WorldGen::get_node, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("get_cell", "ci", "cj"), &WorldGen::get_cell);
 	ClassDB::bind_method(D_METHOD("water_level_at", "x", "z"), &WorldGen::water_level_at);

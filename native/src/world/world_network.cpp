@@ -1033,6 +1033,124 @@ void WorldGen::town_ground(double x, double z, RoadHit &hit) const {
 // For the game
 // ---------------------------------------------------------------------------
 
+// Whether a place is within margin metres of tarmac. Not counted: the road with the key `own`, and with `home`
+// whatever another cell owns, so that the answer is the same however much of the world is known. Caller holds the lock.
+bool WorldGen::tarmac_here(double x, double z, double margin, Vector3i own, const Vector2i *home) const {
+	const uint64_t bk = key(ifloor(x / BUCKET), ifloor(z / BUCKET));
+	struct Near {
+		const Road *road;
+		double far; // metres past its kerb
+	};
+	std::vector<Near> near;
+	auto it = buckets.find(bk);
+	if (it != buckets.end()) {
+		for (const SegRef &sr : it->second) {
+			const Road *r = sr.road;
+			if (home && (r->ci != home->x || r->cj != home->y)) {
+				continue;
+			}
+			const double ax = r->x[sr.idx], az = r->z[sr.idx], bx = r->x[sr.idx + 1] - ax, bz = r->z[sr.idx + 1] - az, len2 = bx * bx + bz * bz;
+			const double t = len2 > 1e-9 ? clamp01(((x - ax) * bx + (z - az) * bz) / len2) : 0.0;
+			const double far = std::hypot(x - ax - bx * t, z - az - bz * t) - r->half_width - (r->in_town ? r->park : 0.0);
+			if (far > 30.0 || (r->tunnel[sr.idx] && r->tunnel[sr.idx + 1])) {
+				continue;
+			}
+			auto same = std::find_if(near.begin(), near.end(), [&](const Near &e) { return e.road == r; });
+			if (same == near.end()) {
+				near.push_back({ r, far });
+			} else {
+				same->far = std::min(same->far, far);
+			}
+		}
+	}
+	for (const Near &e : near) {
+		if (e.far < margin && !(e.road->ci == own.x && e.road->cj == own.y && e.road->dir == own.z)) {
+			return true;
+		}
+	}
+	auto nit = node_buckets.find(bk);
+	if (nit == node_buckets.end()) {
+		return false;
+	}
+	for (const NodeInfo *np : nit->second) {
+		if (home && (np->ci != home->x || np->cj != home->y)) {
+			continue;
+		}
+		const double dx = x - np->x, dz = z - np->z, d = std::hypot(dx, dz);
+		const bool round = np->control == town::ROUNDABOUT && np->ring > 0.0;
+		if (d < (round ? np->ring + 3.8 : np->core) + margin) {
+			return true;
+		}
+		if (np->dead_end || d > np->radius + 20.0) {
+			continue;
+		}
+		// Between two arms the kerb runs round the corner in a curve (build_street_tile): where the edges of
+		// the two would meet, cut off as far as `cut` along both.
+		for (size_t i = 0; i < np->arms.size(); i++) {
+			for (size_t k = i + 1; k < np->arms.size(); k++) {
+				const NodeInfo::Arm *arm[2] = { &np->arms[i], &np->arms[k] };
+				double far[2] = { 1e9, 1e9 }, ax[2] = {}, az[2] = {};
+				for (int e = 0; e < 2; e++) {
+					for (const Near &o : near) {
+						if (o.road->ci != arm[e]->ci || o.road->cj != arm[e]->cj || o.road->dir != arm[e]->n) {
+							continue;
+						}
+						far[e] = o.far;
+						// Which way it leaves, taken where the corner is and not at the very middle.
+						const size_t count = o.road->x.size(), step = std::min<size_t>(count - 1, 3);
+						const size_t q = arm[e]->starts ? step : count - 1 - step;
+						const double lx = o.road->x[q] - np->x, lz = o.road->z[q] - np->z, l = std::max(std::hypot(lx, lz), 1e-6);
+						ax[e] = lx / l;
+						az[e] = lz / l;
+					}
+				}
+				if (far[0] > 20.0 || far[1] > 20.0) {
+					continue;
+				}
+				const double sine = std::fabs(ax[0] * az[1] - az[0] * ax[1]), turn = std::atan2(sine, ax[0] * ax[1] + az[0] * az[1]);
+				if (turn > 2.9 || sine < 0.12) {
+					continue; // nearly straight on: no corner
+				}
+				// Only between the two: seen from the middle, inside the angle they make.
+				const double mx = ax[0] + ax[1], mz = az[0] + az[1], m = std::max(std::hypot(mx, mz), 1e-6);
+				if (dx * mx + dz * mz < d * m * std::cos(turn * 0.5)) {
+					continue;
+				}
+				const double cut = 9.0 / std::max(std::tan(turn * 0.5), 0.3);
+				const double u = std::max(far[1] - margin, 0.0) / (sine * cut), v = std::max(far[0] - margin, 0.0) / (sine * cut);
+				if (std::sqrt(u) + std::sqrt(v) < 1.0) {
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+PackedByteArray WorldGen::on_tarmac(const PackedFloat64Array &places, double margin, Vector3i own) {
+	const int64_t n = places.size() / 2;
+	PackedByteArray out;
+	out.resize(n);
+	if (n == 0) {
+		return out;
+	}
+	const double *p = places.ptr();
+	double x0 = p[0], x1 = x0, z0 = p[1], z1 = z0;
+	for (int64_t i = 1; i < n; i++) {
+		x0 = std::min(x0, p[i * 2]);
+		x1 = std::max(x1, p[i * 2]);
+		z0 = std::min(z0, p[i * 2 + 1]);
+		z1 = std::max(z1, p[i * 2 + 1]);
+	}
+	ensure_region(x0, z0, x1, z1);
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	uint8_t *w = out.ptrw();
+	for (int64_t i = 0; i < n; i++) {
+		w[i] = tarmac_here(p[i * 2], p[i * 2 + 1], margin, own, nullptr) ? 1 : 0;
+	}
+	return out;
+}
+
 Dictionary WorldGen::node_dict(const NodeInfo &n) {
 	Dictionary d;
 	Array arms;
@@ -1209,12 +1327,38 @@ Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
 			if (s.slot == 0) {
 				place = p;
 			}
+			// Streets that part at a sharp angle may run through a lot that was measured along only one of them:
+			// nothing can be built there.
+			const Vector2i home((int32_t)ci, (int32_t)cj);
+			auto crossed = [&](const town::Lot &l, const Dictionary &q) {
+				const Vector3i own = q["road"];
+				if (!tarmac_here(l.x, l.z, std::hypot(l.w, l.d) * 0.5, own, &home)) {
+					return false; // most of them: nothing else is near
+				}
+				const double c = std::cos(l.yaw), t = std::sin(l.yaw), hw = std::max(l.w * 0.5 - 0.4, 0.1), hd = std::max(l.d * 0.5 - 0.4, 0.1);
+				const int nw = std::max(1, (int)std::ceil(hw / 3.0)), nd = std::max(1, (int)std::ceil(hd / 3.0));
+				for (int a = -nw; a <= nw; a++) {
+					for (int b = -nd; b <= nd; b++) {
+						const double u = hw * a / nw, v = hd * b / nd;
+						if (tarmac_here(l.x + c * u + t * v, l.z - t * u + c * v, 0.0, own, &home)) {
+							return true;
+						}
+					}
+				}
+				return false;
+			};
 			for (const town::Lot &l : s.plan.lots) {
-				lots.push_back(lot_dict(s, l, cell, ci, cj, 0));
+				Dictionary q = lot_dict(s, l, cell, ci, cj, 0);
+				if (!crossed(l, q)) {
+					lots.push_back(q);
+				}
 			}
 			int64_t number = s.first_node;
 			for (const town::Lot &l : s.plan.facilities) {
-				facilities.push_back(lot_dict(s, l, cell, ci, cj, number++));
+				Dictionary q = lot_dict(s, l, cell, ci, cj, number++);
+				if (!crossed(l, q)) {
+					facilities.push_back(q);
+				}
 			}
 			for (const town::Block &b : s.plan.blocks) {
 				Dictionary q;
