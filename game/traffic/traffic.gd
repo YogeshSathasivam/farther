@@ -27,6 +27,9 @@ var player: Vehicle
 var driver: PlayerDriver
 var cars: Array[TrafficCar] = []
 var junctions := {} # node_id -> who is crossing
+const SMALL := {"base": 2.75, "rear": 1.4, "front": 3.75, "back": 1.0, "width": 1.9, "run": 8.0, "bend": 0.2} # any car, for finding ways
+var plans: TurnPlans # the ways through junctions that traffic takes
+var _questions := {}
 var signals := {} # node_id -> lights at that junction
 var _asked := {} # [junction, road] that somebody on foot waits to cross
 var clock := 0.0
@@ -224,6 +227,8 @@ func _physics_process(dt: float) -> void:
 	if player == null or not is_instance_valid(player):
 		return
 	clock += dt
+	if plans != null:
+		plans.tick(dt)
 	var n := cars.size()
 	if n > 0:
 		for k in maxi(1, int(ceil(n * 5.0 * dt))):
@@ -273,10 +278,8 @@ func _look_ahead(car: TrafficCar) -> void:
 		if o != car and here.distance_squared_to(o.global_position) < r2:
 			near.append(o)
 	var player_near := here.distance_squared_to(player.global_position) < r2
-	var scan := c.copy()
-	var start_key := scan.key
-	var prev_t := scan.tangent()
-	var prev_p := scan.lane_point(car.lane)
+	var scan := RoadLine.new(c, car.turn, 0.0 if car.turn == null else minf(car.turn_s + float(car.body["rear"]), car.turn.length), car.lane, func(at: RoadCursor) -> TurnWay: return car.next_way() if at.key == c.key and car.turn == null else way_for(at, car))
+	var prev_p := here
 	var travelled := 0.0
 	var allowed := limit
 	var gap := INF
@@ -284,17 +287,14 @@ func _look_ahead(car: TrafficCar) -> void:
 	var lead: Object = null
 	var step := 6.0
 	while travelled < reach:
-		var before := scan.key
-		if not scan.advance(step):
+		if not scan.step(step):
 			break
-		var off := car.lane if scan.key == start_key else scan.lane_offset() + (car.lane - car.lane_home)
-		var p := scan.lane_point(off)
-		var t := scan.tangent()
-		var turn := prev_t.angle_to(t)
+		var p := scan.p
+		var t := scan.t
 		var v_here := limit
-		if turn > 0.004:
-			v_here = minf(v_here, sqrt(a_lat * step / turn))
-		if scan.key != before:
+		if scan.bend > 0.0007:
+			v_here = minf(v_here, maxf(sqrt(a_lat / scan.bend), 2.0))
+		if scan.entered:
 			v_here = minf(v_here, 8.0 + 3.0 * car.bold)
 		allowed = minf(allowed, sqrt(v_here * v_here + 2.0 * car.ease * travelled))
 		if lead == null:
@@ -335,7 +335,6 @@ func _look_ahead(car: TrafficCar) -> void:
 							lead = player
 		travelled += step
 		prev_p = p
-		prev_t = t
 
 	# The junction ahead: wait at the line unless it is ours to cross.
 	var jd := c.to_junction()
@@ -799,6 +798,30 @@ func _lane_clear(car: TrafficCar, offset: float, reach: float) -> bool:
 
 # --- Junctions ---
 
+## The way a vehicle takes through the junction ahead of a cursor, or null while it is not known. Cars of about the
+## same size share theirs.
+func way_for(at: RoadCursor, car: TrafficCar) -> TurnWay:
+	if not at.valid():
+		return null
+	var size: Variant = car.spec_id if car.trailer == null else "%s %s" % [car.spec_id, car.trailer.spec["name"] if car.trailer.spec.has("name") else car.trailer.length]
+	var room := car.body
+	if car.length < 5.0:
+		size = "car"
+		room = SMALL
+	var pick: Array = at.plan.get(at.junction_ahead(), at.choices.get(at.junction_ahead(), []))
+	var question: Dictionary = _questions.get([at.key, at.forward, pick], {})
+	if question.is_empty():
+		question = TurnWay.ask(at, -1, true)
+		if question.is_empty():
+			return null
+		if _questions.size() > 400:
+			_questions.clear()
+		_questions[[at.key, at.forward, at.plan.get(at.junction_ahead(), at.choices.get(at.junction_ahead(), []))]] = question
+	if plans == null:
+		plans = TurnPlans.new(world.gen)
+	return plans.find(question, room, size, false)
+
+
 func _node_pos(info: Dictionary) -> Vector3:
 	return Vector3(float(info["x"]) - world.origin_x, float(info["y"]), float(info["z"]) - world.origin_z)
 
@@ -1113,9 +1136,9 @@ func obstacle_for(v: Vehicle) -> Array:
 	var along_dir := c.tangent()
 	var right := Vector3(-along_dir.z, 0.0, along_dir.x)
 	var lateral := (v.global_position - c.point()).dot(right)
-	var move := c.lane_offset() + shift - lateral
+	var move := auto.lane_wanted() + shift - lateral
 	auto.hold_lateral = false
-	if absf(move) > 1.0:
+	if absf(move) > 1.0 and auto.turn == null:
 		for o in cars:
 			var rel := o.global_position - v.global_position
 			if rel.length_squared() > 400.0:
@@ -1182,17 +1205,17 @@ func obstacle_for(v: Vehicle) -> Array:
 func _scan_for_player(v: Vehicle, c: RoadCursor, shift: float) -> Array:
 	var reach := clampf(absf(v.speed) * 3.5 + 20.0, 30.0, 150.0) if shift == 0.0 or _player_pass != null else 200.0
 	var here := v.global_position
-	var scan := c.copy()
-	var prev := scan.lane_point(c.lane_offset() + shift)
+	var scan: RoadLine = driver.autodrive.line(shift)
+	var prev := scan.p
 	var travelled := 0.0
 	var best := INF
 	var best_speed := 0.0
 	var blocker: Object = null
 	while travelled < reach and is_inf(best):
-		if not scan.advance(6.0):
+		if not scan.step(6.0):
 			break
-		var p := scan.lane_point(scan.lane_offset() + shift)
-		var t := scan.tangent()
+		var p := scan.p
+		var t := scan.t
 		var seg := Vector2(p.x - prev.x, p.z - prev.z)
 		var seg2 := maxf(seg.length_squared(), 0.01)
 		var seg_len := sqrt(seg2)
@@ -1394,6 +1417,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	car.setup(self, id, colour, bool(Settings.v("traffic/collisions")))
 	car.cursor = c
 	c.wander = 0.55
+	c.long = car.trailer != null or car.length > 8.0
 	c.seed_value = _rng.randi()
 	var aggression := float(Settings.v("traffic/aggression"))
 	car.bold = clampf(aggression + _rng.randf_range(-0.2, 0.2) * variety, 0.0, 1.0)

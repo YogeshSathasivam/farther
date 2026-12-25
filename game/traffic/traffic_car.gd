@@ -6,7 +6,7 @@ extends RigidBody3D
 
 enum State { DRIVING, PARKED, WRECKED, RECOVERING }
 
-const JUNCTION_R := 13.0 # how far either side of a junction the turn is smoothed over
+const JUNCTION_R := 13.0 # how far either side of a junction the turn is smoothed over while no better way is known
 
 var traffic: Node
 var spec_id := "hatchback"
@@ -40,6 +40,13 @@ var pass_obj: Object
 var aside := 0.0
 var has_lock := false
 var lock_node := Vector3i.ZERO
+var turn: TurnWay # the way through a junction that it is on
+var turn_s := 0.0 # and how far along it the rear axle is
+var _aside := 0.0 # metres beside that way where it came onto it, taken back over the next few
+var _next: TurnWay
+var _next_from := Vector3i(1 << 30, 0, 0)
+var _next_wait := 0.0
+var body := {} # its size, for finding ways
 var conn := {}
 var conn_node := Vector3i(1 << 30, 0, 0)
 var wreck_time := 0.0
@@ -70,6 +77,7 @@ func setup(owner_traffic: Node, id: String, colour: Color, solid: bool) -> void:
 	spec = VehicleSpecs.SPECS[id]
 	length = spec["length"]
 	half_w = float(spec["width"]) * 0.5
+	body = TurnWay.body_of(spec)
 	visual = VehicleModel.light(id, colour)
 	add_child(visual["root"])
 	var col := CollisionShape3D.new()
@@ -98,6 +106,7 @@ func setup(owner_traffic: Node, id: String, colour: Color, solid: bool) -> void:
 		add_child(trailer)
 		trailer.setup(self, randf())
 		tail = trailer.tail
+		body = TurnWay.body_of(spec, trailer.reach(), trailer.overhang(), float(trailer.spec["width"]))
 
 
 ## The glow of its lamps, and of its trailer's.
@@ -140,7 +149,7 @@ func _show_indicator() -> void:
 	var way := 0
 	if hazard:
 		way = 2
-	elif not conn.is_empty() and _turn_way != 0:
+	elif in_junction() and _turn_way != 0:
 		way = _turn_way
 	elif absf(lane_target - lane) > 0.6:
 		way = 1 if lane_target > lane else -1
@@ -195,7 +204,7 @@ func _drive(dt: float, near: bool) -> void:
 				if traffic.chatty:
 					var hb: Node3D = hit
 					var rel := global_transform.affine_inverse() * hb.global_position
-					print("  crash at t=%.0f: %s at %.0f km/h, lane %.1f>%.1f, into %s %.1f m ahead and %.1f m to the right, turned %.2f, its speed %.0f km/h, lead %s gap %.1f, passing %s, in junction %s" % [traffic.clock, spec_id, speed * 3.6, lane, lane_target, "the player" if hit == traffic.player else "a wreck", -rel.z, rel.x, heading.dot(-hb.global_transform.basis.z), (hb as RigidBody3D).linear_velocity.length() * 3.6, "player" if lead == traffic.player else ("car" if lead != null else "none"), lead_gap, passing, not conn.is_empty()])
+					print("  crash at t=%.0f: %s at %.0f km/h, lane %.1f>%.1f, into %s %.1f m ahead and %.1f m to the right, turned %.2f, its speed %.0f km/h, lead %s gap %.1f, passing %s, in junction %s" % [traffic.clock, spec_id, speed * 3.6, lane, lane_target, "the player" if hit == traffic.player else "a wreck", -rel.z, rel.x, heading.dot(-hb.global_transform.basis.z), (hb as RigidBody3D).linear_velocity.length() * 3.6, "player" if lead == traffic.player else ("car" if lead != null else "none"), lead_gap, passing, in_junction()])
 				wreck()
 				traffic.stats["wrecks"] += 1
 			else:
@@ -207,7 +216,9 @@ func _drive(dt: float, near: bool) -> void:
 		blocked_by = null
 	else:
 		blocked_by = null
-	if dist > 0.0 and not cursor.advance(dist):
+	if turn != null:
+		turn_s += dist
+	elif dist > 0.0 and not cursor.advance(dist):
 		traffic.remove(self)
 		return
 	if not hold_lane:
@@ -215,13 +226,66 @@ func _drive(dt: float, near: bool) -> void:
 	_pose(dist, dt, near)
 
 
+func in_junction() -> bool:
+	return turn != null or not conn.is_empty()
+
+
+## The way through the junction ahead, or null while it is not known.
+func next_way() -> TurnWay:
+	if _next_from != cursor.key:
+		_next_from = cursor.key
+		_next = null
+		_next_wait = 0.0
+	if _next == null and traffic.clock >= _next_wait:
+		_next_wait = traffic.clock + 0.1
+		_next = traffic.way_for(cursor, self)
+	return _next
+
+
+## Forgets where it was going.
+func lose_way() -> void:
+	turn = null
+	conn = {}
+	_next = null
+	_next_from = Vector3i(1 << 30, 0, 0)
+
+
 func _pose(dist: float, dt: float, near: bool) -> void:
 	var jd := cursor.to_junction()
-	if conn.is_empty() and jd < JUNCTION_R and cursor.junction_ahead() != conn_node:
-		_begin_turn(jd)
+	if not in_junction() and cursor.junction_ahead() != conn_node and jd < 60.0:
+		var next := next_way()
+		if next != null:
+			var begun := next.lead - jd - float(body["rear"])
+			if begun >= 0.0 and begun < 12.0:
+				turn = next
+				turn_s = begun
+				_aside = lane - cursor.lane_offset()
+				_turn_way = turn.way
+				conn_node = turn.node
+		if turn == null and jd < JUNCTION_R:
+			_begin_turn(jd)
 	var p: Vector3
 	var fwd: Vector3
-	if not conn.is_empty():
+	if turn != null:
+		var world: World = traffic.world
+		var way := turn.direction(turn_s)
+		fwd = Vector3(way.x, 0.0, way.y)
+		var axle := turn.scene_point(turn_s, world.origin_x, world.origin_z) + Vector3(-fwd.z, 0.0, fwd.x) * _aside * (1.0 - smoothstep(0.0, 14.0, turn_s))
+		var nose := axle + fwd * float(body["base"])
+		axle.y = float(world.gen.surface_at(axle.x + world.origin_x, axle.z + world.origin_z)[6])
+		nose.y = float(world.gen.surface_at(nose.x + world.origin_x, nose.z + world.origin_z)[6])
+		fwd = (nose - axle).normalized()
+		p = axle + fwd * float(body["rear"])
+		turn.place(cursor, minf(turn_s + float(body["rear"]), turn.length))
+		if turn_s >= turn.length:
+			cursor.advance(float(body["rear"]))
+			turn = null
+			_key = cursor.key
+			lane_home = _lane()
+			lane = cursor.lane_offset()
+			lane_target = lane_home
+			passing = false
+	elif not conn.is_empty():
 		conn["s"] = float(conn["s"]) + dist
 		var u := clampf(float(conn["s"]) / float(conn["len"]), 0.0, 1.0)
 		var p0: Vector3 = conn["p0"]
@@ -244,9 +308,15 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		fwd = heading
 	fwd = fwd.normalized()
 	var flat := Vector3(fwd.x, 0.0, fwd.z).normalized()
+	# From lane to turn and back its middle and its rear axle do not lie quite in line: no more than its wheels could do.
+	var jump := Vector3(heading.x, 0.0, heading.z).normalized().signed_angle_to(flat, Vector3.UP)
+	var most := 0.002 + dist * 0.24
+	if absf(jump) > most and absf(jump) < 0.5 and dist > 0.0:
+		fwd = fwd.rotated(Vector3.UP, signf(jump) * most - jump)
+		flat = Vector3(fwd.x, 0.0, fwd.z).normalized()
 	if dist > 0.001:
-		var turn := Vector3(heading.x, 0.0, heading.z).normalized().signed_angle_to(flat, Vector3.UP)
-		_steer = lerpf(_steer, clampf(atan(float(spec["wheelbase"]) * turn / dist), -0.6, 0.6), minf(dt * 8.0, 1.0))
+		var swing := Vector3(heading.x, 0.0, heading.z).normalized().signed_angle_to(flat, Vector3.UP)
+		_steer = lerpf(_steer, clampf(atan(float(spec["wheelbase"]) * swing / dist), -0.6, 0.6), minf(dt * 8.0, 1.0))
 	heading = fwd
 	var xf := Transform3D(Basis.looking_at(fwd, Vector3.UP), p)
 	if state == State.RECOVERING:
@@ -311,7 +381,7 @@ func _show_brake(on: bool) -> void:
 ## Puts the car where its cursor says, with no easing from where it was.
 func snap() -> void:
 	if state == State.DRIVING:
-		conn = {}
+		lose_way()
 		_pose(0.0, 0.01, true)
 	if trailer != null:
 		trailer.snap()
@@ -361,6 +431,7 @@ func try_recover() -> bool:
 	if not traffic.spot_free(self, cursor.lane_point(_lane()), length * 0.5 + 2.0):
 		return false
 	cursor.choices = {}
+	lose_way()
 	_key = Vector3i(1 << 30, 0, 0)
 	lane_home = _lane()
 	lane = lane_home

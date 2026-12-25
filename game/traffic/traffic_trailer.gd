@@ -72,6 +72,15 @@ func way() -> Vector3:
 	return _way
 
 
+## From the coupling to the middle of its axles, and on from there to its back, metres.
+func reach() -> float:
+	return _reach
+
+
+func overhang() -> float:
+	return length * 0.5 - _pin.z - _reach
+
+
 ## Follows the lorry, which has just moved by this much.
 func follow(moved: Vector3, dt: float, near: bool) -> void:
 	var off := car.global_transform.basis * _hitch
