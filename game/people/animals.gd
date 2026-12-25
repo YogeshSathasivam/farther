@@ -187,9 +187,9 @@ static func _plan_herd(gen: WorldGen, cell: Vector2i, dusk: bool) -> Dictionary:
 	rng.seed = hash([cell.x, cell.y, 77])
 	var x := 0.0
 	var z := 0.0
-	for i in 10: # grazing land rather than somebody's wheat
-		x = (cell.x + rng.randf_range(0.2, 0.8)) * CELL
-		z = (cell.y + rng.randf_range(0.2, 0.8)) * CELL
+	for i in 24: # grazing land rather than somebody's wheat
+		x = (cell.x + rng.randf_range(0.08, 0.92)) * CELL
+		z = (cell.y + rng.randf_range(0.08, 0.92)) * CELL
 		if _grazing(gen, x, z):
 			break
 	var b := gen.biome_at(x, z)
@@ -201,8 +201,8 @@ static func _plan_herd(gen: WorldGen, cell: Vector2i, dusk: bool) -> Dictionary:
 		if roll < (0.40 if dusk else 0.05):
 			kind = "doe"
 	elif b[8] > 0.35:
-		if roll < 0.62:
-			kind = "cow" if roll < 0.30 else ("sheep" if roll < 0.50 else "horse")
+		if roll < 0.88:
+			kind = "cow" if roll < 0.42 else ("sheep" if roll < 0.70 else "horse")
 	elif b[7] < 0.12 and roll < 0.24:
 		kind = "sheep"
 	if kind == "":

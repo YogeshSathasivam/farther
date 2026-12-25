@@ -1094,6 +1094,8 @@ func _mind_doors(dt: float) -> void:
 				p.stage = 0
 				var at := p.place()
 				p.start = p.vehicle.to_local(world.to_local_pos(at[0], at[1], at[2]))
+				p.inside = p.start
+				p.inside_yaw = float(p.door["side"]) * PI * 0.5
 				p.until = 0.0
 				crowd.sim.set_props(p.id, p.carries & (1 << PeopleCrowd.Prop.PHONE))
 				crowd.sim.overlay(p.id, 0, 0, 0.3)
