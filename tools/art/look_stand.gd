@@ -73,6 +73,15 @@ func _run() -> void:
 			for view: String in Args.text("views", "side,wheel,back").split(","):
 				var from := mid + b.x * (half * 1.75 + 1.6) + Vector3.UP * 0.55
 				var to := mid + Vector3.UP * 0.5
+				if view == "chase": # as the player sees it most of the time
+					session.rig.set_mode(0)
+					session.rig.snap()
+					session.rig.camera.current = true
+					for i in 20:
+						await get_tree().process_frame
+					await RenderingServer.frame_post_draw
+					get_viewport().get_texture().get_image().save_png("%s_%s_%s_%s.png" % [Args.text("out", "stand"), id, kind, view])
+					continue
 				if view == "wheel":
 					var w := v.global_transform * v.wheel_local_position(0)
 					from = w - b.x * 1.9 - b.z * 1.0 + Vector3.UP * 0.02

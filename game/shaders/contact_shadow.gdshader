@@ -62,6 +62,14 @@ void fragment() {
 	float hidden = max(under * 0.92, wall * mix(0.75, 0.2, sun) * exp(-h * 1.2));
 	float dark = 0.0;
 	int n = int(tyre.w);
+	// The tyre itself keeps its own light, so that it reads against the dark road.
+	if (p.y > 0.004 && abs(abs(p.x) - tyre.x) < tyre.y + 0.02) {
+		float drop = tyre.z - p.y;
+		float half_way = sqrt(max(tyre.z * tyre.z - drop * drop, 0.0)) + 0.03;
+		for (int i = 0; i < n; i++) {
+			ground *= step(half_way, abs(p.z - axles[i]));
+		}
+	}
 	for (int i = 0; i < n; i++) {
 		dark = max(dark, under_tyre(p.xz, -tyre.x, axles[i], lift_l[i]));
 		dark = max(dark, under_tyre(p.xz, tyre.x, axles[i], lift_r[i]));

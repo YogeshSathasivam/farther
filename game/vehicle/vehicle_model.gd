@@ -261,7 +261,7 @@ static func light_material(mat_name: String, colour: Color = Color.WHITE) -> Mat
 		"headlight_off", "taillight_off": m = VehicleMaterials.lamp(mat_name.trim_suffix("_off"))
 		"lens_dark": m = VehicleMaterials.plain(Color(0.075, 0.004, 0.005), 0.12, 0.0, 1.0)
 		"rim": m = VehicleMaterials.plain(Color(0.4, 0.41, 0.42), 0.3, 1.0)
-		"tyre": m = VehicleMaterials.plain(Color(0.017, 0.017, 0.018), 0.85)
+		"tyre": m = VehicleMaterials.plain(Color(0.030, 0.0298, 0.0305), 0.85)
 		_: m = VehicleMaterials.get_shared(mat_name)
 	_light[key] = m
 	return m

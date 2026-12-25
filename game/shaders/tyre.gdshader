@@ -59,7 +59,7 @@ void fragment() {
 	vec3 b = normalize(dFdy(VERTEX) * dFdx(UV).x - dFdx(VERTEX) * dFdy(UV).x + 1e-9);
 	NORMAL = normalize(NORMAL - (t * hx + b * hy) * 0.9 * fade * (dot(cross(t, b), NORMAL) > 0.0 ? 1.0 : 1.0));
 	float ao = COLOR.r;
-	vec3 rubber = vec3(0.017) * (1.0 + 0.35 * h * fade) * mix(0.3, 1.0, ao);
+	vec3 rubber = vec3(0.030, 0.0298, 0.0305) * (1.0 + 0.35 * h * fade) * mix(0.3, 1.0, ao);
 	float grime = clamp(dirt * (0.6 + 0.5 * hash(floor(UV * vec2(300.0, 40.0)))), 0.0, 0.9);
 	ALBEDO = mix(rubber, dirt_colour, grime);
 	ROUGHNESS = mix(mix(0.82, 0.95, grime), 0.35, wet * 0.7);
