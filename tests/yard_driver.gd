@@ -21,6 +21,8 @@ var session: DriveSession
 var _wb := 3.0
 var _rear := 1.5 # from the middle of the vehicle back to its rear axle
 var _still := 0.0
+var _away := 0.0
+var _away_to := 1
 var _hitch := 0.0 # from the rear axle ahead to where the trailer is held
 var _axle := 8.0 # from there back to the trailer's wheels
 var _tight := 0.1 # the sharpest bend, one over metres
@@ -583,9 +585,16 @@ func step(dt: float) -> bool:
 	if _still > 6.0 and _seg_end - _near < 200 and absf(v.speed) < 0.08: # against something: look afresh from here
 		print("        by hand, stuck: ", where())
 		_still = 0.0
-		_hold()
-		done = true
-		return true
+		_away = 3.5
+		_away_to = -way
+	if _away > 0.0: # a little the other way first, then it looks again
+		_away -= dt
+		_drive(dt, v, _away_to * 0.9, 0.0)
+		if _away <= 0.0:
+			_hold()
+			done = true
+			return true
+		return false
 	if left < 0.06 or (_rest > 0.0 and left < 0.3) or (way < 0 and _seg_end >= path.size() - 1 and left < 0.8 and _still > 1.5): # against the dock
 		_rest += dt
 		_hold()
