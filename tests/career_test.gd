@@ -74,6 +74,23 @@ func _file() -> void:
 	check(c.money == Economy.START_MONEY and c.xp == 0 and c.day == 1 and c.clock < 24.0, "wrong values are put right")
 	check(c.licences == (["car", "taxi"] as Array[String]) and c.owns("coupe") and not c.owns("spaceship") and c.active == "coupe", "things that do not exist are left out")
 	check(c.fitted("coupe", "engine") == 3 and float(c.vehicles["coupe"]["fuel"]) == 1.0, "and nothing is better than the best")
+	# A career as the first versions wrote it: no people one knows, no job in hand, no wear, no special of the day.
+	_put(c.path, JSON.stringify({"version": 1, "money": 15250, "xp": 900, "ratings": {"taxi": [4.6, 12], "delivery": [4.1, 5]}, "licences": ["car", "taxi"], "vehicles": {"hatchback": {"given": true, "fitted": {"tyres": 1}, "fuel": 0.4, "km": 88.5}, "taxi": {"given": false, "fitted": {}, "fuel": 0.7, "km": 31.0}},
+		"active": "taxi", "day": 6, "clock": 14.25, "home_seed": 20261224, "at": {"x": 10.0, "z": 20.0, "fx": 0.0, "fz": -1.0}, "days": [{"day": 6, "income": 700, "fuel": 40, "repairs": 0, "fines": 0, "bought": 0, "jobs": 2, "km": 14.0}], "log": [], "stats": {"km": 119.5}, "medals": {"bay:car": [2, 80.0]}, "seen": {"taxi": true}, "bill": 0.0, "fresh": false}))
+	c = _again()
+	check(c.trouble == "" and c.money == 15250 and c.xp == 900 and c.day == 6 and c.jobs_done("taxi") == 12 and is_equal_approx(c.rating("taxi"), 4.6) and c.has_licence("taxi"), "an older career goes on: money, experience, ratings, licences")
+	check(c.owns("taxi") and c.active == "taxi" and c.fitted("hatchback", "tyres") == 1 and is_equal_approx(c.stat("km"), 119.5) and c.medals.has("bay:car") and c.home_seed == 20261224 and int(c.today()["income"]) == 700, "vehicles, parts, record, medals and its world")
+	check(c.save() and int(Career._read(c.path).get("version", 0)) == Career.VERSION and _again().money == 15250, "and it is kept in the new form")
+	# Ended between taking the old file away and putting the new one in its place.
+	c = Career.me()
+	c.earn(5, "The last job")
+	c.save()
+	DirAccess.rename_absolute(ProjectSettings.globalize_path(c.path), ProjectSettings.globalize_path(c.path + ".new"))
+	c = _again()
+	check(c.money == 15255 and c.trouble == "", "ended half way through the swap: the newest is used")
+	c.save()
+	_put(c.path + ".new", good.left(200))
+	check(_again().money == 15255, "a new file that was cut short is not looked at")
 	var later := {"version": 99, "money": 4321, "wings": true}
 	_put(c.path, JSON.stringify(later))
 	c = _again()

@@ -10,6 +10,7 @@ const MOST := 110000 # moves looked at before it gives up
 
 ## How far the trailer folds with a key held down, in PlayerDriver._steer_trailer.
 const FOLD := 0.62
+const BACK := 6.0 # metres over which a trailer is brought back onto its line
 
 var said := ""
 var path: Array = [] # what to drive: [rear axle x, z, heading, trailer's heading, 1 ahead or -1 back]
@@ -380,7 +381,7 @@ func _ahead_and_back(now: Array, last: Array) -> bool:
 
 
 ## One move on from a place, or [] where there is no room.
-func _on(s: Array, bend: float, before: int) -> Array:
+func _on(s: Array, bend: float, before: int, most: float = 1.05) -> Array:
 	var h: float = s[2]
 	var t: float = s[3]
 	var x: float = s[0]
@@ -395,7 +396,7 @@ func _on(s: Array, bend: float, before: int) -> Array:
 		h += bend * ds
 	if _with == null:
 		t = h
-	if absf(angle_difference(t, h)) > 1.05 or not _free(x, z, h, t):
+	if absf(angle_difference(t, h)) > most or not _free(x, z, h, t):
 		return []
 	return [x, z, wrapf(h, -PI, PI), wrapf(t, -PI, PI), 1, bend, float(s[6]) + MOVE, before]
 
@@ -403,19 +404,23 @@ func _on(s: Array, bend: float, before: int) -> Array:
 func _pull_out(last: Array) -> Array:
 	var all: Array = [[last[0], last[1], wrapf(last[2], -PI, PI), wrapf(last[3], -PI, PI), 1, 0.0, 0.0, -1]]
 	var trunk: Array[int] = [0]
+	# A trailer folds no further than the keys can hold it when it goes back, and gently is easier to follow.
+	var most := FOLD * 0.8 if _with != null else 1.05
+	var bends: Array = [0.3, 0.2] if _with != null else [0.6, 0.45, 0.3]
 	while trunk.size() < 24:
-		var next := _on(all[trunk[-1]], 0.0, trunk[-1])
+		var next := _on(all[trunk[-1]], 0.0, trunk[-1], most)
 		if next.is_empty():
 			break
 		all.append(next)
 		trunk.append(all.size() - 1)
 	for from in trunk:
-		for bend: float in [-_tight * 0.6, _tight * 0.6, -_tight * 0.45, _tight * 0.45, -_tight * 0.3, _tight * 0.3]:
+		for which in bends.size() * 2:
+			var bend: float = _tight * float(bends[which / 2]) * (1.0 if which % 2 == 0 else -1.0)
 			var at := from
 			var turned := 0.0
 			var k := 0
 			while turned < 1.9:
-				var next := _on(all[at], bend, at)
+				var next := _on(all[at], bend, at, most)
 				if next.is_empty():
 					break
 				all.append(next)
@@ -425,7 +430,7 @@ func _pull_out(last: Array) -> Array:
 				if k % 3 == 0:
 					var tail := at
 					for i in 14:
-						next = _on(all[tail], 0.0, tail)
+						next = _on(all[tail], 0.0, tail, most)
 						if next.is_empty():
 							break
 						all.append(next)
@@ -597,7 +602,13 @@ func step(dt: float) -> bool:
 	var helped := NAN
 	if pushed:
 		var lean := angle_difference(now[3], now[2]) # how far the lorry points to the right of its trailer
-		var want := clampf(atan(bend * _axle), -0.6, 0.6)
+		# The fold that the line has a little further on, and as much more as brings the trailer back onto it.
+		var here: Array = path[_near]
+		var soon: Array = path[mini(_near + 3, _seg_end)]
+		var beside := (me - _led(here, true)).dot(right(here[3]))
+		var turned := angle_difference(here[3], now[3])
+		var round := sin(angle_difference(soon[3], soon[2])) / _axle + 2.0 * turned / BACK - beside / (BACK * BACK)
+		var want := asin(clampf(round * _axle, -0.58, 0.58))
 		bend = sin(lean) / _axle - 0.45 * (want - lean)
 		if Settings.v("drive/trailer_help"):
 			helped = want / FOLD # the keys say where the trailer's rear should go, and the game winds the wheel
