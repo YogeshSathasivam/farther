@@ -12,6 +12,8 @@ var music: MusicPlayer
 var showroom: Showroom
 var graphics: GraphicsControl
 var loading: LoadingScreen
+var heedless := false # for tests: goes on when another window comes to the front
+var _pause_due := false
 var slides: Slides # the photographs behind the title and the main menu
 var fader := Fader.new()
 var _behind := CanvasLayer.new()
@@ -377,7 +379,15 @@ func _on_action(name: String) -> void:
 
 
 func _pause() -> void:
-	if session == null or pause != null or loading != null:
+	if session == null or pause != null or loading != null or _pause_due:
+		return
+	# On the way to another place the country is still being made, and a pause would stop that half way: the
+	# dark would last, and then open on bare land. So it waits until the drive has arrived.
+	_pause_due = true
+	while session != null and (session.moving or session.fader.dark()):
+		await get_tree().process_frame
+	_pause_due = false
+	if session == null or pause != null or loading != null or overlay != null:
 		return
 	session.driver.ffb.release(Controls.wheel)
 	Controls.enabled = false
@@ -605,6 +615,6 @@ func _exit_tree() -> void:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and session != null and not get_tree().paused and not Args.has("quit"):
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and session != null and not get_tree().paused and not Args.has("quit") and not heedless:
 		# Never leave the wheel pulling when the player has looked away.
 		_pause()

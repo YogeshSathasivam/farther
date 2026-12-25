@@ -83,6 +83,7 @@ func _white(part: Rect2) -> float:
 
 func _run() -> void:
 	main = load("res://game/main.tscn").instantiate()
+	main.heedless = true
 	add_child(main)
 	while main.menu == null:
 		await get_tree().process_frame
@@ -142,6 +143,19 @@ func _run() -> void:
 	var g: float = s.world.ground_at(s.vehicle.global_position)
 	check(absf(s.vehicle.global_position.y - g) < 2.5, "standing on the ground there")
 	_even("jumping")
+	# Another window comes to the front in the middle of a jump: the pause waits until the country is finished.
+	main.heedless = false
+	there = Vector3(s.world.origin_x, 0.0, s.world.origin_z + 4000.0)
+	s.take(s.world.find_spot.bind("teleport", Transform3D(Basis.IDENTITY, there), Vector3.FORWARD, 3000.0))
+	while s.fader._rect.color.a < 0.95:
+		await get_tree().process_frame
+	main.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	main.heedless = true
+	from = Time.get_ticks_msec()
+	check(not get_tree().paused, "a pause in the middle of a jump waits")
+	while main.pause == null and Time.get_ticks_msec() - from < 20000:
+		await get_tree().process_frame
+	check(main.pause != null and get_tree().paused and float(s.world.ready_report()["land"]) >= 1.0, "and comes when the country is there: %.1f s, %s" % [(Time.get_ticks_msec() - from) / 1000.0, s.world.ready_report()])
 	print("load test: %s" % ("PASSED" if failures == 0 else "%d FAILED" % failures))
 	main.queue_free()
 	await get_tree().process_frame
