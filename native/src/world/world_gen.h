@@ -25,6 +25,8 @@
 
 namespace godot {
 
+struct TurnFields;
+
 struct Plant;
 
 class WorldGen : public RefCounted {
@@ -239,6 +241,9 @@ public:
 	Dictionary get_place(int64_t ci, int64_t cj) const;
 	PackedFloat64Array road_line(int64_t ci, int64_t cj, int64_t dir) const;
 	Dictionary plan_route(Vector3i from, double at, bool forward, Vector3i to, double to_at, int64_t to_side, Vector3i to_node, int64_t profile, double turn_cost, double drive_side) const;
+	Dictionary plan_turn(Vector3i from, bool from_forward, Vector3i to, bool to_forward, double lane_in, double lane_out, const Dictionary &body, double drive_side);
+	double turn_room(Vector3i node, double x, double z) const;
+	PackedFloat64Array plan_shunt(Vector3i node, Vector2 start, Vector2 facing, Vector2 gate, Vector2 out, const Dictionary &body, double room) const;
 	void ensure_region(double minx, double minz, double maxx, double maxz);
 	int64_t get_cached_cell_count() const;
 	void clear_cache();
@@ -338,6 +343,8 @@ private:
 	};
 	static CurvePoint road_curve(const Road &r, double f);
 	static double mouth_at(const Road &r, bool start);
+	static std::shared_ptr<TurnFields> new_turn_fields();
+	std::shared_ptr<TurnFields> turn_fields = new_turn_fields(); // see world_turns.cpp
 	void road_query(double x, double z, double base, double widen, RoadHit &hit) const;
 	double height_nolock(double x, double z, double widen, RoadHit *out_hit = nullptr) const;
 	bool plant_room(double x, double z, double base, double room, bool tree, bool stone, double &h) const;

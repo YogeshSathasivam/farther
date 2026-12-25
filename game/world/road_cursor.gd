@@ -18,6 +18,7 @@ var plan: Dictionary = {} # the same, for a route being followed; wins over choi
 var wander := 0.0 # 0 always takes the straightest way on, 1 picks freely
 var seed_value := 0
 var turned_back := false
+var long := false # something long: keep off tracks, narrow lanes and sharp corners where there is a choice
 
 
 func valid() -> bool:
@@ -34,6 +35,7 @@ func copy() -> RoadCursor:
 	c.plan = plan
 	c.wander = wander
 	c.seed_value = seed_value
+	c.long = long
 	return c
 
 
@@ -218,6 +220,11 @@ func advance(metres: float) -> bool:
 	return true
 
 
+## Whether all the roads that meet at a node are on hand.
+func knows(node: Vector3i) -> bool:
+	return roads.nodes.has(node) and roads.roads_at(node).size() == (roads.nodes[node].get("arms", []) as Array).size()
+
+
 func _take_junction() -> bool:
 	var node := junction_ahead()
 	var pick: Array = plan.get(node, choices.get(node, []))
@@ -247,17 +254,28 @@ func _take_junction() -> bool:
 			if wander > 0.0:
 				score = lerpf(straight, float(hash(Vector2i(h, k.x * 7 + k.y * 13 + k.z)) % 1000) / 500.0 - 1.0, wander)
 			# Prefer not to leave a main road for a track.
-			score -= 0.25 * maxf(0.0, float(int(roads.roads[k]["data"]["cls"]) - road_class()))
+			var d: Dictionary = roads.roads[k]["data"]
+			score -= 0.25 * maxf(0.0, float(int(d["cls"]) - road_class()))
+			# Nor to go where the only way is back.
+			var end: Dictionary = roads.nodes.get(d["b_node" if o[1] else "a_node"], {})
+			if bool(end.get("dead_end", false)):
+				score -= 0.7
+			if long:
+				score -= (1.2 if int(d["cls"]) == 2 or int(d["rank"]) == 4 or float(d["half_width"]) < 2.9 else 0.0) + (0.6 if straight < -0.35 else 0.0)
 			if score > best_score:
 				best_score = score
 				pick = [k, o[1]]
+		var whole := knows(node)
+		if pick.is_empty() and not whole:
+			return false # its roads are not there yet: that does not make it a dead end
 		if pick.is_empty():
 			# Dead end: go to the very end, then turn round.
 			idx = float(count() - 1) if forward else 0.0
 			forward = not forward
 			turned_back = true
 			return true
-		choices[node] = pick
+		if whole:
+			choices[node] = pick # with roads still missing it could be another one a moment later
 	key = pick[0]
 	forward = pick[1]
 	idx = 0.0 if forward else float(count() - 1)

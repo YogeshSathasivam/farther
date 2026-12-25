@@ -1855,6 +1855,9 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_place", "ci", "cj"), &WorldGen::get_place);
 	ClassDB::bind_method(D_METHOD("road_line", "ci", "cj", "dir"), &WorldGen::road_line);
 	ClassDB::bind_method(D_METHOD("plan_route", "from", "at", "forward", "to", "to_at", "to_side", "to_node", "profile", "turn_cost", "drive_side"), &WorldGen::plan_route);
+	ClassDB::bind_method(D_METHOD("plan_turn", "from", "from_forward", "to", "to_forward", "lane_in", "lane_out", "body", "drive_side"), &WorldGen::plan_turn);
+	ClassDB::bind_method(D_METHOD("turn_room", "node", "x", "z"), &WorldGen::turn_room);
+	ClassDB::bind_method(D_METHOD("plan_shunt", "node", "start", "facing", "gate", "out", "body", "room"), &WorldGen::plan_shunt);
 	ClassDB::bind_method(D_METHOD("clear_cache"), &WorldGen::clear_cache);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "hilliness"), "set_hilliness", "get_hilliness");

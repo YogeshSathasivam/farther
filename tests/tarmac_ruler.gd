@@ -8,17 +8,19 @@ extends RefCounted
 const SQUARE := 8.0
 
 var world: World
+var gen: WorldGen
 var _tiles: Dictionary = {} # Vector4i -> {square of ground: [triangle corners]}
 
 
 func _init(w: World) -> void:
 	world = w
+	gen = w.gen if w != null else null
 
 
 ## Metres past the edge of the nearest tarmac at a place in the world, 0 on it. The strip for parked cars is tarmac,
 ## the pavement is not. Second is the key of the road that was nearest.
 func past(x: float, z: float) -> Array:
-	var s := world.gen.surface_at(x, z)
+	var s := gen.surface_at(x, z)
 	if s[1] >= 0.0 and s[4] <= s[3]:
 		return [0.0, Vector3i.ZERO]
 	var here := _roads_edge(x, z)
@@ -80,7 +82,7 @@ func _squares(id: Vector4i) -> Dictionary:
 	if _tiles.has(id):
 		return _tiles[id]
 	var out := {}
-	var d: Dictionary = world.gen.build_street_tile(id.x, id.y, id.z, id.w, 0, RoadCursor.side) if _has_tile(id) else {}
+	var d: Dictionary = gen.build_street_tile(id.x, id.y, id.z, id.w, 0, RoadCursor.side) if _has_tile(id) else {}
 	if d.has("road"):
 		var v: PackedVector3Array = d["road"]["vertices"]
 		var ind: PackedInt32Array = d["road"]["indices"]
@@ -102,8 +104,21 @@ func _squares(id: Vector4i) -> Dictionary:
 
 
 func _has_tile(id: Vector4i) -> bool:
-	var tiles := world.gen.get_street_tiles(id.x, id.y)
+	var tiles := gen.get_street_tiles(id.x, id.y)
 	for i in range(0, tiles.size(), 2):
 		if tiles[i] == id.z and tiles[i + 1] == id.w:
 			return true
+	return false
+
+
+## Whether a place lies on a street or a junction as it is drawn, for cell ci, cj.
+func drawn(ci: int, cj: int, x: float, z: float) -> bool:
+	var tile := Vector2i(floori(x / RoadStreamer.TILE), floori(z / RoadStreamer.TILE))
+	var at := Vector2i(floori(x / SQUARE), floori(z / SQUARE))
+	for tx in range(tile.x - 1, tile.x + 2):
+		for tz in range(tile.y - 1, tile.y + 2):
+			var list: PackedVector2Array = _squares(Vector4i(ci, cj, tx, tz)).get(at, PackedVector2Array())
+			for i in range(0, list.size(), 3):
+				if Geometry2D.point_is_inside_triangle(Vector2(x, z), list[i], list[i + 1], list[i + 2]):
+					return true
 	return false
