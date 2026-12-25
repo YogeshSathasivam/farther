@@ -1,7 +1,7 @@
 extends Node
 ## Pictures of the career, to look at: its pages, a request, a bay from the driver's seat and from above, a stop, filling
 ## up, and the summary. Needs a window.
-##   godot --windowed --resolution 1600x900 --path . res://tests/career_look.tscn -- --out=/folder [--time=21] [--weather=rain] [--only=pages,ask,dock]
+##   godot --windowed --resolution 1600x900 --path . res://tests/career_look.tscn -- --out=/folder [--time=21] [--weather=rain] [--only=pages,ask,fill,park,dock,stop] [--vehicle=bus]
 
 var out := ""
 var main: Node
@@ -24,7 +24,7 @@ func shot(name: String) -> void:
 func _dress(c: Career) -> void:
 	c.start_again()
 	c.xp = Economy.xp_for(5) + 400
-	c.licences.append_array(["taxi", "truck"])
+	c.licences.append_array(["taxi", "truck", "bus", "lorry"])
 	for d in 9:
 		c.day = d + 1
 		c.clock = 9.0 + d * 0.4
@@ -79,7 +79,7 @@ func _run() -> void:
 				m._open = ""
 		m.close()
 		await _wait(0.5)
-	if not (only.contains("park") or only.contains("ask") or only.contains("dock") or only.contains("fill")):
+	if not (only.contains("park") or only.contains("ask") or only.contains("dock") or only.contains("fill") or only.contains("stop")):
 		_end()
 		return
 	Settings.put("world/weather", Args.text("weather", "fair"))
@@ -150,7 +150,48 @@ func _run() -> void:
 			duty.use()
 			await _wait(0.5)
 			await shot("dock_above")
+	if only.contains("stop"):
+		await _stop_look(s, duty)
 	_end()
+
+
+## People waiting at a kerb, getting in and, for a bus, the doors: from behind and from the pavement.
+func _stop_look(s: DriveSession, duty: Duty) -> void:
+	var trade := "bus" if s.vehicle.spec_id == "bus" else "taxi"
+	var list := (duty.board.get(trade, []) as Array).filter(func(o: Dictionary) -> bool: return duty.cannot(o) == "")
+	if list.is_empty() or not duty.start(list[0]):
+		print("no work for the ", trade)
+		return
+	var spot: Dictionary = duty.job.step()["spot"]
+	await s.take(func() -> Dictionary: return {"x": float(spot["x"]), "z": float(spot["z"]), "facing": Vector3.FORWARD, "lift": 0.8})
+	var k := {}
+	for i in 200:
+		await _wait(0.1)
+		k = duty.link.kerb(spot, int(spot["side"]) * RoadCursor.side > 0.0, float(s.vehicle.spec["width"]))
+		if k["ready"] and not duty.moving:
+			break
+	if not k.get("ready", false):
+		print("the road of the stop is not there")
+		return
+	await duty.put(Job._standing(k))
+	s.vehicle.in_brake = 1.0
+	await _wait(1.6)
+	print("picture facts: step %s, riders %d, %s" % [duty.job.step().get("do", ""), duty.job.riders.size(), duty.job.line])
+	await shot("stop_wait")
+	var eye := Camera3D.new()
+	eye.fov = 60.0
+	add_child(eye)
+	var v := s.vehicle.global_transform
+	var side := RoadCursor.side
+	eye.global_position = v * Vector3(side * 6.5, 1.9, -float(s.vehicle.spec["length"]) * 0.5 - 3.0)
+	eye.look_at(v * Vector3(side * 1.0, 1.1, -1.0))
+	eye.make_current()
+	if duty.job.use_label() == "Open the doors":
+		duty.use()
+	for i in 5:
+		await shot("stop_%d" % i)
+		await _wait(1.7)
+	eye.queue_free()
 
 
 func _end() -> void:
