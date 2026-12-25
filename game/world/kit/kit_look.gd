@@ -56,8 +56,20 @@ static func _material(name: String, fades: bool) -> ShaderMaterial:
 	return m
 
 
+## The material of one part ("solid", "cut" or "glass"), or the one for a piece that is coming or going.
+static func of(part: String, fades: bool) -> ShaderMaterial:
+	match part:
+		"cut":
+			return cut_fade if fades else cut
+		"glass":
+			return glass_fade if fades else glass
+	return solid_fade if fades else solid
+
+
 ## night: 0 by day to 1 when it is dark. hour: which rooms are lit depends on it.
 static func set_time(night: float, hour: float) -> void:
 	for m: ShaderMaterial in [solid, solid_fade]:
 		m.set_shader_parameter("night", night)
 		m.set_shader_parameter("clock", hour)
+	glass.set_shader_parameter("night", night)
+	glass_fade.set_shader_parameter("night", night)

@@ -13,6 +13,9 @@ const ROWS := ["terrace", "shop", "office", "hotel", "flats"]
 ## Uses with a wide way in for vehicles, where nothing may stand at the kerb.
 const GATES := {"factory": 13.0, "warehouse": 13.0, "fuel": 22.0, "bus_depot": 16.0, "depot": 18.0, "services": 20.0, "car_park": 9.0, "parking": 9.0, "hospital": 12.0, "station": 14.0, "stadium": 14.0, "school": 6.0}
 
+const STREETS := ["Mill", "Station", "Church", "Market", "Bridge", "Orchard", "Quarry", "Harbour", "Linden", "Foundry", "Abbey", "Garden", "Tanner", "Weaver", "Chapel", "Meadow", "Kiln", "Ferry", "Granary", "Holloway", "Juniper", "Lantern", "Cooper", "Willow", "Beacon", "Mason", "Saddler", "Priory", "Elder", "Falcon"]
+const KINDS := ["Street", "Road", "Lane", "Row", "Way", "Walk"]
+
 static var _numbers := {} # name -> number in the kit
 
 
@@ -26,8 +29,8 @@ static func number_of(name: String) -> int:
 	return _numbers.get(name, 0)
 
 
-## Vector2i -> what stands on that square: {lots, streets, trees, spots, signs}. roads: the cell's roads.
-static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Array, drive_side: float) -> Dictionary:
+## Vector2i -> what stands on that square: {lots, streets, trees, spots, signs}. roads: key -> road, the cell's own.
+static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_side: float) -> Dictionary:
 	var tiles := {}
 	var clear := {} # [road, side] -> stretches to keep free, from and to by turns
 	var by_side := {} # [road, side] -> lots along it
@@ -43,7 +46,7 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Array, drive_side:
 			var h := absi(int(l["seed"]))
 			if name == "house" and float(l["w"]) > 14.5 and h % 100 < 34 and int(l["district"]) == 6:
 				name = "semi"
-			var lot := {"x": float(l["x"]), "z": float(l["z"]), "y": float(l["y"]), "yaw": float(l["yaw"]), "w": float(l["w"]), "d": float(l["d"]), "use": number_of(name), "name": name, "seed": h, "style": style_at(cell, float(l["x"]), float(l["z"])), "left": false, "right": false}
+			var lot := {"x": float(l["x"]), "z": float(l["z"]), "y": float(l["y"]), "yaw": float(l["yaw"]), "w": float(l["w"]), "d": float(l["d"]), "use": number_of(name), "name": name, "seed": h, "district": int(l["district"]), "style": style_at(cell, float(l["x"]), float(l["z"])), "left": false, "right": false}
 			_own_things(lot, l)
 			made.append(lot)
 			if l.has("road"):
@@ -66,11 +69,12 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Array, drive_side:
 			_tile(tiles, lot["x"], lot["z"])["spots"].append_array(lot["spots"])
 	for b: Dictionary in cell.get("blocks", []):
 		_plant_block(gen, tiles, b)
-	for d: Dictionary in roads:
+	for key: Vector3i in roads:
+		var d: Dictionary = roads[key]
 		if not d.get("exists", false):
 			continue
 		if d.get("in_town", false):
-			_street(tiles, d, clear, style_at(cell, (d["points"] as PackedFloat64Array)[0], (d["points"] as PackedFloat64Array)[1]))
+			_street(tiles, d, key, clear, style_at(cell, (d["points"] as PackedFloat64Array)[0], (d["points"] as PackedFloat64Array)[1]))
 			_parking(tiles, d, drive_side)
 		else:
 			_town_signs(gen, tiles, d, drive_side)
@@ -163,7 +167,7 @@ static func _plant_block(gen: WorldGen, tiles: Dictionary, b: Dictionary) -> voi
 		hi = hi.max(p)
 	var use := int(b["use"])
 	var garden := use == 26
-	var gap := 26.0 if garden else (13.0 if use == 27 else 17.0)
+	var gap := 17.0 if garden else (13.0 if use == 27 else 17.0)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(b["seed"])
 	var y := lo.y + gap * 0.5
@@ -186,7 +190,7 @@ static func road_at(d: Dictionary, f: float) -> Dictionary:
 
 
 ## The two kerbs of a street, in pieces that each lie in one square.
-static func _street(tiles: Dictionary, d: Dictionary, clear: Dictionary, style: int) -> void:
+static func _street(tiles: Dictionary, d: Dictionary, key: Vector3i, clear: Dictionary, style: int) -> void:
 	var length := float(d["length"])
 	var n: int = (d["y"] as PackedFloat32Array).size()
 	var pave := float(d.get("pave", 0.0))
@@ -200,10 +204,12 @@ static func _street(tiles: Dictionary, d: Dictionary, clear: Dictionary, style: 
 	var bridge: PackedByteArray = d["bridge"]
 	if s1 - s0 < 12.0:
 		return
+	if s1 - s0 > 40.0:
+		_name_signs(tiles, d, s0, s1, per, kerb, pave)
 	var steps := maxi(2, int(ceil((s1 - s0) / STEP)))
 	var seed_value := absi(hash([d["a_node"], d["b_node"]]))
 	for side: int in [-1, 1]:
-		var free: PackedFloat32Array = PackedFloat32Array(clear.get([d.get("key"), side], PackedFloat32Array()))
+		var free: PackedFloat32Array = PackedFloat32Array(clear.get([key, side], PackedFloat32Array()))
 		free.append_array([-100.0, s0 + 4.0, s1 - 4.0, length + 100.0])
 		var points := PackedFloat64Array() # x, y, z
 		var away := PackedVector3Array()
@@ -235,6 +241,25 @@ static func _street(tiles: Dictionary, d: Dictionary, clear: Dictionary, style: 
 					away.append(out)
 					here = id
 					from = s
+
+
+## The name of a street, at both ends of each stretch between junctions, on the right and facing the junction.
+## Stretches that lie in one line carry the same name.
+static func _name_signs(tiles: Dictionary, d: Dictionary, s0: float, s1: float, per: float, kerb: float, pave: float) -> void:
+	var a := road_at(d, s0 * per)
+	var b := road_at(d, s1 * per)
+	var line := Vector2(float(b["x"]) - float(a["x"]), float(b["z"]) - float(a["z"]))
+	var turn := fposmod(line.angle(), PI)
+	var across := float(a["x"]) * -sin(turn) + float(a["z"]) * cos(turn)
+	var h := absi(hash(Vector2i(roundi(turn / PI * 12.0) % 12, roundi(across / 45.0))))
+	var name: String = STREETS[h % STREETS.size()] + " " + String(KINDS[(h / 64) % KINDS.size()])
+	for end: Array in [[a, 1.0], [b, -1.0]]:
+		var at: Dictionary = end[0]
+		var out := Vector2(-float(at["tz"]), float(at["tx"])) * float(end[1])
+		var far := kerb + maxf(pave - 0.2, 0.6)
+		var x := float(at["x"]) + out.x * far
+		var z := float(at["z"]) + out.y * far
+		_tile(tiles, x, z)["signs"].append([x, float(at["y"]) + float(at["bank"]) * far * float(end[1]) + KERB, z, Vector3(-out.x, 0.0, -out.y), name])
 
 
 ## One car to a bay (road.gdshader draws them 5.8 metres long, counted from the start of the street).

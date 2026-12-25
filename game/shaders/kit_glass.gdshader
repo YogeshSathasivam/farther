@@ -1,5 +1,6 @@
 shader_type spatial;
-// Clear glass you see the street through: shelters, phone boxes, balcony fronts. Also falling water.
+// Clear glass you see the street through: shelters, phone boxes, balcony fronts. Also falling water, and the
+// pools of light under lamps too far away to have a real light.
 render_mode cull_disabled, depth_draw_never;
 
 //FADE
@@ -10,6 +11,18 @@ uniform float night = 0.0;
 #ifdef FADE
 instance uniform float fade = 1.0;
 #endif
+
+const float GLOW = 5.0; // Mode in kit_mesh.h
+varying flat float pool;
+
+void vertex() {
+	pool = abs(CUSTOM0.g * 255.0 - GLOW) < 0.5 ? 1.0 : 0.0;
+	if (pool > 0.5) {
+		// Drawn a little nearer than it is, so that it lies on the road instead of in it.
+		vec4 at = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
+		POSITION = night < 0.02 ? vec4(2.0, 2.0, 2.0, 1.0) : PROJECTION_MATRIX * vec4(at.xyz * 0.985, 1.0);
+	}
+}
 
 float hash(vec2 p) {
 	p = fract(p * vec2(0.1031, 0.1030));
@@ -27,6 +40,15 @@ void fragment() {
 	ROUGHNESS = 0.05;
 	SPECULAR = 0.6;
 	ALPHA = clamp(0.14 + 0.6 * edge + drop * 0.35, 0.0, 0.85);
+	if (pool > 0.5) {
+		float r = length(UV);
+		float light = pow(clamp(1.0 - r, 0.0, 1.0), 1.9);
+		EMISSION = COLOR.rgb * 0.42;
+		ALBEDO = vec3(0.0);
+		SPECULAR = 0.0;
+		ROUGHNESS = 1.0;
+		ALPHA = light * 0.45 * night * smoothstep(45.0, 100.0, length(VERTEX));
+	}
 #ifdef FADE
 	ALPHA *= abs(fade);
 #endif
