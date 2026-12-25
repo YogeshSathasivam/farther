@@ -7,7 +7,7 @@ signal open_wheel_test
 
 const PAGES := ["Driving", "This vehicle", "Controls", "Wheel", "World", "Traffic", "Graphics", "Sound", "Interface"]
 const PAGE_ICONS := ["driving", "body", "controls", "wheel", "world", "traffic", "graphics", "sound", "interface"]
-const SECTIONS := {"Driving": ["drive"], "Controls": ["controls", "mouse", "keys"], "Wheel": ["wheel"], "World": ["world"], "Traffic": ["traffic"], "Graphics": ["graphics"], "Sound": ["audio"], "Interface": ["ui"]}
+const SECTIONS := {"Driving": ["drive"], "Controls": ["controls", "mouse", "keys"], "Wheel": ["wheel"], "World": ["world"], "Traffic": ["traffic"], "Graphics": ["graphics"], "Sound": ["audio"], "Interface": ["ui", "updates"]}
 const ACTION_NAMES := {
 	"throttle": "Accelerate", "brake": "Brake and reverse", "steer_left": "Steer left", "steer_right": "Steer right",
 	"handbrake": "Handbrake", "shift_up": "Gear up", "shift_down": "Gear down", "camera": "Change view",
@@ -309,6 +309,7 @@ func _page_interface() -> void:
 		_refresh())
 	_add(UiRow.toggle("Colours for colour blindness", "ui/colour_safe", "Uses blue and orange instead of green and red, and never colour alone."))
 	_add(UiRow.slider("Camera shake", "ui/camera_shake", 0.0, 1.0, 0.05, "Vibration at speed and on rough ground. Turn down if it is uncomfortable."))
+	_updates()
 	_heading("IF SOMETHING GOES WRONG")
 	_add(UiRow.action("Problem report", "Saves a text file with your system details, changed settings and the end of the game's log, to attach when you report a problem. Nothing is sent anywhere.", "Save", func() -> void:
 		var path := ProblemReport.save()
@@ -316,3 +317,30 @@ func _page_interface() -> void:
 		_side.queue_redraw()
 		if path != "":
 			OS.shell_show_in_file_manager(path)))
+
+
+func _updates() -> void:
+	var updater := Updater.me
+	if updater == null:
+		return
+	_heading("NEW VERSIONS")
+	_add(UiRow.toggle("Look for new versions", "updates/check", "At every start, the game asks its own page on GitHub for the newest version. It says nothing about you or your computer."))
+	_add(UiRow.action("This is Farther %s" % updater.version, "Asks for the newest version now. One that you skipped is offered again.", "Check now", func() -> void:
+		_said = "Looking…"
+		_side.queue_redraw()
+		updater.look(true)
+		if not updater.changed.is_connected(_update_answer):
+			updater.changed.connect(_update_answer)
+		_update_answer()))
+
+
+## The answer to "Check now". When there is a newer version, the menu underneath has the window for it.
+func _update_answer() -> void:
+	var updater := Updater.me
+	_said = updater.words()
+	if updater.can_install():
+		if updater.driving.is_valid() and updater.driving.call():
+			_said += " Go back to the main menu to get it."
+		elif not leaving:
+			close()
+	_side.queue_redraw()

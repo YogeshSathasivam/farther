@@ -16,6 +16,7 @@ var heedless := false # for tests: goes on when another window comes to the fron
 var _pause_due := false
 var slides: Slides # the photographs behind the title and the main menu
 var fader := Fader.new()
+var updater := Updater.new()
 var _behind := CanvasLayer.new()
 var _moving := false # between two screens: nothing else may be opened
 
@@ -47,6 +48,11 @@ func _ready() -> void:
 	Settings.changed.connect(func(key: String) -> void:
 		if key.begins_with("graphics/"):
 			_apply_display(key))
+	updater.name = "Updater"
+	updater.driving = func() -> bool: return session != null or loading != null
+	updater.good_moment = func() -> bool: return menu != null and menu.intro <= 0.0 and session == null and loading == null and overlay == null and not _moving
+	updater.offer.connect(show_update)
+	add_child(updater)
 	Controls.action.connect(_on_action)
 	if DisplayServer.get_name() != "headless":
 		music = MusicPlayer.new()
@@ -574,6 +580,21 @@ func open_settings() -> void:
 	screen.open_wheel_test.connect(func() -> void: open_wheel_test.call_deferred())
 
 
+## A new version of the game: over the title or the main menu, never over a drive.
+func show_update() -> void:
+	var screen := UpdateWindow.new()
+	screen.updater = updater
+	overlay = screen
+	ui.add_child(screen)
+	menu.set_process_input(false) # "any button" is meant for the window now
+	screen.quit.connect(quit_game)
+	screen.closed.connect(func() -> void:
+		overlay = null
+		menu.set_process_input(true)
+		if not menu.at_title:
+			menu.come_back())
+
+
 func _apply_display(key: String = "") -> void:
 	if DisplayServer.get_name() == "headless":
 		return
@@ -609,6 +630,14 @@ func quit_game() -> void:
 		session.acts.finish()
 	Controls.stop_force()
 	Settings.save()
+	if updater.closing(): # a new version goes in first; it closes the game by itself
+		get_tree().paused = true
+		Controls.enabled = false
+		var screen := UpdateWindow.new()
+		screen.updater = updater
+		screen.z_index = 100
+		ui.add_child(screen)
+		return
 	get_tree().quit()
 
 
@@ -617,6 +646,8 @@ func _exit_tree() -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not get_tree().auto_accept_quit:
+		quit_game()
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and session != null and not get_tree().paused and not Args.has("quit") and not heedless:
 		# Never leave the wheel pulling when the player has looked away.
 		_pause()
