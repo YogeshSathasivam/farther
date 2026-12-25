@@ -7,6 +7,7 @@ render_mode cull_disabled;
 global uniform vec3 world_origin;
 global uniform vec3 wind_vector;
 global uniform vec3 season_tint;
+global uniform float season_now;
 global uniform float snow_cover;
 global uniform float wetness;
 
@@ -44,8 +45,11 @@ void vertex() {
 	// Which of the four pictures: corn and dry ground have seed heads, lush ground weeds and flowers.
 	float pick = fract(rnd * 17.31);
 	float cell = 0.0;
+	int use = crop > 0.01 ? crop_of((crop - 0.5) * 2.0) : 0;
+	vec4 look = crop > 0.01 ? crop_look(use, season_now) : vec4(0.0, 0.0, 0.0, 1.0);
 	if (crop > 0.01) {
-		cell = 1.0;
+		cell = use == 1 ? 1.0 : (use == 3 ? 0.0 : (season_now < 0.5 && use == 2 ? 3.0 : 2.0));
+		// Wheels leave a pair of bare tracks through a field every eighteen metres.
 	} else if (pick > 0.82) {
 		cell = moist > 0.4 ? (pick > 0.945 ? 3.0 : 2.0) : 1.0;
 	} else if (pick > 0.62) {
@@ -59,7 +63,19 @@ void vertex() {
 	// Thin out: each tuft has its own distance at which it is gone.
 	float limit = mix(fade_start, fade_end, rnd);
 	float keep = 1.0 - smoothstep(limit * 0.8, limit, dist);
-	keep *= 1.0 - snow_cover * 0.6;
+	// Snow buries the grass, all but a few tall stalks.
+	if (fract(rnd * 7.77) < snow_cover * 1.15) {
+		keep *= smoothstep(0.93, 0.95, fract(rnd * 7.77 + 0.5));
+	}
+	if (crop > 0.01) {
+		vec2 along = field_axes(wo.xz);
+		float lane = abs(abs(mod(along.y, 18.0) - 9.0) - 0.95);
+		keep *= smoothstep(0.28, 0.42, lane) * look.w;
+		if (use >= 3) {
+			// Maize and potatoes stand in rows with earth between.
+			keep *= smoothstep(0.52, 0.3, abs(fract(along.y / 0.9) - 0.5));
+		}
+	}
 	// Shorter beside the road, like a mown verge.
 	VERTEX.y *= keep * (crop > 0.01 ? 1.0 : 0.85) * mix(1.0, 0.5, smoothstep(0.05, 0.6, INSTANCE_CUSTOM.w));
 	// Mown and stunted tufts are smaller all round, not squashed.
@@ -105,8 +121,8 @@ void vertex() {
 	c = mix(c, vec3(0.42, 0.35, 0.2), sandy);
 	vec3 ground = mix(c, vec3(0.5, 0.42, 0.28), sandy);
 	if (crop > 0.01) {
-		float t = (crop - 0.5) * 2.0;
-		c = mix(vec3(0.11, 0.2, 0.045), vec3(0.42, 0.34, 0.12), smoothstep(0.35, 0.75, t));
+		c = look.rgb;
+		ground = mix(vec3(0.135, 0.1, 0.066), c, 0.5);
 	}
 	c *= 0.8 + 0.4 * rnd;
 	// Meadow grass is never one green: some tufts are yellowed, some bluish.
@@ -131,7 +147,7 @@ void fragment() {
 	vec3 col = tint * t.r * 2.1;
 	vec3 petal = t.b > 0.7 ? vec3(0.85, 0.86, 0.88) : (t.b > 0.35 ? vec3(0.85, 0.62, 0.05) : (t.b < 0.12 ? vec3(0.62, 0.2, 0.5) : vec3(0.42, 0.33, 0.16)));
 	if (straw > 0.01) {
-		petal = tint * 1.5;
+		petal = straw > 0.75 && straw <= 0.81 ? vec3(0.8, 0.62, 0.02) : tint * 1.5;
 	}
 	col = mix(col, petal * t.r * 1.25, t.g * (1.0 - snow_cover));
 	ALBEDO = col;

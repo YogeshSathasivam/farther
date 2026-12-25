@@ -138,8 +138,8 @@ def make_hedge(root):
     """A clipped hedge: small leafy twigs laid over each other from the dark inside outwards."""
     s = SIZE
     rng = random.Random(11)
-    sheet = Image.open(os.path.join(root, "assets/foliage/broadleaf_branches.png")).convert("RGBA")
-    detail = Image.open(os.path.join(root, "assets/foliage/broadleaf_detail.png")).convert("RGBA").resize(sheet.size)
+    # The third of the sixteen places on the sheet of leaves holds four branches of a broadleaf tree.
+    sheet = Image.open(os.path.join(root, "assets/foliage/leaves.webp")).convert("RGBA").crop((2048, 0, 3072, 1024)).resize((2048, 2048), Image.LANCZOS)
     half = sheet.size[0] // 2
     twigs = []
     for k in range(4):

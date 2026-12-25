@@ -81,7 +81,8 @@ void WorldGen::splat(double x, double z, double h, double ny, const Fields &f, f
 	double steep = 1.0 - ny;
 	double n = perlin(seed + 91, x / 37.0, z / 37.0);
 	double r = smoothstep(0.16, 0.34, steep + n * 0.04) + f.mount * smoothstep(500.0, 1100.0, h) * 0.5;
-	double beach = (1.0 - smoothstep(1.6, 3.4, h + n * 0.8)) * (1.0 - smoothstep(0.05, 0.25, steep));
+	// Sand by the water, its upper edge wandering in and out of the grass behind it.
+	double beach = h < 4.0 ? (1.0 - smoothstep(1.25, 2.3, h + n * 0.7 + 0.5 * perlin(seed + 93, x / 11.0, z / 11.0))) * (1.0 - smoothstep(0.05, 0.25, steep)) : 0.0;
 	double s = std::max(beach, f.desert * (1.0 - r * 0.6));
 	double snowline = 900.0 - f.temp * 500.0;
 	double sn = smoothstep(snowline - 90.0, snowline + 90.0, h + n * 70.0) * (1.0 - smoothstep(0.30, 0.55, steep));
@@ -91,31 +92,6 @@ void WorldGen::splat(double x, double z, double h, double ny, const Fields &f, f
 	sand = (float)clamp01(s * (1.0 - sn));
 	snow = (float)clamp01(sn);
 	dirt = (float)(d * (1.0 - rock) * (1.0 - sand) * (1.0 - snow));
-}
-
-double tree_density(uint64_t seed, double x, double z, double h, double ny, const WorldGen::Fields &f, double &farm_out, double &hedge_out, double &tint_out) {
-	// Farmland: a patchwork of fields with trees only along the hedgerows.
-	double farm = (1.0 - smoothstep(0.22, 0.42, f.hfield)) * smoothstep(-0.2, 0.0, f.moist) * (1.0 - f.desert) * (1.0 - f.mount) * smoothstep(0.3, 0.8, f.inland);
-	double rx = x * 0.906 - z * 0.423, rz = x * 0.423 + z * 0.906;
-	double fx = rx / 230.0, fz = rz / 150.0;
-	double cx = std::floor(fx), cz = std::floor(fz);
-	double ex = std::min(fx - cx, 1.0 - (fx - cx)) * 230.0;
-	double ez = std::min(fz - cz, 1.0 - (fz - cz)) * 150.0;
-	double edge = std::min(ex, ez);
-	tint_out = hash01(seed, (int64_t)cx, (int64_t)cz, 301);
-	hedge_out = farm * (1.0 - smoothstep(2.0, 5.0, edge));
-	farm_out = farm;
-
-	double snowline = 900.0 - f.temp * 500.0;
-	double base = smoothstep(-0.18, 0.22, f.moist) * (1.0 - f.desert);
-	double patch = smoothstep(-0.12, 0.18, fbm(seed + 81, x / 900.0, z / 900.0, 3) + 0.3 * f.moist);
-	double d = base * patch;
-	d *= smoothstep(2.5, 5.0, h); // no trees on the beach
-	d *= smoothstep(0.62, 0.80, ny); // or on cliffs
-	d *= 1.0 - smoothstep(snowline - 260.0, snowline - 80.0, h); // tree line
-	d = d * (1.0 - farm) + hedge_out * 0.9 + farm * 0.01;
-	d += f.desert * 0.015;
-	return clamp01(d);
 }
 
 PackedFloat32Array WorldGen::biome_at(double x, double z) const {
@@ -352,7 +328,147 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 		add_skirt(side);
 	}
 
+	// The same ground in fewer pieces, for looking at from afar: two by two squares become one wherever
+	// that changes neither the shape nor the colour, and nothing runs through (a road, a bank, a field's edge).
+	const int M = N / 2;
+	std::vector<uint8_t> plain((size_t)M * M, 0);
+	{
+		const float bend = (float)(step * 0.1);
+		auto like = [&](int32_t mid, int32_t p, int32_t q) {
+			const float off = vw[mid].y - 0.5f * (vw[p].y + vw[q].y);
+			if (off > bend || off < -bend || std::fabs(uw[mid].y - uw[p].y) > 0.01f || std::fabs(uw[mid].y - uw[q].y) > 0.01f) {
+				return false;
+			}
+			if (nw[mid].dot((nw[p] + nw[q]).normalized()) < 0.997f || std::fabs(u2w[mid].y - 0.5f * (u2w[p].y + u2w[q].y)) > 0.15f) {
+				return false;
+			}
+			const Color c = (cw[p] + cw[q]) * 0.5f, m = cw[mid];
+			return std::fabs(m.r - c.r) < 0.08f && std::fabs(m.g - c.g) < 0.08f && std::fabs(m.b - c.b) < 0.08f && std::fabs(m.a - c.a) < 0.08f;
+		};
+		for (int bj = 0; bj < M; bj++) {
+			for (int bi = 0; bi < M; bi++) {
+				bool good = true;
+				int dry = 0, deep = 0;
+				for (int k = 0; k < 9 && good; k++) {
+					const int32_t v = (bj * 2 + k / 3) * V + bi * 2 + k % 3;
+					const float over = (float)kw[v * 4] / 255.0f * 6.0f - 1.0f;
+					dry += over > 0.6f;
+					deep += over < -0.6f;
+					good = uw[v].x < 0.02f;
+				}
+				good = good && (dry == 9 || deep == 9) && !open_quad(bi * 2, bj * 2) && !open_quad(bi * 2 + 1, bj * 2) && !open_quad(bi * 2, bj * 2 + 1) && !open_quad(bi * 2 + 1, bj * 2 + 1);
+				const int32_t a = bj * 2 * V + bi * 2, b = a + 2, c = a + 2 * V, d = c + 2;
+				good = good && like(a + 1, a, b) && like(c + 1, c, d) && like(a + V, a, c) && like(b + V, b, d) && like(a + V + 1, a, d) && like(a + V + 1, b, c);
+				plain[(size_t)bj * M + bi] = good;
+			}
+		}
+	}
+	std::vector<int32_t> thin;
+	thin.reserve((size_t)ii);
+	auto rough_at = [&](int bi, int bj) { return bi >= 0 && bj >= 0 && bi < M && bj < M && !plain[(size_t)bj * M + bi]; };
+	for (int bj = 0; bj < M; bj++) {
+		for (int bi = 0; bi < M; bi++) {
+			if (!plain[(size_t)bj * M + bi]) {
+				for (int j = bj * 2; j < bj * 2 + 2; j++) {
+					const int32_t *from = iw + ((int64_t)j * N + bi * 2) * 6;
+					if (!open_quad(bi * 2, j)) {
+						thin.insert(thin.end(), from, from + 6);
+					}
+					if (!open_quad(bi * 2 + 1, j)) {
+						thin.insert(thin.end(), from + 6, from + 12);
+					}
+				}
+				continue;
+			}
+			// Beside smaller squares their corners are taken in too, so that no crack opens between.
+			const int32_t a = bj * 2 * V + bi * 2, b = a + 2, c = a + 2 * V, d = c + 2, mid = a + V + 1;
+			int32_t ring[9];
+			int many = 0;
+			ring[many++] = a;
+			if (rough_at(bi, bj - 1)) {
+				ring[many++] = a + 1;
+			}
+			ring[many++] = b;
+			if (rough_at(bi + 1, bj)) {
+				ring[many++] = b + V;
+			}
+			ring[many++] = d;
+			if (rough_at(bi, bj + 1)) {
+				ring[many++] = c + 1;
+			}
+			ring[many++] = c;
+			if (rough_at(bi - 1, bj)) {
+				ring[many++] = a + V;
+			}
+			if (many == 4) {
+				if ((bi + bj) & 1) {
+					thin.insert(thin.end(), { a, b, c, b, d, c });
+				} else {
+					thin.insert(thin.end(), { a, b, d, a, d, c });
+				}
+				continue;
+			}
+			ring[many] = a;
+			for (int k = 0; k < many; k++) {
+				thin.insert(thin.end(), { mid, ring[k], ring[k + 1] });
+			}
+		}
+	}
+	const int32_t *hem = iw + (int64_t)N * N * 6;
+	for (int side = 0; side < 4; side++) {
+		for (int k = 0; k < N; k += 2) {
+			const int32_t *from = hem + ((int64_t)side * N + k) * 6;
+			const int bi = side == 1 ? M - 1 : (side == 3 ? 0 : k / 2), bj = side == 0 ? 0 : (side == 2 ? M - 1 : k / 2);
+			if (!plain[(size_t)bj * M + bi]) {
+				thin.insert(thin.end(), from, from + 12);
+				continue;
+			}
+			// One long piece: whatever pointed at the middle points at the far end.
+			const int i1 = side == 1 ? N : (side == 3 ? 0 : k + 1), j1 = side == 0 ? 0 : (side == 2 ? N : k + 1);
+			const int32_t top = j1 * V + i1, low = sbase + side * V + k + 1;
+			const int32_t top_on = side == 0 || side == 2 ? top + 1 : top + V;
+			for (int n = 0; n < 6; n++) {
+				thin.push_back(from[n] == top ? top_on : (from[n] == low ? low + 1 : from[n]));
+			}
+		}
+	}
+	PackedInt32Array thin_out;
+	thin_out.resize((int64_t)thin.size());
+	memcpy(thin_out.ptrw(), thin.data(), thin.size() * sizeof(int32_t));
+
 	Dictionary out;
+	if (lod <= 3) {
+		// What casts the shadow of the land: squares twice as wide, lying just under it so that it never shades itself.
+		PackedVector3Array under;
+		PackedInt32Array faces;
+		under.resize((int64_t)(M + 1) * (M + 1));
+		Vector3 *dw = under.ptrw();
+		for (int j = 0; j <= M; j++) {
+			for (int i = 0; i <= M; i++) {
+				float low = 1e30f;
+				for (int b = -1; b <= 1; b++) {
+					for (int a = -1; a <= 1; a++) {
+						low = std::min(low, hg[(size_t)(j * 2 + b + 1) * R + (i * 2 + a + 1)]);
+					}
+				}
+				dw[j * (M + 1) + i] = Vector3((float)(i * 2 * step), low, (float)(j * 2 * step));
+			}
+		}
+		for (int j = 0; j < M; j++) {
+			for (int i = 0; i < M; i++) {
+				if (open_quad(i * 2, j * 2) || open_quad(i * 2 + 1, j * 2) || open_quad(i * 2, j * 2 + 1) || open_quad(i * 2 + 1, j * 2 + 1)) {
+					continue;
+				}
+				const int32_t a = j * (M + 1) + i, b = a + 1, c = a + M + 1, d = c + 1;
+				for (int32_t v : { a, b, d, a, d, c }) {
+					faces.push_back(v);
+				}
+			}
+		}
+		out["shade_vertices"] = under;
+		out["shade_indices"] = faces;
+	}
+	out["indices_far"] = thin_out;
 	out["size"] = size;
 	out["step"] = step;
 	out["origin_x"] = ox;
@@ -549,15 +665,26 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 			// The ground looks fully white well before the snow share reaches one, so grass stops early.
 			double snow_free = 1.0 - clamp01(((double)snow - 0.04) / 0.2);
 			double cover = rock_free * (0.08 + 0.92 * sand_free * std::sqrt(sand_free)) * snow_free * (1.0 - dirt * 0.5);
+			// Marram grass holds the low dunes behind a beach, in clumps.
+			const bool marram = h > 1.0 && h < 3.6 && sand > 0.15f && f.desert < 0.3 && perlin(seed + 94, x / 9.0, z / 9.0) + 0.4 * smoothstep(1.2, 2.4, h) > 0.22;
+			if (marram) {
+				cover = std::max(cover, 0.5 * snow_free);
+			}
 			if (r2 > cover) {
 				continue;
 			}
 			double farm, hedge, tint;
-			tree_density(seed, x, z, h, ny, f, farm, hedge, tint);
-			bool crop = farm > 0.5 && tint > 0.45 && hedge < 0.05 && !on_site;
-			double height = crop ? 0.85 + 0.1 * r3 : (0.35 + 0.5 * r3) * (0.7 + 0.6 * clamp01(0.5 + f.moist));
+			double dens = tree_density(seed, x, z, h, ny, f, farm, hedge, tint);
+			Crop use = crop_of(tint);
+			bool crop = farm > 0.5 && use >= CROP_WHEAT && use <= CROP_PLOUGHED && hedge < 0.05 && !on_site;
+			if (!crop && r2 > cover * (1.0 - 0.6 * dens * (1.0 - farm))) {
+				continue; // thin in the shade of a wood
+			}
+			double height = crop ? (use == CROP_MAIZE ? 2.0 : use == CROP_RAPE ? 1.15 : use == CROP_WHEAT ? 0.85 : 0.5) * (0.95 + 0.12 * r3) : (0.35 + 0.5 * r3) * (0.7 + 0.6 * clamp01(0.5 + f.moist));
 			if (on_site) {
 				height *= 0.45; // mown
+			} else if (marram) {
+				height = 0.6 + 0.4 * r3;
 			}
 			double width = crop ? 0.9 : 0.8 + 0.7 * r2;
 			double rot = r1 * 6.2831853;

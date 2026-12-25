@@ -125,16 +125,17 @@ static func tally(world: Node3D) -> void:
 		if not kinds.has(what):
 			kinds[what] = []
 		(kinds[what] as Array).append(node)
+		node.set_meta("tally_layers", (node as GeometryInstance3D).layers)
 	var all := await _measure(world)
 	print("tally: everything %s" % _figures(all))
 	for what: String in kinds:
-		for node: GeometryInstance3D in kinds[what]:
+		for node: Variant in kinds[what]:
 			if is_instance_valid(node):
-				node.visible = false
+				(node as GeometryInstance3D).layers = 0 # not hidden: other things hang below it
 		var without := await _measure(world)
 		for node: Variant in kinds[what]:
 			if is_instance_valid(node):
-				(node as GeometryInstance3D).visible = true
+				(node as GeometryInstance3D).layers = node.get_meta("tally_layers")
 		var less: Array = []
 		for i in all.size():
 			less.append(float(all[i]) - float(without[i]))

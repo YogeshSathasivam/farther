@@ -157,7 +157,7 @@ def main():
     if "foliage" in want:
         import build_foliage
         print("foliage")
-        build_foliage.build(ROOT, SRC, save, write_import, IMPORT_2D)
+        build_foliage.build(ROOT, SRC, save, write_import, IMPORT_2D, IMPORT_ARRAY, os.environ.get("ART_DEBUG"))
     if "buildings" in want:
         import build_buildings
         print("buildings")

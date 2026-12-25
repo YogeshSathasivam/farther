@@ -17,6 +17,7 @@ float turf_noise(vec2 p) {
 // wo: place in the world; moist: 0 dry .. 1 wet; n_big: slow drift, 0..1.
 // green: 1 where it is lush (used to choose the ground texture too).
 vec3 turf_color(vec3 wo, float moist, float n_big, vec3 season, out float green) {
+	season = mix(vec3(1.0), season, 0.5); // grass turns less than leaves do
 	float n_mid = turf_noise(wo.xz * 0.045 + 7.0);
 	float n_small = turf_noise(wo.xz * 0.31 + 90.0);
 	green = smoothstep(0.22, 0.5, moist + (n_big - 0.5) * 0.3 + (n_mid - 0.5) * 0.12);
@@ -36,4 +37,31 @@ vec3 turf_color(vec3 wo, float moist, float n_big, vec3 season, out float green)
 		c = mix(c, moor * mix(vec3(1.0), season, 0.4), high);
 	}
 	return c * (0.88 + 0.24 * n_small);
+}
+
+// What a field is used for, from its own number: 0 pasture, 1 wheat, 2 rape, 3 maize,
+// 4 ploughed or potatoes, 5 vines, 6 orchard. The generator has the same list (world_terrain.h).
+int crop_of(float t) {
+	return t < 0.3 ? 0 : (t < 0.5 ? 1 : (t < 0.62 ? 2 : (t < 0.74 ? 3 : (t < 0.84 ? 4 : (t < 0.92 ? 5 : 6)))));
+}
+
+// Its colour and height in spring, summer, autumn and winter. w: how tall it stands, as a share of its best.
+vec4 crop_look(int crop, float season) {
+	int s = int(season + 0.5);
+	const vec4 EARTH = vec4(0.135, 0.1, 0.066, 0.0);
+	if (crop == 1) {
+		return s == 0 ? vec4(0.085, 0.165, 0.04, 0.4) : (s == 1 ? vec4(0.44, 0.335, 0.13, 1.0) : (s == 2 ? vec4(0.31, 0.25, 0.135, 0.2) : vec4(0.1, 0.14, 0.05, 0.14)));
+	}
+	if (crop == 2) {
+		return s == 0 ? vec4(0.6, 0.5, 0.03, 1.0) : (s == 1 ? vec4(0.24, 0.225, 0.09, 1.0) : (s == 2 ? vec4(0.09, 0.15, 0.045, 0.2) : vec4(0.08, 0.13, 0.045, 0.15)));
+	}
+	if (crop == 3) {
+		return s == 0 ? mix(EARTH, vec4(0.09, 0.17, 0.045, 0.14), 0.45) : (s == 1 ? vec4(0.066, 0.14, 0.034, 1.0) : (s == 2 ? vec4(0.32, 0.25, 0.115, 0.95) : vec4(0.24, 0.19, 0.11, 0.08)));
+	}
+	return s == 1 ? vec4(0.075, 0.14, 0.045, 1.0) : EARTH;
+}
+
+// The field's own directions: x along the rows, y across them (metres).
+vec2 field_axes(vec2 p) {
+	return vec2(p.x * 0.906 - p.y * 0.423, p.x * 0.423 + p.y * 0.906);
 }

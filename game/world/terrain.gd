@@ -6,6 +6,9 @@ extends Node3D
 const MAX_LOD := 7
 const BASE := 128.0
 
+## Mesh detail, in the engine's own measure: near land goes over to larger squares about 120 m away.
+const THIN_FROM := 0.13
+
 const AROUND: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
 
 var gen: WorldGen
@@ -13,6 +16,7 @@ var world: World
 var jobs: JobQueue
 var material: ShaderMaterial
 var lod_factor := 1.7
+var _shade_material := StandardMaterial3D.new()
 var chunks: Dictionary = {} # Vector3i(lod, ix, iz) -> Dictionary
 var chunk_ready: Callable # called with (key, info) when a chunk appears
 var chunk_gone: Callable
@@ -125,10 +129,20 @@ func _build(key: Vector3i) -> Dictionary:
 	arrays[Mesh.ARRAY_TEX_UV2] = d["uv2s"]
 	arrays[Mesh.ARRAY_COLOR] = d["colors"]
 	arrays[Mesh.ARRAY_CUSTOM0] = d["kinds"]
-	arrays[Mesh.ARRAY_INDEX] = d["indices"]
+	# Close by every square is drawn; further off, level ground is drawn in larger ones.
+	arrays[Mesh.ARRAY_INDEX] = d["indices"] if key.x == 0 else d["indices_far"]
+	var thinner := {THIN_FROM: d["indices_far"]} if key.x == 0 else {}
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], thinner, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var out := {"mesh": mesh, "ox": d["origin_x"], "oz": d["origin_z"], "size": d["size"], "step": d["step"], "min_h": d["min_h"], "max_h": d["max_h"]}
+	if d.has("shade_vertices"):
+		var cast := []
+		cast.resize(Mesh.ARRAY_MAX)
+		cast[Mesh.ARRAY_VERTEX] = d["shade_vertices"]
+		cast[Mesh.ARRAY_INDEX] = d["shade_indices"]
+		var shade := ArrayMesh.new()
+		shade.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cast)
+		out["shade"] = shade
 	if d.has("heights"):
 		var shape := HeightMapShape3D.new()
 		shape.map_width = 65
@@ -148,7 +162,15 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	# The skirt hangs below the surface, and grass and trees stand above it.
 	node.extra_cull_margin = 8.0
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key.x <= 3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if result.has("shade"):
+		# A plainer copy of the land casts its shadow.
+		var shade := MeshInstance3D.new()
+		shade.mesh = result["shade"]
+		shade.material_override = _shade_material
+		shade.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		node.add_child(shade)
 	c["ox"] = result["ox"]
 	c["oz"] = result["oz"]
 	c["size"] = result["size"]

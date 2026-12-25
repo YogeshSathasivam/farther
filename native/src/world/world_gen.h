@@ -25,6 +25,8 @@
 
 namespace godot {
 
+struct Plant;
+
 class WorldGen : public RefCounted {
 	GDCLASS(WorldGen, RefCounted)
 
@@ -218,6 +220,8 @@ public:
 	Dictionary build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_collision);
 	Dictionary build_water(int64_t ix, int64_t iz, bool near) const;
 	Dictionary build_scatter(int64_t lod, int64_t ix, int64_t iz);
+	Dictionary build_plants(int64_t lod, int64_t ix, int64_t iz);
+	String wood_at(double x, double z) const; // the kind of wood here, empty in the open
 	PackedFloat32Array build_grass(int64_t gx, int64_t gz, double cell_size, double spacing);
 	Dictionary find_spawn(double near_x, double near_z, int64_t want_biome);
 	Dictionary nearest_road(double x, double z, double max_dist);
@@ -319,6 +323,9 @@ private:
 	static double mouth_at(const Road &r, bool start);
 	void road_query(double x, double z, double base, double widen, RoadHit &hit) const;
 	double height_nolock(double x, double z, double widen, RoadHit *out_hit = nullptr) const;
+	bool plant_room(double x, double z, double base, double room, bool tree, bool stone, double &h) const;
+	void rows_in(double ox, double oz, double along, double across, int crop, std::vector<Plant> &out) const;
+	void plants_in(int lod, int64_t ix, int64_t iz, std::vector<Plant> &out);
 	void splat(double x, double z, double h, double ny, const Fields &f, float &rock, float &sand, float &snow, float &dirt) const;
 };
 

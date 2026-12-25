@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://hags6588eevb"
-path.bptc="res://.godot/imported/broadleaf_detail.png-d3fa93429aa9f6e89693d4493883ded1.bptc.ctex"
-path.astc="res://.godot/imported/broadleaf_detail.png-d3fa93429aa9f6e89693d4493883ded1.astc.ctex"
+uid="uid://b0fr10tt0vn37"
+path.s3tc="res://.godot/imported/leaves.webp-b08080bcdb48ca4cf75a2619f9179f23.s3tc.ctex"
+path.etc2="res://.godot/imported/leaves.webp-b08080bcdb48ca4cf75a2619f9179f23.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,13 +12,13 @@ metadata={
 
 [deps]
 
-source_file="res://assets/foliage/broadleaf_detail.png"
-dest_files=["res://.godot/imported/broadleaf_detail.png-d3fa93429aa9f6e89693d4493883ded1.bptc.ctex", "res://.godot/imported/broadleaf_detail.png-d3fa93429aa9f6e89693d4493883ded1.astc.ctex"]
+source_file="res://assets/foliage/leaves.webp"
+dest_files=["res://.godot/imported/leaves.webp-b08080bcdb48ca4cf75a2619f9179f23.s3tc.ctex", "res://.godot/imported/leaves.webp-b08080bcdb48ca4cf75a2619f9179f23.etc2.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -28,8 +28,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
-mipmaps/preserve_alpha_test_coverage=false
-mipmaps/alpha_test_threshold=0.5
+mipmaps/preserve_alpha_test_coverage=true
+mipmaps/alpha_test_threshold=0.4
 roughness/mode=0
 roughness/src_normal=""
 process/channel_remap/red=0

@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bdjsvqp3t6wir"
-path.bptc="res://.godot/imported/willow_detail.png-afaa7fef5085dd9263c16542754d691a.bptc.ctex"
-path.astc="res://.godot/imported/willow_detail.png-afaa7fef5085dd9263c16542754d691a.astc.ctex"
+uid="uid://c65itpkmq2p00"
+path.s3tc="res://.godot/imported/far_normal.webp-61e0e95bf6aa65a388ddae54728bc049.s3tc.ctex"
+path.etc2="res://.godot/imported/far_normal.webp-61e0e95bf6aa65a388ddae54728bc049.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,13 +12,13 @@ metadata={
 
 [deps]
 
-source_file="res://assets/foliage/willow_detail.png"
-dest_files=["res://.godot/imported/willow_detail.png-afaa7fef5085dd9263c16542754d691a.bptc.ctex", "res://.godot/imported/willow_detail.png-afaa7fef5085dd9263c16542754d691a.astc.ctex"]
+source_file="res://assets/foliage/far_normal.webp"
+dest_files=["res://.godot/imported/far_normal.webp-61e0e95bf6aa65a388ddae54728bc049.s3tc.ctex", "res://.godot/imported/far_normal.webp-61e0e95bf6aa65a388ddae54728bc049.etc2.ctex"]
 
 [params]
 
 compress/mode=2
-compress/high_quality=true
+compress/high_quality=false
 compress/high_quality_mode=0
 compress/lossy_quality=0.7
 compress/uastc_level=0

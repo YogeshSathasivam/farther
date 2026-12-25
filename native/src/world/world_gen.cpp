@@ -1484,6 +1484,8 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("build_chunk", "lod", "ix", "iz", "with_collision"), &WorldGen::build_chunk);
 	ClassDB::bind_method(D_METHOD("build_water", "ix", "iz", "near"), &WorldGen::build_water);
 	ClassDB::bind_method(D_METHOD("build_scatter", "lod", "ix", "iz"), &WorldGen::build_scatter);
+	ClassDB::bind_method(D_METHOD("build_plants", "lod", "ix", "iz"), &WorldGen::build_plants);
+	ClassDB::bind_method(D_METHOD("wood_at", "x", "z"), &WorldGen::wood_at);
 	ClassDB::bind_method(D_METHOD("build_grass", "gx", "gz", "cell_size", "spacing"), &WorldGen::build_grass);
 	ClassDB::bind_method(D_METHOD("get_site", "ci", "cj", "dir"), &WorldGen::get_site);
 	ClassDB::bind_static_method("WorldGen", D_METHOD("circuit_line"), &WorldGen::circuit_line);

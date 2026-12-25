@@ -2,9 +2,9 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ddt12esdy8jm5"
-path.s3tc="res://.godot/imported/pine_branches.png-ceb325414276264ccace0c118f05b93b.s3tc.ctex"
-path.etc2="res://.godot/imported/pine_branches.png-ceb325414276264ccace0c118f05b93b.etc2.ctex"
+uid="uid://dsid7ml1ioynq"
+path.s3tc="res://.godot/imported/far_albedo.webp-f6225e474ec16e2656e36575eb2b9374.s3tc.ctex"
+path.etc2="res://.godot/imported/far_albedo.webp-f6225e474ec16e2656e36575eb2b9374.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
@@ -12,8 +12,8 @@ metadata={
 
 [deps]
 
-source_file="res://assets/foliage/pine_branches.png"
-dest_files=["res://.godot/imported/pine_branches.png-ceb325414276264ccace0c118f05b93b.s3tc.ctex", "res://.godot/imported/pine_branches.png-ceb325414276264ccace0c118f05b93b.etc2.ctex"]
+source_file="res://assets/foliage/far_albedo.webp"
+dest_files=["res://.godot/imported/far_albedo.webp-f6225e474ec16e2656e36575eb2b9374.s3tc.ctex", "res://.godot/imported/far_albedo.webp-f6225e474ec16e2656e36575eb2b9374.etc2.ctex"]
 
 [params]
 
@@ -36,7 +36,7 @@ process/channel_remap/red=0
 process/channel_remap/green=1
 process/channel_remap/blue=2
 process/channel_remap/alpha=3
-process/fix_alpha_border=false
+process/fix_alpha_border=true
 process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false

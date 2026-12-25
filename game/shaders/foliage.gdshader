@@ -1,33 +1,37 @@
 shader_type spatial;
-// Leaves and needles on branch cards, and tree bark (set `bark`).
+// A whole plant: leaves and needles on branch cards, and its bark. UV2.x is the layer
+// of bark, or below zero for leaves.
 // Sways in the wind; sunlight shines through the leaves. A second picture says
 // which way each leaf tilts and how much light gets in to it.
 render_mode cull_disabled, depth_draw_opaque;
 global uniform vec3 wind_vector;
 global uniform vec3 season_tint;
+global uniform float season_now; // 0 spring, 1 summer, 2 autumn, 3 winter
 global uniform float snow_cover;
 global uniform float wetness;
 global uniform vec3 world_origin;
 global uniform vec3 eye_pos;
 global uniform float tree_swap; // trees further than this are drawn as pictures instead
 
-uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D detail_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform bool bark = false;
+uniform sampler2D leaf_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D detail_tex : hint_default_white, filter_linear_mipmap, repeat_disable;
+uniform sampler2DArray bark_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec2 to_bare = vec2(0.0); // from its own leaves on the sheet to the leafless twigs
 uniform bool evergreen = false;
 uniform bool swaps = false; // has a far-away picture to change over to
 uniform vec3 tint = vec3(1.0);
 uniform float alpha_cut = 0.4;
-uniform int bake = 0; // 1 colour only, 2 surface direction; for making the far-away pictures
+uniform int bake = 0; // 1 colour only, 2 surface direction, 3 and 4 the same in winter; for making the far-away pictures
 uniform float sway_scale = 1.0;
-uniform float small_until = 260.0; // bushes shrink away towards this distance
+instance uniform float small_until = 0.0; // undergrowth shrinks away towards this distance
 
 varying float shade;
 varying vec3 world_n;
 varying vec3 vary; // brightness, warmth, dryness of this one tree
 varying flat float fade;
 varying float pale;
+varying flat float bark_layer;
+varying flat float leafless;
 
 float hash(vec2 p) {
 	p = fract(p * vec2(0.1031, 0.1030));
@@ -38,14 +42,24 @@ float hash(vec2 p) {
 void vertex() {
 	shade = COLOR.a;
 	pale = COLOR.b;
+	bark_layer = UV2.x;
+	bool bark = UV2.x > -0.5;
+	leafless = 0.0;
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	fade = 0.0;
 	float dist = distance(origin, eye_pos);
 	bool gone = false;
 	if (bake == 0) {
 		if (swaps) {
-			fade = clamp((dist - tree_swap) / 12.0 + 0.5, 0.0, 1.0);
+			// Shadows change over sooner: the picture of a tree throws nearly the same one.
+			fade = clamp((dist - (IN_SHADOW_PASS ? min(tree_swap, 36.0) : tree_swap)) / 12.0 + 0.5, 0.0, 1.0);
 			gone = fade >= 1.0;
+		} else if (small_until > 0.0) {
+			// Each plant goes at a distance of its own.
+			float end = small_until * (0.7 + 0.3 * INSTANCE_CUSTOM.x);
+			float keep = 1.0 - smoothstep(end * 0.82, end, dist);
+			gone = keep <= 0.02;
+			VERTEX *= keep;
 		}
 	}
 	if (gone) {
@@ -60,6 +74,10 @@ void vertex() {
 		vary = vec3(0.82 + 0.34 * r1, clamp(r2 - 0.5 + stand * 0.6, -0.7, 0.7), smoothstep(0.93, 1.0, r2));
 		if (bake > 0) {
 			vary = vec3(1.0, 0.0, 0.0);
+		}
+		if (!bark && !evergreen && (bake > 2 || (bake == 0 && season_now > 2.5 && r2 < 0.93))) {
+			UV += to_bare;
+			leafless = 1.0;
 		}
 		float t = TIME;
 		float strength = length(wind_vector.xz) * sway_scale;
@@ -84,9 +102,15 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 tex = texture(albedo_tex, UV);
-	if (!bark && tex.a < alpha_cut) {
-		discard;
+	bool bark = bark_layer > -0.5;
+	vec4 tex;
+	if (bark) {
+		tex = texture(bark_tex, vec3(UV, bark_layer));
+	} else {
+		tex = texture(leaf_tex, UV);
+		if (tex.a < alpha_cut) {
+			discard;
+		}
 	}
 	if (fade > 0.0) {
 		// Hand over to the far-away picture a few pixels at a time.
@@ -99,16 +123,13 @@ void fragment() {
 	float snow = 0.0;
 	vec3 n = FRONT_FACING ? NORMAL : -NORMAL;
 	if (bark) {
-		col *= tint * mix(0.85, 1.1, vary.x);
+		col *= vec3(0.62, 0.6, 0.58) * mix(0.85, 1.1, vary.x);
 		// Birch: white bark with dark flecks, darker at the foot.
 		float fleck = smoothstep(0.62, 0.8, hash(floor(vec2(UV.x * 7.0, UV.y * 26.0))) * (0.6 + 0.6 * tex.g / 0.25));
 		col = mix(col, mix(vec3(0.34, 0.32, 0.285) * (0.55 + tex.g * 1.8), vec3(0.06, 0.055, 0.05), fleck * 0.85), pale * smoothstep(0.5, 0.95, shade));
 		// Moss and damp low on the trunk, on one side.
 		float moss = (1.0 - smoothstep(0.5, 1.0, shade)) * smoothstep(-0.2, 0.8, world_n.x + world_n.y);
 		col = mix(col, vec3(0.045, 0.06, 0.02) * (0.6 + tex.g * 3.0), moss * 0.6);
-		vec3 nm = texture(normal_tex, UV).rgb;
-		vec2 rel = nm.rg * 2.0 - 1.0;
-		n = normalize(n + (TANGENT * rel.x + BINORMAL * rel.y) * 0.0);
 		ROUGHNESS = mix(0.92, 0.6, wetness);
 		SPECULAR = 0.25;
 		AO = mix(0.55, 1.0, shade);
@@ -122,8 +143,8 @@ void fragment() {
 		// Every tree its own green; broadleaves follow the season.
 		vec3 warm = mix(vec3(0.86, 0.97, 1.02), vec3(1.12, 1.02, 0.8), vary.y + 0.5);
 		vec3 seasonal = evergreen ? mix(vec3(1.0), season_tint, 0.15) : season_tint;
-		col *= tint * warm * vary.x * seasonal;
-		if (!evergreen) {
+		col *= leafless > 0.5 ? vec3(vary.x) : tint * warm * vary.x * seasonal;
+		if (!evergreen && leafless < 0.5) {
 			col = mix(col, col.ggg * vec3(1.5, 1.05, 0.35), vary.z * 0.6);
 		}
 		col *= mix(0.72, 1.0, lit);
@@ -143,13 +164,13 @@ void fragment() {
 	}
 	col = mix(col, vec3(0.86, 0.88, 0.92), snow);
 	NORMAL = n;
-	if (bake == 1) {
+	if (bake == 1 || bake == 3) {
 		ALBEDO = vec3(0.0);
 		// The far-away picture keeps the shade inside the crown in its colour.
 		EMISSION = col * mix(0.5, 1.0, bark ? 1.0 : shade);
 		BACKLIGHT = vec3(0.0);
 		SPECULAR = 0.0;
-	} else if (bake == 2) {
+	} else if (bake > 0) {
 		ALBEDO = vec3(0.0);
 		// Direction as seen from the front: x right, y up, z towards the viewer.
 		EMISSION = n * 0.5 + 0.5;
