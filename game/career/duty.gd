@@ -136,7 +136,7 @@ func _on_setting(key: String) -> void:
 
 func _on_impact(strength: float) -> void:
 	# Knocks between jobs, to one's own vehicle.
-	if career != null and not lent and job == null and strength > 2.0:
+	if career != null and not lent and job == null and strength > 2.0 and not vehicle.not_mine:
 		career.bill += Economy.repair_cost(vehicle.spec_id, strength) * 0.5
 
 

@@ -41,6 +41,7 @@ var _calm := 0.0
 var _hill := 0.0
 var _hill_time := 0.0
 var _air_brakes := false # how hard roll control is braking the trailer
+var not_mine := false # the last impact was the other one's doing
 var _last_velocity := Vector3.ZERO
 
 
@@ -180,7 +181,21 @@ func _hill_hold(dt: float) -> float:
 	return _hill
 
 
-func _on_body_entered(_body: Node) -> void:
+func _on_body_entered(body: Node) -> void:
 	var dv := (_last_velocity - linear_velocity).length()
 	if dv > 0.8:
+		not_mine = _was_run_into(body)
 		impact.emit(dv)
+
+
+## Whether another car drove into this one: into it while it stood, or into its back.
+func _was_run_into(body: Node) -> bool:
+	var other := body as RigidBody3D
+	if other == null or not other is TrafficCar:
+		return false
+	if _last_velocity.length() < 0.7:
+		return true
+	var fwd := -global_transform.basis.z
+	var car := other as TrafficCar
+	var from := car.global_position - global_position
+	return _last_velocity.dot(fwd) > -0.3 and from.dot(fwd) < -float(spec["length"]) * 0.35 and car.speed > _last_velocity.dot(fwd)

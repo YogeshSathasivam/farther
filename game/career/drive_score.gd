@@ -37,11 +37,13 @@ var _node := Vector3i.ZERO
 var _red_for := 0.0 # seconds that the light ahead has been red
 var _too_near := false # when it went amber there was no room left to stop, not even at the speed allowed here
 var _amber := false
+var _mine: Vehicle
 var _to_node := 0.0
 var _line := 12.0 # metres from the middle of the junction where the lights count
 
 
 func attach(v: Vehicle) -> void:
+	_mine = v
 	v.impact.connect(knock)
 	_known = false
 
@@ -53,6 +55,10 @@ func detach(v: Vehicle) -> void:
 
 func knock(strength: float) -> void:
 	if strength < 1.6:
+		return
+	if is_instance_valid(_mine) and _mine.not_mine:
+		if _quiet <= 0.0:
+			_say("knock", "They ran into us. That was not your doing")
 		return
 	knocks += strength
 	if loaded:

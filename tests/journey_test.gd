@@ -240,6 +240,13 @@ func _drive(offer: Dictionary, half: bool) -> void:
 	var since := 0.0 # metres of this step with everything on board
 	var step := -1
 	ended = {}
+	var hits := func(b: Node) -> void:
+		var v := session.vehicle
+		var other := b as RigidBody3D
+		if other != null:
+			var r := v.to_local(other.global_position)
+			print("    touches %s, %.1f m ahead and %.1f m to the right, at %.0f km/h; it goes %.0f km/h, turned %.0f; mine: %s; %s" % [b.get_class(), -r.z, r.x, v._last_velocity.length() * 3.6, other.linear_velocity.length() * 3.6, rad_to_deg((-v.global_transform.basis.z).signed_angle_to(-other.global_transform.basis.z, Vector3.UP)), not v.not_mine, hand.where()])
+	session.vehicle.body_entered.connect(hits)
 	while t < limit and duty.job != null:
 		await get_tree().physics_frame
 		hand.step(dt)
