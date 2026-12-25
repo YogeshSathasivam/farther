@@ -21,7 +21,11 @@ for i in $(seq 1 "$TIMES"); do
 	NOW="$(cat "$SAVES"/known-* 2>/dev/null | sort -n | tail -1)"; [ -n "$NOW" ] && LEAST="$NOW"
 	[ -e "$SAVES/career.json.new" ] && CAUGHT=$((CAUGHT + 1))
 	[ -n "$KEEP" ] && { command rm -rf "$SAVES.as_left"; cp -R "$SAVES" "$SAVES.as_left"; }
-	"$GODOT" --headless --path "$ROOT" res://tests/killed_save_test.tscn -- --quit=900000 --saves="$SAVES" --look --least="$LEAST" > "$SAVES/look.all" 2>&1
+	"$GODOT" --headless --path "$ROOT" res://tests/killed_save_test.tscn -- --quit=900000 --saves="$SAVES" --look --least="$LEAST" > "$SAVES/look.all" 2>&1 &
+	PID=$!
+	for w in $(seq 1 600); do kill -0 "$PID" 2>/dev/null || break; sleep 0.1; done
+	kill -9 "$PID" 2>/dev/null # a script that does not load leaves an empty scene running for ever
+	wait "$PID" 2>/dev/null
 	if grep "^ok" "$SAVES/look.all"; then :; else
 		grep "^FAIL" "$SAVES/look.all" || { echo "FAIL  nothing was said:"; cat "$SAVES/look.all"; }
 		BAD=$((BAD + 1))

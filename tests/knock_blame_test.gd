@@ -27,12 +27,12 @@ func _run() -> void:
 	body.set_meta("surface", 0)
 	add_child(body)
 	# Name, the taxi's speed, where the other car is (ahead is minus), turned by, its speed, whether it was the taxi's doing.
-	await _meet("run into from behind while it stands", 0.0, Vector3(0.0, 0.0, 9.0), 0.0, 8.0, false)
-	await _meet("run into from the side while it stands", 0.0, Vector3(-8.0, 0.0, 0.0), -PI / 2.0, 7.0, false)
-	await _meet("run into from behind while it drives slowly", 4.0, Vector3(0.0, 0.0, 9.0), 0.0, 13.0, false)
+	await _meet("run into from behind while it stands", 0.0, Vector3(0.0, 0.0, 6.0), 0.0, 8.0, false)
+	await _meet("run into from the side while it stands", 0.0, Vector3(-4.6, 0.0, 0.0), -PI / 2.0, 7.0, false)
+	await _meet("run into from behind while it drives slowly", 4.0, Vector3(0.0, 0.0, 6.0), 0.0, 13.0, false)
 	await _meet("drives into a standing car", 9.0, Vector3(0.0, 0.0, -12.0), 0.0, 0.0, true)
 	await _meet("drives into the back of a slower one", 13.0, Vector3(0.0, 0.0, -12.0), 0.0, 4.0, true)
-	await _meet("backs into a standing car", -5.0, Vector3(0.0, 0.0, 9.0), 0.0, 0.0, true)
+	await _meet("backs into a standing car", -5.0, Vector3(0.0, 0.0, 6.0), 0.0, 0.0, true)
 	print("KNOCK BLAME TEST %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	get_tree().quit(1 if failures > 0 else 0)
 
