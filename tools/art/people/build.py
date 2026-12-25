@@ -190,6 +190,28 @@ def layers(clothes):
         c.p, c.f, c.w, c.n, c.morph, c.morph_kind = compact(c.p, c.f, c.w, c.n, c.morph, c.morph_kind)
 
 
+def tuck(parts):
+    """After the shapes are made simpler: what lies under cloth goes back under it, so that nothing pokes through."""
+    big = [c for c in parts if c.sheet == CLOTH and c.name != "head" and len(c.f) > 60 and c.p[:, 1].max() > 0.6]
+    under = [c for c in parts if c.name == "limbs"] + big
+    for outer in big:
+        tree = BVHTree.FromPolygons(outer.p.tolist(), outer.f.tolist())
+        for c in under:
+            if c is outer:
+                break
+            if c.name.split("_skirt")[0] == outer.name.split("_skirt")[0]:
+                continue
+            for i in range(len(c.p)):
+                q = Vector(c.p[i])
+                co, no, _, _ = tree.find_nearest(q, 0.03)
+                if co is None:
+                    continue
+                away = (q - co).dot(no)
+                # Beyond a hem the nearest cloth is its edge, off to the side: that part is meant to show.
+                if away > -0.009 and (q - co - no * away).length < 0.004:
+                    c.p[i] = np.array(co - no * 0.009)
+
+
 def to_mesh(part):
     me = bpy.data.meshes.new("part")
     me.from_pydata(part.p.tolist(), [], part.f.tolist())
@@ -666,6 +688,8 @@ def write(name, folder):
         near.append(reduce(c, c.near, keep))
         if c.mid:
             mid.append(reduce(c, c.mid, keep))
+    tuck(near)
+    tuck(mid)
     shade(near)
     shade(mid, 20)
     head = {"name": name, "tags": cast.CAST[name].get("tags", []), "gender": cast.CAST[name]["look"]["gender"], "age": cast.CAST[name]["look"]["age"],

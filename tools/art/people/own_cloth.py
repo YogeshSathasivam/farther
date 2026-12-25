@@ -308,7 +308,7 @@ def _cap(name, game, J, Part, sheet, page):
     # Behind a line that runs from the forehead down past the ears.
     if hood:
         line = eye[2] + 0.018 + np.clip((eye[1] + 0.03 - mid[:, 1]) * 0.25, 0.0, 0.05)
-        sel = (mid[:, 1] > J["neck"][1] - 0.01) & ((mid[:, 2] > line) | (mid[:, 1] > eye[1] + 0.075)) & (np.abs(mid[:, 0]) < 0.13)
+        sel = (mid[:, 1] > J["neck"][1] - 0.01) & ((mid[:, 2] > line) | (mid[:, 1] > eye[1] + 0.052)) & (np.abs(mid[:, 0]) < 0.13)
     else:
         low = eye[1] + 0.036 - np.clip((mid[:, 2] - eye[2]) * 0.55, 0.0, 0.055)
         sel = mid[:, 1] > low
@@ -324,6 +324,10 @@ def _cap(name, game, J, Part, sheet, page):
     p = _smooth(p, f, 14, 0.6) + n * (0.030 if hood else 0.017)
     if hood:
         p[:, 2] += np.clip((p[:, 2] - c[2]) * 0.18, 0.0, 0.03)
+        # The brim stands out over the forehead and beside the cheeks.
+        front = np.clip((c[2] - 0.035 - p[:, 2]) / 0.05, 0.0, 1.0)
+        p[:, 2] -= 0.022 * front
+        p[:, 1] += 0.006 * front * (p[:, 1] > eye[1])
     a = np.arctan2(d[:, 0], -d[:, 2]) / (2 * math.pi) + 0.5
     q = np.dstack([a[f], np.clip((top + 0.03 - p[f][..., 1]) / 0.30, 0, 1)])
     m = q[:, :1, 0]

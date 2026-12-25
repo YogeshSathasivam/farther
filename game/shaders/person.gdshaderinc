@@ -12,6 +12,7 @@ uniform sampler2DArray skin_tex : source_color, filter_linear_mipmap_anisotropic
 uniform sampler2D far_tex : filter_nearest, repeat_disable;
 #endif
 
+const float BROWS = 14.0; // the page of brows and lashes: after the styles in tools/art/people/wardrobe.py
 varying flat vec4 kind; // page, sheet, slot, person
 varying vec4 state; // shade, wet, shown, spare
 
@@ -114,6 +115,11 @@ void fragment() {
 		albedo = t.rgb * 4.0 * look.rgb * (1.0 - 0.5 * wet);
 		rough = mix(0.55, 0.32, wet);
 		shine = 0.3;
+		if (kind.x > BROWS - 0.5) { // hairs too fine to shine; lashes are always dark
+			shine = 0.0;
+			rough = 1.0;
+			albedo = UV.y > 0.25 ? vec3(0.075, 0.045, 0.034) : albedo * vec3(0.62, 0.58, 0.54);
+		}
 		BACKLIGHT = albedo * 0.25;
 	}
 	ALBEDO = albedo;
