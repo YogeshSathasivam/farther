@@ -134,7 +134,8 @@ func _build_glow() -> void:
 	add_child(glow)
 
 
-## What the lamps at the back throw on the road and the plate. Only the player's own car has these.
+## What the lamps at the back throw on the road: nothing to see by day, a faint red by night, more when braking.
+## Only the player's own car has these.
 func _build_rear_glow() -> void:
 	var back: float = float(spec["length"]) * 0.5 + VehicleSpecs.body_middle(spec)
 	var up: float = float(spec["clearance"]) + minf(float(spec["height"]), 1.9) * 0.40
@@ -145,7 +146,7 @@ func _build_rear_glow() -> void:
 		l.omni_range = 4.5 if side == 0.0 else 3.0
 		l.omni_attenuation = 1.6
 		l.light_color = Color(1.0, 0.07, 0.03) if side == 0.0 else Color(1.0, 0.45, 0.06)
-		l.light_specular = 0.2
+		l.light_specular = 0.0 # on a wet road it would show as a dot where no lamp is
 		l.light_cull_mask = 0xFFFFF & ~(1 << (CarProbe.CAR_LAYER - 1)) # lights the road, not the car itself
 		l.light_energy = 0.0
 		l.visible = false
@@ -171,7 +172,9 @@ func _build_cabin_lamps() -> void:
 
 func _glow(i: int, energy: float) -> void:
 	if vehicle != null:
-		energy = snappedf(energy * (1.0 - 0.85 * vehicle.snow_cover), 0.002) # snow throws back many times what asphalt does
+		# Against daylight they are nothing, and snow throws back many times what asphalt does.
+		energy = snappedf(energy * Headlamps.strength * (1.0 - 0.7 * vehicle.snow_cover), 0.002)
+		energy = 0.0 if energy < 0.008 else energy
 	if i < rear_glow.size() and rear_glow[i].light_energy != energy:
 		rear_glow[i].light_energy = energy
 		rear_glow[i].visible = energy > 0.0
@@ -467,9 +470,9 @@ func _physics_process(_dt: float) -> void:
 		spin_nodes[i].rotation.x = -vehicle.wheel_spin[i]
 	var braking := vehicle.in_brake > 0.04
 	_lamp("brake", 8.0 if braking else 0.0)
-	_glow(0, 0.9 if _blink_on and (vehicle.indicator == -1 or vehicle.indicator == 2) else 0.0)
-	_glow(1, 1.5 if braking else (0.25 if lights_on else 0.0))
-	_glow(2, 0.9 if _blink_on and (vehicle.indicator == 1 or vehicle.indicator == 2) else 0.0)
+	_glow(0, 0.16 if _blink_on and (vehicle.indicator == -1 or vehicle.indicator == 2) else 0.0)
+	_glow(1, 0.15 if braking else (0.022 if lights_on else 0.0))
+	_glow(2, 0.16 if _blink_on and (vehicle.indicator == 1 or vehicle.indicator == 2) else 0.0)
 	_lamp("taillight", 2.2 if lights_on else 0.35)
 	_lamp("reverse", 5.0 if vehicle.gear < 0 or (vehicle.speed < -0.3 and vehicle.in_throttle > 0.0) else 0.0)
 	if steering_wheel != null:
