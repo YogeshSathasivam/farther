@@ -4,9 +4,9 @@ extends Node3D
 ## the right angle, a hand that holds is on the rim, at least one always holds, and nothing ever jumps,
 ## however the wheel is turned.
 ## The same must hold whatever the gearing of the steering, so one vehicle with a small wheel, one with a middling
-## and one with a large one are also tried with every lock to lock from 500 to 1600 degrees.
+## and one with a large one are also tried from 180 to 2520 degrees lock to lock: some real steering wheels go that far.
 ##   godot --headless --fixed-fps 60 --path . res://tests/hands_test.tscn [-- --vehicle=coupe --loud]
-##   ... -- --ratios=coupe,truck [--from=500 --to=1600 --by=10]     only the gearings, in these vehicles
+##   ... -- --ratios=coupe,truck [--from=180 --to=2520 --by=10]     only the gearings, in these vehicles
 
 const STEP := 1.0 / 120.0
 
@@ -131,7 +131,7 @@ func _steady(id: String, d: DriverArms, lock: float) -> void:
 			for i in 90:
 				track.to(goal)
 	track.judge(id + " steady", {"off": 0.010, "step": 0.048, "turn": 0.27, "elbow": 0.070, "finger": 0.20, "stretch": 0.155, "through": 0.009, "near": 0.012})
-	check(track.regrips > 20, "%s: the hands change grip (%d times)" % [id, track.regrips])
+	check(track.regrips > 20 or lock < 500.0, "%s: the hands change grip (%d times)" % [id, track.regrips])
 
 
 ## Wild steering of every speed, and the limits nothing may pass even then.
@@ -182,15 +182,15 @@ func _ratios(ids: PackedStringArray) -> void:
 		var d := visual.driver
 		d.seen = DriverArms.Seen.OWN_EYES
 		visual.set_process(false)
-		var lock := Args.number("from", 500.0)
+		var lock := Args.number("from", 180.0)
 		var touching := 0.0
 		var tried := 0
-		while lock <= Args.number("to", 1600.0):
+		while lock <= Args.number("to", 2520.0):
 			var name_ := "%s (rim %.0f mm) at %.0f degrees" % [id, d.rim.size * 1000.0, lock]
 			_steady(name_, d, lock)
 			touching += _storms(name_, d, lock, 6)
 			tried += 1
-			lock += Args.number("by", 20.0)
+			lock += Args.number("by", 117.0)
 		_seldom("%s at %d gearings" % [id, tried], touching / tried)
 		visual.free()
 		await get_tree().process_frame

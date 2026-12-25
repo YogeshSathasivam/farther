@@ -17,7 +17,7 @@ const MODEL := "driver_arms"
 const MODEL_GRIP := 0.0168 # thickness of the rim the hands are shaped round
 const KNOB := Vector3(0.0, 0.0, -0.004) # the middle of a gear knob in the hand, in the hand model's axes
 const FLAT := 1.05 # how far a hand rolls off the rim towards the driver, radians
-const CLEAR := 0.050 # how far it rises off it, metres
+const CLEAR := 0.045 # how far it rises off it, metres
 const SHOULDER := Vector3(0.185, -0.030, -0.050) # from the bottom of the neck, on the right
 const APART := 0.092 # between the middles of two crossed forearms
 const NEAR := 2.0 # metres: seen from outside, the lighter arms take over beyond this
@@ -348,14 +348,14 @@ func _part(dt: float) -> void:
 			lack = (APART - gap) * smoothstep(0.0, 0.3, inside)
 	if plan.crossed():
 		# Make way before the lower arm is drawn out from under the upper one.
-		lack = maxf(lack, 0.063 * (1.4 - over.raised))
+		lack = maxf(lack, 0.07 * (1.4 - over.raised))
 	var ease_ := 1.0 - exp(-14.0 * dt)
 	if lack <= 0.0:
 		over.raised *= 1.0 - minf(dt * 2.0, 1.0)
 		under.raised *= 1.0 - minf(dt * 2.0, 1.0)
-	var most := 6.5 * dt # an arm is not thrown up in an instant
+	var most := 5.0 * dt # an arm is not thrown up in an instant
 	over.raised = move_toward(over.raised, lerpf(over.raised, clampf(over.raised + lack * 16.0, 0.0, 1.4), ease_), most)
-	under.raised = move_toward(under.raised, lerpf(under.raised, clampf(under.raised - lack * 10.0, -1.3, 0.0), ease_), most)
+	under.raised = move_toward(under.raised, lerpf(under.raised, clampf(under.raised - lack * 10.0, -1.2, 0.0), ease_), most)
 
 
 ## Where the hand model's origin goes for a hand on the rim.
@@ -366,14 +366,14 @@ func _on_rim(a: Arm, roll: float) -> Transform3D:
 	# Letting go, the hand rolls round to the driver's side of the rim, fingers across it, and lifts.
 	# Passing the other hand it goes higher over it, or nearer the middle of the wheel under its arm.
 	var by := h.at - plan.other(h).at
-	var passing := h.lift * exp(-by * by * 1.7) * h.big
-	var out := fat + CLEAR * h.lift + (0.060 * passing if h.over else 0.0)
+	var passing := h.lift * exp(-by * by * 0.45) * h.big
+	var out := fat + CLEAR * h.lift + (0.058 * passing if h.over else 0.0)
 	# A long way round is cut short across the face of the wheel, once the fingers are clear of the rim.
 	var long := h.big if not h.over else clampf((h.span - 1.7) / 2.2, 0.0, 1.0)
-	var inward := smoothstep(0.72, 1.0, h.lift) * long
-	g = g * Transform3D(Basis(Vector3.UP, -a.side * (roll + h.lift * FLAT + inward * 0.30)), Vector3.ZERO)
+	var inward := smoothstep(0.67, 1.0, h.lift) * long
+	g = g * Transform3D(Basis(Vector3.UP, -a.side * (roll + h.lift * FLAT + inward * 0.23)), Vector3.ZERO)
 	g = g * Transform3D(Basis.IDENTITY, Vector3(a.side * out, 0.0, 0.0))
-	g.origin = Vector3(g.origin.x * (1.0 - 0.34 * inward), g.origin.y * (1.0 - 0.34 * inward), g.origin.z + 0.064 * smoothstep(0.25, 0.9, h.lift) * long)
+	g.origin = Vector3(g.origin.x * (1.0 - 0.30 * inward), g.origin.y * (1.0 - 0.30 * inward), g.origin.z + 0.055 * smoothstep(0.25, 0.9, h.lift) * long)
 	return wheel * g
 
 
@@ -460,11 +460,11 @@ func _elbow(a: Arm, shoulder: Vector3, grip: Transform3D, dt := -1.0) -> Vector3
 	var liked := wrist + grip.basis * a.back * a.long_fore - shoulder
 	# Reaching over the top, the arm goes over the other one: the elbow comes up.
 	var over := clampf(-a.hand.at * a.side + 0.25, 0.0, 1.2)
-	var pole := Vector3(a.side * (0.62 + 0.5 * over), -1.0 + 0.55 * over, 0.12) + liked * 1.64 + _sag * 4.0
+	var pole := Vector3(a.side * (0.62 + 0.5 * over), -1.0 + 0.55 * over, 0.12) + liked * 1.6 + _sag * 4.0
 	pole += Vector3(a.side * 0.25, 1.0, 0.25) * a.raised
 	pole = pole.normalized()
 	if dt >= 0.0: # below zero it is only a question, not a move
-		a.pole = pole if dt == 0.0 else a.pole.lerp(pole, 1.0 - exp(-12.0 * dt))
+		a.pole = pole if dt == 0.0 else a.pole.lerp(pole, 1.0 - exp(-18.0 * dt))
 		pole = a.pole
 	pole = (pole - n * pole.dot(n)).normalized()
 	return shoulder + n * along + pole * h
