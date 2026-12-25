@@ -160,6 +160,9 @@ bool WorldGen::plant_room(double x, double z, double base, double room, bool tre
 	if (hit.site && (hit.site_out < (tree ? 9.0 : 4.0) || (hit.site->kind == 2 && !stone && hit.target < base - 1.0))) {
 		return false;
 	}
+	if (hit.town >= 2 || (hit.town && (tree || stone))) {
+		return false; // in a settlement trees are planted (towns.gd)
+	}
 	const bool above = hit.inside > 26.0; // high over a tunnel, where the road does not matter
 	if (!above && (hit.junction || (hit.weight > 0.55 && !hit.site && room > 1.5) || (hit.road && hit.dist < hit.road->half_width + room))) {
 		return false;

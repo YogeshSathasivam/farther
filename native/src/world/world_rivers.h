@@ -14,7 +14,7 @@ struct WetPoint {
 	bool lake = false;
 };
 
-bool too_wet(const Land &land, double x, double z, double h);
+bool too_wet(const Land &land, double x, double z, double h, double room);
 WetPoint wet_point(const Land &land, double x, double z, double h);
 double wet_cost(const WetPoint &p, double dx, double dz);
 void cross_water(const Land &land, const std::vector<double> &x, const std::vector<double> &z, const std::vector<double> &s, const std::vector<double> &ground, double half_width, std::vector<double> &y, std::vector<uint8_t> &over, std::vector<uint8_t> &beside);

@@ -52,6 +52,17 @@ public:
 		double under = 0.0; // 1 below a lake
 	};
 
+	// Lets one thread work a thing out while the others that want the same thing wait for it.
+	class Once {
+		std::mutex m;
+		std::condition_variable cv;
+		std::unordered_set<uint64_t> keys;
+
+	public:
+		bool claim(uint64_t k); // false: somebody else was at it, and has just finished
+		void done(uint64_t k);
+	};
+
 	// One stretch of river as a line of points.
 	struct Reach {
 		struct Point {
@@ -73,6 +84,9 @@ public:
 	void water(double x, double z, Water &w) const;
 	// Level of the water standing over a point whose ground is at h, or NAN when it is dry.
 	double water_level(double x, double z, double h) const;
+	// A quick look at country nobody may ever go to: the height without its small shapes, how far
+	// it is to a river (at most 900 m, good to 50 m or so) and the level of a lake here, or -1e9.
+	double survey(double x, double z, Fields &f, double &gap, double &lake) const;
 	// Every stretch of river touching a box.
 	void reaches(double minx, double minz, double maxx, double maxz, std::vector<std::shared_ptr<const Reach>> &out) const;
 	// The middle of the nearest stretch of a kind of country (numbers as in WorldGen::find_spawn).
@@ -107,16 +121,6 @@ private:
 	};
 	static constexpr int PATCH = 16; // points along a patch of them, shared by all blocks that look at it
 	typedef std::array<RawPoint, PATCH * PATCH> Patch;
-	// Lets one thread work a thing out while the others that want the same thing wait for it.
-	class Once {
-		std::mutex m;
-		std::condition_variable cv;
-		std::unordered_set<uint64_t> keys;
-
-	public:
-		bool claim(uint64_t k); // false: somebody else was at it, and has just finished
-		void done(uint64_t k);
-	};
 	struct Block {
 		int64_t bi = 0, bj = 0;
 		std::vector<NetPoint> pts;
@@ -129,6 +133,7 @@ private:
 		double step = 32.0;
 		std::vector<float> ground; // (CELLS + 3)^2, from one sample before the corner
 		std::vector<float> field; // (FCELLS + 3)^2 * NF
+		std::vector<float> gaps; // at level 1: how far to a river, at most 900 m
 		std::vector<float> lakes; // (CELLS + 3)^2, or empty
 		std::vector<float> shore; // two for each: how far from a lake's edge, and whether below it
 		std::vector<Seg> segs;
@@ -169,6 +174,7 @@ private:
 	std::shared_ptr<const Tile> make_tile(int level, int64_t ix, int64_t iz) const;
 	const Tile &tile(int level, int64_t ix, int64_t iz) const;
 	static double sample(const std::vector<float> &grid, double gx, double gz);
+	static double sample_flat(const std::vector<float> &grid, double gx, double gz);
 	static void sample_fields(const Tile &t, double lx, double lz, Fields &f);
 	void near_water(const Tile &t, double lx, double lz, double slope, Water &w) const;
 	double roughen(double x, double z, double g, const Fields &f, const Water &w) const;

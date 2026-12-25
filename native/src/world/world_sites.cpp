@@ -427,7 +427,7 @@ bool WorldGen::site_is_free(const Road &road, const Site &s) const {
 			if (std::fabs(r.x[0] - s.x) > 9000.0 || std::fabs(r.z[0] - s.z) > 9000.0) {
 				continue; // no road reaches that far
 			}
-			const double room = r.wide() + (r.in_town ? 45.0 : 26.0);
+			const double room = r.wide() + (s.kind >= SPOT_VIEW ? (r.in_town ? 30.0 : 8.0) : (r.in_town ? 45.0 : 26.0));
 			for (size_t q = 0; q < r.x.size(); q++) {
 				double dx = r.x[q] - s.x, dz = r.z[q] - s.z;
 				if (std::fabs(dx) > wide + room || std::fabs(dz) > wide + room) {
@@ -491,6 +491,16 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 			continue;
 		}
 		for (auto &r : it->second.roads) {
+			std::vector<Site> stay;
+			for (const Site &p : r->spots) {
+				if (site_is_free(*r, p)) {
+					stay.push_back(p);
+				}
+			}
+			r->spots.swap(stay);
+			for (const Site &p : r->spots) {
+				index_site(p);
+			}
 			if (r->site.kind == 0) {
 				continue;
 			}
@@ -558,13 +568,6 @@ void WorldGen::site_query(double x, double z, double base, double widen, bool ro
 
 static Dictionary tell_site(const WorldGen::Site &s) {
 	Dictionary d;
-	settle_cell(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
-	const Road *r = find_road(ci, cj, dir);
-	if (!r || r->site.kind == 0) {
-		return d;
-	}
-	const Site &s = r->site;
 	d["kind"] = s.kind;
 	d["x"] = s.x;
 	d["z"] = s.z;
@@ -585,13 +588,9 @@ static Dictionary tell_site(const WorldGen::Site &s) {
 
 Dictionary WorldGen::get_site(int64_t ci, int64_t cj, int64_t dir) {
 	Dictionary d;
-	NodeInfo a, b;
-	if (!edge_exists(ci, cj, (int)dir, a, b)) {
-		return d;
-	}
 	settle_cell(ci, cj);
 	std::shared_lock<std::shared_mutex> lock(mtx);
-	const Road *r = find_road(ci, cj, (int)dir);
+	const Road *r = find_road(ci, cj, dir);
 	if (!r || r->site.kind == 0) {
 		return d;
 	}
@@ -601,12 +600,9 @@ Dictionary WorldGen::get_site(int64_t ci, int64_t cj, int64_t dir) {
 // The small places along a road, each as get_site gives the big ones.
 Array WorldGen::get_spots(int64_t ci, int64_t cj, int64_t dir) {
 	Array out;
-	if (!has_road(ci, cj, dir)) {
-		return out;
-	}
 	settle_cell(ci, cj);
 	std::shared_lock<std::shared_mutex> lock(mtx);
-	const Road *r = find_road(ci, cj, (int)dir);
+	const Road *r = find_road(ci, cj, dir);
 	if (r) {
 		for (const Site &s : r->spots) {
 			out.push_back(tell_site(s));

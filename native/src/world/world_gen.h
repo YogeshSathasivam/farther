@@ -259,6 +259,7 @@ private:
 
 	// Steps on the way to a cell, each a pure function kept for the next time.
 	mutable std::shared_mutex steps_mtx;
+	mutable Land::Once raw_made, places_made; // so that no two threads lay out the same roads or streets
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Roads>> raw_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Settlements>> place_cache;
@@ -271,6 +272,7 @@ private:
 	void fields(double x, double z, Fields &f) const;
 	double height_from_fields(double x, double z, const Fields &f, Land::Water *water = nullptr) const;
 	NodeInfo node_at(int64_t ci, int64_t cj) const;
+	void seat_node(NodeInfo &n) const;
 	NodeInfo node_first(int64_t ci, int64_t cj) const;
 	NodeInfo place_at(int64_t ci, int64_t cj) const;
 	double place_radius(int64_t ci, int64_t cj, const NodeInfo &n) const;

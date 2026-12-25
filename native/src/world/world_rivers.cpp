@@ -14,10 +14,10 @@ namespace godot {
 using namespace fnoise;
 
 // No junction, and so no village or town, stands in or right beside water.
-bool too_wet(const Land &land, double x, double z, double h) {
+bool too_wet(const Land &land, double x, double z, double h, double room) {
 	Land::Water w;
 	land.water(x, z, w);
-	return w.gap < 70.0 || w.lake > h - 1.5;
+	return w.gap < room || w.lake > h - 1.5;
 }
 
 WetPoint wet_point(const Land &land, double x, double z, double h) {

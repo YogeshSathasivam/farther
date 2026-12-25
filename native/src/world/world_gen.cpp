@@ -13,6 +13,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
+#include <functional>
 #include <mutex>
 #include <queue>
 
@@ -85,36 +87,59 @@ WorldGen::NodeInfo WorldGen::node_at(int64_t ci, int64_t cj) const {
 	NodeInfo n;
 	n.ci = ci;
 	n.cj = cj;
-	for (int k = 0; k < 6; k++) {
+	// Many more cells are asked about than are ever driven through (for the map, or to find a
+	// start), so this goes by the quick look at the land. seat_node() gives the exact height.
+	auto look = [&](double x, double z, double &gap, bool &lake) {
+		Fields f;
+		double level;
+		const double h = land->survey(x, z, f, gap, level);
+		lake = level > h - 3.0;
+		return h;
+	};
+	// The first six tries want a good distance to the nearest river, the rest make do with less.
+	for (int q = 0; q < 12; q++) {
+		const int k = q % 6;
 		double px = ((double)ci + 0.2 + 0.6 * hash01(seed, ci, cj, 100 + k * 2)) * CELL;
 		double pz = ((double)cj + 0.2 + 0.6 * hash01(seed, ci, cj, 101 + k * 2)) * CELL;
-		double h = base_height(px, pz);
-		if (h < 3.5 || h > 1150.0 || too_wet(*land, px, pz, h)) {
+		double dry, gap;
+		bool lake, wet;
+		double h = look(px, pz, dry, lake);
+		if (h < 4.5 || h > 1150.0 || lake || dry < (q < 6 ? 300.0 : 130.0)) {
 			continue;
 		}
-		double hx = base_height(px + 40.0, pz), hz = base_height(px, pz + 40.0);
-		double slope = std::max(std::fabs(hx - h), std::fabs(hz - h)) / 40.0;
-		if (slope > 0.16 && k < 5) {
+		double hx = look(px + 64.0, pz, gap, wet), hz = look(px, pz + 64.0, gap, wet);
+		double slope = std::max(std::fabs(hx - h), std::fabs(hz - h)) / 64.0;
+		if (slope > 0.16 && q < 11) {
 			continue;
 		}
-		// Node height is an average, so the junction sits level in its surroundings.
-		double hs = h + hx + hz + base_height(px - 40.0, pz) + base_height(px, pz - 40.0);
 		n.exists = true;
 		n.x = px;
 		n.z = pz;
-		n.y = (float)std::max(hs / 5.0, 3.0);
+		n.y = (float)std::max(h, 3.0);
 		Fields f;
-		fields(px, pz, f);
+		land->survey(px, pz, f, gap, h);
+		h = n.y;
 		double r = hash01(seed, ci, cj, 7);
 		bool flat = slope < 0.07 && f.mount < 0.2;
 		// Some stretches of country are thickly settled, others are left almost empty.
 		n.pop = clamp01(0.5 + 0.75 * perlin(seed + 41, px / 21000.0, pz / 21000.0) + 0.25 * perlin(seed + 42, px / 8000.0, pz / 8000.0)) * (1.0 - 0.8 * f.desert) * (1.0 - 0.75 * clamp01(f.mount * 1.6));
 		double city = 0.05 + 0.2 * n.pop, town = city + 0.1 + 0.2 * n.pop, village = town + 0.22 + 0.2 * n.pop;
-		if (r < city && flat && f.desert < 0.5) {
+		// A town of any size is laid out on level, dry ground: how many of the places round it are that?
+		auto level_round = [&](double reach, double steep) {
+			int good = 0;
+			for (int d = 0; d < 8; d++) {
+				double water;
+				bool pool;
+				const double there = look(px + std::cos(d * 0.7853982) * reach, pz + std::sin(d * 0.7853982) * reach, water, pool);
+				good += there > 2.5 && std::fabs(there - h) < reach * steep && !pool && water > 60.0;
+			}
+			return good;
+		};
+		if (r < city && flat && f.desert < 0.5 && dry > 430.0 && level_round(420.0, 0.06) == 8 && level_round(780.0, 0.05) >= 7) {
 			n.type = 3;
-		} else if (r < town && flat) {
+		} else if (r < town && flat && dry > 240.0 && level_round(300.0, 0.08) >= 7) {
 			n.type = 2;
-		} else if (r < village) {
+		} else if (r < village && dry > 150.0) {
 			n.type = 1;
 		} else if (r > 0.88) {
 			n.type = 4;
@@ -126,6 +151,14 @@ WorldGen::NodeInfo WorldGen::node_at(int64_t ci, int64_t cj) const {
 		return n;
 	}
 	return n;
+}
+
+// A junction sits level in its surroundings, so its height is an average.
+void WorldGen::seat_node(NodeInfo &n) const {
+	if (n.exists) {
+		const double sum = base_height(n.x, n.z) + base_height(n.x + 40.0, n.z) + base_height(n.x, n.z + 40.0) + base_height(n.x - 40.0, n.z) + base_height(n.x, n.z - 40.0);
+		n.y = (float)std::max(sum / 5.0, 3.0);
+	}
 }
 
 bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const {
@@ -165,6 +198,104 @@ bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInf
 bool WorldGen::has_road(int64_t ci, int64_t cj, int64_t dir) const {
 	NodeInfo a, b;
 	return edge_exists(ci, cj, (int)dir, a, b);
+}
+
+// Smoothing draws the legs of a hairpin together until they lie on top of each other, one
+// high and one low. This pushes them apart again, further the more they differ in height,
+// and spaces the points evenly afterwards. fixed: how many points at each end stay.
+static void open_bends(std::vector<Vec2d> &p, std::vector<uint8_t> &under, int fixed, const std::function<double(double, double)> &height) {
+	const double CELL_SIZE = 40.0;
+	for (int round = 0; round < 24; round++) {
+		const int n = (int)p.size();
+		std::vector<float> h((size_t)n);
+		std::unordered_map<uint64_t, std::vector<int>> grid;
+		auto cell = [&](double x, double z) { return ((uint64_t)(uint32_t)(int32_t)std::floor(x / CELL_SIZE) << 32) | (uint32_t)(int32_t)std::floor(z / CELL_SIZE); };
+		for (int i = 0; i < n; i++) {
+			grid[cell(p[i].x, p[i].z)].push_back(i);
+		}
+		std::vector<Vec2d> push((size_t)n, { 0.0, 0.0 });
+		std::vector<uint8_t> near((size_t)n, 0);
+		bool any = false;
+		for (int i = 0; i < n; i++) {
+			h[i] = NAN;
+		}
+		auto level = [&](int i) {
+			if (std::isnan(h[i])) {
+				h[i] = (float)height(p[i].x, p[i].z);
+			}
+			return (double)h[i];
+		};
+		for (int i = 0; i < n; i++) {
+			for (int c = 0; c < 9; c++) {
+				auto it = grid.find(cell(p[i].x + (c % 3 - 1) * CELL_SIZE, p[i].z + (c / 3 - 1) * CELL_SIZE));
+				if (it == grid.end()) {
+					continue;
+				}
+				for (int j : it->second) {
+					if (j < i + 5 || under[i] || under[j]) {
+						continue;
+					}
+					double dx = p[j].x - p[i].x, dz = p[j].z - p[i].z, d2 = dx * dx + dz * dz;
+					if (d2 > 40.0 * 40.0) {
+						continue;
+					}
+					const double d = std::sqrt(d2) + 1e-6, along = (j - i) * WorldGen::ROAD_STEP;
+					// Round a bend of 12 m the ends of 30 m of road are 23 m apart, of 38 m or more 24 m.
+					double need = along < 38.0 ? along * 0.7 : 24.0 + std::min(std::fabs(level(i) - level(j)) * 0.8, 14.0) * smoothstep(60.0, 140.0, along);
+					if (d >= need) {
+						continue;
+					}
+					const double k = std::min((need - d) * 0.5, 2.5) / d;
+					push[i].x -= dx * k;
+					push[i].z -= dz * k;
+					push[j].x += dx * k;
+					push[j].z += dz * k;
+					near[i] = near[j] = 1;
+					any = true;
+				}
+			}
+		}
+		if (!any) {
+			break;
+		}
+		for (int i = fixed; i < n - fixed; i++) {
+			const double l = std::sqrt(push[i].x * push[i].x + push[i].z * push[i].z), k = l > 2.5 ? 2.5 / l : 1.0;
+			p[i].x += push[i].x * k;
+			p[i].z += push[i].z * k;
+		}
+		std::vector<Vec2d> q = p;
+		for (int i = fixed; i < n - fixed; i++) {
+			bool touched = false;
+			for (int k = std::max(i - 8, 0); k <= std::min(i + 8, n - 1); k++) {
+				touched = touched || near[k];
+			}
+			if (touched) {
+				q[i].x = p[i].x * 0.5 + (p[i - 1].x + p[i + 1].x) * 0.25;
+				q[i].z = p[i].z * 0.5 + (p[i - 1].z + p[i + 1].z) * 0.25;
+			}
+		}
+		p.swap(q);
+		// Even steps again, along the longer way round.
+		std::vector<double> s((size_t)n, 0.0);
+		for (int i = 1; i < n; i++) {
+			s[i] = s[i - 1] + std::hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z);
+		}
+		const int m = std::max(4, (int)std::ceil(s[n - 1] / WorldGen::ROAD_STEP) + 1);
+		std::vector<Vec2d> even((size_t)m);
+		std::vector<uint8_t> bored((size_t)m);
+		int k = 0;
+		for (int i = 0; i < m; i++) {
+			const double at = s[n - 1] * i / (m - 1);
+			while (k + 2 < n && s[k + 1] < at) {
+				k++;
+			}
+			const double t = clamp01((at - s[k]) / std::max(s[k + 1] - s[k], 1e-6));
+			even[i] = { lerp(p[k].x, p[k + 1].x, t), lerp(p[k].z, p[k + 1].z, t) };
+			bored[i] = under[k];
+		}
+		p.swap(even);
+		under.swap(bored);
+	}
 }
 
 std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const {
@@ -346,14 +477,14 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			double da = std::sqrt(wx * wx + wz * wz);
 			if (da < keep_a && (wx * ux + wz * uz) < da * (da < stub * 1.3 ? 0.93 : 0.9)) {
 				cost += dist * 12.0;
-			} else if (da < 1100.0 && (wx * ux + wz * uz) < da * 0.92) {
+			} else if (da < std::max(1100.0, keep_a) && (wx * ux + wz * uz) < da * 0.92) {
 				cost += dist * 8.0; // further out too, two roads should not end up in one place
 			}
 			double bxo = (double)(gx0 + nx) * G - b.x, bzo = (double)(gz0 + nz) * G - b.z;
 			double db = std::sqrt(bxo * bxo + bzo * bzo);
 			if (db < keep_b && -(bxo * vx + bzo * vz) < db * (db < stub * 1.3 ? 0.93 : 0.9)) {
 				cost += dist * 12.0;
-			} else if (db < 1100.0 && -(bxo * ux + bzo * uz) < db * 0.92) {
+			} else if (db < std::max(1100.0, keep_b) && -(bxo * vx + bzo * vz) < db * 0.92) {
 				cost += dist * 8.0;
 			}
 			for (const auto &o : others) {
@@ -464,6 +595,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		pts[i].z = 0.5 * ((2.0 * p1.z) + (-p0.z + p2.z) * t + (2.0 * p0.z - 5.0 * p1.z + 4.0 * p2.z - p3.z) * t2 + (-p0.z + 3.0 * p1.z - 3.0 * p2.z + p3.z) * t3);
 	}
 	laplace(pts, road->cls == 0 ? 60 : (road->cls == 1 ? 36 : 20), 1);
+	open_bends(pts, under, std::max(2, (int)(stub * 0.7 / WorldGen::ROAD_STEP)), [this](double x, double z) { return base_height(x, z); });
 
 	size_t n = pts.size();
 	road->x.resize(n);
@@ -571,7 +703,12 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	}
 
 	std::vector<uint8_t> over_water, by_water;
+	const std::vector<double> flat = yv;
 	cross_water(*land, road->x, road->z, s, ground, road->half_width, yv, over_water, by_water);
+	for (size_t i = 0; i < n; i++) {
+		// The ramps up to a bridge end where a junction begins.
+		yv[i] = lerp(flat[i], yv[i], smoothstep(a.radius + 10.0, a.radius + 44.0, s[i]) * smoothstep(b.radius + 10.0, b.radius + 44.0, road->length - s[i]));
+	}
 
 	// --- Banking from curvature, bridges, and how far the ground drops at each side.
 	double v = road->speed_limit / 3.6;
@@ -682,10 +819,11 @@ void WorldGen::add_farms(Road &r) const {
 		}
 		bool clear = true;
 		for (size_t i = c - 8; i <= c + 8; i++) {
-			if (road->bridge[i] || by_water[i] || road->built[i] != 0 || road->extra[i] > 0.0f) {
+			if (road->bridge[i] || road->built[i] != 0 || road->extra[i] > 0.0f) {
 				clear = false;
 			}
 		}
+		clear = clear && !too_wet(*land, road->x[c], road->z[c], road->y[c], 70.0);
 		if (!clear) {
 			continue;
 		}
@@ -750,6 +888,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 	double rw[MAXR], rt[MAXR], rd[MAXR], rq[MAXR];
 	bool rcore[MAXR];
 	double under_deck = INFINITY; // as high as the ground may be here, under the deck of a bridge
+	double under_road = INFINITY; // and under every road close by, whichever of them shapes it
 	int nr = 0;
 	const double natural = base;
 	place_query(x, z, natural, widen, hit, base);
@@ -796,6 +935,9 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 				}
 			}
 			bool bored = r->tunnel[i] && r->tunnel[i + 1];
+			if (!bored && !bridge && !r->in_town && d < r->half_width + 2.3) {
+				under_road = std::min(under_road, yr + bank * std::clamp(lat, -r->half_width, r->half_width) - 0.04);
+			}
 			if (bridge && yr + bank * lat - 1.0 >= base) {
 				continue; // bridges leave the ground alone, unless it stands higher than they are
 			}
@@ -805,7 +947,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			double flat0 = (r->in_town ? r->wide() + 0.4 : r->half_width + 1.6) + widen;
 			double flat = flat0 + ex;
 			double lat_c = std::clamp(lat, -flat0, flat0);
-			double target = yr + bank * lat_c - 0.12 - widen * 0.04;
+			double target = yr + bank * lat_c - (bridge ? 1.0 : 0.12) - widen * 0.04;
 			if (r->pave > 0.0) {
 				// Low under the carriageway, and up to the level of the pavement at its far side.
 				double kerb = r->half_width + r->park;
@@ -890,7 +1032,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 	}
 	double beside = 1.0; // how far from any road's edge: a junction near by comes in gradually too
 	for (int p = 0; p < nr; p++) {
-		beside *= smoothstep(0.0, 10.0, rd[p] - rds[p]->half_width - 1.6 - widen);
+		beside *= smoothstep(0.0, 10.0, rd[p] - (rds[p]->in_town ? rds[p]->wide() + 0.4 : rds[p]->half_width + 1.6) - widen);
 	}
 	auto nit = node_buckets.find(bk);
 	if (nit != node_buckets.end()) {
@@ -929,8 +1071,14 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		hit.weight = wmax;
 		hit.target = tsum / wsum;
 		if (hit.weight > 0.0 && owner != MAXR) {
-			hit.weight *= dry_weight(*land, x, z, hit.dist - (hit.road ? hit.road->half_width : 0.0) - 2.0 - widen);
+			hit.weight *= dry_weight(*land, x, z, hit.dist - (hit.road ? hit.road->wide() : 0.0) - 2.0 - widen);
 		}
+	}
+	under_deck = std::min(under_deck, hit.inside >= 0.0 || hit.junction ? INFINITY : under_road);
+	if ((hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base) > under_deck) {
+		// An embankment ends in a round heap, which on a slope would stand up through the deck.
+		hit.weight = 1.0;
+		hit.target = under_deck;
 	}
 	if (base != natural) {
 		// Put as one height and one weight against the natural ground.
@@ -1327,8 +1475,8 @@ Dictionary WorldGen::find_spawn(double near_x, double near_z, int64_t want_biome
 				NodeInfo o = place_at(ci + DI[dir], cj + DJ[dir]);
 				double mx = (n.x + o.x) * 0.5, mz = (n.z + o.z) * 0.5;
 				Fields f;
-				fields(mx, mz, f);
-				double h = height_from_fields(mx, mz, f);
+				double gap, lake;
+				double h = land->survey(mx, mz, f, gap, lake);
 				double farm, hedge, tint;
 				double trees = tree_density(seed, mx, mz, h, 1.0, f, farm, hedge, tint);
 				double score = 0.0;

@@ -653,7 +653,7 @@ std::shared_ptr<const Land::Tile> Land::make_tile(int level, int64_t ix, int64_t
 	}
 	const int B = level == 0 ? 7 : 1; // extra samples all round: three passes of smoothing, three of banks, one for slopes
 	const int G = CELLS + 3, R = G + 2 * B;
-	std::vector<float> raw((size_t)R * R), calm((size_t)R * R, 400.0f), sharp((size_t)R * R), lake((size_t)R * R, -1e9f), steep((size_t)R * R);
+	std::vector<float> raw((size_t)R * R), calm((size_t)R * R, 900.0f), sharp((size_t)R * R), lake((size_t)R * R, -1e9f), steep((size_t)R * R);
 	std::vector<Curve> curves;
 	const double lo = -(B + 1) * step, hi = size + (B + 1) * step;
 	curves_near(ox + lo - NEAR - 700.0, oz + lo - NEAR - 700.0, ox + hi + NEAR + 700.0, oz + hi + NEAR + 700.0, curves);
@@ -734,7 +734,7 @@ std::shared_ptr<const Land::Tile> Land::make_tile(int level, int64_t ix, int64_t
 					cap = lerp(cap, 118.0, f.mesa) * land;
 					toe = lerp(toe, 14.0, f.mesa);
 					const double floor_w = lerp(lerp(5.0, 3.2, foot), 6.0, f.mesa);
-					double best = 1e9, gap = 400.0, lk = -1e9;
+					double best = 1e9, gap = 900.0, lk = -1e9;
 					float nearest2 = (float)(NEAR * NEAR);
 					{
 						// How far off each stream is, and the lowest the land could possibly lie because of it.
@@ -903,6 +903,14 @@ std::shared_ptr<const Land::Tile> Land::make_tile(int level, int64_t ix, int64_t
 			}
 		}
 	}
+	if (level == 1) {
+		t->gaps.resize((size_t)G * G);
+		for (int j = 0; j < G; j++) {
+			for (int i = 0; i < G; i++) {
+				t->gaps[(size_t)j * G + i] = calm[(size_t)(j + B) * R + (i + B)];
+			}
+		}
+	}
 	if (level > 0) {
 		return t;
 	}
@@ -1045,6 +1053,15 @@ double Land::sample(const std::vector<float> &grid, double gx, double gz) {
 		sum += b[r] * (p[0] * a[0] + p[1] * a[1] + p[2] * a[2] + p[3] * a[3]);
 	}
 	return sum;
+}
+
+// Straight between the samples.
+double Land::sample_flat(const std::vector<float> &grid, double gx, double gz) {
+	const int G = CELLS + 3;
+	const int i = std::clamp((int)gx, 0, CELLS - 1), j = std::clamp((int)gz, 0, CELLS - 1);
+	const double u = gx - i, v = gz - j;
+	const float *p = &grid[(size_t)(j + 1) * G + i + 1];
+	return (p[0] * (1.0 - u) + p[1] * u) * (1.0 - v) + (p[G] * (1.0 - u) + p[G + 1] * u) * v;
 }
 
 static void set_fields(const double *o, Land::Fields &f) {
@@ -1227,6 +1244,19 @@ double Land::height_coarse(double x, double z, double step, Fields &f) const {
 	const Tile &t = tile(level, ix, iz);
 	double lx = x - (double)ix * size, lz = z - (double)iz * size;
 	sample_fields(t, lx, lz, f);
+	return sample(t.ground, lx / t.step, lz / t.step);
+}
+
+double Land::survey(double x, double z, Fields &f, double &gap, double &lake) const {
+	const double size = TILE * 4.0;
+	const int64_t ix = ifloor(x / size), iz = ifloor(z / size);
+	const Tile &t = tile(1, ix, iz);
+	const double lx = x - (double)ix * size, lz = z - (double)iz * size;
+	sample_fields(t, lx, lz, f);
+	gap = sample_flat(t.gaps, lx / t.step, lz / t.step);
+	Water w;
+	near_water(t, lx, lz, 0.5, w); // no rivers are kept at this level, only lakes
+	lake = w.lake;
 	return sample(t.ground, lx / t.step, lz / t.step);
 }
 

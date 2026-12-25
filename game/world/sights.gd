@@ -4,6 +4,10 @@ extends Landmarks
 ## ruins, stone circles, cafes, wind farms and radio masts. The generator chooses
 ## where each would stand (world_sites.cpp); here they are built.
 
+# Uses of the building kit, in the order of BuildingKit.use_names(), and a layer of the roof sheet.
+const HOUSE := 0
+const CAFE_HOUSE := 26
+const SLATE := 0
 const VIEW := 10
 const LIGHTHOUSE := 11
 const CHAPEL := 12
@@ -75,7 +79,7 @@ func refresh() -> void:
 		if not world.roads.roads.has(key):
 			_spots.erase(key)
 	for key: Vector3i in world.roads.roads:
-		if not _spots.has(key):
+		if key.z < 8 and not _spots.has(key): # the rest are streets
 			_spots[key] = []
 			if world.sync_loading:
 				_spots[key] = world.gen.get_spots(key.x, key.y, key.z)
@@ -163,7 +167,12 @@ func _work(s: Dictionary) -> Dictionary:
 			_wind_farm(kit, extra, s, front)
 		MAST:
 			_mast(kit, extra)
-	var out := {"site": s, "extra": extra, "tyres": kit.tyres, "barriers": kit.barriers, "boxes": kit.boxes, "texts": kit.texts, "walls": kit.walls.arrays(), "roofs": kit.roofs.arrays()}
+	var out := {"site": s, "extra": extra, "tyres": kit.tyres, "barriers": kit.barriers, "boxes": kit.boxes, "texts": kit.texts, "roofs": kit.roofs.arrays()}
+	if not kit.lots.is_empty():
+		var built: Array = []
+		for lod in 3:
+			built.append(BuildingKit.new().build_all(kit.lots, [], 0.0, 0.0, lod))
+		out["built"] = built
 	for part: Array in [["paving", kit.paving], ["paint", kit.paint], ["metal", kit.metal], ["glow", kit.glow]]:
 		out[part[0]] = (part[1] as SurfaceTool).commit()
 	if kind in [VIEW, LIGHTHOUSE, CHAPEL, CASTLE]: # the others have no masonry
@@ -428,7 +437,7 @@ func _lighthouse(kit: Kit, stone: Tunnels.Shell, extra: Dictionary, front: float
 	(extra["beams"] as Array).append(at * (top + Vector3(0, 1.8, 0)))
 	kit.boxes.append([Transform3D(Basis.IDENTITY, at.origin + Vector3.UP * high * 0.5), Vector3(5.6, high, 5.6)])
 	# The keeper's house.
-	kit.building(Vector3(-12.0, 0.02, 2.0), {"w": 9.0, "depth": 7.0, "storeys": 1, "wall": TownBuilder.PLASTER, "roof": TownBuilder.SLATE}, Vector3(0.0, 0.0, 1.0))
+	kit.building(Vector3(-12.0, 0.02, 2.0), HOUSE, Vector2(10.0, 8.0), PI)
 	_wall_round(kit, stone, float(18.0), front, 15.5)
 
 
@@ -464,7 +473,7 @@ func _chapel(kit: Kit, stone: Tunnels.Shell, front: float) -> void:
 		var drop := eaves - 0.25
 		var slope := Vector3(ridge - drop, out, 0.0).normalized() * Vector3(e, 1.0, 1.0)
 		var run := Vector2(out, ridge - drop).length()
-		kit.roofs.quad(mid + Vector3(e * out, drop, -long * 0.5 - 0.35), mid + Vector3(e * out, drop, long * 0.5 + 0.35), mid + Vector3(0.0, ridge + 0.05, long * 0.5 + 0.35), mid + Vector3(0.0, ridge + 0.05, -long * 0.5 - 0.35), slope, Vector2(0.0, 0.0), Vector2(long + 0.7, 0.0), Vector2(long + 0.7, run), Vector2(0.0, run), Color(1.0, 1.0, 1.05), Vector4(TownBuilder.SLATE, 0.0, 0.0, 0.0))
+		kit.roofs.quad(mid + Vector3(e * out, drop, -long * 0.5 - 0.35), mid + Vector3(e * out, drop, long * 0.5 + 0.35), mid + Vector3(0.0, ridge + 0.05, long * 0.5 + 0.35), mid + Vector3(0.0, ridge + 0.05, -long * 0.5 - 0.35), slope, Vector2(0.0, 0.0), Vector2(long + 0.7, 0.0), Vector2(long + 0.7, run), Vector2(0.0, run), Color(1.0, 1.0, 1.05), Vector4(SLATE, 0.0, 0.0, 0.0))
 		# Narrow windows with pale surrounds and round heads.
 		for k in 3:
 			var p := mid + Vector3(e * (w * 0.5 + 0.31), 2.5, lerpf(-3.7, 3.7, k / 2.0))
@@ -610,7 +619,7 @@ func _circle(kit: Kit, extra: Dictionary) -> void:
 func _cafe(kit: Kit, front: float) -> void:
 	_bays(kit, -21.0, 21.0, front + 6.6, front + 11.6)
 	var at := Vector3(-6.0, 0.02, 7.6)
-	kit.building(at, {"w": 16.0, "depth": 9.0, "storeys": 1, "wall": TownBuilder.PLASTER if kit.rng.randf() < 0.5 else TownBuilder.BRICK, "roof": TownBuilder.TILES, "shop": true}, Vector3(0.0, 0.0, 1.0))
+	kit.building(at, CAFE_HOUSE, Vector2(16.0, 11.0), PI)
 	# Tables under parasols on a terrace.
 	var cloth: Color = [Color(0.55, 0.06, 0.04), Color(0.05, 0.2, 0.32), Color(0.62, 0.5, 0.2), Color(0.06, 0.26, 0.13)][kit.rng.randi() % 4]
 	kit.slab(4.0, 23.0, 1.0, 13.0, APRON, 0.03)

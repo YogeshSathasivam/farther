@@ -203,10 +203,21 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 		if int(one[0]) < TreeBuilder.TREES:
 			mmi.visibility_range_end = near_range + SWAP_ROOM
 			mmi.add_to_group("tree_near")
-		elif not is_tree:
-			Fades.far(mmi, 280.0, 60.0)
-			bushes.append([mmi, near[nk]])
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if tree_level < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var shade := _multimesh(rows, Flora.shade_mesh(kind, one[1]), true)
+			shade.position = mmi.position
+			shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			shade.visibility_range_end = minf(near_range, SHADOW_SWAP) + SWAP_ROOM
+			shade.set_meta("tally", kind + " shadows")
+			holder.add_child(shade)
+		else:
+			mmi.visibility_range_end = float(LOW_RANGE[kind]) * low_far
+			mmi.set_instance_shader_parameter("small_until", float(LOW_RANGE[kind]) * low_far - 46.0)
+			var solid := kind in ["bush", "willow", "gorse"]
+			if solid:
+				bushes.append([mmi, rows])
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (solid or kind == "log" or kind == "vine") and tree_level >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.layers = 1 << (SMALL_LAYER - 1) if kind in ["fern", "heather", "stump"] else 1
 		holder.add_child(mmi)
 		count += mmi.multimesh.instance_count
 	var far: PackedFloat32Array = result.get("far", PackedFloat32Array())
@@ -228,7 +239,10 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 			continue
 		var mmi := _multimesh(one[1], rock_meshes[which], false)
 		mmi.position = Vector3(size * 0.5, 0.0, size * 0.5)
-		Fades.far(mmi, 440.0, 70.0)
+		mmi.scale = Vector3.ONE
+		Fades.far(mmi, 320.0, 50.0)
+		mmi.set_meta("tally", "rocks")
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key.x == 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(mmi)
 	# Solid trunks and boulders close by.
 	var solid: PackedFloat32Array = result.get("solid", PackedFloat32Array())

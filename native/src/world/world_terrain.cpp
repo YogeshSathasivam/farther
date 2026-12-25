@@ -222,6 +222,8 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 				trees = 0.0;
 				if (ground[g] == 4) {
 					rock *= 0.15f; // banks between gardens are grassed over
+				} else if (ground[g] == 3 && sand > 0.4f) {
+					dirt = 0.12f; // trodden sand is still sand
 				} else if (ground[g] >= 2) {
 					sand = snow = 0.0f;
 					dirt = ground[g] == 2 ? 0.25f : 0.8f;
@@ -505,112 +507,6 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			}
 		}
 		out["heights"] = heights;
-	}
-	return out;
-}
-
-Dictionary WorldGen::build_scatter(int64_t lod, int64_t ix, int64_t iz) {
-	Dictionary out;
-	if (lod > 3) {
-		return out;
-	}
-	double size = CHUNK_BASE * (double)(1LL << lod);
-	double ox = (double)ix * size, oz = (double)iz * size;
-	double spacing = lod <= 1 ? 5.0 : (lod == 2 ? 7.0 : 10.0);
-	double thin = (5.0 * 5.0) / (spacing * spacing); // density correction when the grid is coarser
-	ensure_region(ox, oz, ox + size, oz + size);
-	std::shared_lock<std::shared_mutex> lock(mtx);
-	const int TYPES = 6; // 0 conifer, 1 broadleaf, 2 coastal, 3 dry, 4 bush, 5 rock
-	std::vector<float> acc[TYPES];
-	int64_t gx0 = ifloor(ox / spacing), gz0 = ifloor(oz / spacing);
-	int64_t gx1 = ifloor((ox + size) / spacing), gz1 = ifloor((oz + size) / spacing);
-	for (int64_t gz = gz0; gz <= gz1; gz++) {
-		for (int64_t gx = gx0; gx <= gx1; gx++) {
-			uint64_t hsh = hash_combine(seed, gx, gz, 500 + (uint64_t)spacing);
-			double r0 = (double)(hsh & 0xffff) / 65536.0;
-			double r1 = (double)((hsh >> 16) & 0xffff) / 65536.0;
-			double r2 = (double)((hsh >> 32) & 0xffff) / 65536.0;
-			double r3 = (double)((hsh >> 48) & 0xffff) / 65536.0;
-			double x = ((double)gx + 0.15 + 0.7 * r0) * spacing, z = ((double)gz + 0.15 + 0.7 * r1) * spacing;
-			if (x < ox || z < oz || x >= ox + size || z >= oz + size) {
-				continue;
-			}
-			Fields f;
-			fields(x, z, f);
-			if (f.coast < 0.5) {
-				continue;
-			}
-			Land::Water water;
-			double base = height_from_fields(x, z, f, &water);
-			if (base < 1.5 || water.gap < 1.5 || base < water.lake + 0.4) {
-				continue;
-			}
-			double hx = base_height(x + 2.0, z), hz = base_height(x, z + 2.0);
-			double nx = base - hx, nz = base - hz;
-			double ny = 2.0 / std::sqrt(nx * nx + nz * nz + 4.0);
-			double farm, hedge, tint;
-			double dens = tree_density(seed, x, z, base, ny, f, farm, hedge, tint);
-			int type = -1;
-			double scale = 1.0;
-			if (r2 < dens * 0.42 / thin * (lod >= 2 ? thin : 1.0)) {
-				// Trees. Species follows climate and altitude.
-				double snowline = 900.0 - f.temp * 500.0;
-				double cold = smoothstep(snowline - 700.0, snowline - 300.0, base) + smoothstep(0.05, -0.25, f.temp) * 0.6;
-				double pick = hash01(seed, gx, gz, 510);
-				if (f.desert > 0.4) {
-					type = 3;
-				} else if (base < 14.0 && f.temp > 0.02 && f.inland < 0.55 && pick < 0.7) {
-					type = 2;
-				} else if (pick < clamp01(cold + 0.12)) {
-					type = 0;
-				} else {
-					type = 1;
-				}
-				scale = 0.75 + 0.6 * r3;
-			} else if (lod <= 1) {
-				double grass_land = (1.0 - f.desert) * smoothstep(0.6, 0.8, ny);
-				if (r3 < 0.035 * grass_land + hedge * 0.5 + f.desert * 0.03) {
-					type = 4;
-					scale = 0.6 + 0.9 * r0;
-				} else if (r3 > 0.985 - 0.05 * f.mount - (1.0 - ny) * 0.25) {
-					type = 5;
-					scale = 0.5 + 1.8 * r1 * r1;
-				}
-			}
-			if (type < 0) {
-				continue;
-			}
-			RoadHit hit;
-			road_query(x, z, base, 0.0, hit);
-			if (hit.site && (hit.site_out < (type <= 3 ? 9.0 : 4.0) || (hit.site->kind == 2 && type != 5 && hit.target < base - 1.0))) {
-				continue;
-			}
-			if (hit.town >= 2 || (hit.town && (type <= 3 || type == 5))) {
-				continue; // in a settlement trees are planted (town_builder.gd)
-			}
-			const bool above = hit.inside > 26.0; // high over a tunnel, where the road does not matter
-			if (!above && (hit.junction || (hit.weight > 0.55 && !hit.site) || (hit.road && hit.dist < hit.road->half_width + (type <= 3 ? 5.5 : 3.0)))) {
-				continue;
-			}
-			if (hit.road && hit.extra > 0.5 && hit.dist < hit.road->half_width + 1.6 + hit.extra + 9.0) {
-				continue; // building ground
-			}
-			double h = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;
-			std::vector<float> &v = acc[type];
-			v.push_back((float)(x - ox));
-			v.push_back((float)h);
-			v.push_back((float)(z - oz));
-			v.push_back((float)scale);
-			v.push_back((float)(r1 * 6.2831853));
-		}
-	}
-	for (int t = 0; t < TYPES; t++) {
-		PackedFloat32Array arr;
-		arr.resize((int64_t)acc[t].size());
-		if (!acc[t].empty()) {
-			memcpy(arr.ptrw(), acc[t].data(), acc[t].size() * sizeof(float));
-		}
-		out[t] = arr;
 	}
 	return out;
 }

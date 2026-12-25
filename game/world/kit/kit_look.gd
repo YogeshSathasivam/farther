@@ -35,7 +35,7 @@ static func ready_up() -> void:
 		m.set_shader_parameter("layers", table)
 		m.set_shader_parameter("kinds", kinds)
 		var c := _material("kit_cut", fades)
-		c.set_shader_parameter("leaves_tex", load("res://assets/foliage/bush_branches.png"))
+		c.set_shader_parameter("leaves_tex", load("res://assets/foliage/bush_card.webp"))
 		var g := _material("kit_glass", fades)
 		if fades:
 			solid_fade = m

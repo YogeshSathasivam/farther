@@ -14,7 +14,7 @@ var jobs := JobQueue.new()
 var terrain: TerrainStreamer
 var roads: RoadStreamer
 var places: Places # what is where, by name: settlements, fuel, stops, depots, addresses
-var water: MeshInstance3D
+var water: Waters
 var atmosphere: Node
 var scatter: Node
 var traffic: Node

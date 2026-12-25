@@ -7,6 +7,7 @@
 //   nodes -> raw roads between them -> plans of settlements -> cells.
 
 #include "world_gen.h"
+#include "world_rivers.h"
 
 #include "../util/noise.h"
 
@@ -30,9 +31,7 @@ inline int64_t ifloor(double v) { return (int64_t)std::floor(v); }
 
 // Whether water stands or runs here. The only place where streets and lots ask.
 bool WorldGen::is_wet(double x, double z, double h) const {
-	(void)x;
-	(void)z;
-	return h < 1.5;
+	return h < 1.5 || too_wet(*land, x, z, h + 0.7, 12.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -138,15 +137,25 @@ std::shared_ptr<const WorldGen::Roads> WorldGen::raw_roads(int64_t ci, int64_t c
 			return it->second;
 		}
 	}
+	if (!raw_made.claim(k)) {
+		return raw_roads(ci, cj); // another thread has just made them
+	}
 	auto made = std::make_shared<Roads>();
 	for (int dir = 0; dir < 4; dir++) {
 		NodeInfo a, b;
 		if (edge_exists(ci, cj, dir, a, b)) {
+			seat_node(a);
+			seat_node(b);
 			made->push_back(generate_road(ci, cj, dir, a, b));
 		}
 	}
-	std::unique_lock<std::shared_mutex> lock(steps_mtx);
-	return raw_cache.emplace(k, made).first->second;
+	std::shared_ptr<const Roads> kept;
+	{
+		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		kept = raw_cache.emplace(k, made).first->second;
+	}
+	raw_made.done(k);
+	return kept;
 }
 
 const WorldGen::Road *WorldGen::raw_road(int64_t ci, int64_t cj, int dir, std::shared_ptr<const Roads> &hold) const {
@@ -240,8 +249,12 @@ std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, i
 			return it->second;
 		}
 	}
+	if (!places_made.claim(k)) {
+		return settlements(ci, cj);
+	}
 	auto made = std::make_shared<Settlements>();
 	NodeInfo n = place_at(ci, cj);
+	seat_node(n);
 	std::shared_ptr<const Roads> hold;
 	if (n.exists && n.type >= 1 && n.type <= 3) {
 		std::vector<Settlement::Way> ways;
@@ -324,8 +337,13 @@ std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, i
 		int slot = r->dir + 1;
 		(*made)[slot] = plan_place(m, 1, radius, slot, { { ci, cj, r->dir, false, at, 0 }, { ci, cj, r->dir, true, at, 0 } });
 	}
-	std::unique_lock<std::shared_mutex> lock(steps_mtx);
-	return place_cache.emplace(k, made).first->second;
+	std::shared_ptr<const Settlements> kept;
+	{
+		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		kept = place_cache.emplace(k, made).first->second;
+	}
+	places_made.done(k);
+	return kept;
 }
 
 bool WorldGen::has_hamlet(int64_t ci, int64_t cj, int dir) const {
@@ -369,6 +387,7 @@ WorldGen::NodeInfo WorldGen::lonely_node(int64_t ci, int64_t cj) const {
 	if (!n.exists) {
 		return n;
 	}
+	seat_node(n);
 	static const double COMPASS[4] = { 0.0, 1.5707963267948966, 0.7853981633974483, -0.7853981633974483 };
 	town::Junction j;
 	int main = 0, best = 9, second = 9;
@@ -655,6 +674,7 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 			settle_ends(*r, 60.0);
 			add_farms(*r);
 			place_site(*r);
+			place_spots(*r);
 			out.roads.push_back(std::move(r));
 		}
 	}
@@ -742,18 +762,25 @@ void WorldGen::unindex_cell(const Cell &made) {
 			index.erase(it);
 		}
 	});
+	auto forget_site = [&](const Site &s) {
+		each_site_bucket(s, [&](uint64_t k) {
+			auto it = site_buckets.find(k);
+			if (it == site_buckets.end()) {
+				return;
+			}
+			auto &list = it->second;
+			list.erase(std::remove(list.begin(), list.end(), &s), list.end());
+			if (list.empty()) {
+				site_buckets.erase(it);
+			}
+		});
+	};
 	for (const auto &r : made.roads) {
 		if (r->site.kind != 0) {
-			each_site_bucket(r->site, [&](uint64_t k) {
-				auto it = site_buckets.find(k);
-				if (it != site_buckets.end()) {
-					auto &list = it->second;
-					list.erase(std::remove(list.begin(), list.end(), &r->site), list.end());
-					if (list.empty()) {
-						site_buckets.erase(it);
-					}
-				}
-			});
+			forget_site(r->site);
+		}
+		for (const Site &p : r->spots) {
+			forget_site(p);
 		}
 	}
 }
@@ -762,6 +789,7 @@ void WorldGen::unindex_cell(const Cell &made) {
 // it has ever passed in memory. One cell at a time, and the memory is given back without
 // the lock, because the wheels feel for the ground all the while and must never wait.
 int64_t WorldGen::evict_far(double x, double z, double radius) {
+	land->evict_far(x, z, radius);
 	auto far_keys = [&](const auto &map) {
 		std::vector<uint64_t> out;
 		for (const auto &kv : map) {
@@ -844,7 +872,7 @@ void WorldGen::place_query(double x, double z, double base, double widen, RoadHi
 	}
 	for (const Settlement *s : it->second) {
 		double y = 0.0, share = 0.0;
-		if (s->plan.ground.at(x, z, y, share) && share > hit.share) {
+		if (s->plan.ground.at(x, z, y, share) && (share *= dry_weight(*this->land, x, z, 4.0)) > hit.share) {
 			hit.share = share;
 			hit.place = s;
 			land = lerp(base, y - widen * 0.04, share);
