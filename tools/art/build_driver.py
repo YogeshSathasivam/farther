@@ -15,7 +15,8 @@ t = time.time()
 out = next((a[6:] for a in sys.argv[1:] if a.startswith("--out=")), os.path.join(ROOT, "assets", "vehicles"))
 hand, bones, parts = arms.build("--quick" in sys.argv)
 path = os.path.join(out, "driver_arms.glb")
-total = arms.write_rigged(path, bones, parts)
-print("driver_arms: %d triangles, %.1f MB, %.1f s" % (total, os.path.getsize(path) / 1e6, time.time() - t))
-for piece, _ in parts:
+far = arms.build_far(hand, [b[0] for b in bones])
+total = arms.write_rigged(path, bones, [("", parts), ("_far", far)])
+print("driver_arms: %d triangles, from outside %d, %.1f MB, %.1f s" % (total[""], total["_far"], os.path.getsize(path) / 1e6, time.time() - t))
+for piece, _ in parts + far:
     print("   ", piece.name, {m: sum(len(i[4]) for i in it) for m, it in piece.parts.items()})

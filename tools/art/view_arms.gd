@@ -1,6 +1,6 @@
 extends Node3D
 ## Studio pictures of the driver's hand on a rim, joined into one sheet.
-##   tools/godot_run.sh 60 --windowed --resolution 640x560 res://tools/art/view_arms.tscn -- --out=/path/prefix [--open=0..1]
+##   tools/godot_run.sh 60 --windowed --resolution 640x560 res://tools/art/view_arms.tscn -- --out=/path/prefix [--open=0..1] [--far]
 
 const LOOKS: Array[Array] = [
 	[Vector3(-0.17, 0.22, 0.42), Vector3(0.0, 0.015, 0.0)], [Vector3(0.05, 0.10, 0.46), Vector3(0.0, 0.015, 0.0)],
@@ -18,7 +18,7 @@ func _ready() -> void:
 	add_child(arms)
 	for mi: MeshInstance3D in arms.find_children("*", "MeshInstance3D", true, false):
 		VehicleModel._dress(mi, {})
-		mi.visible = String(mi.name) == "arm_r"
+		mi.visible = String(mi.name) == ("arm_r_far" if Args.has("far") else "arm_r")
 	var bones: Skeleton3D = arms.find_children("*", "Skeleton3D", true, false)[0]
 	for i in bones.get_bone_count():
 		var bent := DriverArms.open_angle(bones.get_bone_name(i)) * Args.number("open", 0.0)

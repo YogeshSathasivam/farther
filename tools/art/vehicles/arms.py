@@ -3,7 +3,8 @@
 The right hand is shaped as it holds a steering wheel, so the hold seen nearly all the time is exact and
 only the open hand is bent out of shape. Coordinates are the game's, at the place where the hand holds
 the rim: x away from the wheel's middle, y along the rim (up at three o'clock), z towards the driver.
-The game (driver_arms.gd) relies on these names: arm_r, arm_l, and bones upper, fore, twist_a, twist_b,
+The game (driver_arms.gd) relies on these names: arm_r, arm_l, the lighter arm_r_far, arm_l_far for looking
+into the car from outside, and bones upper, fore, twist_a, twist_b,
 hand, index1-3, middle1-3, ring1-3, little1-3, thumb1-3, each with _r or _l."""
 from surf import *
 from body import rolled
@@ -151,6 +152,23 @@ class Hand:
         e = s.thumb[2] * .45 + s.thumb[3] * .55
         t = smin(t, capsule(x, y, z, e - (s.thumb[3] - s.thumb[2]) * .15, e + (s.thumb[3] - s.thumb[2]) * .15, .0109), .007)
         return smin(d, t, .0010)
+
+    def inner(s, v):
+        """Where the glove's palm piece is: below zero. How far each point is in front of the bones it belongs to."""
+        x, y, z = v.T
+        d, q = [s.palm(x, y, z)], [(v - HELD) @ B - .0035 - .004]
+        for i in range(4):
+            c = s.chains[i]
+            for k in range(3):
+                along = unit(c[k + 1] - c[k])
+                out = np.cross(along, s.axes[i])
+                if out @ (c[k] - rim_middle(c[k])) < 0:
+                    out = -out
+                d.append(s.bone(i, k, x, y, z))
+                q.append((v - c[k]) @ out - .0015)
+        d, q = np.stack(d, 1), np.stack(q, 1)
+        w = np.exp(-(d - d.min(1, keepdims=True)) / .003)
+        return (w * q).sum(1) / w.sum(1)
 
     # -- the arm: along it, across it and through it, from the wrist
     def along(s, x, y, z):
@@ -317,29 +335,13 @@ def build(quick=False):
     # ---- glove: a back and a palm piece, and a thumb set in
     f = h.glove
     sk = mesh(f, lo, hi, .0034 if quick else .0023)
-    def split(v):
-        """Below zero on the palm side: how far each point is in front of the bones it belongs to."""
-        x, y, z = v.T
-        d, q = [h.palm(x, y, z)], [(v - HELD) @ B - .0035 - .004]
-        for i in range(4):
-            c = h.chains[i]
-            for k in range(3):
-                along = unit(c[k + 1] - c[k])
-                out = np.cross(along, h.axes[i])
-                if out @ (c[k] - rim_middle(c[k])) < 0:
-                    out = -out
-                d.append(h.bone(i, k, x, y, z))
-                q.append((v - c[k]) @ out - .0015)
-        d, q = np.stack(d, 1), np.stack(q, 1)
-        w = np.exp(-(d - d.min(1, keepdims=True)) / .003)
-        return (w * q).sum(1) / w.sum(1)
     def thumb_part(v):
         x, y, z = v.T
         t = np.minimum(np.minimum(h.bone(4, 0, x, y, z) + .001, h.bone(4, 1, x, y, z)), h.bone(4, 2, x, y, z))
         o = np.minimum(h.palm(x, y, z), np.minimum.reduce([h.bone(i, k, x, y, z) for i in range(4) for k in range(3)]))
         return np.clip((t - o), -.02, .02) + .0015
     wr = lambda v: h.along(*v.T)[0]
-    sk.cut(split, "palm", length=.0035)
+    sk.cut(h.inner, "palm", length=.0035)
     sk.cut(thumb_part, "thumb", length=.0035)
     sk.cut(lambda v: -.018 - wr(v), "cuff", length=.0035)
     sk.simplify(None, SMALL * (1.0 if quick else .55), .012, 14.0, .12)
@@ -391,6 +393,30 @@ def build(quick=False):
     return h, bn, [(glove, lambda v: hand_weights(h, v, names)), (skin, lambda v: arm_weights(h, v, names, True)), (sleeve, lambda v: arm_weights(h, v, names, False))]
 
 
+def build_far(h, names):
+    """The same arms with a fraction of the triangles, for views from outside: no seams, no thread."""
+    glove, skin, sleeve = Piece("glove_far"), Piece("skin_far"), Piece("sleeve_far")
+    pts = np.vstack(h.chains + [h.thumb, [h.wrist + h.e * .044]])
+    f = lambda x, y, z: h.glove(x, y, z, 0.0)
+    sk = mesh(f, pts.min(0) - .035, pts.max(0) + .035, .0036)
+    sk.cut(h.inner, "palm", length=.006)
+    sk.simplify(None, SMALL * 3.0, .030, 34.0, .45)
+    n = unit(gradient(f, sk.v, .0008))
+    ao = shade(f, sk.v, n, (.003, .008, .02), .35)
+    for i, nm in enumerate(sk.names):
+        if (sk.lab == i).any():
+            glove.add("hand_palm" if nm == "palm" else "hand_glove", sk.v, n, sk.t[sk.lab == i], None, ao)
+    sk = mesh(h.wrist_skin, h.wrist + h.e * .04 - .085, h.wrist + h.e * .04 + .085, .0080)
+    sk.simplify(None, SMALL * 4.0, .05, 34.0, 1.0)
+    skin.add("hand_skin", sk.v, unit(gradient(h.wrist_skin, sk.v)), sk.t)
+    ends = A([h.wrist, h.elbow, h.shoulder])
+    sk = mesh(h.sleeve, ends.min(0) - .09, ends.max(0) + .09, .0085)
+    sk.simplify(None, SMALL * 6.0, .07, 34.0, .45)
+    n = unit(gradient(h.sleeve, sk.v))
+    sleeve.add("hand_sleeve", sk.v, n, sk.t, None, shade(h.sleeve, sk.v, n, (.006, .02, .05), .4))
+    return [(glove, lambda v: hand_weights(h, v, names)), (skin, lambda v: arm_weights(h, v, names, True)), (sleeve, lambda v: arm_weights(h, v, names, False))]
+
+
 # ------------------------------------------------------------------ file
 
 def flat_uv(v, n, t):
@@ -407,8 +433,9 @@ def flat_uv(v, n, t):
     return p, uv, inv.reshape(-1, 3)
 
 
-def write_rigged(path, bn, parts):
-    """Writes both arms, the left one mirrored, on one set of bones."""
+def write_rigged(path, bn, sets):
+    """Writes both arms, the left one mirrored, on one set of bones. `sets` = (end of the name, parts)...
+    Returns how many triangles each set has."""
     import json
     import struct
     blob, views, acc, mats, nodes, meshes = bytearray(), [], [], [], [], []
@@ -450,10 +477,10 @@ def write_rigged(path, bn, parts):
             nodes[index[b[1]]].setdefault("children", []).append(i)
     ibm = put(inverse.reshape(-1, 16), 5126, "MAT4")
     base = len(bn)
-    total = 0
+    total = {}
     tops = [i for i, b in enumerate(all_bones) if not b[1]]
     mesh_nodes = []
-    for side in ("r", "l"):
+    for side, (end, parts) in [(q, one) for one in sets for q in ("r", "l")]:
         prims = []
         by_mat = {}
         for piece, weigh in parts:
@@ -488,9 +515,9 @@ def write_rigged(path, bn, parts):
                                          "TEXCOORD_0": put(uv.astype(np.float32), 5126, "VEC2", 34962), "COLOR_0": c,
                                          "JOINTS_0": put(order.astype(np.uint16), 5123, "VEC4", 34962), "WEIGHTS_0": put(top.astype(np.float32), 5126, "VEC4", 34962)},
                           "indices": put(t.astype(np.uint32).ravel(), 5125, "SCALAR", 34963), "material": mats.index(mat)})
-            total += len(t)
-        meshes.append({"name": "arm_" + side, "primitives": prims})
-        nodes.append({"name": "arm_" + side, "mesh": len(meshes) - 1, "skin": 0})
+            total[end] = total.get(end, 0) + len(t)
+        meshes.append({"name": "arm_" + side + end, "primitives": prims})
+        nodes.append({"name": "arm_" + side + end, "mesh": len(meshes) - 1, "skin": 0})
         mesh_nodes.append(len(nodes) - 1)
     nodes.append({"name": "arms", "children": tops + mesh_nodes})
     doc = {"asset": {"version": "2.0", "generator": "Farther vehicle builder"}, "scene": 0, "scenes": [{"nodes": [len(nodes) - 1]}],
