@@ -352,3 +352,23 @@ mode, in-car radio, and online multiplayer. Taxi, truck and bus jobs still score
 | [ ] | One branch, frequent local commits, no push | 1 |
 | [ ] | Tested and fixed in a loop before handover | 8 |
 | [ ] | Documents updated and committed locally | 7 |
+
+## 11. Your notes from the first try (25 December)
+
+You played an early state of 2.0.0 and sent these. They are part of the same release, and each is ticked only when it has
+been looked at in the game itself.
+
+| Done | Your note | What will be done |
+|---|---|---|
+| [ ] | 1. The map widget is too big; make it round | A round, smaller sat-nav. Its size can still be changed in the settings |
+| [ ] | 2. A white box at the top left of the loading screen | Found and removed, at every window size and on both systems |
+| [ ] | 3. The landing video costs too much; no moving backgrounds elsewhere | A slideshow of high-resolution pictures of the game; still pictures behind settings and every other page. No world is worked out until you drive |
+| [ ] | 4. Turning with the keyboard is very hard | Keyboard steering made again: quick at low speed, calm at high speed, easy to hold a lane and to take a town corner, in all 13 vehicles |
+| [ ] | 4. The logo and the app icon are not good | A new, creative logo and icon, shown at every size they are used |
+| [ ] | 5. The opening screen needs the logo and loading text | Both from the first picture on, saying what is being done, so that it never looks stuck |
+| [ ] | 6. Look for updates at every launch | If there is a newer release, a window asks: Install now, Install on quit, Skip. No connection, no waiting, no message |
+| [ ] | 7. H-shifters mostly have six gears and reverse | No vehicle with a gear lever needs more than six forward gears and reverse; the lorry's twelve are six in two ranges, changed with a button |
+| [ ] | 8. Run well on modest computers | Measured and tuned quality levels down to old laptops with built-in graphics, chosen by the game itself |
+| [ ] | 9. Autodrive drove straight over a roundabout | Autodrive and traffic follow every roundabout and junction |
+| [ ] | 10. The wheel's rotation should be adjustable | Rotation in degrees for your own wheel and for the car's, by hand or by itself, with a picture that shows both turning |
+| [ ] | 11. The career must be flawless, varied, interesting and realistic | More kinds of jobs for each trade, people and firms with names, a reputation that opens better work, and every kind run from offer to pay in tests |
