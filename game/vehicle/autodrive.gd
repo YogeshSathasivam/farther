@@ -137,8 +137,14 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 		var room := cursor.to_junction()
 		var ahead := cursor.copy()
 		if next != null and reach > to_turn:
-			target = next.scene_point(minf(reach - to_turn, 4.0), world.origin_x, world.origin_z)
+			# Straight on along the line's first metres, never a point close by: that would pull it across sharply.
+			var way := next.direction(0.0)
+			var along := Vector3(way.x, 0.0, way.y)
+			target = next.scene_point(0.0, world.origin_x, world.origin_z) + along * (reach - to_turn)
 			target.y = pos.y
+			var side := Vector3(-way.y, 0.0, way.x)
+			var aside := (target - pos).dot(side)
+			target += side * (clampf(aside, -across, across) - aside)
 		elif next == null or reach < room:
 			ahead.advance(reach)
 			if ahead.valid():
