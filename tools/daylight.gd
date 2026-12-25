@@ -2,8 +2,8 @@ extends Node
 ## Is a sunny day bright whichever way one looks? Turns a camera round at one place at several hours and prints how
 ## bright the ground, the sky and the whole picture come out, 0 to 255.
 ##   tools/godot_run.sh 170 --windowed --resolution 960x540 res://tools/daylight.tscn -- --defaults --quit=160
-##      [--start=7] [--times=12,15,17.5] [--most=1600,470] [--at=x,z] [--label=name]
-## most: the brightest average the eye may get used to, instead of the one the game sets; 0 leaves that.
+##      [--start=7] [--times=12,15,17.5] [--most=1600,470 or --least=60,150] [--at=x,z] [--label=name]
+## most, least: the brightest and the darkest average the eye may get used to, instead of what the game sets.
 
 var session: DriveSession
 
@@ -25,6 +25,7 @@ func _run() -> void:
 	air.time_speed = 0.0
 	air.dynamic_weather = false
 	air.set_weather(Args.text("sky", "fair"))
+	air.night_fill = Args.number("fill-at-night", air.night_fill)
 	world.settle()
 	session.driver.active = false
 	session.vehicle.in_handbrake = 1.0
@@ -46,11 +47,15 @@ func _run() -> void:
 	for time in Args.text("times", "12,15,17.5").split(","):
 		air.time_hours = float(time)
 		air.set_process(true)
-		await get_tree().create_timer(0.6).timeout
-		for most in Args.text("most", "0").split(","):
+		await get_tree().create_timer(2.5).timeout # until the lamps are lit
+		var by_least := Args.has("least")
+		for limit in Args.text("least" if by_least else "most", "0").split(","):
 			air.set_process(false) # or it would put its own limit back
-			if float(most) > 0.0:
-				air.attributes.auto_exposure_max_sensitivity = float(most)
+			if float(limit) > 0.0:
+				if by_least:
+					air.attributes.auto_exposure_min_sensitivity = float(limit)
+				else:
+					air.attributes.auto_exposure_max_sensitivity = float(limit)
 			var line := ""
 			for turn in 4:
 				var way := car.basis.rotated(Vector3.UP, turn * PI * 0.5)
@@ -62,7 +67,7 @@ func _run() -> void:
 				strip.append(im)
 				var toward := rad_to_deg((-cam.global_basis.z).angle_to(air.sun_dir))
 				line += "   %3.0f from the sun: sky %3d ground %3d all %3d" % [toward, _bright(im, 0, 90), _bright(im, 160, 270), _bright(im, 0, 270)]
-			print("LIGHT %s h most %.0f %s" % [time, air.attributes.auto_exposure_max_sensitivity, line])
+			print("LIGHT %s h least %.0f most %.0f %s" % [time, air.attributes.auto_exposure_min_sensitivity, air.attributes.auto_exposure_max_sensitivity, line])
 	var sheet := Image.create(480 * 4, 270 * (strip.size() / 4), false, Image.FORMAT_RGB8)
 	for i in strip.size():
 		strip[i].convert(Image.FORMAT_RGB8)

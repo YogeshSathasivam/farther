@@ -52,6 +52,7 @@ var flash := 0.0
 var env: Environment
 var sky_material: ShaderMaterial
 var dome: CloudDome
+var night_fill := 0.25 # light from everywhere on a night without a moon, so that a road between two lamps is not black
 var enclosed := 0.0 # 1 when the camera is well inside a tunnel
 var light: DirectionalLight3D
 var attributes: CameraAttributesPractical
@@ -558,12 +559,14 @@ func _update(dt: float) -> void:
 	snow_particles.visible = enclosed < 0.6
 	# Nights are kept a little brighter than real, so driving stays possible.
 	# Light bounced off sunlit ground and walls takes some of the blue out of the shade.
-	env.ambient_light_sky_contribution = lerpf(1.0, 0.72, daylight)
-	env.ambient_light_color = Color(0.5, 0.46, 0.4) * (daylight * lerpf(1.0, 0.45, dark))
+	env.ambient_light_sky_contribution = 0.72
+	env.ambient_light_color = Color(0.5, 0.46, 0.4) * (daylight * lerpf(1.0, 0.45, dark)) + Color(0.75, 0.85, 1.1) * (night_fill * (1.0 - daylight) * (1.0 - 0.6 * moonlight))
 	attributes.exposure_multiplier = lerpf(0.75, 1.0, daylight)
 	# The brightest a point may count for: a glint of the sun on the car must not turn a sunny street dark. Snow is that bright.
 	var snowed: float = clampf(world.snow_cover, 0.0, 1.0) if world != null and "snow_cover" in world else 0.0
-	attributes.auto_exposure_max_sensitivity = lerpf(420.0, 470.0 + 300.0 * snowed, daylight)
+	attributes.auto_exposure_max_sensitivity = lerpf(420.0, lerpf(lerpf(230.0, 330.0, smoothstep(0.02, 0.45, sun_dir.y)), 1600.0, snowed), daylight)
+	# And the darkest: a street by night stays darker than the same street in the afternoon.
+	attributes.auto_exposure_min_sensitivity = lerpf(lerpf(85.0, 60.0, daylight), 60.0, maxf(snowed, enclosed))
 
 	# Ground state: rain soaks the road, then it dries; snow settles and melts.
 	if world != null and dt > 0.0:
