@@ -11,14 +11,14 @@ def rect(d0, d1, z0, z1, r=.02):
     return fillet([(d0, z0, r), (d1, z0, r), (d1, z1, r), (d0, z1, r)])
 
 
-def board(pieces, name, at, right, up, nx=1, light=False):
+def board(pieces, name, at, right, up, nx=1, light=False, ny=1):
     """A sheet for a display. `at(u, v)` gives the point for u from the viewer's left, v from the bottom."""
     u = np.linspace(0, 1, nx + 1)
-    v = np.vstack([A([at(q, 0.0) for q in u], float), A([at(q, 1.0) for q in u], float)])
+    v = np.vstack([A([at(q, k / ny) for q in u], float) for k in range(ny + 1)])
     n = np.tile(unit(np.cross(A(right, float), A(up, float))[None]), (len(v), 1))
     m = nx + 1
-    t = A([[i, i + 1, i + 1 + m] for i in range(nx)] + [[i, i + 1 + m, i + m] for i in range(nx)])
-    uv = np.stack([np.concatenate([u, u]), np.concatenate([u * 0, u * 0 + 1])], 1)
+    t = A([[i + k * m, i + 1 + k * m, i + 1 + m + k * m] for k in range(ny) for i in range(nx)] + [[i + k * m, i + 1 + m + k * m, i + m + k * m] for k in range(ny) for i in range(nx)])
+    uv = np.stack([np.tile(u, ny + 1), np.repeat(np.linspace(0, 1, ny + 1), m)], 1)
     if light:
         pieces[0].add("display", v, n, t, uv)
         return
@@ -84,7 +84,7 @@ def bus(S):
         c += [("ws", ws, "frit", {"ring": (0, .05), "only": "ws"})] + [("side", g, "frit", {"ring": (0, .022), "only": "sw"}) for g in glass]
         if side == "r":
             c += [("side", p, "frit", {"ring": (0, .016), "only": "sw"}) for p in panes.values()]
-        c += [("front", mask, "black", {"back": (.20, 0)}), ("front", low, "grille"), ("front", lamp, "head", {"back": (.60, 0)}),
+        c += [("front", mask, "black", {"back": (.46, 0)}), ("front", low, "grille"), ("front", lamp, "head", {"back": (.60, 0)}),
               ("rear", tail, "tail", {"back": (11.45, 0)}), ("rear", vent, "rgrille"), ("rear", back_top, "black", {"back": (11.60, 0)}), ("side", air, "air")]
         # One long dark band joins the side windows; the doors are dark too.
         band = rect(.52 if side == "l" else 1.94, 10.86, zb - .045 if side == "r" else zb - .045, 2.60, .08)
@@ -111,7 +111,7 @@ def bus(S):
         P = pieces[0] if light else Piece("brightwork")
         # ---- the displays
         front = lambda u, v: (.88 - 1.76 * u, on_front(b, .88 - 1.76 * u, 2.505 + .22 * v)[0] + .004, 2.505 + .22 * v)
-        board(pieces, "display_front", front, (-1, 0, 0), (0, 0, 1), 14, light)
+        board(pieces, "display_front", front, (-1, 0, 0), (0, 0, 1), 14, light, 6)
         d0, d1 = 2.10, 3.24
         x = on_side(b, y0 - d0, 2.49)[0] + .004
         board(pieces, "display_side", lambda u, v: (x + .002 - .004 * v, y0 - d1 + (d1 - d0) * u, 2.425 + .119 * v), (0, 1, 0), (0, 0, 1), 1, light)
@@ -185,10 +185,13 @@ def bus(S):
         tube(P, "exhaust", [(-.95, b.y1 + .55, .33), (-1.02, b.y1 + .20, .32), (-1.02, b.y1 + .06, .31)], .045, 18)
         # ---- underneath
         for y, half in ((ax[0], .82), (ax[1], .62)):
-            ch.axle(P, y, R - (.10 if y > 0 else 0), half, y < 0, .07)
+            if y < 0:
+                ch.axle(P, y, R, half, True, .07)
+            else:  # a dropped beam that passes under the low floor
+                tube(P, "frame", [(-.92, y, R), (-.74, y, R - .04), (-.62, y, .235), (.62, y, .235), (.74, y, R - .04), (.92, y, R)], .045, 10)
             for s in (1, -1):
                 for d in (.36, -.36):
-                    ch.bellows(P, s * .46, y + d, .34, .60, .12)
+                    ch.bellows(P, s * (.46 if y < 0 else .76), y + d * (1 if y < 0 else .5), .34, .60, .12 if y < 0 else .08)
         tube(P, "metal_dark", [(0, ax[1] - .2, R), (0, ax[1] - 1.1, .52)], .05, 12)
         f = lambda X, Y, Z: box(X, Y, Z, (0, ax[1] - 2.0, .56), (.42, .75, .24), .10)
         solid(P, "metal_dark", f, (-.5, ax[1] - 2.8, .28), (.5, ax[1] - 1.2, .84), .05, relax=0)
@@ -233,10 +236,10 @@ def bus_seat():
     w = .212
     def shell(X, Y, Z):
         yb, zb = turn(Y, Z, -.195, .0, 12)
-        back = smax(np.maximum(np.abs(X) - w + .05 * np.clip(zb / .6, 0, 1) ** 3, np.abs(yb + .030) - .016 - .02 * (X / w) ** 2), np.maximum(-.08 - zb, zb - .60), .03)
+        back = smax(np.maximum(np.abs(X) - w + .05 * np.clip(zb / .6, 0, 1) ** 3, np.abs(yb + .030) - .020 - .02 * (X / w) ** 2), np.maximum(-.08 - zb, zb - .60), .03)
         pan = smax(np.maximum(np.abs(X) - w, np.abs(Z + .068) - .016), np.abs(Y - .02) - .225, .03)
         return smin(back, pan, .05)
-    solid(T, "seat_shell", shell, (-w - .03, -.42, -.14), (w + .03, .30, .66), .026, relax=1)
+    solid(T, "seat_shell", shell, (-w - .03, -.42, -.14), (w + .03, .30, .66), .020, relax=1)
     f = lambda X, Y, Z: box(X, Y, Z, (0, .035, -.030), (w - .022, .205, .032 - .010 * np.clip((Y - .12) / .1, 0, 1)), .030)
     solid(T, "moquette", f, (-w, -.20, -.08), (w, .27, .03), .024, relax=1)
     def pad(X, Y, Z):
@@ -332,7 +335,10 @@ def bus_fit(c, P, pieces):
         brick(P, "bus_ceiling", (-.33, y0 - d - .33, zc - .016), (.33, y0 - d + .33, zc + .01), .006)
     # ---- the driver's own corner: a raised floor, a half door, a wall behind
     w = b.house_x(y0 - 1.5, 1.2) - .05
-    brick(P, "bus_floor", (-w, y0 - 2.06, low - .02), (-.24, c.fire + .04, c.foot), .01)
+    f = lambda X, Y, Z: smax(box(X, Y, Z, (-(w + .24) / 2, (y0 - 2.06 + c.fire + .04) / 2, (low + c.foot) / 2), ((w - .24) / 2, (c.fire + .04 - y0 + 2.06) / 2, (c.foot - low) / 2), .01), b.outer(X, Y, Z) + .055, .01)
+    solid(P, "bus_floor", f, (-w - .02, y0 - 2.09, low - .03), (-.21, c.fire + .08, c.foot + .03), .034, relax=1)
+    f = lambda X, Y, Z: smax(box(X, Y, Z, (-.73, c.fire - .10, .98), (.50, .02, .22), .008), b.outer(X, Y, Z) + .055, .01)
+    solid(P, "in_soft", f, (-1.26, c.fire - .16, .74), (-.21, c.fire - .04, 1.24), .026, relax=1)
     brick(P, "metal", (-.262, y0 - 2.06, c.foot - .03), (-.236, c.fire + .04, c.foot + .004), .004)
     brick(P, "bus_panel", (-w, y0 - 2.10, low), (-.24, y0 - 2.06, 1.52), .008)
     brick(P, "bus_panel", (-.262, c.ey - .72, c.foot), (-.236, c.yb + .06, 1.30), .008)
@@ -364,8 +370,8 @@ def bus_fit(c, P, pieces):
     # The driver's fan, sun blind and the locker over the windscreen.
     f = lambda X, Y, Z: smax(box(X, Y, Z, (0, y0 - .52, 2.60), (1.10, .24, .15), .04), b.house(X, Y, Z) + .035, .01)
     solid(P, "bus_ceiling", f, (-1.15, y0 - .80, 2.40), (1.15, y0 - .20, 2.78), .030, relax=1)
-    brick(P, "liner", (-1.02, y0 - .335, 2.13), (-.10, y0 - .325, 2.46), .003)
-    tube(P, "metal", [(-1.03, y0 - .33, 2.13), (-.09, y0 - .33, 2.13)], .008, 6)
+    brick(P, "liner", (-1.02, y0 - .335, 2.25), (-.10, y0 - .325, 2.46), .003)
+    tube(P, "metal", [(-1.03, y0 - .33, 2.25), (-.09, y0 - .33, 2.25)], .008, 6)
     # A round mirror so the driver can see the passengers.
     f = lambda X, Y, Z: box(X, *turn(Y, Z, y0 - .60, 2.30, 14), (-.02, 0, 0), (.17, .012, .075), .012)
     solid(P, "in_black", f, (-.22, y0 - .68, 2.18), (.18, y0 - .52, 2.42), .012, relax=0)

@@ -52,6 +52,8 @@ var world_pos := Vector3.ZERO # for standing cars: where they are in the world
 var heading := Vector3.FORWARD
 var visual: Dictionary
 var lamp: SpotLight3D
+var trailer: TrafficTrailer
+var tail := 0.0 # how far its trailer reaches back behind it
 var _spin := 0.0
 var _brake_shown := false
 var _blend := 1.0
@@ -90,6 +92,11 @@ func setup(owner_traffic: Node, id: String, colour: Color, solid: bool) -> void:
 	collision_layer = 2 if solid else 0
 	collision_mask = 1 | 2 | 4
 	set_meta("traffic", true)
+	if spec.has("hitch") and spec_id == "lorry":
+		trailer = TrafficTrailer.new()
+		add_child(trailer)
+		trailer.setup(self, randf())
+		tail = trailer.tail
 
 
 func is_moving_traffic() -> bool:
@@ -105,8 +112,12 @@ func tick(dt: float, near: bool) -> void:
 			speed = linear_velocity.length()
 			heading = -global_transform.basis.z
 			rest_time = rest_time + dt if speed < 0.4 else 0.0
+			if trailer != null:
+				trailer.follow(linear_velocity * dt, dt, near)
 		State.PARKED:
 			speed = 0.0
+			if trailer != null:
+				trailer.follow(Vector3.ZERO, dt, near)
 	if near:
 		_show_indicator()
 
@@ -123,6 +134,8 @@ func _show_indicator() -> void:
 	if way == _signal or (visual["indicators"] as Dictionary).is_empty():
 		return
 	_signal = way
+	if trailer != null:
+		trailer.signal_way(way)
 	for side: int in [-1, 1]:
 		(visual["body"] as MeshInstance3D).set_surface_override_material(int(visual["indicators"][side]), VehicleModel.light_material("blink" if way == side or way == 2 else ("ind_l" if side < 0 else "ind_r")))
 
@@ -230,7 +243,11 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 			state = State.DRIVING
 		else:
 			xf = _from.interpolate_with(xf, smoothstep(0.0, 1.0, _blend))
+	var was := global_position
 	global_transform = xf
+	if trailer != null:
+		var step := xf.origin - was
+		trailer.follow(step if step.length() < dist + 1.0 else fwd * dist, dt, near)
 	if near:
 		_spin += dist / float(spec["wheel_radius"])
 		var wheels: Array[Node3D] = visual["wheels"]
@@ -284,6 +301,8 @@ func snap() -> void:
 	if state == State.DRIVING:
 		conn = {}
 		_pose(0.0, 0.01, true)
+	if trailer != null:
+		trailer.snap()
 	reset_physics_interpolation()
 
 
@@ -295,6 +314,8 @@ func park(world_position: Vector3, basis: Basis, origin: Vector3) -> void:
 	global_transform = Transform3D(basis, world_position - origin)
 	heading = -basis.z
 	speed = 0.0
+	if trailer != null:
+		trailer.snap()
 	reset_physics_interpolation()
 
 

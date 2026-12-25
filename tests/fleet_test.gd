@@ -61,8 +61,11 @@ func _vehicle(id: String) -> void:
 	await get_tree().process_frame
 	var axles := VehicleSpecs.axles(spec)
 	check(car.wheel_count == axles.size() * 2, id + ": two wheels, or pairs of wheels, on every axle")
+	var known := []
 	for d: Dictionary in spec.get("doors", []):
-		check(visual.doors.names().is_empty() or visual.doors.names().has(d["name"]), "%s: its %s door is a part that moves" % [id, d["name"]])
+		known.append(d["name"])
+	for n: String in visual.doors.names():
+		check(known.has(n), "%s: the door part %s is one of the doors people use" % [id, n])
 	if not visual.doors.names().is_empty():
 		visual.doors.open_all()
 		for i in 150:

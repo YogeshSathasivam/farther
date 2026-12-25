@@ -286,7 +286,7 @@ func _look_ahead(car: TrafficCar) -> void:
 			for o: TrafficCar in near:
 				var g := _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, car.half_w + 0.25)
 				if g >= 0.0:
-					g = travelled + g * seg_len - (o.length + car.length) * 0.5
+					g = travelled + g * seg_len - (o.length + car.length) * 0.5 - o.tail
 					if o.passing and o.heading.dot(t) < -0.4:
 						g -= 28.0 # leave it room to get back to its own side
 					if g < gap:
@@ -346,7 +346,7 @@ func _look_ahead(car: TrafficCar) -> void:
 			var beside := rel.dot(across)
 			var ahead := rel.dot(car.heading)
 			var room := (o.length + car.length) * 0.5
-			if beside > 0.5 and beside < width + o.half_w + car.half_w + 0.3 and absf(ahead) < room + 1.5 and absf(rel.y) < 3.0:
+			if beside > 0.5 and beside < width + o.half_w + car.half_w + 0.3 and ahead < room + o.tail + 1.5 and ahead > -room - car.tail - 1.5 and absf(rel.y) < 3.0:
 				car.hold_lane = true
 				if ahead > -1.0 and o.heading.dot(car.heading) > 0.0:
 					var g := maxf(ahead - room, 0.0) + 1.0
@@ -1087,7 +1087,7 @@ func obstacle_for(v: Vehicle) -> Array:
 			if rel.length_squared() > 400.0:
 				continue
 			var beside := rel.dot(right)
-			if absf(rel.dot(along_dir)) < (o.length + _player_length) * 0.5 + 2.0 + maxf(o.speed * o.heading.dot(along_dir) - v.speed, 0.0) * 1.5 and beside * move > 0.0 and absf(beside) < absf(move) + o.half_w + 1.0:
+			if absf(rel.dot(along_dir)) < (o.length + _player_length) * 0.5 + o.tail + 2.0 + maxf(o.speed * o.heading.dot(along_dir) - v.speed, 0.0) * 1.5 and beside * move > 0.0 and absf(beside) < absf(move) + o.half_w + 1.0:
 				auto.hold_lateral = true
 				if best > 3.0:
 					best = 3.0
@@ -1167,7 +1167,7 @@ func _scan_for_player(v: Vehicle, c: RoadCursor, shift: float) -> Array:
 				continue
 			var g := _on_path(prev, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, _player_half_w + 0.3)
 			if g >= 0.0:
-				g = travelled + g * seg_len - (o.length + _player_length) * 0.5
+				g = travelled + g * seg_len - (o.length + _player_length) * 0.5 - o.tail
 				if g < best:
 					best = g
 					best_speed = maxf(0.0, o.heading.dot(t) * o.speed)
@@ -1178,7 +1178,7 @@ func _scan_for_player(v: Vehicle, c: RoadCursor, shift: float) -> Array:
 
 
 func _on_player_touch(body: Node) -> void:
-	var car := body as TrafficCar
+	var car := (body as TrafficTrailer).car if body is TrafficTrailer else body as TrafficCar
 	if car == null or car.state == TrafficCar.State.WRECKED:
 		return
 	var rel := (player.linear_velocity - car.heading * car.speed).length()

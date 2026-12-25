@@ -244,7 +244,7 @@ const SPECS: Dictionary = {
 		"gears": [3.75, 2.20, 1.42, 1.0], "final_drive": 4.11, "reverse_ratio": 3.75, "shift_time": 0.30,
 		"clutch_capacity": 150.0,
 		"brake_torque": 2700.0, "brake_bias_front": 0.66, "handbrake_torque": 1300.0,
-		"tyre_mu": 0.82, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.2, "tyre_relax_length": 0.35,
+		"tyre_mu": 0.82, "tyre_mu_rear": 1.17, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.2, "tyre_relax_length": 0.35,
 		"ride_freq_front": 1.35, "ride_freq_rear": 1.5, "damping_ratio": 0.50, "travel_up": 0.085, "travel_down": 0.11,
 		"arb_front": 6500.0, "arb_rear": 300.0,
 		"cda": 0.68, "cda_side": 1.6, "cp_height": 0.1, "max_steer_deg": 38.0, "steer_ratio": 16.0, "lock_to_lock_deg": 1000.0,
@@ -254,7 +254,7 @@ const SPECS: Dictionary = {
 		"seat": Vector3(-0.29, 1.11, 0.02), "dial_kmh": 160.0, "paint": Color(0.30, 0.58, 0.60), "bonnet_cam": Vector3(0.0, 1.04, -0.62),
 		"look": {"rim": "rim_hubcap", "rim_colour": Color(0.82, 0.81, 0.76), "caliper": Color(0.1, 0.1, 0.11), "sidewall": 0.100, "roof": 2, "finish": 1, "trim": Color(0.52, 0.10, 0.07), "insert_dark": 0.0, "accent": "paint", "gauges": "vintage", "spoiler": 1},
 		"roll_centre": 0.12,
-		"measured": {"top": 146.0, "t100": 13.1, "brake": 51.7, "lat_g": 0.85}, # from tests/physics_test.gd
+		"measured": {"top": 146.0, "t100": 12.6, "brake": 49.9, "lat_g": 0.77}, # from tests/physics_test.gd
 	},
 	"camper": {
 		"name": "Norrin Meander", "make": "Norrin", "model": "Meander", "kind": "Camper van",
