@@ -229,6 +229,30 @@ func _yard() -> void:
 	lorry.wind = Vector3.ZERO
 	check(least_up > 0.98 and most_fold < 4.0 and absf(lorry.global_position.x - line) < 4.0, "a 60 km/h side wind on an empty box: leans %.1f degrees, folds %.1f, pushed %.1f m" % [most_lean, most_fold, lorry.global_position.x - line])
 
+	# A climb of 8 %, as a steady push back on both, and a run downhill past what the limiter allows.
+	trailer.load_up(1.0)
+	await _reset(0.0)
+	await _hold(1.0, {"brake": 1.0})
+	lorry.constant_force = Vector3(0.0, 0.0, lorry.mass * 9.81 * 0.08)
+	trailer.constant_force = Vector3(0.0, 0.0, trailer.mass * 9.81 * 0.08)
+	await _hold(2.0, {"brake": 1.0})
+	var held := lorry.global_position.z
+	var back := 0.0
+	Controls.script_input = {"throttle": 1.0}
+	for i in 1800:
+		await _tick(Controls.script_input)
+		back = maxf(back, lorry.global_position.z - held)
+	check(back < 0.6 and lorry.speed_kmh() > 12.0, "pulls %.0f t away up an 8 %% climb: rolls back %.2f m, %.0f km/h after 15 s" % [lorry.train_mass() / 1000.0, back, lorry.speed_kmh()])
+	lorry.constant_force = Vector3.ZERO
+	trailer.constant_force = Vector3.ZERO
+	await _reset(110.0)
+	var fast := lorry.speed_kmh()
+	await _hold(0.7, {"steer": 1.0}, "fast")
+	await _hold(1.4, {"steer": -1.0}, "fast")
+	await _hold(0.7, {"steer": 1.0}, "fast")
+	await _hold(4.0, {}, "fast")
+	check(least_up > 0.98 and most_fold < 10.0 and trailer.angular_velocity.length() < 0.02, "a lane change at %.0f km/h: folds %.1f degrees, leans %.1f, then runs straight" % [fast, most_fold, most_lean])
+
 	# Letting go.
 	check(not lorry.unhitch(), "it cannot be unhitched on the move")
 	trailer.load_up(1.0)

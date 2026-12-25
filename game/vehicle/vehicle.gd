@@ -27,7 +27,10 @@ var frozen_input := false
 var trailer: Trailer
 var _joining: Trailer # being drawn in over the last half metre
 var _esc := 1.0
-var _calm := 0.0 # how hard roll control is braking the trailer
+var _calm := 0.0
+var _hill := 0.0
+var _hill_time := 0.0
+var _air_brakes := false # how hard roll control is braking the trailer
 var _last_velocity := Vector3.ZERO
 
 
@@ -37,6 +40,7 @@ func setup(id: String) -> void:
 
 func setup_from(id: String, new_spec: Dictionary) -> void:
 	_set_up(id, new_spec, VehicleSpecs.sim_config(new_spec))
+	_air_brakes = float(new_spec.get("brake_lag", 0.0)) > 0.0
 	contact_monitor = true
 	max_contacts_reported = 4
 	body_entered.connect(_on_body_entered)
@@ -131,6 +135,8 @@ func _physics_process(dt: float) -> void:
 		brake = maxf(brake, _calm * 0.3)
 	else:
 		_calm = 0.0
+	brake = maxf(brake, _hill_hold(dt))
+	behind = maxf(behind, _hill)
 	if frozen_input or _joining != null:
 		sim.set_inputs(0.0, 0.0, 1.0, 0.0, 1.0)
 		behind = 1.0
@@ -146,6 +152,21 @@ func _physics_process(dt: float) -> void:
 	if out[O_GRIND] > 0.5:
 		gear_ground.emit()
 	_last_velocity = linear_velocity
+
+
+## Air brakes let go slowly and a loaded lorry rolls back at once, so the brakes stay on after the pedal comes up at
+## a standstill, until the clutch pulls.
+func _hill_hold(dt: float) -> float:
+	if not _air_brakes:
+		return 0.0
+	if absf(speed) < 0.2 and in_brake > 0.1:
+		_hill = minf(in_brake, 0.6)
+		_hill_time = 0.0
+	elif _hill > 0.0:
+		_hill_time += dt
+		if _hill_time > 2.0 or absf(speed) > 0.3 or (in_throttle > 0.05 and out[O_CLUTCH] > 0.6):
+			_hill = move_toward(_hill, 0.0, dt * 2.0)
+	return _hill
 
 
 func _on_body_entered(_body: Node) -> void:

@@ -22,6 +22,7 @@ var _blocked := 0.0
 var _backing := 0.0
 var _back_steer := 0.0
 var _wide := 0.0 # metres a long vehicle is held to the outside of a bend, so its tail does not cut the corner
+var bend := 0.0 # one over the radius of the sharpest bend just ahead, left is positive, for anything long
 
 
 func _init(w: World) -> void:
@@ -113,13 +114,21 @@ func _swing_wide(v: Vehicle, speed: float, dt: float) -> float:
 	if tail == 0.0 and base < 4.5:
 		_wide = 0.0
 		return 0.0
+	# The sharpest bend from here to a trailer's length ahead: it has to be out there before the bend begins.
 	var on := cursor.copy()
 	var from := on.tangent()
-	if on.advance(9.0):
-		var bend := from.signed_angle_to(on.tangent(), Vector3.UP) / 9.0 # to the left is positive
-		var spare := maxf(cursor.half_width() * 0.5 - float(v.spec["width"]) * 0.5, 0.0) + 0.7
-		var want := clampf(bend * (base * base + tail * tail) * 0.25, -spare, spare)
-		_wide = lerpf(_wide, want, 1.0 - exp(-speed * dt / (3.0 if absf(want) > absf(_wide) else 7.0)))
+	bend = 0.0
+	for i in (3 if tail > 0.0 else 2):
+		if not on.advance(9.0):
+			break
+		var to := on.tangent()
+		var here := from.signed_angle_to(to, Vector3.UP) / 9.0 # to the left is positive
+		if absf(here) > absf(bend) + 0.01 * i:
+			bend = here
+		from = to
+	var spare := maxf(cursor.half_width() * 0.5 - float(v.spec["width"]) * 0.5, 0.0) + 0.7
+	var want := clampf(bend * (base * base + tail * tail) * 0.25, -spare, spare)
+	_wide = lerpf(_wide, want, 1.0 - exp(-speed * dt / (3.0 if absf(want) > absf(_wide) else 7.0)))
 	return _wide
 
 
