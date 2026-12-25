@@ -3,6 +3,7 @@
 #include "people/people_sim.h"
 #include "ui/map_mesher.h"
 #include "ui/sharp_cursor.h"
+#include "util/app_swap.h"
 #include "vehicle/vehicle_sim.h"
 #include "wheel/wheel_device.h"
 #include "world/building_kit.h"
@@ -28,9 +29,13 @@ static void initialize_farther(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(MapMesher);
 	GDREGISTER_CLASS(PeopleSim);
 	GDREGISTER_ABSTRACT_CLASS(SharpCursor);
+	GDREGISTER_ABSTRACT_CLASS(AppSwap);
 }
 
 static void uninitialize_farther(ModuleInitializationLevel p_level) {
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		AppSwap::the_end(); // an update, if one is waiting: the scene and everything that reads files is gone by now
+	}
 }
 
 extern "C" {
