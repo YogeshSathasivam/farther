@@ -127,7 +127,7 @@ func _job(trade: String) -> void:
 			var names: Array[String] = []
 			for b: Node3D in v.get_colliding_bodies():
 				names.append("%s in %s" % [b.name, b.get_parent().name])
-			var c := session.driver.autodrive.cursor
+			var c: RoadCursor = session.driver.autodrive.cursor
 			print("        hits with %.1f at t=%d: %s; %.1f m beside road %s (half %.1f), %.0f m along of %.0f, at %.0f, %.0f" % [strength, int(session.acts.duty.job.time) if session.acts.duty.job != null else -1, names, c.follow(v.global_position) if c.valid() else INF, c.key, c.half_width() if c.valid() else 0.0, c.along() if c.valid() else 0.0, c.length() if c.valid() else 0.0, v.global_position.x + session.world.origin_x, v.global_position.z + session.world.origin_z])
 		session.vehicle.impact.connect(hit)
 	while t < limit and not over[0]:
@@ -165,7 +165,7 @@ func _job(trade: String) -> void:
 				print("        new way at t=%d: %s; autodrive is on %s, %.1f m beside it, going %d km/h" % [int(t), session.nav.replan_reason, ac.key, ac.follow(session.vehicle.global_position) if ac.valid() else INF, int(session.vehicle.speed_kmh())])
 		if Args.has("verbose") and t - last > 15.0:
 			last = t
-			var a := session.driver.autodrive
+			var a: Autodrive = session.driver.autodrive
 			var v := session.vehicle
 			if absf(v.speed) < 0.5 and duty.job != null and duty.job.step().get("do", "") in ["via", "stop"]:
 				var ob: Array = a.obstacle_ahead.call(v) if a.obstacle_ahead.is_valid() else []
