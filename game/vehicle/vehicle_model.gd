@@ -10,6 +10,7 @@ const RIM_SIZE := Vector2(0.235, 0.125) # radius and half width the rims are dra
 const TINTS := [0.10, 0.28, 0.62, 0.90]
 
 static var _rims := {}
+static var _asked := {} # path -> what was read ahead, null until it is there
 ## A folder to load freshly built models from instead of the game's own, for the studio viewer.
 static var folder := "res://assets/vehicles"
 
@@ -34,26 +35,72 @@ static func rim_mesh(name: String) -> Mesh:
 	return _rims.get(name)
 
 
+## Starts reading a vehicle's files on a thread, so that building it does not have to wait for the disk.
+static func ask(id: String) -> void:
+	if not folder.begins_with("res://"):
+		return
+	for name: String in [id, "rims", "driver_arms"]:
+		var path := "%s/%s.glb" % [folder, name]
+		if not _asked.has(path) and ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path) == OK:
+			_asked[path] = null
+
+
+## Whether all that was asked for is there. It is held until let_go().
+static func there() -> bool:
+	var all := true
+	for path: String in _asked:
+		if _asked[path] != null:
+			continue
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			all = false
+		else:
+			_asked[path] = ResourceLoader.load_threaded_get(path)
+	return all
+
+
+static func let_go() -> void:
+	if there():
+		_asked.clear()
+
+
 static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
-	var root := open(id)
-	if root == null:
-		return false
-	visual.add_child(root)
-	visual.body = root
+	for step in build_steps(visual, id, colour):
+		step.call()
+	return visual.body != null
+
+
+## The same in pieces, for spreading over several frames.
+static func build_steps(visual: VehicleVisual, id: String, colour: Color) -> Array[Callable]:
+	var meshes := {}
+	return [_open_body.bind(visual, id), _mix.bind(visual, colour), _dress_body.bind(visual, meshes), _seat_driver.bind(visual, meshes), _finish.bind(visual, meshes)]
+
+
+static func _open_body(visual: VehicleVisual, id: String) -> void:
+	visual.body = open(id)
+	if visual.body != null:
+		visual.add_child(visual.body)
+
+
+static func _option(visual: VehicleVisual, key: String) -> Variant:
+	return visual.options.get(key, VehicleOptions.DEFAULTS[key])
+
+
+static func _mix(visual: VehicleVisual, colour: Color) -> void:
+	if visual.body == null:
+		return
 	var spec := visual.spec
 	var look: Dictionary = spec.get("look", {})
-	var get_option := func(key: String) -> Variant: return visual.options.get(key, VehicleOptions.DEFAULTS[key])
 	# Materials this vehicle has to itself.
 	var own := {}
 	for n: String in VehicleMaterials.LAMPS:
 		own[n] = VehicleMaterials.lamp(n)
 	visual.lamps = own.duplicate()
-	var finish := int(get_option.call("drive/finish"))
+	var finish := int(_option(visual, "drive/finish"))
 	if finish < 0:
 		finish = int(look.get("finish", 0))
 	visual.paint = VehicleMaterials.paint(colour, finish)
 	own["paint"] = visual.paint
-	var roof := int(get_option.call("drive/two_tone"))
+	var roof := int(_option(visual, "drive/two_tone"))
 	if roof < 0:
 		roof = int(look.get("roof", 0))
 	match roof:
@@ -62,15 +109,15 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 		3: visual.roof_paint = VehicleMaterials.carbon()
 		_: visual.roof_paint = visual.paint
 	own["paint_roof"] = visual.roof_paint
-	var stripe_i := int(get_option.call("drive/stripe"))
+	var stripe_i := int(_option(visual, "drive/stripe"))
 	var stripe: Color = VehicleOptions.PAINTS[stripe_i][1] if stripe_i >= 0 else look.get("stripe", Color(0.02, 0.02, 0.022))
 	own["paint_stripe"] = VehicleMaterials.paint(stripe, int(look.get("stripe_finish", finish)))
-	var tint: float = TINTS[clampi(int(get_option.call("drive/tint")), 0, 3)]
+	var tint: float = TINTS[clampi(int(_option(visual, "drive/tint")), 0, 3)]
 	for g: String in ["glass_ws", "glass"]:
 		var m := VehicleMaterials.glass(Color(0.018, 0.026, 0.026, 0.08 if g == "glass_ws" else tint))
 		own[g] = m
 		visual.glass.append(m)
-	var trim_i := int(get_option.call("drive/trim"))
+	var trim_i := int(_option(visual, "drive/trim"))
 	var trim: Color = VehicleOptions.TRIMS[trim_i][1] if trim_i >= 0 else look.get("trim", Color(0.026, 0.026, 0.028))
 	for n: String in ["seat_side", "leather_b"]:
 		own[n] = VehicleMaterials.make(n)
@@ -83,13 +130,13 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 	own["accent"] = _accent(String(look.get("accent", "aluminium"))) if look.get("accent", "") != "paint" else visual.paint
 	for n: String in ["taxi_sign", "tube_light", "bell"]:
 		own[n] = VehicleMaterials.make(n)
-	var rim_i := int(get_option.call("drive/rim_colour"))
+	var rim_i := int(_option(visual, "drive/rim_colour"))
 	var rim_colour: Color = VehicleOptions.RIM_COLOURS[rim_i][1] if rim_i >= 0 else look.get("rim_colour", Color(0.62, 0.63, 0.65))
 	own["rim"] = VehicleMaterials.make("rim")
 	own["rim"].set_shader_parameter("colour", rim_colour)
 	if rim_colour.s > 0.4 and rim_colour.v > 0.5 or rim_colour.v > 0.8:
 		own["rim"].set_shader_parameter("metal", 0.2 if rim_colour.v > 0.8 and rim_colour.s < 0.2 else 0.75)
-	var cal_i := int(get_option.call("drive/caliper"))
+	var cal_i := int(_option(visual, "drive/caliper"))
 	own["caliper"] = VehicleMaterials.make("caliper")
 	own["caliper"].albedo_color = VehicleOptions.CALIPERS[cal_i][1] if cal_i >= 0 else look.get("caliper", Color(0.1, 0.1, 0.11))
 	own["tyre"] = VehicleMaterials.make("tyre")
@@ -101,7 +148,13 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 		own["grille"] = VehicleMaterials.make("grille")
 		own["grille"].set_shader_parameter("style", int(look["grille"]))
 	visual.own = own
-	var meshes := {}
+
+
+static func _dress_body(visual: VehicleVisual, meshes: Dictionary) -> void:
+	var root := visual.body
+	if root == null:
+		return
+	var own := visual.own
 	for node: Node in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		meshes[String(mi.name)] = mi
@@ -131,30 +184,43 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 			visual.wipers.append(_on_holder(meshes[n]))
 			visual.wipers[-1].physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # so are these
 	visual.cluster = meshes.get("cluster")
+
+
+static func _seat_driver(visual: VehicleVisual, meshes: Dictionary) -> void:
+	var root := visual.body
+	if root == null:
+		return
 	if meshes.has("driver"):
 		(meshes["driver"] as MeshInstance3D).queue_free() # the stiff figure in older model files
 	for n: String in ["driver_legs", "driver_torso", "driver_head"]:
 		if meshes.has(n):
 			(meshes[n] as MeshInstance3D).visibility_range_end = 90.0
-	visual.driver = DriverArms.seat(visual, root, meshes, own) if visual.is_player or visual.driven else null
+	visual.driver = DriverArms.seat(visual, root, meshes, visual.own) if visual.is_player or visual.driven else null
 	if visual.driver == null:
 		for n: String in ["driver_legs", "driver_torso", "driver_head"]:
 			if meshes.has(n):
 				(meshes[n] as MeshInstance3D).visible = false # nobody in it
+
+
+static func _finish(visual: VehicleVisual, meshes: Dictionary) -> void:
+	var root := visual.body
+	if root == null:
+		return
+	var spec := visual.spec
+	var look: Dictionary = spec.get("look", {})
 	visual.screen = meshes.get("screen")
-	visual.plate_text = String(get_option.call("drive/plate"))
+	visual.plate_text = String(_option(visual, "drive/plate"))
 	# Rear wing: factory, none, lip, wing.
-	var wing := int(get_option.call("drive/spoiler"))
+	var wing := int(_option(visual, "drive/spoiler"))
 	if wing == 0 or String(spec["category"]) in ["van", "truck", "bus"]:
 		wing = int(look.get("spoiler", 1))
 	for n: String in ["spoiler_lip", "spoiler_wing"]:
 		if meshes.has(n):
 			(meshes[n] as Node3D).visible = (n == "spoiler_lip" and wing == 2) or (n == "spoiler_wing" and wing == 3)
 	# Lower or higher on its springs, within what the arches allow.
-	visual.ride = float(get_option.call("drive/ride_height")) * 0.022
+	visual.ride = float(_option(visual, "drive/ride_height")) * 0.022
 	root.position.y = visual.ride
-	_wheels(visual, meshes, own, look, int(get_option.call("drive/rim_style")))
-	return true
+	_wheels(visual, meshes, visual.own, look, int(_option(visual, "drive/rim_style")))
 
 
 static func _accent(kind: String) -> Material:
@@ -262,6 +328,9 @@ static func light_material(mat_name: String, colour: Color = Color.WHITE, id: St
 		"lens_dark": m = VehicleMaterials.plain(Color(0.075, 0.004, 0.005), 0.12, 0.0, 1.0)
 		"rim": m = VehicleMaterials.plain(Color(0.4, 0.41, 0.42), 0.3, 1.0)
 		"tyre": m = VehicleMaterials.plain(Color(0.030, 0.0298, 0.0305), 0.85)
+		"line":
+			m = ShaderMaterial.new()
+			(m as ShaderMaterial).shader = load("res://game/shaders/gap_line.gdshader")
 		_: m = VehicleMaterials.get_shared(mat_name)
 	_light[key] = m
 	return m
@@ -418,7 +487,11 @@ static func _light_wheel(mesh: Mesh, id: String) -> MeshInstance3D:
 		if n == "rim":
 			var key := "rim_" + id
 			if not _light.has(key):
-				_light[key] = VehicleMaterials.shiny(VehicleSpecs.SPECS[id]["look"].get("rim_colour", Color(0.4, 0.41, 0.42)), 0.22, 1.0)
+				# Dark rims would read as black discs in the shade of the arches, so traffic wears brighter ones.
+				var c: Color = VehicleSpecs.SPECS[id]["look"].get("rim_colour", Color(0.4, 0.41, 0.42))
+				if c.v < 0.45:
+					c = c.lerp(Color(0.62, 0.63, 0.65), 0.75)
+				_light[key] = VehicleMaterials.shiny(c, 0.3, 0.6)
 			w.set_surface_override_material(s, _light[key])
 		else:
 			w.set_surface_override_material(s, light_material(n))
@@ -438,6 +511,13 @@ static func light(id: String, colour: Color) -> Dictionary:
 	var body: MeshInstance3D = parts[0]["body"]
 	Fades.far(body, 900.0, 120.0)
 	root.add_child(body)
+	if meshes.has("lod_lines"):
+		var lines := MeshInstance3D.new()
+		lines.mesh = meshes["lod_lines"]
+		lines.material_override = light_material("line")
+		lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lines.visibility_range_end = 45.0
+		root.add_child(lines)
 	root.add_child(ContactShadow.make(spec))
 	var wheels: Array[Node3D] = []
 	var axles := VehicleSpecs.axles(spec)

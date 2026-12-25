@@ -463,6 +463,10 @@ def build_light(b, pieces):
     parts.rails(b, p, True)
     p.join(LIGHT_SAME)
     pieces.append(p)
+    if "line" in p.parts:
+        lines = Piece("lod_lines")
+        lines.parts["line"] = p.parts.pop("line")
+        pieces.append(lines)
 
 
 def crumbs(v, t):
@@ -641,6 +645,7 @@ def light_half(b, into, side=None):
         if how == "panel":
             rims.append(rim(v, t, side_n))
     # The gaps between doors, bonnet and wings are narrow dark ribbons laid along the edges, only where two panels meet.
+    # Their normals point out from the middle of the line, see game/shaders/gap_line.gdshader.
     if rims:
         key = np.sort(np.concatenate([r[0] for r in rims]), axis=1)
         _, inv, cnt = np.unique(key[:, 0].astype(np.int64) * len(v) + key[:, 1], return_inverse=True, return_counts=True)
@@ -650,7 +655,7 @@ def light_half(b, into, side=None):
             at += len(er)
             both &= ~((v[er[:, 0], 0] == 0) & (v[er[:, 1], 0] == 0))
             if both.any():
-                strip(p, "gap", er[both], [(v + side_n * .0015, side_n), (v + side_n * .0015 - wr * .0034, side_n)], [1.0, 1.0])
+                strip(p, "line", er[both], [(v + side_n * .0015, -unit(wr)), (v + side_n * .0015 - wr * .0034, -unit(wr))], [0.0, 1.0])
     for base, (mat, how, opt, ts) in holes.items():
         t = np.concatenate(ts)
         crumb = crumbs(v, t)
