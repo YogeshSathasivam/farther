@@ -108,13 +108,15 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	for i in range(at, mini(at + 6, path.size())):
 		want = minf(want, pace[i])
 	var half := float(v.spec["length"]) * 0.5
+	var hold := INF # metres to where it has to stand
 	for l: Dictionary in lights:
 		var room := (int(l["at"]) - at) * 2.0 - half - 3.5
-		if room < -2.0 or room > 90.0:
+		if room < -6.0 or room > 90.0:
 			continue
 		var lamp := session.acts.duty.link.light(l["node"], l["key"])
 		if lamp == 0 or (lamp == 1 and room > v.speed * v.speed / 4.5):
 			want = minf(want, sqrt(2.0 * EASY * maxf(room, 0.0)))
+			hold = minf(hold, room)
 	# The place at the kerb, once it is known; before that, the end of the way.
 	var stop := path.size() - 1
 	var shift := 0.0
@@ -151,9 +153,10 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 		_hold()
 		return
 	var pull := clampf((want - v.speed) * 0.9, -2.1, 1.4)
-	if v.speed > 1.0 and left < 90.0:
+	hold = minf(hold, left)
+	if v.speed > 1.0 and hold < 90.0:
 		# What it takes to stand still at the place, whatever the plan was.
-		var need := v.speed * v.speed / (2.0 * maxf(left, 0.5))
+		var need := v.speed * v.speed / (2.0 * maxf(hold, 0.5))
 		if need > EASY - 0.4:
 			pull = minf(pull, -minf(need, 2.8))
 	_pedal = clampf(_pedal + (pull - _pull) * dt * (0.55 if pull > _pull else 0.9), -0.8, 1.0)

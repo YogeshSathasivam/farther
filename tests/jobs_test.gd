@@ -144,6 +144,15 @@ func _job(trade: String) -> void:
 				names.append("%s in %s" % [b.name, b.get_parent().name])
 			var c: RoadCursor = session.driver.autodrive.cursor
 			print("        hits with %.1f at t=%d: %s; %.1f m beside road %s (half %.1f), %.0f m along of %.0f, at %.0f, %.0f" % [strength, int(session.acts.duty.job.time) if session.acts.duty.job != null else -1, names, c.follow(v.global_position) if c.valid() else INF, c.key, c.half_width() if c.valid() else 0.0, c.along() if c.valid() else 0.0, c.length() if c.valid() else 0.0, v.global_position.x + session.world.origin_x, v.global_position.z + session.world.origin_z])
+			for b: Node3D in v.get_colliding_bodies():
+				if not b is CollisionObject3D:
+					continue
+				var o := b as CollisionObject3D
+				for id in o.get_shape_owners():
+					var tf: Transform3D = o.global_transform * o.shape_owner_get_transform(id)
+					var shape := o.shape_owner_get_shape(id, 0)
+					if shape is BoxShape3D and tf.origin.distance_to(v.global_position) < (shape as BoxShape3D).size.length() * 0.5 + 6.0:
+						print("          box %s at %.1f, %.1f (%.1f up) turned %.0f" % [(shape as BoxShape3D).size, tf.origin.x + session.world.origin_x, tf.origin.z + session.world.origin_z, tf.origin.y - v.global_position.y, rad_to_deg(tf.basis.get_euler().y)])
 			if hand != null:
 				print("        " + hand.where())
 		session.vehicle.impact.connect(hit)
