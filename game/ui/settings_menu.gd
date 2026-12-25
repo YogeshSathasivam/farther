@@ -223,6 +223,7 @@ func _page_traffic() -> void:
 	_add(r)
 	_heading("HOW MUCH")
 	_add(UiRow.slider("How much traffic", "traffic/density", 0.0, 1.0, 0.05))
+	_add(UiRow.setting("People in the streets", "people/density", [["off", "Nobody"], ["low", "A few"], ["normal", "Normal"], ["busy", "Busy"]], "Fewer are out at night and in the rain. They always get clear of your car."))
 	_add(UiRow.slider("Coming the other way", "traffic/oncoming", 0.0, 1.0, 0.05, "The share of vehicles on the other side of the road."))
 	_heading("HOW IT DRIVES")
 	_add(UiRow.slider("Speed", "traffic/speed", 0.6, 1.4, 0.05, "Against the speed limit."))

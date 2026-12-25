@@ -329,6 +329,10 @@ func _look_ahead(car: TrafficCar) -> void:
 				stop_gap = maxf(line, 0.0)
 				car.waiting = true
 
+	# People on the road are given time to cross.
+	if world.people != null:
+		stop_gap = minf(stop_gap, world.people.on_road_ahead(here, car.heading, minf(reach, 60.0), car.half_w + 0.6) - car.length * 0.5 - 2.5)
+
 	# Moving across into a lane: never into the side of someone already there. Drop in
 	# behind whoever is level or ahead; anyone further back is left behind first.
 	car.hold_lane = false

@@ -5,7 +5,7 @@ extends Node3D
 ## by moving the scene's origin along with the player.
 
 const SHIFT := 1024.0
-const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["landmarks", "res://game/world/landmarks.gd"]]
+const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["people", "res://game/people/people.gd"], ["animals", "res://game/people/animals.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["landmarks", "res://game/world/landmarks.gd"]]
 const BIOME_NAMES := ["Hills", "Forest", "Mountains", "Desert", "Coast", "Farmland", "Town"]
 
 var options: Dictionary = {}
@@ -19,6 +19,8 @@ var atmosphere: Node
 var scatter: Node
 var traffic: Node
 var towns: Node
+var people: Node
+var animals: Node
 var roadside: Node
 var tunnels: Node
 var landmarks: Node
@@ -222,7 +224,7 @@ func set_player(v: Vehicle, d: PlayerDriver) -> void:
 	car_probe.target = v
 	if d != null:
 		d.autodrive = Autodrive.new(self)
-	for part in [atmosphere, scatter, traffic, towns]:
+	for part in [atmosphere, scatter, traffic, towns, people, animals]:
 		if part != null and part.has_method("set_player"):
 			part.set_player(v, d)
 

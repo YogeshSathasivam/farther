@@ -102,6 +102,7 @@ const DEFAULTS: Dictionary = {
 	"world/road_twist": 1.0,
 	# Traffic
 	"traffic/preset": "realistic",
+	"people/density": "normal", # people in the streets: off, low, normal, busy
 	"traffic/density": 0.5,
 	"traffic/oncoming": 0.5,
 	"traffic/speed": 1.0,
