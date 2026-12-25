@@ -233,6 +233,7 @@ def shoot(work, only):
                 h = min(room * k, rng.uniform(0.12, 0.34))
                 for _ in range(n):
                     if x + t > x1:
+                        x = x1
                         break
                     box(x, y0, z, x + t - 0.008, y1, z + h, c)
                     x += t
@@ -303,7 +304,7 @@ def shoot(work, only):
         shell(W, D, H, mat(wall, 0.9), floor)
         rug(-1.3, 0.9, 1.3, 3.0, *[("#8a3a34", "#a8584a"), ("#3a4a5a", "#c8c0b0"), ("#d8d0c0", "#b8a888"), ("#4a5a44", "#d0c8a8")][k % 4])
         model(sofa, 0.0 if k % 2 else -0.35, D - 0.62, 0, 0.0, width=2.1)
-        model(["CoffeeTable_01", "modern_coffee_table_01"][k % 2], 0.0, 2.05, 0, 0, width=1.1)
+        model(["CoffeeTable_01", "modern_coffee_table_01"][k % 2], 0.0, 2.05, 0, 0, height=0.42)
         model(["mid_century_lounge_chair", "ArmChair_01", "modern_arm_chair_01", "Ottoman_01"][k % 4], 1.45, 1.8, 0, -1.9, height=0.8 if k != 3 else 0.42)
         if k % 2 == 0:
             model("wooden_bookshelf_worn", -W / 2 + 0.25, 2.2, 0, math.pi / 2, height=1.95)
@@ -696,7 +697,7 @@ def shoot(work, only):
         elif name == "home":
             shell(SW, SD, SH, mat("#e4e0d8", 0.9), plank("#d0b088"), back=mat("#3a5460", 0.9))
             model("sofa_03", -2.2, 1.6, 0, 0.25, width=2.1)
-            model("CoffeeTable_01", -2.0, 0.7, 0, 0.1, width=1.0)
+            model("CoffeeTable_01", -2.0, 0.7, 0, 0.1, height=0.42)
             model("mid_century_lounge_chair", 0.2, 1.4, 0, -0.5, height=0.85)
             model("dining_table", 2.4, 1.6, 0, 0, width=1.7)
             for s in (-0.5, 0.5):
@@ -764,7 +765,7 @@ def shoot(work, only):
             box(-1.8, SD - 0.06, 2.1, 1.8, SD - 0.03, 2.14, mat("#ffe8c8", glow=6.0))
             for s in (-1, 1):
                 model("sofa_02", s * 2.7, 2.3, 0, -s * math.pi / 2, width=1.9)
-                model("modern_coffee_table_01", s * 1.9, 1.2, 0, 0, width=0.8)
+                model("modern_coffee_table_01", s * 1.9, 1.2, 0, 0, height=0.42)
                 model("potted_plant_01", s * 3.5, 4.4, 0, 0, height=2.0)
                 box(s * 3.6 - 0.25, 0.5, 0, s * 3.6 + 0.25, 1.0, SH, mat("#e8e6e0", 0.4))
             spots(5, "#fff0dc", 80)
