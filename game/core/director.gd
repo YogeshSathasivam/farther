@@ -136,7 +136,7 @@ func _process(_dt: float) -> void:
 	# so the menus are timed by the clock instead.
 	var wall := Time.get_ticks_usec()
 	if _gap_from > 0.0 and _wall > 0 and wall - _wall > _gap_from * 1000.0:
-		print("gap of %d ms, %.1f s after the start, %s" % [(wall - _wall) / 1000, wall / 1e6, "loading" if main.loading != null else "driving" if main.session != null else "in the menus"])
+		print("gap of %d ms, %.1f s after the start, %s" % [(wall - _wall) / 1000, wall / 1e6, "loading: " + main.loading.stage if main.loading != null else "driving" if main.session != null else "in the menus"])
 	if main.session == null and _wall > 0:
 		time += (wall - _wall) / 1000000.0
 	_wall = wall

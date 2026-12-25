@@ -259,8 +259,18 @@ func _prime_steps(wx: float, wz: float) -> Array[Callable]:
 
 
 ## The same without holding up a frame, for behind a loading screen or a black picture.
+## The heavy part is worked out on threads; what is left for the steps is only to put it in place.
 func prime_slowly(wx: float, wz: float) -> void:
-	await Slices.run(self, _prime_steps(wx, wz))
+	var steps := _prime_steps(wx, wz)
+	steps.pop_front().call()
+	for part: Node in [roads, terrain]:
+		part.ask(wx, wz)
+		while not part.has_near(wx, wz):
+			jobs.pump(6.0)
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
+	await Slices.run(self, steps)
 
 
 ## Finds a place without making it: work that can be done on a thread. what is "spawn", "recover" or "teleport".

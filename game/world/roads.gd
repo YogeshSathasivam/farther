@@ -63,7 +63,7 @@ func _load_cell(cell: Vector2i) -> Dictionary:
 
 
 func _accept_cell(result: Dictionary, cell: Vector2i) -> void:
-	if not cells.has(cell):
+	if int(cells.get(cell, 1)) == 1: # gone again, or already here
 		return
 	cells[cell] = 1
 	for node: Dictionary in result["nodes"]:
@@ -81,6 +81,27 @@ func _accept_cell(result: Dictionary, cell: Vector2i) -> void:
 		_tiles[Vector4i(cell.x, cell.y, squares[i], squares[i + 1])] = {"lod": -1, "node": null}
 	if cell_added.is_valid():
 		cell_added.call(cell, result)
+
+
+## Asks for the roads round a place before anything else.
+func ask(fx: float, fz: float) -> void:
+	var c0 := Vector2i(int(floor(fx / CELL)), int(floor(fz / CELL)))
+	for dj in range(-1, 2):
+		for di in range(-1, 2):
+			var cell := c0 + Vector2i(di, dj)
+			if cells.get(cell, 0) != 1:
+				cells[cell] = 0
+				jobs.add(-2e8 + absi(di) + absi(dj), _load_cell.bind(cell), _accept_cell.bind(cell))
+
+
+## Whether the roads round a place are known.
+func has_near(fx: float, fz: float) -> bool:
+	var c0 := Vector2i(int(floor(fx / CELL)), int(floor(fz / CELL)))
+	for dj in range(-1, 2):
+		for di in range(-1, 2):
+			if cells.get(c0 + Vector2i(di, dj), 0) != 1:
+				return false
+	return true
 
 
 ## Loads road data around a point straight away. For spawning and loading screens.

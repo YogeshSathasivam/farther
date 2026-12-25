@@ -200,6 +200,29 @@ func prime(fx: float, fz: float) -> void:
 		pass
 
 
+## Asks for the land under and round a place before anything else.
+func ask(fx: float, fz: float) -> void:
+	var at := Vector2i(int(floor(fx / BASE)), int(floor(fz / BASE)))
+	for i in AROUND.size():
+		var key := Vector3i(0, at.x + AROUND[i].x, at.y + AROUND[i].y)
+		if chunks.has(key) and chunks[key]["state"] == 1:
+			continue
+		chunks[key] = {"state": 0}
+		_wanted[key] = 0.0
+		jobs.add(-1e8 + i, _build.bind(key), _deliver.bind(key))
+	_dirty = true
+
+
+## Whether the land under and round a place is there.
+func has_near(fx: float, fz: float) -> bool:
+	var at := Vector2i(int(floor(fx / BASE)), int(floor(fz / BASE)))
+	for d: Vector2i in AROUND:
+		var key := Vector3i(0, at.x + d.x, at.y + d.y)
+		if not chunks.has(key) or chunks[key]["state"] != 1:
+			return false
+	return true
+
+
 ## Builds one piece of the land under and round a place at once, the nearest first. True when all are there.
 func prime_step(fx: float, fz: float) -> bool:
 	var ix := int(floor(fx / BASE))

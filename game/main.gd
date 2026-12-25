@@ -243,6 +243,7 @@ func begin_drive(opts: Dictionary) -> void:
 	if DisplayServer.get_name() == "headless" and not Args.has("slowly"):
 		start_drive(opts)
 		return
+	var began := Time.get_ticks_msec()
 	_show_loading(opts)
 	var here := loading
 	here.modulate.a = 0.0
@@ -274,6 +275,8 @@ func begin_drive(opts: Dictionary) -> void:
 	here.stage = "Ready"
 	await here.arrived()
 	here.finish()
+	if Args.has("warm-log"):
+		print("the drive was shown %.1f s after it was asked for" % ((Time.get_ticks_msec() - began) / 1000.0))
 	loading = null
 	Fades.watched = true
 	Stock.let_go()
