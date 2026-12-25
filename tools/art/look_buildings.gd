@@ -13,6 +13,7 @@ const SIZES := { # use: [w, d]
 	"hotel": [28.0, 24.0], "hall": [40.0, 32.0], "stadium": [170.0, 140.0], "factory": [80.0, 56.0], "warehouse": [50.0, 40.0], "barn": [24.0, 18.0],
 	"park": [80.0, 60.0], "square": [50.0, 40.0], "car_park": [62.0, 40.0], "fuel": [40.0, 30.0], "bus_stop": [16.0, 3.0], "bus_depot": [90.0, 74.0],
 	"taxi_rank": [18.0, 3.0], "depot": [100.0, 86.0], "parking": [40.0, 30.0], "cafe": [16.0, 18.0], "services": [70.0, 50.0],
+	"lodge": [12.0, 8.0], "pits": [66.0, 10.0], "shed": [9.0, 8.0],
 }
 
 ## Just enough of a world for the sky.

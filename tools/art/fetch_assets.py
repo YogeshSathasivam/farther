@@ -57,16 +57,15 @@ MODELS = {
     "namaqualand_boulder_02": "1k", "stone_01": "1k",
 }
 # Furniture for the rooms behind the windows (build_interiors.py takes pictures of them).
-for _name in """sofa_02 sofa_03 ArmChair_01 CoffeeTable_01 modern_coffee_table_01 television_02 wooden_bookshelf_worn
-        painted_wooden_shelves steel_frame_shelves_01 steel_frame_shelves_03 metal_office_desk dining_table dining_chair_02
+for _name in """sofa_02 sofa_03 ArmChair_01 CoffeeTable_01 modern_coffee_table_01 wooden_bookshelf_worn
+        steel_frame_shelves_01 steel_frame_shelves_03 dining_table dining_chair_02
         GreenChair_01 SchoolChair_01 SchoolDesk_01 potted_plant_01 potted_plant_02 potted_plant_04 desk_lamp_arm_01
-        BarberShopChair_01 CashRegister_01 CoffeeCart_01 wine_bottles_01 bar_chair_round_01 modern_ceiling_lamp_01
-        hanging_picture_frame_01 hanging_picture_frame_02 fancy_picture_frame_01 side_table_01 drawer_cabinet
+        BarberShopChair_01 CashRegister_01 bar_chair_round_01 side_table_01
         painted_wooden_cabinet vintage_cabinet_01 modern_arm_chair_01 mid_century_lounge_chair wooden_display_shelves_01
-        plastic_crate_01 wooden_crate_01 metal_tool_chest drill_press_01 round_wooden_table_01
-        wicker_basket_01 cardboard_box_01 carrot_cake croissant ceramic_vase_01 brass_vase_01 electric_stove
+        metal_tool_chest drill_press_01 round_wooden_table_01
+        cardboard_box_01 carrot_cake croissant ceramic_vase_01 electric_stove
         calathea_orbifolia_01 anthurium_botany_01 ClassicNightstand_01 Ottoman_01 modern_wooden_cabinet
-        Chandelier_02 hanging_industrial_lamp""".split():
+        Chandelier_02""".split():
     MODELS[_name] = "1k"
 
 

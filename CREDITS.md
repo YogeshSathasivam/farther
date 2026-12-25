@@ -8,7 +8,7 @@ Farther is built on free and open work by other people. Thank you.
 |---|---|
 | The game's code: `game/`, `native/src/`, `tests/` and `tools/` | [MIT](LICENSE) |
 | The game's own art: vehicle, building, tree and sign models, generated sounds and shaders | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| Textures and rock models from Poly Haven | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Textures, rock models and pictures of furniture from Poly Haven | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Bodies, faces, hair and clothes from MakeHuman | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Third-party software and the Inter typeface | Their own, listed below |
 
@@ -34,6 +34,8 @@ and `tools/art/build_assets.py`.
 - **Bark:** pine_bark, bark_brown_02, bark_willow
 - **Leaves and twigs:** fir_tree_01, pine_tree_01, island_tree_02, jacaranda_tree, shrub_02, searsia_lucida
 - **Buildings:** red_brick_03, white_plaster_02, yellow_plaster, concrete_wall_008, roof_tiles_14, grey_roof_tiles_02, corrugated_iron, concrete_pavement, weathered_brown_planks, stone_wall_04
+- **Building kit:** red_brick, medieval_red_brick, yellow_brick, painted_brick, brick_wall_11, white_stucco, white_stucco_02, seaworn_sandstone_brick, stone_wall, rock_wall_11, white_sandstone_blocks_02, concrete_wall_009, concrete_slab_wall, concrete_tiles_02, box_profile_metal_sheet, corrugated_iron, weathered_plank_siding, brown_planks_05, white_planks_clean, brown_planks_03, painted_metal_shutter, roof_slates_03, clay_roof_tiles_02, roof_09, roof_slates_02, thatch_roof_angled, bitumen, concrete_pavement_02, cobblestone_floor_08, brick_pavement_03, clean_asphalt, concrete_floor_worn_001, leafy_grass, granite_tile, marble_01, wood_cabinet_worn_long, gravel_floor_02
+- **Furniture seen through the windows** (only pictures of it are in the game): sofa_02, sofa_03, ArmChair_01, CoffeeTable_01, modern_coffee_table_01, wooden_bookshelf_worn, steel_frame_shelves_01, steel_frame_shelves_03, dining_table, dining_chair_02, GreenChair_01, SchoolChair_01, SchoolDesk_01, potted_plant_01, potted_plant_02, potted_plant_04, desk_lamp_arm_01, BarberShopChair_01, CashRegister_01, bar_chair_round_01, side_table_01, painted_wooden_cabinet, vintage_cabinet_01, modern_arm_chair_01, mid_century_lounge_chair, wooden_display_shelves_01, metal_tool_chest, drill_press_01, round_wooden_table_01, cardboard_box_01, carrot_cake, croissant, ceramic_vase_01, electric_stove, calathea_orbifolia_01, anthurium_botany_01, ClassicNightstand_01, Ottoman_01, modern_wooden_cabinet, Chandelier_02
 - **Rocks:** boulder_01, rock_07, rock_09, rock_moss_set_01, namaqualand_boulder_02, stone_01
 
 ## People from MakeHuman
