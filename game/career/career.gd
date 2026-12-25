@@ -34,6 +34,7 @@ var stats := {}
 var medals := {} # challenge id -> [medal 1..3, points]
 var seen := {} # hints and first times: name -> true
 var bill := 0.0 # knocks between jobs, not paid yet
+var held := {} # the job in hand, as HeldJob packs it
 var _dirty := false
 var _writing := -1 # the task that writes the file during a drive
 var _wrote := true
@@ -396,7 +397,7 @@ func tell_time(hours: float) -> bool:
 
 func _give() -> Dictionary:
 	return {"version": VERSION, "money": money, "xp": xp, "ratings": ratings, "licences": licences, "vehicles": vehicles, "active": active, "day": day, "clock": clock,
-		"home_seed": home_seed, "at": at, "days": days, "log": log, "stats": stats, "medals": medals, "seen": seen, "bill": bill, "fresh": fresh}
+		"home_seed": home_seed, "at": at, "days": days, "log": log, "stats": stats, "medals": medals, "seen": seen, "bill": bill, "fresh": fresh, "held": held}
 
 
 ## Takes what a file said, one thing at a time. Whatever is missing or makes no sense is left as it was at the start.
@@ -438,6 +439,9 @@ func _take(d: Dictionary) -> void:
 	var spot := _dict(d.get("at"))
 	if spot.has("x") and spot.has("z"):
 		at = {"x": _num(spot["x"], 0.0), "z": _num(spot["z"], 0.0), "fx": _num(spot.get("fx"), 0.0), "fz": _num(spot.get("fz"), -1.0)}
+	held = _dict(d.get("held"))
+	if HeldJob.about(held).is_empty() or HeldJob.offer_of(held).is_empty():
+		held = {}
 	days = []
 	for one: Variant in _list(d.get("days")):
 		if one is Dictionary:

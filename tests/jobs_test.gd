@@ -153,6 +153,7 @@ func _job(trade: String) -> void:
 	var noise_over := 0
 	var stood := 0.0
 	var skipped := -1
+	var helped_at := -1
 	var set_off := -1.0
 	var replans := session.nav.replans
 	if Args.has("verbose"):
@@ -221,7 +222,8 @@ func _job(trade: String) -> void:
 				cards[card.get("line", "")] = true
 				print("    t=%d  %s%s" % [int(t), card["line"], "   [%s]" % str(card["time_left"]) if card.has("time_left") else ""])
 			# Bays are for the helper here; steering a truck backwards is not what autodrive does.
-			if duty.help.get("id", "") == "park" and absf(duty.vehicle.speed) < 0.5 and not duty.job.helped:
+			if duty.help.get("id", "") == "park" and absf(duty.vehicle.speed) < 0.5 and helped_at != duty.job.at and not session.moving:
+				helped_at = duty.job.at # once for each bay
 				duty.use_long()
 			elif duty.help.get("id", "") in ["hitch", "unhitch"]:
 				duty.use()

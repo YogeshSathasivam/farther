@@ -59,6 +59,19 @@ func _crowd(i: int) -> Array:
 	return [mini(on, seats - on_board + off), off]
 
 
+func own() -> Dictionary:
+	return {"on_board": on_board, "carried": carried, "late": _late_at_end, "gaps": _gaps}
+
+
+func take_own(d: Dictionary) -> void:
+	on_board = clampi(int(Career._num(d.get("on_board"), 0.0)), 0, seats)
+	carried = maxi(int(Career._num(d.get("carried"), 0.0)), 0)
+	_late_at_end = maxf(Career._num(d.get("late"), 0.0), 0.0)
+	for g: Variant in Career._list(d.get("gaps")):
+		_gaps.append(Career._num(g, 1.0))
+	duty.route_text(number, stops[-1]["name"])
+
+
 func _started(s: Dictionary) -> void:
 	if s["do"] == "stop":
 		_rang = false

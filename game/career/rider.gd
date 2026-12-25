@@ -17,6 +17,7 @@ var body: Object # a Person
 var _walk: Array[Vector3] = []
 var _late := 0.0
 var _tells := false # the body says itself when it is in and out
+var _look := 0 # the number their looks come from
 
 
 func appear(w: World, at: Vector3, facing: Vector3, look_seed: int) -> void:
@@ -47,6 +48,14 @@ static func _which(door: Dictionary) -> Variant:
 	return name if name != "" else null
 
 
+## Somebody who already sits in the vehicle, after a break. They are seen again when they get out.
+func ride(w: World, look_seed: int) -> void:
+	world = w
+	state = RIDING
+	visible = false
+	_look = look_seed
+
+
 ## Walks to the door and gets in.
 func board(v: Vehicle, door: Dictionary) -> void:
 	if state != WAITING:
@@ -66,7 +75,12 @@ func leave(v: Vehicle, door: Dictionary, away: Array[Vector3]) -> void:
 	step.y = world.ground_at(step)
 	global_position = step
 	visible = true
-	if body != null and body.has_method("leave"):
+	if body == null and "people" in world and world.get("people") != null:
+		# Came along over a break: they step out beside the door and walk off.
+		body = (world.get("people") as Object).call("spawn_waiting", step, away[0] - step if not away.is_empty() else Vector3.FORWARD, _look)
+		if body != null and body.has_method("walk_to"):
+			body.call("walk_to", away)
+	elif body != null and body.has_method("leave"):
 		body.call("leave", v, _which(door), away)
 	_walk = away.duplicate()
 
@@ -105,7 +119,7 @@ func _done() -> void:
 		in_seat.emit()
 	else:
 		state = AWAY
-		if _tells and is_instance_valid(body) and body.has_method("release"):
+		if is_instance_valid(body) and body.has_method("release"):
 			body.call("release")
 		gone.emit()
 		queue_free()

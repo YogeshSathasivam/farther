@@ -65,6 +65,7 @@ var _chosen := {} # an offer to start as soon as the vehicle is on a road
 var _chosen_wait := 0.0
 var _refit := false
 var _pressed_at := -1 # the last tick the button was looked at
+var _to_take_up := {} # the job from last time, as soon as the vehicle stands on a road or in a yard
 
 
 func _ready() -> void:
@@ -77,6 +78,7 @@ func _ready() -> void:
 	if career != null:
 		if career.home_seed == 0:
 			career.home_seed = link.world_seed
+		_to_take_up = career.held
 		if career.trouble != "":
 			say(career.trouble, 8.0)
 			career.trouble = ""
@@ -125,7 +127,52 @@ func _keep_fuel() -> void:
 		career.vehicles[vehicle.spec_id]["fuel"] = vehicle.fuel
 
 
-## Puts everything on record. A job in hand is lost, the career never is.
+## Puts the job in hand on record as well, so that it can be gone on with next time.
+func _keep_job() -> void:
+	if career != null and _to_take_up.is_empty():
+		career.held = HeldJob.pack(job)
+
+
+## Goes on with the job from last time. If its vehicle or its places are no longer there, somebody else has done it.
+func _take_up() -> void:
+	var kept := _to_take_up
+	var offer := HeldJob.offer_of(kept)
+	if offer.is_empty() or String(kept["vehicle"]) != vehicle.spec_id or int(Career._num(kept.get("world"), 0.0)) != link.world_seed:
+		_hand_on(kept)
+		return
+	if searching:
+		return
+	searching = true
+	var l := link
+	world.jobs.add(3000.0, func() -> bool:
+		return HeldJob.still_there(offer, l), func(there: bool) -> void:
+			searching = false
+			if job != null or _to_take_up.is_empty():
+				return
+			if not there:
+				_hand_on(kept)
+				return
+			_to_take_up = {}
+			_begin(offer, kept)
+			if job != null:
+				say("On with the job. %s" % job.line, 5.0))
+
+
+func _hand_on(kept: Dictionary) -> void:
+	_to_take_up = {}
+	career.held = {}
+	say("A colleague has finished “%s” for you. It does not count against you." % String(kept.get("title", "your last job")), 6.0)
+
+
+## The trailer that was behind the lorry before the break.
+func trailer_again(id: String, full: float, yaw: float) -> void:
+	var back := vehicle.global_transform.basis if yaw == INF else Basis(Vector3.UP, yaw)
+	bring_trailer(id, full, Transform3D(back.orthonormalized(), vehicle.global_position))
+	if waiting_trailer != null:
+		waiting_trailer.call("join", vehicle)
+
+
+## Puts everything on record, the job in hand too.
 func finish() -> void:
 	if filling:
 		_stop_filling()
@@ -136,6 +183,7 @@ func finish() -> void:
 		var p := where()
 		var f := -vehicle.global_transform.basis.z
 		career.at = {"x": p.x, "z": p.y, "fx": f.x, "fz": f.z}
+	_keep_job()
 	career.settle_bill()
 	career.save(true)
 
@@ -426,6 +474,16 @@ func start(offer: Dictionary) -> bool:
 	result = {}
 	if offer["trade"] != "taxi" or not offer.get("hailed", false):
 		_drop_hail()
+	if not _to_take_up.is_empty():
+		_hand_on(_to_take_up)
+	_begin(offer)
+	if job != null:
+		say(job.title + ": " + job.line, 5.0)
+	return true
+
+
+## kept: how the job stood when it was left, if it is not new.
+func _begin(offer: Dictionary, kept: Dictionary = {}) -> void:
 	job = make(offer)
 	acts.current = "job"
 	acts.job = job
@@ -436,11 +494,11 @@ func start(offer: Dictionary) -> bool:
 		hail = {}
 	job.finished.connect(_on_finished)
 	nav.clear_route()
-	job.begin()
-	if job != null:
-		say(job.title + ": " + job.line, 5.0)
+	if kept.is_empty():
+		job.begin()
+	else:
+		job.go_on(kept)
 	changed.emit()
-	return true
 
 
 func _on_finished(summary: Dictionary) -> void:
@@ -452,6 +510,8 @@ func _on_finished(summary: Dictionary) -> void:
 	if ended != null:
 		ended.score.detach(vehicle)
 		ended.tidy()
+	if career != null:
+		career.held = {}
 	nav.clear_route()
 	docking = {}
 	_leave_top()
@@ -521,7 +581,7 @@ func _requests() -> void:
 		if asking_left <= 0.0:
 			decline(false)
 		return
-	if not taking or job != null or searching or not result.is_empty() or filling or absf(vehicle.speed) > 45.0:
+	if not taking or job != null or not _to_take_up.is_empty() or searching or not result.is_empty() or filling or absf(vehicle.speed) > 45.0:
 		return
 	_next_ask -= dt
 	if _next_ask > 0.0 or not hail.is_empty():
@@ -646,6 +706,10 @@ func _physics_process(delta: float) -> void:
 			_chosen = {}
 			_chosen_wait = 0.0
 			start(o)
+	elif not _to_take_up.is_empty() and job == null and not moving:
+		_chosen_wait += dt
+		if _chosen_wait > 0.6 and (nav.on_road or _chosen_wait > 4.0):
+			_take_up()
 	elif _refit and job == null and not moving:
 		_refit = false
 		session.spawn_vehicle(vehicle.spec_id, vehicle.global_transform)
@@ -683,6 +747,7 @@ func _each_second() -> void:
 	if _save_wait <= 0.0:
 		_save_wait = 30.0
 		_keep_fuel()
+		_keep_job()
 		var f := -vehicle.global_transform.basis.z
 		career.at = {"x": p.x, "z": p.y, "fx": f.x, "fz": f.z}
 		career._dirty = true

@@ -172,6 +172,32 @@ static func room_to_stop(speed: float) -> float:
 	return speed * 0.7 + speed * speed / 6.0
 
 
+const KEPT := ["loaded", "metres", "auto_metres", "seconds", "rough", "knocks", "speeding", "reds", "care"]
+
+
+## For the file, and back from it.
+func give() -> Dictionary:
+	var out := {"harsh": harsh.duplicate()}
+	for k: String in KEPT:
+		out[k] = get(k)
+	return out
+
+
+func take(d: Dictionary) -> void:
+	for k: String in KEPT:
+		var v: Variant = d.get(k)
+		match typeof(get(k)):
+			TYPE_BOOL:
+				set(k, v if v is bool else false)
+			TYPE_INT:
+				set(k, maxi(int(Career._num(v, 0.0)), 0))
+			TYPE_FLOAT:
+				set(k, maxf(Career._num(v, float(get(k))), 0.0))
+	care = clampf(care, 0.0, 1.0)
+	for what: String in harsh:
+		harsh[what] = maxi(int(Career._num(Career._dict(d.get("harsh")).get(what), 0.0)), 0)
+
+
 ## The facts for Economy.stars_for().
 func facts() -> Dictionary:
 	return {"comfort": comfort(), "speeding": speeding, "reds": reds, "knocks": knocks, "care": care}

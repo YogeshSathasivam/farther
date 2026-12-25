@@ -36,6 +36,20 @@ func _tonnes() -> String:
 	return String.num(float(offer["weight"]), 1).trim_suffix(".0")
 
 
+func own() -> Dictionary:
+	var t := duty.trailer()
+	return {"yaw": t.global_transform.basis.get_euler().y} if tail and score.loaded and t != null else {}
+
+
+func take_own(d: Dictionary) -> void:
+	if not score.loaded:
+		return
+	if not tail:
+		duty.load_vehicle(float(offer["weight"]))
+	elif offer.has("bay_from"):
+		duty.trailer_again(String(offer["trailer"]), float(offer["weight"]) / Cargo.FULL, Career._num(d.get("yaw"), INF))
+
+
 func _started(s: Dictionary) -> void:
 	if s["do"] in ["dock", "hitch"] and duty.career != null and duty.career.first("hint_dock"):
 		duty.say("Turn the wheel the wrong way first: the back goes where the wheel does not", 7.0)

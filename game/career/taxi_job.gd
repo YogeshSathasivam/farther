@@ -44,6 +44,22 @@ func _plan() -> void:
 	steps.append({"do": "leave", "line": "%s is getting out" % who})
 
 
+func own() -> Dictionary:
+	return {"figures": _figures, "chat": _chat_at, "aboard": riders.size() if score.loaded else 0}
+
+
+func take_own(d: Dictionary) -> void:
+	_figures = int(Career._num(d.get("figures"), 0.0))
+	_chat_at = Career._num(d.get("chat"), 0.4)
+	for i in clampi(int(Career._num(d.get("aboard"), 0.0)), 0, 4):
+		var r := Rider.new()
+		duty.add_child(r)
+		r.ride(duty.world, int(offer["seed"]) + i * 7)
+		riders.append(r)
+	if not riders.is_empty():
+		duty.board_lamp(1)
+
+
 func _started(s: Dictionary) -> void:
 	if s["do"] == "board":
 		if riders.is_empty():

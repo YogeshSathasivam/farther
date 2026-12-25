@@ -256,6 +256,12 @@ func _home() -> void:
 	if career.trouble != "":
 		_note = career.trouble
 	_heading("DAY %d" % career.day)
+	var held := HeldJob.about(career.held) if duty == null else {}
+	if not held.is_empty() and VehicleSpecs.ORDER.has(held["vehicle"]):
+		var r := _add(UiRow.action("Go on with your job", "%s. %s. If you begin something else, a colleague takes it over." % [held["title"], held["line"]], "Drive", func() -> void:
+			close()
+			start.emit(_options(held["vehicle"]))))
+		_vehicles[r] = held["vehicle"]
 	if duty == null:
 		var id := career.active
 		var r := _add(UiRow.action("Go to work" if not career.fresh else "Start your first day", "Drive your %s. Work comes to you on the way, and the job board is one button away." % VehicleSpecs.get_spec(id)["model"], "Drive", func() -> void:

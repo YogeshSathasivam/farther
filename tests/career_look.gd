@@ -79,7 +79,7 @@ func _run() -> void:
 				m._open = ""
 		m.close()
 		await _wait(0.5)
-	if not (only.contains("park") or only.contains("ask") or only.contains("dock") or only.contains("fill") or only.contains("stop")):
+	if not (only.contains("park") or only.contains("ask") or only.contains("dock") or only.contains("fill") or only.contains("stop") or only.contains("yards")):
 		_end()
 		return
 	Settings.put("world/weather", Args.text("weather", "fair"))
@@ -90,6 +90,9 @@ func _run() -> void:
 	await _wait(6.0)
 	while duty.board.is_empty():
 		await get_tree().process_frame
+	if only.contains("yards"):
+		for at: String in Args.text("at", "").split("+", false):
+			await _yard(s, at)
 	if only.contains("ask"):
 		var list: Array = duty.board.values().filter(func(l: Array) -> bool: return not l.is_empty())
 		duty.asking = list[0][0]
@@ -197,3 +200,37 @@ func _stop_look(s: DriveSession, duty: Duty) -> void:
 func _end() -> void:
 	Career.tidy_up()
 	get_tree().quit()
+
+
+## A yard from above its street and from behind. at: "x/z" of the place.
+func _yard(s: DriveSession, at: String) -> void:
+	var p := at.split("/")
+	var link := s.acts.duty.link
+	var best := {}
+	for f: Dictionary in link.places.facilities_near(p[0].to_float(), p[1].to_float(), 200.0):
+		if not String(f["kind"]) in ["bus_stop", "taxi_rank", "cafe"] and (best.is_empty() or float(f["dist"]) < float(best["dist"])):
+			best = f
+	if best.is_empty():
+		print("no yard at ", at)
+		return
+	var yaw := float(best["yaw"])
+	var front := Vector3(sin(yaw), 0.0, cos(yaw))
+	var along := Vector3(-front.z, 0.0, front.x)
+	var x := float(best["x"])
+	var z := float(best["z"])
+	s.take(func() -> Dictionary: return {"x": x + front.x * 5.0, "z": z + front.z * 5.0, "facing": -front, "lift": 1.0, "road": true})
+	await _wait(9.0)
+	var cam := Camera3D.new()
+	add_child(cam)
+	cam.far = 3000.0
+	cam.fov = 62.0
+	var far := maxf(float(best["w"]), float(best["d"]))
+	for one: Array in [["front", front * (far * 0.5 + 26.0) + along * far * 0.35, 15.0], ["back", -front * (far * 0.5 + 24.0) - along * far * 0.4, 13.0], ["side", along * (far * 0.5 + 22.0) + front * far * 0.2, 9.0]]:
+		var middle := Vector3(x - s.world.origin_x, float(best["y"]), z - s.world.origin_z)
+		cam.position = middle + (one[1] as Vector3) + Vector3.UP * float(one[2])
+		cam.look_at(middle)
+		cam.make_current()
+		await _wait(0.6)
+		await shot("yard_%s_%d_%s" % [best["kind"], int(x), one[0]])
+	cam.queue_free()
+	await _wait(0.2)

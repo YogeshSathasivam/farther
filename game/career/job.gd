@@ -18,6 +18,7 @@ signal finished(summary: Dictionary)
 
 const NEAR := 230.0 # metres from which the place to stop is shown
 const STILL := 0.45 # m/s that count as standing
+const KEPT := ["allowed", "clock_on", "bonus", "wish", "driven", "pay", "km"] # what goes on file with a job in hand
 
 var duty: Duty
 var offer := {}
@@ -44,6 +45,7 @@ var bonus_name := "Extra"
 var wish := 0 # -1 not kept, 1 kept, 0 none
 var riders: Array[Rider] = []
 var driven := 0.0 # metres with the load, on the way that is paid for
+var safe := {} # how things stood at the last point from which the job can be gone on with: {at, line, job, own}
 
 var _still := 0.0
 var _asked := 0.0 # seconds until the way is asked for again
@@ -56,6 +58,7 @@ var _told := ""
 var _begun := false
 var _moved := Vector2.ZERO
 var _leg_km := 0.0
+var _safe_wait := 0.0
 
 
 ## Sets up from an offer. Called once by Duty before the first step.
@@ -91,6 +94,11 @@ func next() -> void:
 	if not done.is_empty():
 		_ended(done)
 	at += 1
+	_enter()
+
+
+## Begins the step it is at.
+func _enter() -> void:
 	_still = 0.0
 	_tries = 0
 	_asked = 0.0
@@ -109,6 +117,48 @@ func next() -> void:
 	_started(s)
 	if s["do"] in ["via", "stop"] and s.has("spot"):
 		_go(s["spot"])
+		_note()
+
+
+# --- Going on after a break ---
+
+## Remembers how things stand. Only on the way somewhere: whoever stops half way through loading loads again.
+func _note() -> void:
+	_safe_wait = 4.0
+	var now := {"at": at}
+	for k: String in KEPT:
+		now[k] = get(k)
+	safe = {"line": line, "job": now, "own": own()}
+
+
+## For each kind of job: what else has to go on file, and taking it back.
+func own() -> Dictionary:
+	return {}
+
+
+func take_own(_d: Dictionary) -> void:
+	pass
+
+
+## Goes on where HeldJob says that it was left. Called after prepare(), in place of begin().
+func go_on(kept: Dictionary) -> void:
+	var was: Dictionary = kept["job"]
+	for k: String in KEPT + ["time", "helped"]:
+		var v: Variant = was.get(k)
+		match typeof(get(k)):
+			TYPE_BOOL:
+				set(k, v if v is bool else false)
+			TYPE_INT:
+				set(k, int(Career._num(v, float(get(k)))))
+			TYPE_FLOAT:
+				set(k, Career._num(v, float(get(k))))
+	score.take(kept["score"])
+	at = clampi(int(Career._num(was.get("at"), 0.0)), 0, steps.size() - 1)
+	while at > 0 and not steps[at]["do"] in ["via", "stop"]:
+		at -= 1
+	var mine: Variant = JSON.to_native(kept.get("own"))
+	take_own(mine if mine is Dictionary else {})
+	_enter()
 
 
 ## For each kind of job: something of its own at the beginning and the end of a step.
@@ -140,6 +190,10 @@ func tick(dt: float) -> void:
 	if s.is_empty():
 		return
 	_still = _still + dt if absf(v.speed) < STILL and v.linear_velocity.length() < 0.9 else 0.0
+	if s["do"] in ["via", "stop"]:
+		_safe_wait -= dt
+		if _safe_wait <= 0.0:
+			_note()
 	match String(s["do"]):
 		"via":
 			_via(s, dt)
