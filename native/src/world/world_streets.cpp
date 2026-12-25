@@ -208,7 +208,8 @@ struct Tile {
 	Vector3 at(P2 p, double y) const { return Vector3((float)(p.x - ox), (float)y, (float)(p.z - oz)); }
 
 	// Kerb and pavement, or a grass verge, along a line of rim points.
-	void strip(const std::vector<Rim> &line) {
+	// Behind it lies a bank of earth, unless it is an island with the road on its other side too.
+	void strip(const std::vector<Rim> &line, bool banked = true) {
 		if (line.size() < 2) {
 			return;
 		}
@@ -232,7 +233,7 @@ struct Tile {
 			row[4] = put(KERB_WIDE, kerb, lean, SLABS);
 			row[5] = put(std::max(r.pave, KERB_WIDE + 0.02), kerb, lean, SLABS);
 			// Where the ground behind lies lower, a bank of earth that a wheel can roll up again.
-			row[6] = put(std::max(r.pave, KERB_WIDE + 0.02) + 1.2, kerb - 0.45, lean, EARTH);
+			row[6] = put(std::max(r.pave, KERB_WIDE + 0.02) + (banked ? 1.2 : 0.14), kerb - (banked ? 0.45 : 0.4), lean, EARTH);
 			rows.push_back(row);
 			// Without a pavement the edge falls away to the ground, as beside an open road.
 			auto edge = [&](double d, double dy) {
@@ -367,13 +368,18 @@ double WorldGen::mouth_at(const Road &r, bool start) {
 	if (n.control == town::MERGE) {
 		return 0.0; // runs straight on into the next
 	}
-	double m = n.radius;
+	double m = n.radius, side = 0.0, clear = 0.0;
 	if (n.dead_end) {
-		double half = r.half_width + r.park;
-		m = std::sqrt(std::max(n.radius * n.radius - half * half, 4.0));
+		side = r.half_width + r.park;
+		clear = n.radius - 0.02;
+		m = std::sqrt(std::max(n.radius * n.radius - side * side, 4.0));
 	} else if (n.control == town::ROUNDABOUT && n.ring > 0.0 && r.in_town) {
+		side = r.wide();
+		clear = n.ring + 4.6;
+	}
+	if (clear > 0.0) {
 		// A road that comes in at a slant ends farther out, or its corner would stand in the ring.
-		const double side = r.wide(), clear = n.ring + 4.6, most = std::min(m + 16.0, r.length * 0.45);
+		const double most = std::min(m + 16.0, r.length * 0.45);
 		const size_t last = r.x.size() - 1;
 		double gone = 0.0;
 		for (size_t i = 0; i < last && gone < most; i++) {
@@ -579,7 +585,7 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 				if (line->size() < 2) {
 					continue;
 				}
-				t.strip(*line);
+				t.strip(*line, false);
 				// Noses.
 				for (size_t end : { (size_t)0, line->size() - 1 }) {
 					const Rim &a = (*line)[end];
@@ -764,23 +770,57 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 			while (turn <= 1e-6) {
 				turn += 2.0 * PI;
 			}
-			if (round || (n.dead_end && arms.size() == 1)) {
-				double t0 = a.angle + std::asin(std::min(0.95, (a.half + (round ? 3.0 : 0.0)) / outer)), t1 = a.angle + turn - std::asin(std::min(0.95, (b.half + (round ? 3.0 : 0.0)) / outer));
+			if (n.dead_end && arms.size() == 1) {
+				// Along each edge of the road to where that crosses the edge of the turning place, and round it. The road
+				// need not point at its middle.
+				auto run_in = [&](const std::vector<P2> &edge, std::vector<P2> &on) {
+					for (size_t k = 0; k < edge.size(); k++) {
+						if (len(edge[k] - c) > outer) {
+							if (k > 0) {
+								on.push_back(edge[k]);
+							}
+							continue;
+						}
+						P2 last = edge[k];
+						if (k > 0) {
+							double lo = 0.0, hi = 1.0;
+							for (int e = 0; e < 20; e++) {
+								const double f = (lo + hi) * 0.5;
+								(len(edge[k - 1] + (edge[k] - edge[k - 1]) * f - c) > outer ? lo : hi) = f;
+							}
+							last = edge[k - 1] + (edge[k] - edge[k - 1]) * hi;
+							if (len(last - (on.empty() ? edge[0] : on.back())) > 0.1) {
+								on.push_back(last);
+							}
+						}
+						return std::atan2(last.z - c.z, last.x - c.x);
+					}
+					return std::atan2(edge.back().z - c.z, edge.back().x - c.x);
+				};
+				std::vector<P2> back;
+				const double t0 = run_in(a.edge[1], line);
+				double t1 = run_in(b.edge[0], back);
+				while (t1 < t0 + 0.2) {
+					t1 += 2.0 * PI;
+				}
+				const int parts = std::max(2, (int)std::ceil((t1 - t0) * outer / (lod == 0 ? 2.5 : (lod == 1 ? 6.0 : 14.0))));
+				for (int k = 1; k < parts; k++) {
+					const double g = lerp(t0, t1, (double)k / parts);
+					line.push_back(c + P2{ std::cos(g), std::sin(g) } * outer);
+				}
+				line.insert(line.end(), back.rbegin(), back.rend());
+			} else if (round) {
+				double t0 = a.angle + std::asin(std::min(0.95, (a.half + 3.0) / outer)), t1 = a.angle + turn - std::asin(std::min(0.95, (b.half + 3.0) / outer));
 				if (t1 > t0 + 0.02) {
 					P2 q0 = c + P2{ std::cos(t0), std::sin(t0) } * outer;
-					if (round) {
-						P2 h = (p0 + q0) * 0.5 + (c - (p0 + q0) * 0.5) * 0.06;
-						line.push_back(h);
-					}
+					line.push_back((p0 + q0) * 0.5 + (c - (p0 + q0) * 0.5) * 0.06);
 					int parts = std::max(2, (int)std::ceil((t1 - t0) * outer / (lod == 0 ? 2.5 : (lod == 1 ? 6.0 : 14.0))));
 					for (int k = 0; k <= parts; k++) {
 						double g = lerp(t0, t1, (double)k / parts);
 						line.push_back(c + P2{ std::cos(g), std::sin(g) } * outer);
 					}
-					if (round) {
-						P2 q1 = c + P2{ std::cos(t1), std::sin(t1) } * outer;
-						line.push_back((p1 + q1) * 0.5 + (c - (p1 + q1) * 0.5) * 0.06);
-					}
+					P2 q1 = c + P2{ std::cos(t1), std::sin(t1) } * outer;
+					line.push_back((p1 + q1) * 0.5 + (c - (p1 + q1) * 0.5) * 0.06);
 				}
 			} else {
 				// Along the edge of one road, round the corner, and out along the edge of the next.
@@ -963,7 +1003,7 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 				foot.push_back(t.stone.add(t.at(a, level(a) + KERB), slope, Vector2(), Vector2(), turf, BARE));
 				top.push_back(t.stone.add(t.at(b, level(b) + KERB + 0.55), slope, Vector2(), Vector2(), turf, BARE));
 			}
-			t.strip(rim);
+			t.strip(rim, false);
 			int peak = t.stone.add(t.at(c, n.y + KERB + 0.72), up, Vector2(), Vector2(), Color(0.5f, 0.0f, 0.0f, 1.0f), BARE);
 			for (int k = 0; k < parts; k++) {
 				t.stone.quad(foot[(size_t)k], foot[(size_t)k + 1], top[(size_t)k + 1], top[(size_t)k]);
