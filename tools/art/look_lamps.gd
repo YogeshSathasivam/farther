@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of what the headlamps light: people, a white wall and a sign 3, 10, 25 and 60 m ahead.
-##   tools/godot_run.sh 400 --windowed --resolution 800x450 res://tools/art/look_lamps.tscn -- --quit=390 --out=/path/prefix [--start=7] [--vehicles=coupe,bus|all] [--in=noon,rain,dusk,night,wet,fog,snow,full] [--bare] [--signs|--oncoming] [--list] [--traffic] [--preset=low]
+##   tools/godot_run.sh 400 --windowed --resolution 800x450 res://tools/art/look_lamps.tscn -- --quit=390 --out=/path/prefix [--start=7] [--vehicles=coupe,bus|all] [--in=noon,rain,dusk,night,wet,fog,snow,full] [--bare] [--signs|--oncoming] [--straight] [--brake] [--list] [--traffic] [--preset=low]
 
 const FAR := [3.0, 10.0, 25.0, 60.0]
 # name: hour, weather, wet, snow lying, full beam
@@ -35,6 +35,12 @@ func _run() -> void:
 	var until := Time.get_ticks_msec() + 40000
 	while Time.get_ticks_msec() < until and not world.is_ready():
 		await get_tree().process_frame
+	if Args.has("straight"):
+		var on := _straight(world)
+		if on != Transform3D.IDENTITY:
+			session.vehicle.place(on)
+			for i in 90:
+				await get_tree().process_frame
 	var at := session.vehicle.global_transform
 	for id: String in ids:
 		if id != session.vehicle.spec_id:
@@ -42,6 +48,7 @@ func _run() -> void:
 		for i in 30:
 			await get_tree().process_frame
 		session.vehicle.freeze = true
+		session.vehicle.in_brake = 1.0 if Args.has("brake") else 0.0
 		var nose := VehicleSpecs.body_middle(session.vehicle.spec) - float(session.vehicle.spec["length"]) * 0.5
 		var props := [] if Args.has("bare") else (_oncoming(world, at, nose) if Args.has("oncoming") else _stage(world, at, nose))
 		for kind: String in Args.text("in", "noon,rain,dusk,night,wet,fog,snow,full").split(","):
@@ -63,6 +70,9 @@ func _run() -> void:
 					for i in 40:
 						await get_tree().process_frame
 				session.visual.glow.visible = session.visual.lights_on # off in a vehicle that stands frozen
+				if Args.has("oncoming"):
+					VehicleModel.glow_material().set_shader_parameter("power", lerpf(0.35, 1.0, Headlamps.strength))
+					VehicleModel.glow_material().set_shader_parameter("mist", a.env.fog_density)
 				if Args.has("list"):
 					_list(session, "%s %s %s" % [id, kind, view])
 				await RenderingServer.frame_post_draw
@@ -86,6 +96,38 @@ func _list(session: DriveSession, title: String) -> void:
 			print("   strength %.3f, reach %.1f, %.1f m away at %s, layers %x, up by %.1f degrees, %s" % [l.light_energy, reach, far, session.vehicle.to_local(l.global_position).snappedf(0.1), l.light_cull_mask, rad_to_deg(asin(clampf(-l.global_basis.z.normalized().y, -1.0, 1.0))), l.get_parent().get("spec_id") if l.get_parent() is Node3D and l.get_parent().get("spec_id") != null else l.get_parent().name])
 
 
+## The straightest and clearest 500 m of road around, where one looks along it: no bend and no hump between.
+func _straight(world: World) -> Transform3D:
+	var best := INF
+	var found := Transform3D.IDENTITY
+	for key: Vector3i in world.roads.roads:
+		var n := int(world.roads.roads[key]["n"])
+		for i in range(6, n - 6, 12):
+			var c := RoadCursor.new()
+			c.roads = world.roads
+			c.key = key
+			c.idx = float(i)
+			var points: Array[Vector3] = [c.point()]
+			for k in 10:
+				if not c.advance(52.0):
+					break
+				points.append(c.point())
+			if points.size() < 11:
+				continue
+			var worst := 0.0
+			for k in range(1, 10):
+				var on := points[0].lerp(points[10], k * 0.1)
+				worst = maxf(worst, maxf(Vector2(points[k].x - on.x, points[k].z - on.z).length(), (points[k].y - on.y) * 2.5))
+			if worst < best:
+				best = worst
+				var way := points[10] - points[0]
+				way.y = 0.0
+				var b := Basis.looking_at(way.normalized(), Vector3.UP)
+				found = Transform3D(b, points[0] + b.x * 1.8 + Vector3.UP * 0.6)
+	print("the straightest road strays %.1f m over 500 m" % best)
+	return found
+
+
 ## A row of cars that come the other way, with their lamps on.
 func _oncoming(world: World, at: Transform3D, nose: float) -> Array:
 	var made := []
@@ -99,8 +141,6 @@ func _oncoming(world: World, at: Transform3D, nose: float) -> Array:
 		var glow := VehicleModel.glow(copy)
 		glow.visible = true
 		car.add_child(glow)
-		VehicleModel.glow_material().set_shader_parameter("power", lerpf(0.35, 1.0, Headlamps.strength))
-		VehicleModel.glow_material().set_shader_parameter("mist", world.atmosphere.env.fog_density)
 		var p: Vector3 = at.origin + b.z * (nose - d) + b.x * (-3.6)
 		p.y = float(world.gen.surface_at(p.x + world.origin_x, p.z + world.origin_z)[6])
 		world.add_child(car)
