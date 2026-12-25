@@ -7,6 +7,7 @@ render_mode cull_disabled, depth_draw_never;
 
 global uniform float wetness;
 uniform float night = 0.0;
+uniform vec4 lamps[14]; // those with a real light: place, strength
 
 #ifdef FADE
 instance uniform float fade = 1.0;
@@ -47,7 +48,13 @@ void fragment() {
 		ALBEDO = vec3(0.0);
 		SPECULAR = 0.0;
 		ROUGHNESS = 1.0;
-		ALPHA = light * 0.45 * night * smoothstep(45.0, 100.0, length(VERTEX));
+		// Where a real light shines there is no need for this one.
+		vec2 at = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xz;
+		float real = 0.0;
+		for (int i = 0; i < 14; i++) {
+			real = max(real, lamps[i].w * (1.0 - smoothstep(7.0, 13.0, distance(at, lamps[i].xz))));
+		}
+		ALPHA = light * 0.45 * night * (1.0 - real);
 	}
 #ifdef FADE
 	ALPHA *= abs(fade);

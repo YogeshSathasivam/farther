@@ -223,7 +223,7 @@ void fragment() {
 			sash_top = step(half_size.y, inner.y);
 		}
 		frame = max(frame, across);
-		vec3 frames[4] = { vec3(0.78, 0.77, 0.73), vec3(0.035, 0.038, 0.042), vec3(0.16, 0.085, 0.04), vec3(0.62, 0.55, 0.42) };
+		vec3 frames[4] = { vec3(0.78, 0.77, 0.73), vec3(0.085, 0.09, 0.097), vec3(0.16, 0.085, 0.04), vec3(0.62, 0.55, 0.42) };
 		vec3 frame_colour = frames[frame_no] * (0.92 + 0.12 * r2);
 
 		// The room behind.
@@ -255,11 +255,16 @@ void fragment() {
 
 		float solid_foot = k3.x > 0.0 ? 1.0 - clamp((p.y - k3.x) / px.y + 0.5, 0.0, 1.0) : 0.0; // panel at the foot of a glass wall
 
-		vec3 behind = inside * mix(0.13, 0.05, k3.y);
+		// By day a room is dimmer than the street, but there is something to be seen in it.
+		float daylight = 1.0 - night;
+		vec3 behind = inside * mix(mix(0.13, 0.3, daylight), mix(0.05, 0.12, daylight), k3.y);
 		vec3 lit_from_behind = inside * 1.5;
-		behind = mix(behind, cloth * 0.42, curtain);
+		behind = mix(behind, cloth * mix(0.42, 0.85, daylight), curtain);
 		lit_from_behind = mix(lit_from_behind, cloth * 0.75, curtain);
-		behind = mix(behind, blind_colour * 0.5, blind);
+		behind = mix(behind, blind_colour * mix(0.5, 0.9, daylight), blind);
+		// Thin white nets, in some homes.
+		float net = room == 0 ? step(0.62, fract(r1 * 41.0)) * (1.0 - blind) * (1.0 - curtain) * 0.6 : 0.0;
+		behind = mix(behind, vec3(0.5, 0.5, 0.48) * (0.85 + 0.15 * sin(c.x * 74.0) * near), net * mix(0.4, 1.0, daylight));
 		lit_from_behind = mix(lit_from_behind, blind_colour * 0.6, blind);
 		// Shade under the head and at the side of the opening.
 		float shade = smoothstep(0.0, 0.3, centre.y + half_size.y - q.y) * 0.35 + 0.65;
@@ -308,7 +313,12 @@ void fragment() {
 		// Now and then a television.
 		float tv = room == 0 ? step(0.93, fract(r1 * 53.0)) : 0.0;
 		lamp = mix(lamp, vec3(0.35, 0.55, 1.0) * (0.55 + 0.35 * noise(vec3(TIME * 2.3, r1 * 90.0, 1.0))), tv);
-		glow = lit_from_behind * lamp * on * glass * (1.0 - solid_foot) * mix(0.5, 1.35, fract(r1 * 17.0)) * mix(1.0, 0.75, k3.y);
+		float strong = mix(0.5, 1.35, fract(r1 * 17.0));
+		if (room == 1) {
+			// Offices: some fully lit, many with only the corridor or one desk on.
+			strong = mix(0.1, 0.62, fract(r1 * 17.0) * fract(r1 * 17.0));
+		}
+		glow = lit_from_behind * lamp * on * glass * (1.0 - solid_foot) * strong * mix(1.0, 0.75, k3.y);
 		ao = mix(ao, 1.0, open);
 	} else if (mode == SHOP) {
 		vec2 size = max(UV2, vec2(1.0));

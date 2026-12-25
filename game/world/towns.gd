@@ -19,6 +19,7 @@ const NEAR := [60.0, 85.0, 115.0, 150.0, 220.0]
 const MIDDLE := [330.0, 450.0, 600.0, 760.0, 1000.0]
 const FAR := [2000.0, 2800.0, 3800.0, 4600.0, 6000.0]
 const LAMPS := [4, 6, 8, 10, 14]
+const LAMP_ENERGY := 13.0
 ## Loose things by number (Prop in kit_parts.h): how wide and tall they are and what they weigh.
 const PROPS := [[0.3, 1.0, 14.0], [0.3, 0.9, 5.0], [0.4, 0.8, 14.0], [0.35, 1.0, 9.0], [0.35, 1.1, 18.0], [0.5, 1.1, 14.0], [0.3, 0.9, 16.0], [0.35, 0.4, 9.0], [0.3, 2.5, 20.0], [0.2, 0.5, 2.5], [0.25, 0.8, 6.0], [0.3, 1.1, 20.0]]
 
@@ -36,6 +37,7 @@ var _clock := -100.0
 var _level := 2
 var _reach := 1.0
 var _lights: Array[SpotLight3D] = []
+var _lamps := PackedVector4Array() # where those shine now and how strongly, for the glass shader
 var _fades: Array = [] # {node, from, to, t}: what is coming and what is going
 var _closing := false
 
@@ -87,13 +89,16 @@ func _apply_quality() -> void:
 	_level = maxi(["low", "medium", "high", "ultra", "cinematic"].find(String(Settings.v("graphics/preset"))), 0)
 	_reach = clampf(float(Settings.v("graphics/draw_distance")), 0.5, 1.6)
 	var count: int = LAMPS[_level]
+	_lamps.resize(LAMPS[-1])
+	_lamps.fill(Vector4.ZERO)
 	while _lights.size() > count:
 		(_lights.pop_back() as Node).queue_free()
 	while _lights.size() < count:
 		var l := SpotLight3D.new()
 		l.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-		l.spot_angle = 68.0
-		l.spot_angle_attenuation = 0.6
+		l.spot_angle = 76.0
+		l.spot_angle_attenuation = 1.5 # soft at its edge, where it falls on walls
+		l.light_energy = 0.0
 		l.shadow_enabled = false
 		l.visible = false
 		l.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -172,6 +177,7 @@ func _replace(node: Variant) -> void:
 func _process(dt: float) -> void:
 	if not _fades.is_empty():
 		_fade(dt)
+	_dim_lamps(dt)
 	_timer -= dt
 	if _timer > 0.0:
 		return
@@ -585,8 +591,7 @@ func _update_night() -> void:
 		roof_material.set_shader_parameter("night", night)
 	if night < 0.3 or player == null or not is_instance_valid(player):
 		for l in _lights:
-			l.visible = false
-			l.set_meta("at", Vector3.INF)
+			l.set_meta("wanted", false)
 		return
 	var ahead := player.global_transform.basis.z * -14.0
 	var x := player.global_position.x + ahead.x
@@ -621,16 +626,39 @@ func _update_night() -> void:
 					best.remove_at(i)
 					kept = true
 					break
-		if not kept:
-			l.visible = false
+		l.set_meta("wanted", kept)
+		if not kept and not l.visible:
 			free.append(l)
-		l.light_energy = 9.0 * night
 	for i in mini(best.size(), free.size()):
 		var l := free[i]
 		l.position = best[i][1]
 		l.light_color = best[i][2]
 		l.spot_range = float(best[i][3]) * 1.3
+		l.set_meta("wanted", true)
 		l.visible = true
+
+
+## Lamps with a real light come up and go down over a moment, and the painted pool of light under each gives way
+## to it by as much, so that every lamp lights its piece of street and none of them blinks.
+func _dim_lamps(dt: float) -> void:
+	var moved := false
+	for i in _lights.size():
+		var l := _lights[i]
+		var lit := float(l.get_meta("lit", 0.0))
+		var want := 1.0 if l.visible and bool(l.get_meta("wanted", false)) else 0.0
+		if lit != want:
+			lit = move_toward(lit, want, dt * 1.6)
+			l.set_meta("lit", lit)
+			if lit <= 0.0:
+				l.visible = false
+		if l.visible:
+			l.light_energy = LAMP_ENERGY * lit * night
+		var now := Vector4(l.position.x, l.position.y, l.position.z, lit)
+		if _lamps[i] != now:
+			_lamps[i] = now
+			moved = true
+	if moved:
+		KitLook.set_lamps(_lamps)
 
 
 func _add_drives(square: Dictionary, cars: PackedFloat32Array) -> void:

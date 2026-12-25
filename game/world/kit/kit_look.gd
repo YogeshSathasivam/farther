@@ -68,6 +68,12 @@ static func of(part: String, fades: bool) -> ShaderMaterial:
 	return solid_fade if fades else solid
 
 
+## The lamps that have a real light just now: place, and how strongly each shines.
+static func set_lamps(list: PackedVector4Array) -> void:
+	glass.set_shader_parameter("lamps", list)
+	glass_fade.set_shader_parameter("lamps", list)
+
+
 ## night: 0 by day to 1 when it is dark. hour: which rooms are lit depends on it.
 static func set_time(night: float, hour: float) -> void:
 	for m: ShaderMaterial in [solid, solid_fade]:

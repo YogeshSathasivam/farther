@@ -91,8 +91,14 @@ void fragment() {
 		rough = 0.75;
 		metal = 0.0;
 	} else if (kind == NET) {
-		cover = 0.62 + 0.38 * every(UV.y, 2.0, 0.03, px.y);
-		albedo *= 0.8 + 0.3 * sin(UV.x * 1.9 + sin(UV.y * 1.3));
+		// Sheets of netting two metres high and three wide, laced to the poles: nearly flat, a little slack in
+		// the middle of each, and only just see-through.
+		vec2 sheet = vec2(3.0, 2.0);
+		vec2 id = floor(UV / sheet), in_it = fract(UV / sheet);
+		float seam = max(every(UV.x + sheet.x * 0.5, sheet.x, 0.03, px.x), every(UV.y + sheet.y * 0.5, sheet.y, 0.03, px.y));
+		cover = mix(0.86, 1.0, seam);
+		float slack = sin(in_it.x * 3.1416) * sin(in_it.y * 3.1416);
+		albedo *= (0.84 + 0.1 * hash(id + 5.0) + 0.05 * slack * sin(UV.x * 5.0 + hash(id) * 6.0)) * (1.0 - 0.25 * seam);
 		rough = 0.9;
 		metal = 0.0;
 		through = albedo * 0.5;

@@ -26,6 +26,7 @@ void hedge(Site &s, const Frame &w, float u0, float n0, float u1, float n1, floa
 	if (s.lod > 1 || u1 - u0 < 0.2f || n1 - n0 < 0.2f) {
 		return;
 	}
+	Keep keep_26(s, false);
 	Paint p(HEDGE);
 	std::vector<Vector2> plan = { Vector2(u0, n1), Vector2(u1, n1), Vector2(u1, n0), Vector2(u0, n0) };
 	if (s.lod == 1) {
@@ -55,6 +56,7 @@ void bush(Site &s, const Vector3 &at, float r, bool flowers) {
 	if (s.lod > 0) {
 		return;
 	}
+	Keep keep_56(s, true);
 	int n = r > 0.4f ? 9 : 5;
 	for (int k = 0; k < n; k++) {
 		float g = 6.2832f * k / n + s.rng.f(), a = s.rng.f() * 0.6f;
@@ -80,6 +82,7 @@ void fence(Site &s, const Frame &w, float u0, float n0, float u1, float n1, floa
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_82(s, false);
 	Vector3 a = w.at(u0, 0, n0), b = w.at(u1, 0, n1);
 	Vector3 r = b - a;
 	float len = r.length();
@@ -106,6 +109,7 @@ void fence(Site &s, const Frame &w, float u0, float n0, float u1, float n1, floa
 		s.cut.quad(f.at(0, 0.03f), f.at(len, 0.03f), f.at(len, h), f.at(0, h), Vector2(0, 0), Vector2(len, 0), Vector2(len, h), Vector2(0, h), p);
 	}
 	if (s.near()) {
+		Keep keep(s, true);
 		int n = std::max(1, (int)std::round(len / (kind == 3 ? 3.0f : 2.2f)));
 		float t = kind == 2 || kind == 3 ? 0.03f : 0.05f;
 		for (int k = 0; k <= n; k++) {
@@ -125,8 +129,10 @@ void low_wall(Site &s, const Frame &w, float u0, float n0, float u1, float n1, f
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_129(s, false);
 	s.m.box(w, u0, -0.1f, n0, u1, h, n1, pt, SIDES | (s.lod ? TOP : 0), 0.6f, 1.0f);
 	if (s.near()) {
+		Keep keep(s, true);
 		s.m.box(w, u0 - 0.03f, h, n0 - 0.03f, u1 + 0.03f, h + 0.06f, n1 + 0.03f, cope, ALL);
 	}
 	s.solid_box(w, u0, 0, n0, u1, h, n1);
@@ -136,6 +142,7 @@ void parked_line(Site &s, const Frame &w, float u0, float n0, float u1, float n1
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_142(s, false);
 	Paint p(YARD, c);
 	p.mode = PAINTED;
 	Vector3 a = w.at(u0, 0, n0), b = w.at(u1, 0, n1);
@@ -190,10 +197,12 @@ void planter(Site &s, const Frame &w, float len, float deep, float h, const Pain
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_197(s, false);
 	float a = -len * 0.5f, b = -deep * 0.5f;
 	s.m.box(w, a, 0, b, -a, h, -b, pt, SIDES, 0.7f, 1.0f);
 	s.m.box(w, a - 0.03f, h, b - 0.03f, -a + 0.03f, h + 0.05f, -b + 0.03f, pt.shaded(1.1f), ALL);
 	if (s.near()) {
+		Keep keep(s, true);
 		s.m.deck(w, a + 0.06f, b + 0.06f, -a - 0.06f, -b - 0.06f, h + 0.052f, Paint(GRASS, Color(0.2f, 0.16f, 0.12f)));
 		int n = std::max(1, (int)(len / 0.55f));
 		for (int k = 0; k < n; k++) {
@@ -267,6 +276,7 @@ void lamp_low(Site &s, const Vector3 &at, float h, int look) {
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_276(s, false);
 	Frame f{ at, s.f.r, s.f.up, s.f.n };
 	street_lamp(s.out, f, look, h, 1.2f, s.lod);
 	s.light(at + Vector3(0, h - 0.2f, 0), Color(1.0f, 0.82f, 0.58f), 12.0f);
@@ -277,6 +287,7 @@ void flagpole(Site &s, const Vector3 &at, float h, Color a, Color b) {
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_287(s, false);
 	Paint p(PLAIN, hex(0xe0e2e2), METAL);
 	s.m.rod(at, at + Vector3(0, h, 0), 0.06f, 0.035f, s.lod ? 3 : 7, p, true);
 	Vector3 r = s.f.r, side = s.f.n;
@@ -299,6 +310,7 @@ void bus_flag(Site &s, const Vector3 &at, float yaw) {
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_310(s, false);
 	Frame f = Frame{ at, Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) }.spun(yaw);
 	Paint post(PLAIN, hex(0x3a4a5c), GLOSS);
 	s.m.rod(at, f.at(0, 2.9f), 0.045f, 0.045f, s.lod ? 3 : 8, post, true);
@@ -313,6 +325,7 @@ void bus_flag(Site &s, const Vector3 &at, float yaw) {
 		s.m.panel(q, 0.37f, 2.38f, 0.43f, 2.44f, white, 0.025f);
 	}
 	if (s.near()) {
+		Keep keep(s, true);
 		s.m.box(f, -0.17f, 1.2f, 0.03f, 0.17f, 1.75f, 0.07f, white, ALL);
 		Paint ad(PLAIN);
 		ad.mode = ADVERT;
@@ -326,6 +339,7 @@ void bus_shelter(Site &s, const Frame &w, float len) {
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_339(s, false);
 	Mesher &m = s.m;
 	Paint metal(PLAIN, hex(0x3a4046), METAL);
 	float a = -len * 0.5f, b = len * 0.5f, back = -0.75f, front = 0.65f, h = 2.35f;
@@ -337,6 +351,7 @@ void bus_shelter(Site &s, const Frame &w, float len) {
 		m.box(w, u - 0.035f, 0, back - 0.035f, u + 0.035f, h, back + 0.035f, metal, SIDES);
 	}
 	if (s.near()) {
+		Keep keep(s, true);
 		for (int k = 0; k < n; k++) {
 			float u = a + len * k / n;
 			s.out.glass.quad(w.at(u + 0.04f, 0.2f, back), w.at(u + len / n - 0.04f, 0.2f, back), w.at(u + len / n - 0.04f, h - 0.1f, back), w.at(u + 0.04f, h - 0.1f, back), glass);
@@ -364,6 +379,7 @@ void bicycle_stand(Site &s, const Frame &w, int n) {
 	if (s.lod > 0) {
 		return;
 	}
+	Keep keep_379(s, true);
 	Paint p(PLAIN, hex(0xa8acb0), METAL);
 	for (int k = 0; k < n; k++) {
 		float u = (k - (n - 1) * 0.5f) * 0.9f;
@@ -397,6 +413,7 @@ void phone_box(Site &s, const Frame &w, int look) {
 	if (s.lod > 0) {
 		return;
 	}
+	Keep keep_413(s, true);
 	static const uint32_t colours[] = { 0x8a1f1a, 0x4a5a64, 0x2a5a8a, 0x3a6a5a, 0x50565a, 0x1f5a7a };
 	Paint p(PLAIN, hex(colours[look % 6]), GLOSS);
 	float a = 0.45f, h = 2.3f;
@@ -428,6 +445,7 @@ void kiosk(Site &s, const Frame &w, int look) {
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_445(s, false);
 	Mesher &m = s.m;
 	static const uint32_t colours[] = { 0x1f3a30, 0x2a3a5a, 0x5a2420, 0x3a3a3a };
 	Paint p(PLAIN, hex(colours[look % 4]), GLOSS);
@@ -446,6 +464,7 @@ void kiosk(Site &s, const Frame &w, int look) {
 	sign(s, w, -1.0f, h + 0.03f, 1.0f, h + 0.28f, b + 0.21f, 52 + look % 4);
 	awning(s, w, -a, a, h, 1.0f, hex(0x9a2a24), true);
 	if (s.near()) {
+		Keep keep(s, true);
 		// Newspapers and flowers on the counter.
 		for (int k = 0; k < 5; k++) {
 			float u = -a + 0.3f + 0.5f * k;
@@ -460,6 +479,7 @@ void billboard(Site &s, const Frame &w, float len, float h, float up, int number
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_479(s, false);
 	Mesher &m = s.m;
 	Paint steel(PLAIN, hex(0x3c4246), METAL);
 	float a = -len * 0.5f;
@@ -473,6 +493,7 @@ void billboard(Site &s, const Frame &w, float len, float h, float up, int number
 		s.solid_box(w, u - 0.09f, 0, -0.34f, u + 0.09f, up + h, -0.16f);
 	}
 	if (s.near()) {
+		Keep keep(s, true);
 		for (float u : { a * 0.55f, -a * 0.55f }) {
 			m.rod(w.at(u, up - 0.1f, 0), w.at(u, up - 0.25f, 0.8f), 0.02f, 0.02f, 4, steel);
 			m.box(w, u - 0.2f, up - 0.3f, 0.75f, u + 0.2f, up - 0.2f, 0.9f, steel, SIDES | BOTTOM);
@@ -485,6 +506,7 @@ void advert_pillar(Site &s, const Frame &w, int number) {
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_506(s, false);
 	Paint p(PLAIN, hex(0x23332c), GLOSS);
 	int n = s.lod ? 6 : 14;
 	s.m.lathe(w.at(0, 0), { Vector2(0.68f, 0), Vector2(0.68f, 0.3f), Vector2(0.62f, 0.36f) }, n, p);
@@ -663,6 +685,7 @@ void scaffolding(Site &s, const Frame &w, float len, float h) {
 	if (s.lod > 0) {
 		return;
 	}
+	Keep keep_685(s, true);
 	Paint tube(PLAIN, hex(0x9a9ea0), METAL), plank(BARN, Color(0.6f, 0.55f, 0.5f));
 	int n = std::max(1, (int)std::round(len / 2.1f)), m = (int)(h / 2.0f);
 	for (int i = 0; i <= n; i++) {
@@ -686,7 +709,7 @@ void scaffolding(Site &s, const Frame &w, float len, float h) {
 		s.m.box(w, 0, v + 0.05f, 1.2f, len, v + 0.2f, 1.23f, plank, FRONT | BACK | TOP);
 	}
 	if (s.rng.chance(0.6f)) {
-		Paint net = cut(NET, s.rng.chance(0.5f) ? hex(0x3a7a4a) : hex(0xc8ccd0));
+		Paint net = cut(NET, s.rng.chance(0.5f) ? hex(0x4a6a52) : hex(0x9ca2a6));
 		s.cut.quad(w.at(0, 2.0f, 1.32f), w.at(len, 2.0f, 1.32f), w.at(len, h + 0.9f, 1.32f), w.at(0, h + 0.9f, 1.32f), Vector2(0, 0), Vector2(len, 0), Vector2(len, h), Vector2(0, h), net);
 	}
 	for (int i = 0; i <= n; i++) {
@@ -783,11 +806,34 @@ void furnish_street(Site &s, const StreetSide &st) {
 			}
 		}
 	}
-	// Lamps: opposite sides take turns.
-	float shift = st.side > 0 ? 0.0f : gap * 0.5f;
-	for (int k = (int)std::ceil((st.s0 - shift) / gap); k * gap + shift < s1; k++) {
-		float x = k * gap + shift;
-		if (x < st.s0 || !free_at(x, -4.0f)) {
+	// Lamps, spread evenly over the length of the street, so that a short one has its own as well. The row of each
+	// side begins at the other end, so that there is one at every corner of a crossing, and one that would stand in somebody's way moves along a little.
+	float low = 4.0f, top = st.length - 4.0f; // between the junctions
+	for (size_t k = 0; k + 1 < st.clear.size(); k += 2) {
+		if (st.clear[k] <= 0.0f) {
+			low = std::fmax(low, st.clear[k + 1]);
+		}
+		if (st.clear[k + 1] >= st.length) {
+			top = std::fmin(top, st.clear[k]);
+		}
+	}
+	float room = top - low;
+	int lamps = room < 1.0f ? 0 : std::max(1, (int)std::round(room / gap));
+	std::vector<float> posts;
+	for (int k = 0; k < lamps; k++) {
+		float x = -1.0f;
+		for (float nudge : { 0.0f, 3.0f, -3.0f, 6.0f, -6.0f, 9.0f, -9.0f }) {
+			float from = std::fmin(1.5f, room * 0.2f) + room * k / lamps;
+			float to = (st.side > 0 ? low + from : top - from) + nudge;
+			if (free_at(to, -4.0f)) {
+				x = to;
+				break;
+			}
+		}
+		if (x > 0.0f) {
+			posts.push_back(x);
+		}
+		if (x < st.s0 || x >= s1) {
 			continue;
 		}
 		Frame w = frame(x, 0.45f);
@@ -799,7 +845,7 @@ void furnish_street(Site &s, const StreetSide &st) {
 			if (along.dot(w.r) < 0.0f) {
 				along = -along;
 			}
-			float wide = look == 1 ? 7.0f : 11.0f;
+			float wide = look == 1 ? 8.0f : 13.0f;
 			along = along.normalized() * wide;
 			Vector3 out = w.n * wide;
 			Paint light(PLAIN, warm);
@@ -812,13 +858,15 @@ void furnish_street(Site &s, const StreetSide &st) {
 		street_lamp(s.out, w, look, high, 1.7f, s.lod);
 		s.light(w.at(0, high - 0.3f, look == 1 ? 0.0f : 1.3f), look == 1 || look == 2 ? Color(1.0f, 0.78f, 0.5f) : Color(1.0f, 0.87f, 0.68f), high * 2.6f);
 		s.solid_box(w, -0.09f, 0, -0.09f, 0.09f, high, 0.09f);
-		if (s.near() && centre && look != 1 && whole.chance(0.0f)) {
+		if (whole.chance(0.0f) && s.near() && centre && look != 1) {
+			Keep keep(s, true);
 			break;
 		}
 	}
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_843(s, false);
 	// Overhead wires on poles along one side.
 	bool wires = st.side > 0 && (st.district == VILLAGE || st.district == SUBURB || st.district == FARM || st.district == INDUSTRY) && s.style != 1 && s.style != 4 && whole.chance(0.55f);
 	if (wires) {
@@ -838,6 +886,7 @@ void furnish_street(Site &s, const StreetSide &st) {
 			s.m.box(w, -0.05f, 7.5f, -0.9f, 0.05f, 7.62f, 0.9f, wood, ALL);
 			s.solid_box(w, -0.13f, 0, -0.13f, 0.13f, 8.0f, 0.13f);
 			if (s.near()) {
+				Keep keep(s, true);
 				for (float n : { -0.8f, -0.3f, 0.3f, 0.8f }) {
 					s.m.rod(w.at(0, 7.62f, n), w.at(0, 7.78f, n), 0.035f, 0.045f, 6, Paint(PLAIN, hex(0x5a3a2a), GLOSS), true);
 				}
@@ -867,7 +916,10 @@ void furnish_street(Site &s, const StreetSide &st) {
 		if (x < st.s0 || x >= s1 || !free_at(x, 1.6f)) {
 			continue;
 		}
-		float lamp = std::fabs(std::remainder(x - shift, gap));
+		float lamp = 99.0f;
+		for (float p : posts) {
+			lamp = std::fmin(lamp, std::fabs(x - p));
+		}
 		if (lamp < 1.6f) {
 			x += 2.4f;
 			if (x >= s1 || !free_at(x, 1.6f)) {
@@ -878,6 +930,7 @@ void furnish_street(Site &s, const StreetSide &st) {
 			Frame w = frame(x, 0.95f);
 			s.tree(w.at(0, 0, 0), r.f(0.34f, 0.48f), tree_kind);
 			if (s.near()) {
+				Keep keep(s, true);
 				// An iron grating round its foot.
 				s.m.box(w, -0.7f, 0.005f, -0.7f, 0.7f, 0.02f, 0.7f, Paint(SHUTTER, hex(0x2a2c2c), METAL), TOP);
 				s.m.box(w, -0.3f, 0.02f, -0.3f, 0.3f, 0.03f, 0.3f, Paint(GRASS, Color(0.25f, 0.2f, 0.15f)), TOP);
