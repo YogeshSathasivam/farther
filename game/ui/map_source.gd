@@ -180,7 +180,8 @@ func _in_lake(p: PackedFloat64Array, i: int) -> bool:
 	var at := Vector2(p[i], p[i + 2])
 	var across := (at - Vector2(p[i - 4], p[i - 2])).normalized().orthogonal() * (p[i + 3] * 2.0 + 15.0)
 	for q: Vector2 in [at + across, at - across]:
-		if float(gen.water_level_at(q.x, q.y)) < float(gen.base_height(q.x, q.y)) + 0.3:
+		var level: float = gen.water_level_at(q.x, q.y) # not a number where it is dry
+		if is_nan(level) or level < float(gen.base_height(q.x, q.y)) + 0.3:
 			return false
 	return true
 

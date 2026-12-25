@@ -19,6 +19,7 @@ func check(ok: bool, what: String) -> void:
 
 func _run() -> void:
 	_tiles()
+	_streams()
 	_missing()
 	_names()
 	_way()
@@ -59,6 +60,49 @@ func _tiles() -> void:
 			worst = maxf(worst, absf(p.r + float(one["base"]) - q.r - float(next["base"])))
 			cover = maxi(cover, absi(c1[(j * wide + wide - 3 + k) * 4] - c2[(j * wide + k) * 4]))
 	check(worst < 0.6 and cover <= 1, "neighbouring squares meet without a seam (%.2f m apart at most)" % worst)
+
+
+## Every river is a line on the map where it runs over land, however small, and none is drawn across a lake.
+func _streams() -> void:
+	var source := MapSource.new()
+	source.gen = _gen()
+	var drawn := {}
+	var lines := 0
+	for cj in range(-3, 3):
+		for ci in range(-3, 3):
+			for r: Dictionary in source._rivers(ci, cj):
+				var pts: PackedFloat64Array = r["points"]
+				lines += 1
+				for i in range(0, pts.size(), 2):
+					drawn[Vector2i(roundi(pts[i]), roundi(pts[i + 1]))] = true
+	var side := MapSource.CELL * 3.0
+	var land := 0
+	var missing := 0
+	var over := 0
+	for r: Dictionary in source.gen.rivers_near(-side, -side, side, side):
+		var p: PackedFloat64Array = r["points"] # x, level, z, half width
+		for i in range(0, p.size(), 4):
+			if absf(p[i]) > side - 400.0 or absf(p[i + 2]) > side - 400.0:
+				continue
+			var here := drawn.has(Vector2i(roundi(p[i]), roundi(p[i + 2])))
+			var level: float = source.gen.water_level_at(p[i] + 60.0, p[i + 2])
+			var other: float = source.gen.water_level_at(p[i] - 60.0, p[i + 2])
+			if p[i + 3] < 20.0 and is_nan(level) and is_nan(other):
+				land += 1
+				missing += int(not here)
+			elif here and _deep(source.gen, p[i], p[i + 2], p[i + 3] * 3.0 + 40.0):
+				over += 1
+	check(lines > 0 and land > 50 and missing * 50 < land and over * 50 < land, "rivers are on it over land and not across lakes: %d lines, %d of %d points on land missing, %d in a lake" % [lines, missing, land, over])
+
+
+## Water of more than a little depth on every side of a place.
+func _deep(gen: WorldGen, x: float, z: float, far: float) -> bool:
+	for k in 8:
+		var q := Vector2(x, z) + Vector2.from_angle(k * TAU / 8.0) * far
+		var level: float = gen.water_level_at(q.x, q.y)
+		if is_nan(level) or level < gen.base_height(q.x, q.y) + 1.0:
+			return false
+	return true
 
 
 ## Leaves out every field of every thing in turn.
