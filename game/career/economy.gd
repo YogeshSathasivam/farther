@@ -6,7 +6,7 @@ extends RefCounted
 const START_MONEY := 1800
 
 ## Trades whose whole journey has not been proven yet: a player is offered no work for them. Tests have them all.
-const CLOSED := ["truck", "lorry", "bus"]
+const CLOSED := ["delivery", "truck", "lorry", "bus"]
 
 
 static func closed(id: String) -> bool:

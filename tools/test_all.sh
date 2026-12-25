@@ -111,7 +111,9 @@ for t in delivery taxi truck lorry bus; do
 	run "menu, job, pay, quit and again: $t" tools/journey.sh $t whole
 	run "quit in the middle of the job: $t" tools/journey.sh $t half
 done
-run "the game ended hard while it saves" tools/killed_save.sh
+run "the game ended hard while it saves" tools/killed_save.sh 10
+run "the game ended hard while it saves a new career" tools/killed_save.sh 10 fresh
+run "whose doing a knock was" godot --fixed-fps 60 res://tests/knock_blame_test.tscn
 run "free drive leaves the career alone" apart
 run "the career's screens" godot --fixed-fps 60 res://tests/career_ui_test.tscn
 run "fuel and charge used" godot --fixed-fps 30 res://tests/fuel_test.tscn
