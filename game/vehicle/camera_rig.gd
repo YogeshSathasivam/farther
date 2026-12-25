@@ -438,7 +438,7 @@ func _ground_height(p: Vector3) -> float:
 func _update_blur(speed: float) -> void:
 	var want: bool = Settings.v("graphics/motion_blur") and String(Settings.v("graphics/preset")) != "low" and not Args.has("no-blur")
 	if want and blur == null and RenderingServer.get_rendering_device() != null:
-		blur = SpeedBlur.new()
+		blur = SpeedBlur.shared()
 		var comp := Compositor.new()
 		comp.compositor_effects = [blur]
 		camera.compositor = comp

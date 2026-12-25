@@ -112,6 +112,7 @@ func _build_view() -> void:
 	_dust.amount = 4
 	_dust.draw_pass_1 = QuadMesh.new()
 	_view.add_child(_dust)
+	_steps.append(SpeedBlur.shared)
 	for kind: Dictionary in MaterialKinds.read():
 		_steps.append(func() -> void:
 			var m := MaterialKinds.make(kind)

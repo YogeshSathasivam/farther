@@ -51,6 +51,21 @@ var _shader: RID
 var _pipeline: RID
 var _sampler: RID
 
+static var _shared: SpeedBlur
+
+
+## The one blur of the game. Making it translates its shader, which takes 40 ms: the opening screen does that,
+## not the first frame of a drive.
+static func shared() -> SpeedBlur:
+	if _shared == null and RenderingServer.get_rendering_device() != null:
+		_shared = SpeedBlur.new()
+	return _shared
+
+
+## At the end of the game, while there is still a renderer to give it back to.
+static func let_go() -> void:
+	_shared = null
+
 
 func _init() -> void:
 	effect_callback_type = CompositorEffect.EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
