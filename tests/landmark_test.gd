@@ -148,6 +148,8 @@ func _by_itself(session: DriveSession, world: World, s: Dictionary) -> void:
 	var before := int(session.acts.lap.get("count", 0))
 	var top := 0.0
 	var wide := 0.0
+	var last: Array[String] = [] # what the last four seconds looked like, told if it leaves the track
+	var told_of := 0
 	var line := Landmarks.line_of(s) if int(s["kind"]) == Landmarks.CIRCUIT else PackedVector2Array()
 	var done := false
 	var i := 0
@@ -168,6 +170,15 @@ func _by_itself(session: DriveSession, world: World, s: Dictionary) -> void:
 				for p in line:
 					near = minf(near, p.distance_squared_to(here))
 				wide = maxf(wide, sqrt(near))
+				var auto: Autodrive = session.driver.autodrive
+				last.append("%.1f s at (%.1f, %.1f), %.1f m from the middle, %.0f km/h (wants %.0f), heading %.0f, steer %.2f, lap at %d of %d, way %d, on a site: %s, laps %s, road %s, %d pictures a second" % [i / 120.0, here.x, here.y, sqrt(near), v.speed_kmh(), auto.target_speed * 3.6, rad_to_deg(v.global_rotation.y), v.in_steer, auto._lap_at, auto.circuit.size(), auto._lap_way, not world.landmarks.inside(here.x, here.y).is_empty(), session.acts.lap.get("count", "none"), auto.cursor.key, Engine.get_frames_per_second()])
+				if wide > 5.0 and told_of < 60:
+					for one in last:
+						print("      off the track: ", one)
+						told_of += 1
+					last.clear()
+				elif last.size() > 40:
+					last.pop_front()
 			done = int(session.acts.lap.get("count", 0)) > before
 	session.driver.set_autodrive(false)
 	v.impact.disconnect(told)
