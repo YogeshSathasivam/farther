@@ -35,6 +35,10 @@ func begin(m: Node) -> void:
 	quit_at = Args.number("quit", -1.0)
 	_gap_from = Args.number("gaps", 0.0)
 	drive = Args.text("drive", "")
+	if drive != "" and quit_at >= 0.0:
+		# Somebody may be typing on this computer meanwhile: their keys must not drive this car.
+		for action: StringName in [&"throttle", &"brake", &"steer_left", &"steer_right", &"handbrake", &"autodrive", &"reset"]:
+			InputMap.action_erase_events(action)
 	label = Args.text("label", "shot")
 	bench_from = Args.number("bench", -1.0)
 	if Args.has("spikes"):
