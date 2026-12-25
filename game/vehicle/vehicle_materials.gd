@@ -99,6 +99,7 @@ static func indoors(m: StandardMaterial3D, share: float) -> StandardMaterial3D:
 		_textures[key] = ImageTexture.create_from_image(img)
 	m.ao_enabled = true
 	m.ao_texture = _textures[key]
+	m.metallic_specular = 0.06 # the only thing it could mirror is a sky that is not there
 	return m
 
 
@@ -223,7 +224,7 @@ static func make(n: String) -> Material:
 		"wheel_leather": return soft(black, 0.42, "leather", 0.05, 0.5)
 		"wheel_grip": return soft(Color(0.03, 0.03, 0.032), 0.9, "suede", 0.02, 0.5)
 		"seat_back": return plain(Color(0.014, 0.014, 0.015), 0.25, 0.0, 0.6)
-		"liner": return soft(Color(0.17, 0.17, 0.175), 0.95, "suede", 0.03, 0.5)
+		"liner": return indoors(soft(Color(0.19, 0.19, 0.19), 0.95, "suede", 0.03, 0.5), 0.80)
 		"carpet": return soft(Color(0.02, 0.02, 0.021), 1.0, "cloth", 0.03, 1.2)
 		"in_black": return plain(Color(0.012, 0.012, 0.013), 0.5)
 		"speaker": return soft(Color(0.02, 0.02, 0.02), 0.6, "cloth", 0.012, 1.4)

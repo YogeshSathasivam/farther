@@ -363,7 +363,7 @@ def finish_shell(b, sk, pieces, side=None):
     if len(clear):
         frit = sk.t[np.isin(sk.lab, [i for i in glass_ids if sk.names[i].split(":")[0] == "frit"])]
         if len(frit):
-            out["body"].add("frit", sk.v - n * 0.005, -n, frit[:, ::-1], None, None)
+            out["body"].add("frit", sk.v - n * 0.005, -n, frit[:, ::-1], None, np.full(len(sk.v), .08)) # dark: it must not mirror the grass or the sky
     # In tall cabs the driver sees past the edge of the lining, so the backs of the panels are lined too ("lined": from which height up).
     if "lined" in b.D:
         t = sk.t[np.isin(sk.lab, [i for (m, how, nm), (opt, ids) in groups.items() if how == "panel" for i in ids])]
