@@ -53,7 +53,7 @@ const SPECS: Dictionary = {
 		"torque_curve": [1000, 200, 1800, 270, 2500, 300, 5000, 300, 6200, 270, 7000, 225, 7200, 200],
 		"turbo_gain": 0.3, "turbo_spool_lo": 1500.0, "turbo_spool_hi": 3000.0,
 		"idle_rpm": 800.0, "redline_rpm": 7200.0, "engine_inertia": 0.17,
-		"gears": [4.11, 2.32, 1.54, 1.18, 1.0, 0.85], "final_drive": 3.15, "reverse_ratio": 3.7, "shift_time": 0.20,
+		"gears": [4.11, 2.32, 1.54, 1.18, 1.0, 0.85], "final_drive": 3.15, "reverse_ratio": 4.1, "shift_time": 0.20,
 		"clutch_capacity": 640.0, "lsd_rear": 0.4, "lsd_preload": 50.0,
 		"brake_torque": 7600.0, "brake_bias_front": 0.63, "handbrake_torque": 3200.0,
 		"tyre_mu": 1.18, "tyre_mu_rear": 1.09, "tyre_peak_slip_angle_deg": 7.5,
@@ -81,7 +81,7 @@ const SPECS: Dictionary = {
 		"torque_curve": [1500, 330, 3000, 430, 5000, 480, 7000, 470, 8000, 420, 8500, 380],
 		"turbo_gain": 0.4, "turbo_spool_lo": 2200.0, "turbo_spool_hi": 3800.0,
 		"idle_rpm": 950.0, "redline_rpm": 8500.0, "engine_inertia": 0.13,
-		"gears": [3.40, 2.20, 1.60, 1.25, 1.02, 0.85, 0.72], "final_drive": 3.6, "reverse_ratio": 3.2, "shift_time": 0.09,
+		"gears": [3.40, 2.24, 1.62, 1.25, 0.98, 0.76], "final_drive": 3.6, "reverse_ratio": 3.6, "shift_time": 0.09,
 		"clutch_capacity": 1000.0, "lsd_rear": 0.5, "lsd_front": 0.2, "lsd_preload": 80.0,
 		"brake_torque": 11000.0, "brake_bias_front": 0.60, "handbrake_torque": 3600.0,
 		"tyre_mu": 1.38, "tyre_mu_rear": 1.07, "tyre_peak_slip_angle_deg": 6.5,
@@ -94,7 +94,7 @@ const SPECS: Dictionary = {
 		"seat": Vector3(-0.38, 0.955, 0.02), "dial_kmh": 400.0, "paint": Color(0.92, 0.42, 0.02), "bonnet_cam": Vector3(0.0, 0.92, -1.20),
 		"look": {"rim": "rim_mesh", "rim_colour": Color(0.02, 0.02, 0.022), "caliper": Color(0.9, 0.62, 0.02), "sidewall": 0.08, "roof": 3, "finish": 2, "trim": Color(0.03, 0.03, 0.033), "accent": "carbon", "gauges": "digital"},
 		"roll_centre": 0.05,
-		"measured": {"top": 361.0, "t100": 3.1, "brake": 29.5, "lat_g": 1.14}, # from tests/physics_test.gd
+		"measured": {"top": 362.0, "t100": 3.1, "brake": 29.4, "lat_g": 1.13}, # from tests/physics_test.gd
 	},
 	"sedan_ev": {
 		"name": "Ohmara S1", "make": "Ohmara", "model": "S1", "kind": "Electric saloon",
@@ -216,7 +216,7 @@ const SPECS: Dictionary = {
 		"torque_curve": [1000, 260, 1600, 370, 2200, 385, 4800, 385, 5800, 345, 6500, 290],
 		"turbo_gain": 0.35, "turbo_spool_lo": 1300.0, "turbo_spool_hi": 2400.0,
 		"idle_rpm": 720.0, "redline_rpm": 6500.0, "engine_inertia": 0.2, "engine_friction": 24.0,
-		"gears": [4.70, 3.13, 2.10, 1.67, 1.28, 1.0, 0.84, 0.67], "final_drive": 3.3, "reverse_ratio": 3.6, "shift_time": 0.18,
+		"gears": [4.50, 2.76, 1.84, 1.31, 0.95, 0.68], "final_drive": 3.3, "reverse_ratio": 4.4, "shift_time": 0.18,
 		"clutch_capacity": 1000.0, "lsd_rear": 0.3, "lsd_preload": 60.0,
 		"brake_torque": 12500.0, "brake_bias_front": 0.62, "handbrake_torque": 4800.0,
 		"tyre_mu": 1.06, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.4, "tyre_relax_length": 0.42, "roll_centre": 0.17,
@@ -228,7 +228,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 0.9, "esc": 0.95},
 		"seat": Vector3(-0.41, 1.41, 0.02), "dial_kmh": 280.0, "paint": Color(0.03, 0.17, 0.07), "bonnet_cam": Vector3(0.0, 1.29, -1.19),
 		"look": {"rim": "rim_split", "rim_colour": Color(0.55, 0.56, 0.58), "sidewall": 0.11, "blocky": 0.3, "trim": Color(0.36, 0.19, 0.09), "accent": "wood", "gauges": "dials"},
-		"measured": {"top": 266.0, "t100": 5.4, "brake": 42.0, "lat_g": 0.90}, # from tests/physics_test.gd
+		"measured": {"top": 265.0, "t100": 5.5, "brake": 41.8, "lat_g": 0.93}, # from tests/physics_test.gd
 	},
 	"classic": {
 		"name": "Aldry Linnet", "make": "Aldry", "model": "Linnet", "kind": "Small classic",
@@ -356,7 +356,7 @@ const SPECS: Dictionary = {
 		"torque_curve": [550, 1150, 800, 1800, 1000, 2170, 1400, 2170, 1700, 1830, 1900, 1520, 2100, 900],
 		"turbo_gain": 0.18, "turbo_spool_lo": 700.0, "turbo_spool_hi": 1050.0,
 		"idle_rpm": 550.0, "redline_rpm": 2100.0, "engine_inertia": 3.2, "engine_friction": 160.0, "engine_friction_per_krpm": 110.0,
-		"gears": [14.94, 11.73, 9.04, 7.09, 5.54, 4.35, 3.44, 2.70, 2.08, 1.63, 1.27, 1.0], "final_drive": 2.85, "reverse_ratio": 13.2, "shift_time": 0.42, "automatic": true,
+		"gears": [14.94, 11.73, 9.04, 7.09, 5.54, 4.35, 3.44, 2.70, 2.08, 1.63, 1.27, 1.0], "ranges": 2, "final_drive": 2.85, "reverse_ratio": 13.2, "shift_time": 0.42, "automatic": true,
 		"clutch_capacity": 5200.0, "clutch_span": 330.0, "shift_band": [1080, 1650, 880, 1080], "start_gear": 3, "engine_brake": 1900.0, "air_brakes": true, "brake_lag": 0.18, "lsd_rear": 0.1,
 		"brake_torque": 58000.0, "brake_bias_front": 0.46, "handbrake_torque": 32000.0,
 		"tyre_mu": 0.84, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.3, "tyre_relax_length": 0.9, "tyre_load_sens": 0.07,
@@ -485,7 +485,8 @@ static func axles(spec: Dictionary) -> Array:
 
 ## Builds the dictionary the native solver expects. "shift_band" is [up gently, up flat out, down gently, down flat
 ## out] in rpm; "start_gear", "clutch_span", "engine_brake", "brake_lag", "speed_limit_kmh" and "rolling_scale" are
-## for the heavy ones and may be left out.
+## for the heavy ones and may be left out. "ranges": 2 says that the gears are one lever's six positions in a low and
+## then a high range; without it there is one range, and never more than six gears.
 static func sim_config(spec: Dictionary) -> Dictionary:
 	var cfg := spec.duplicate()
 	var wb: float = spec["wheelbase"]
