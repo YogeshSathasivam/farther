@@ -224,12 +224,7 @@ func take() -> void:
 		return
 	_busy = true
 	visible = false
-	if DisplayServer.window_can_draw():
-		await RenderingServer.frame_post_draw
-		await RenderingServer.frame_post_draw
-	else:
-		RenderingServer.force_draw(false)
-		RenderingServer.force_draw(false)
+	await Director.picture_ready(get_tree(), 2)
 	var img := get_viewport().get_texture().get_image()
 	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	if dir == "" or Settings.sandbox:

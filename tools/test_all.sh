@@ -54,6 +54,7 @@ for v in hatchback supercar bus; do
 	run "the same course with a stick, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v --stick
 done
 run "every vehicle and trailer is complete" godot --fixed-fps 60 res://tests/fleet_test.tscn
+run "every camera keeps its place in the car" godot res://tests/seat_test.tscn
 run "looking round with the mouse, and who has it" godot --fixed-fps 60 res://tests/look_test.tscn
 run "lorry, bus and eight-wheeler" godot --fixed-fps 30 res://tests/axles_test.tscn
 run "trailers: hitching, backing up, letting go" godot --fixed-fps 30 res://tests/trailer_test.tscn -- --trailer=none --yard

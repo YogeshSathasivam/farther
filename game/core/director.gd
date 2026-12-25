@@ -221,14 +221,22 @@ func _postcard() -> void:
 	cam.make_current()
 
 
+## Waits until the window's picture is a finished one, with everything in it at the same moment in time. A covered
+## window is not drawn by itself, and waiting for its next frame would wait for ever, so it is drawn on demand.
+## That may not be done just anywhere in a frame: the engine puts the car in its new place before the scripts run
+## and the camera only after them, and in between the camera is a whole frame behind the car.
+static func picture_ready(tree: SceneTree, frames: int, covered := not DisplayServer.window_can_draw()) -> void:
+	if not covered:
+		for i in frames:
+			await RenderingServer.frame_post_draw
+		return
+	await tree.physics_frame # the last frame is complete, and nothing of the next one has been handed over yet
+	for i in maxi(frames, 2):
+		RenderingServer.force_draw(false)
+
+
 func _save_shot(n: int) -> void:
-	if DisplayServer.window_can_draw():
-		# The frame as the player sees it, with everything at the same moment in time.
-		await RenderingServer.frame_post_draw
-	else:
-		# Drawn on demand: waiting for the next frame would wait for ever behind another window.
-		for i in 4:
-			RenderingServer.force_draw(false)
+	await picture_ready(get_tree(), 1 if DisplayServer.window_can_draw() else 4)
 	var img := get_viewport().get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://" + out_dir))
 	var path := "res://%s/%s_%02d.png" % [out_dir, label, n]

@@ -26,6 +26,7 @@ func setup(v: VehicleVisual, glass: ShaderMaterial) -> void:
 	_view.mesh_lod_threshold = 8.0
 	add_child(_view)
 	_cam = Camera3D.new()
+	_cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # placed every frame where the car is drawn
 	_cam.keep_aspect = Camera3D.KEEP_WIDTH
 	_cam.fov = rad_to_deg(atan(SPAN.x)) * 2.0
 	_cam.near = 0.1
