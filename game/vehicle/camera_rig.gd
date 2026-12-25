@@ -370,7 +370,7 @@ func _on_board(xf: Transform3D, speed: float) -> float:
 			pitch = float(spec.get("eye_pitch", -0.055))
 			fov += 4.0 + 5.0 * smoothstep(10.0, 75.0, speed)
 		_:
-			place = xf * Vector3(0.0, float(spec["clearance"]) + 0.38, VehicleSpecs.body_middle(spec) - length * 0.5 - 0.02)
+			place = xf * Vector3(0.0, float(spec["clearance"]) + 0.38, VehicleSpecs.body_middle(spec) - length * 0.5 - float(spec.get("nose_cam", 0.02)))
 			fov += 4.0 + 11.0 * smoothstep(10.0, 75.0, speed)
 	var yaw := lead + left_behind.y + _peek - _look_side * 1.25 + _behind * PI
 	var dir := fwd.rotated(up, yaw)

@@ -191,7 +191,8 @@ func _build_lights() -> void:
 	var y: float = float(spec["clearance"]) + (float(spec["height"]) - float(spec["clearance"])) * (0.4 if float(spec["height"]) < 2.2 else 0.18)
 	for side: float in [-1.0, 1.0]:
 		var l := SpotLight3D.new()
-		l.position = Vector3(side * width * 0.36, y, nose + 0.12)
+		# A flat upright front would have them behind its own panel, and in its shadow.
+		l.position = Vector3(side * width * 0.36, y, nose + (0.12 if float(spec["height"]) < 2.2 else -0.05))
 		l.rotation_degrees = Vector3(-0.6, -side * 1.5, 0.0)
 		l.spot_range = 110.0
 		l.spot_angle = 45.0
