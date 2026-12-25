@@ -66,6 +66,9 @@ func _run() -> void:
 	if Args.has("player"): # the first day, with the trades that are still closed
 		Economy.as_player = true
 		c.start_again()
+		c.money = int(Args.number("player", 1800.0)) if Args.text("player").is_valid_int() else c.money
+		if Args.has("owing"):
+			c.buy_licence(c.licence_on_credit())
 	else:
 		_dress(c)
 	main = load("res://game/main.tscn").instantiate()

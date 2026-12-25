@@ -345,9 +345,10 @@ func _home() -> void:
 		if first != "":
 			var d: Dictionary = Economy.LICENCES[first]
 			var wait := career.licence_wait(first)
-			var row := _add(UiRow.action("Get the %s licence" % String(d["name"]).to_lower(), String(d["about"]) + "  A vehicle for it is lent to you until you have your own.", wait if wait != "" else Economy.money(int(d["price"])), _take_licence.bind(first)))
+			var later := career.licence_on_credit() == first
+			var row := _add(UiRow.action("Get the %s licence" % String(d["name"]).to_lower(), String(d["about"]) + "  A vehicle for it is lent to you until you have your own.", wait if wait != "" else ("Pay later" if later else Economy.money(int(d["price"]))), _take_licence.bind(first)))
 			_vehicles[row] = _for_licence(first)
-			_make_big(row, "There is work for it at once")
+			_make_big(row, "Pay later, from your first fares" if later else "There is work for it at once")
 		var r := _add(UiRow.action("Take a drive" if first != "" else "Go to work" if not career.fresh else "Start your first day", ("Drive your %s." if first != "" else "Drive your %s. Work comes to you on the way, and the job board is one button away.") % VehicleSpecs.get_spec(id)["model"], "Drive", func() -> void:
 			close()
 			start.emit(_options(id))))
@@ -380,7 +381,7 @@ func _home() -> void:
 		var have := career.has_licence(l)
 		if Economy.closed(l) and not have:
 			continue # nothing is shown that this version does not have
-		var words := "Yours" if have else ("From level %d" % int(d["level"]) if career.level() < int(d["level"]) else Economy.money(int(d["price"])))
+		var words := "Yours" if have else "Pay later" if career.licence_on_credit() == l else ("From level %d" % int(d["level"]) if career.level() < int(d["level"]) else Economy.money(int(d["price"])))
 		var r := _add(UiRow.action(String(d["name"]), String(d["about"]) + ("" if have else "  A vehicle for it is lent to you until you have your own."), words, func() -> void:
 			if not have:
 				_take_licence(l)))
@@ -407,6 +408,8 @@ func _has_work() -> bool:
 
 ## The first licence with work that one does not have yet.
 func _first_licence() -> String:
+	if career.licence_on_credit() != "":
+		return career.licence_on_credit()
 	for t: String in _trades():
 		if not career.has_licence(Economy.TRADES[t]["licence"]):
 			return Economy.TRADES[t]["licence"]
@@ -439,7 +442,7 @@ func _next_goal() -> Array:
 		if not career.has_licence(l) and not Economy.closed(l):
 			var d: Dictionary = Economy.LICENCES[l]
 			var wait := career.licence_wait(l)
-			return ["Next: the %s licence" % String(d["name"]).to_lower(), String(d["about"]), wait if wait != "" else "Ready", func() -> void: _tell("Choose it below, under Licences."), _missing(int(d["price"]), int(d["level"])), minf(float(career.money) / maxf(float(d["price"]), 1.0), 1.0) if career.level() >= int(d["level"]) else float(career.xp) / maxf(Economy.xp_for(int(d["level"])), 1.0)]
+			return ["Next: the %s licence" % String(d["name"]).to_lower(), String(d["about"]), wait if wait != "" else "Ready", func() -> void: _tell("Choose it below, under Licences."), "Pay later, from your first fares." if career.licence_on_credit() == l else _missing(int(d["price"]), int(d["level"])), 1.0 if career.licence_on_credit() == l else minf(float(career.money) / maxf(float(d["price"]), 1.0), 1.0) if career.level() >= int(d["level"]) else float(career.xp) / maxf(Economy.xp_for(int(d["level"])), 1.0)]
 	var best := ""
 	for id: String in VehicleSpecs.ORDER:
 		if not career.owns(id) and not Economy.closed(Economy.licence_of(id)) and career.has_licence(Economy.licence_of(id)) and Economy.TRADES.keys().any(func(t: String) -> bool: return t != "delivery" and Economy.suits(id, t)):
@@ -705,6 +708,8 @@ func _draw_status() -> void:
 	var y := UiKit.px(20.0)
 	var money := Economy.money(career.money)
 	UiKit.write_mid(_status, "num", 0.0, y, money, UiKit.fs(30), UiKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT, w)
+	if career.owed > 0:
+		UiKit.write_mid(_status, "body", 0.0, y + UiKit.px(29.0), "To pay back: %s, a quarter of each payment" % Economy.money(career.owed), UiKit.fs(14), UiKit.ACCENT_HI, HORIZONTAL_ALIGNMENT_RIGHT, w)
 	var x := w - UiKit.text_width("num", money, UiKit.fs(30)) - 34.0
 	var bar := UiKit.px(150.0)
 	UiKit.write_mid(_status, "bold", x - bar, y - UiKit.px(6.0), "LEVEL %d" % career.level(), UiKit.fs(15), UiKit.TEXT)

@@ -277,8 +277,14 @@ func _first_day(c: Career) -> void:
 		check(wrong.is_empty(), "%s: nothing that is closed %s" % [page, wrong])
 	await to_page("Home")
 	if not menu()._has_work():
+		c.money = 120
+		menu()._refresh()
+		await wait(10)
+		var row := get_viewport().gui_get_focus_owner() as UiRow
+		check(c.licence_on_credit() == "taxi" and row != null and row.value_text() == "Pay later", "without money for it either, it can be had and paid later")
 		await press("ui_accept", 40)
 		check(menu()._has_work() and c.licences.size() == 2, "without work for any licence, the first row of Home gets one: %s" % [c.licences])
+		check(c.money == 120 and c.owed == int(Economy.LICENCES["taxi"]["price"]), "with %s owed and no money taken" % Economy.money(c.owed))
 		await press("ui_accept", 40)
 		await to_page("Record")
 		await to_page("Home")
