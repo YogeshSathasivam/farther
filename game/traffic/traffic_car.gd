@@ -50,6 +50,8 @@ var turn_s := 0.0 # and how far along it the rear axle is
 var _aside := 0.0 # metres beside that way where it came onto it, taken back over the next few
 var _next: TurnWay
 var _next_from := Vector3i(1 << 30, 0, 0)
+var _next_forward := false
+var squeezing: TrafficCar # the one it creeps past, see Traffic._look_ahead
 var _next_wait := 0.0
 var body := {} # its size, for finding ways
 var conn := {}
@@ -263,8 +265,10 @@ func in_junction() -> bool:
 
 ## The way through the junction ahead, or null while it is not known.
 func next_way() -> TurnWay:
-	if _next_from != cursor.key:
+	# Whoever turns round at the end of a road is still on the same one, but goes the other way.
+	if _next_from != cursor.key or _next_forward != cursor.forward:
 		_next_from = cursor.key
+		_next_forward = cursor.forward
 		_next = null
 		_next_wait = 0.0
 	if _next == null and traffic.clock >= _next_wait:

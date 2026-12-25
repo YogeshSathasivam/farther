@@ -307,6 +307,9 @@ func _look_ahead(car: TrafficCar) -> void:
 	var gap_speed := 0.0
 	var lead: Object = null
 	var step := 6.0
+	# Two that stand nose to nose, each in its own lane but too close to dare: they creep past each other.
+	if car.squeezing != null and (not is_instance_valid(car.squeezing) or here.distance_to(car.squeezing.global_position) > 16.0):
+		car.squeezing = null
 	while travelled < reach:
 		if not scan.step(step):
 			break
@@ -324,6 +327,10 @@ func _look_ahead(car: TrafficCar) -> void:
 			var seg_len := sqrt(seg2)
 			for o: TrafficCar in near:
 				var g := _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, car.half_w + 0.25)
+				if g >= 0.0 and car.squeezing == null and car.stopped_for > 4.0 and o.stopped_for > 4.0 and car.lead == o and o.lead == car and not o.passing and not car.passing and o.heading.dot(car.heading) < -0.4:
+					car.squeezing = o
+				if o == car.squeezing:
+					g = _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, 0.0, o.half_w, 0.0, car.half_w - 0.1)
 				if g >= 0.0:
 					g = travelled + g * seg_len - (o.length + car.length) * 0.5
 					if o.passing and o.heading.dot(t) < -0.4:
@@ -1743,8 +1750,11 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 		return true
 	_look_ahead(car)
 	car.speed = minf(car.allowed, c.speed_limit() / 3.6) * 0.85
-	if not is_inf(car.lead_gap) or not is_inf(car.stop_gap):
-		car.speed = 0.0
+	# As fast as it can still stop in time, and no slower: whoever comes up behind does not expect it to stand there.
+	if not is_inf(car.lead_gap):
+		car.speed = minf(car.speed, sqrt(car.lead_speed * car.lead_speed + car.ease * maxf(car.lead_gap - 5.0, 0.0)))
+	if not is_inf(car.stop_gap):
+		car.speed = minf(car.speed, sqrt(car.ease * maxf(car.stop_gap - 2.0, 0.0)))
 	car.snap()
 	return true
 

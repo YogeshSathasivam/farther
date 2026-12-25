@@ -99,6 +99,7 @@ func _ready() -> void:
 	check(broken == 0, "the roads of a way follow on from each other (%d do not)" % broken)
 
 	_lanes()
+	_long_ones(places, middles)
 	_points(places, middles + _city(places, middles, reach))
 
 	# Across country, there and back again: the second time everything is known already.
@@ -147,6 +148,44 @@ func _lanes() -> void:
 	if said.call(2, [-1, 0, 1], -1, -1.0) != "<^* ^>" or said.call(3, [0, 1], 1, -1.0) != "^ ^ ^>*":
 		wrong += 1
 	check(wrong == 0, "advice on lanes is right (%d wrong)" % wrong)
+
+
+## A lorry with a trailer is led round the corners it does not fit, as long as there is another way.
+func _long_ones(places: Places, middles: Array) -> void:
+	var plan := TrailerSpecs.get_spec("box")
+	var bogie := float(TrailerSpecs.sim_config(plan, 0.0)["bogie"])
+	var body := TurnWay.body_of(VehicleSpecs.SPECS["lorry"], bogie - (plan["pin"] as Vector3).z, maxf(float(plan["length"]) * 0.5 - bogie, 0.3), float(plan["width"]))
+	var before := 0
+	var after := 0
+	var least := 0
+	var slowest := 0.0
+	var ways := 0
+	for m: Array in middles:
+		for f: Dictionary in places.facilities_near((m[2] as Vector2).x, (m[2] as Vector2).y, 2500.0, FOR_TRUCK).slice(0, 8):
+			var dest := {"road": f["road"], "along": f["along"], "side": 0, "node": Vector3i(0, 0, -1), "type": 0, "name": ""}
+			var plain := Navigator._plan(gen, places, m[0], 0.0 if m[1] else 1.0e9, m[1], dest, 2, 45.0, 1.0)
+			var t := Time.get_ticks_usec()
+			var way := Navigator._plan(gen, places, m[0], 0.0 if m[1] else 1.0e9, m[1], dest, 2, 45.0, 1.0, body)
+			slowest = maxf(slowest, (Time.get_ticks_usec() - t) / 1000.0)
+			if plain.has("error") or way.has("error"):
+				continue
+			ways += 1
+			before += Navigator._tight_turns(gen, plain["legs"], body, 1.0, [])
+			var left: Array = []
+			after += Navigator._tight_turns(gen, way["legs"], body, 1.0, left)
+			# How few there are if one looks for as long as it takes: what is left then has no other way.
+			var tight: Array = []
+			var best := plain
+			for attempt in 15:
+				if Navigator._tight_turns(gen, best["legs"], body, 1.0, tight) == 0:
+					break
+				best = gen.plan_route(m[0], 0.0 if m[1] else 1.0e9, m[1], f["road"], float(f["along"]), 0, Vector3i(0, 0, -1), 2, 45.0, 1.0, tight)
+			least += Navigator._tight_turns(gen, best["legs"], body, 1.0, [])
+			if Args.has("verbose"):
+				for turn: Array in left:
+					print("      a lorry is still led from %s to %s, near %s" % [turn[0], turn[2], m[3]])
+	print("    %d ways of a lorry with a trailer: %d corners too tight for it without looking, %d with; the slowest took %.0f ms" % [ways, before, after, slowest])
+	check(ways > 0 and after < before and after <= least, "a lorry with a trailer is led round corners it does not fit (%d of %d are left, %d have no other way)" % [after, before, least])
 
 
 ## The nearest city outside the piece looked at, if there is none in it: villages have no lanes to choose.
