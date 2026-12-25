@@ -22,7 +22,7 @@ func _run() -> void:
 	var all := Args.text("vehicles", "coupe")
 	var ids: PackedStringArray = PackedStringArray(VehicleSpecs.ORDER) if all == "all" else all.split(",")
 	Settings.sandbox = true
-	Settings.put("traffic/density", 0.0)
+	Settings.put("traffic/density", 1.0 if Args.has("moving") else 0.0)
 	Settings.put("graphics/preset", Args.text("preset", "high"))
 	var session := DriveSession.new()
 	get_tree().root.add_child(session)
@@ -37,6 +37,10 @@ func _run() -> void:
 		await get_tree().process_frame
 	var home := session.vehicle.global_transform
 	_traffic(home)
+	if Args.has("moving"):
+		await _moving()
+		get_tree().quit(0)
+		return
 	var cam := Camera3D.new()
 	cam.fov = 38.0
 	add_child(cam)
@@ -66,7 +70,7 @@ func _run() -> void:
 			var b := v.global_transform.basis.orthonormalized()
 			var half := float(v.spec["length"]) * 0.5
 			var mid := v.global_transform * Vector3(0.0, 0.0, VehicleSpecs.body_middle(v.spec))
-			for view: String in ["side", "wheel", "back"]:
+			for view: String in Args.text("views", "side,wheel,back").split(","):
 				var from := mid + b.x * (half * 1.75 + 1.6) + Vector3.UP * 0.55
 				var to := mid + Vector3.UP * 0.5
 				if view == "wheel":
@@ -98,7 +102,7 @@ func _run() -> void:
 					sum += absf(g)
 					n += 1
 		print("%s at 80 km/h: gaps from %.0f to %.0f mm, %.0f on average" % [id, least, most, sum / maxf(n, 1.0)])
-		if not Args.has("no-pictures"): # the tracks and the spray, from close behind
+		if not Args.has("no-pictures") and not Args.has("no-tracks"): # the tracks and the spray, from close behind
 			for kind: String in ["snow", "rain"]:
 				var k: Array = KINDS[kind]
 				a.time_hours = k[0]
@@ -140,7 +144,7 @@ func _ride(session: DriveSession, id: String, home: Transform3D, cam: Camera3D) 
 		v.in_brake = 0.0
 		v.in_handbrake = 1.0
 		var plank := StaticBody3D.new()
-		await _ticks(150)
+		await _ticks(500)
 		var rest: Array[float] = []
 		for i in v.wheel_count:
 			rest.append(v.wheel_drawn_position(i).y)
@@ -202,6 +206,24 @@ func _ride(session: DriveSession, id: String, home: Transform3D, cam: Camera3D) 
 		plank.queue_free()
 
 
+## Real traffic around the player for a while: how its wheels stand on the way and in the turns.
+func _moving() -> void:
+	var way: Array[float] = []
+	var turns: Array[float] = []
+	for i in int(Args.number("seconds", 60)) * 2:
+		await _ticks(maxi(Engine.physics_ticks_per_second / 2, 1))
+		for c: TrafficCar in world.traffic.cars:
+			if c.state != TrafficCar.State.DRIVING:
+				continue
+			for w: Node3D in c.visual["wheels"]:
+				var g := _gap(w.global_position, float(c.spec["wheel_radius"]))
+				if is_nan(g):
+					continue
+				(turns if c.turn != null else way).append(g)
+	_spread("traffic on its way", way)
+	_spread("traffic in turns", turns)
+
+
 func _ticks(n: int) -> void:
 	for i in n:
 		await get_tree().physics_frame
@@ -235,7 +257,7 @@ func _road(p: Vector3) -> float:
 			var there := m.to_global(hit["position"]).y
 			if is_nan(y) or there > y:
 				y = there
-	return y
+	return y if is_nan(y) else maxf(y, world.ground_at(p)) # beside the road its edge lies under the ground
 
 
 ## Traffic is laid along its lane by reckoning: how do its wheels stand along the roads around?
