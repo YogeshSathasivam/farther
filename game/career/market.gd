@@ -50,6 +50,8 @@ static func ask(world_link: WorldLink, career: Career, hours: float, weather_now
 ## Work for a trade near a place, nearest first. count: how many to look for.
 func find(trade: String, x: float, z: float, count: int = 6) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	if Economy.closed(trade):
+		return out
 	var rng := RandomNumberGenerator.new()
 	# Places a few hundred metres apart see the same offers.
 	rng.seed = hash([link.world_seed, trade, salt, roundi(x / 1500.0), roundi(z / 1500.0)])
@@ -122,7 +124,7 @@ func make(kind: String, rng: RandomNumberGenerator, x: float, z: float, n: int =
 
 
 func _may(licence: String) -> bool:
-	return licences.is_empty() or licences.has(licence)
+	return (licences.is_empty() or licences.has(licence)) and not Economy.closed(licence)
 
 
 func night() -> bool:

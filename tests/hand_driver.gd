@@ -27,6 +27,7 @@ var _knows := false
 var _turning := -1 # while it turns round in the road: which part of that
 var _pedal := 0.0
 var _stuck := 0.0
+var _aside := 0.0
 var _speed := 0.0
 var _pull := 0.0
 var _start_shift := 0.0
@@ -204,6 +205,18 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	var want := pace[at]
 	for i in range(at, mini(at + 6, path.size())):
 		want = minf(want, pace[i])
+	# Others on the road: the same eyes as autodrive has, but driven by hand.
+	var auto := session.driver.autodrive
+	var aside := 0.0
+	if auto.obstacle_ahead.is_valid() and session.acts.nav.cursor.valid():
+		auto.cursor = session.acts.nav.cursor.copy()
+		var o: Array = auto.obstacle_ahead.call(v)
+		if not o.is_empty():
+			want = minf(want, maxf(0.0, float(o[1]) + (float(o[0]) - 6.0 - v.speed * 0.9) * 0.5))
+		aside = auto.pass_shift
+	_aside = move_toward(_aside, aside, dt * 1.6)
+	if aside != 0.0 or absf(_aside) > 0.1:
+		want = minf(want, 4.0 if absf(_aside - aside) > 0.8 else 9.0)
 	var half := float(v.spec["length"]) * 0.5
 	var hold := INF # metres to where it has to stand
 	for l: Dictionary in lights:
@@ -239,6 +252,7 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	var aim := mini(at + int(ceil(reach / 2.0)), path.size() - 1)
 	var over := shift * smoothstep(42.0, 14.0, (stop - aim) * 2.0) if gate_at < 0 else 0.0
 	over += _start_shift * (1.0 - smoothstep(4.0, 34.0, aim * 2.0))
+	over += _aside
 	var spot := path[aim] + _right(aim) * over + _way(aim) * maxf(reach - (aim - at) * 2.0, 0.0)
 	var target := v.global_transform.affine_inverse() * Vector3(spot.x - world.origin_x, v.global_position.y, spot.y - world.origin_z)
 	if target.z > 0.5 and at < 20 and absf(v.speed) < 4.0:

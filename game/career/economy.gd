@@ -4,6 +4,14 @@ extends RefCounted
 ## and how one moves up. Only sums, nothing that changes anything, so a test can play it by itself.
 
 const START_MONEY := 1800
+
+## Trades whose whole journey has not been proven yet: a player is offered no work for them. Tests have them all.
+const CLOSED := ["truck", "lorry", "bus"]
+
+
+static func closed(id: String) -> bool:
+	return id in CLOSED and not Settings.sandbox
+
 ## What a driver starts with, and what a trade needs: a licence from this level on, for this much.
 const LICENCES := {
 	"car": {"name": "Car", "price": 0, "level": 1, "about": "Parcels and small loads."},

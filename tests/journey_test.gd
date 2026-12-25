@@ -2,7 +2,7 @@ extends Node
 ## One leg of the way a player goes with a career, as a program of its own: from the main menu to a job, through the
 ## job, out of the game and in again. tools/journey.sh runs the legs one after the other, each in a new process, with
 ## the career's file in a folder of the test.
-##   --saves=<folder> --trade=delivery|taxi|truck|lorry|bus --leg=first|again|half|on
+##   --saves=<folder> --trade=delivery|taxi|truck|lorry|bus --leg=first|again|half|on [--traffic=realistic] [--clock=23 --weather=rain]
 ## first: takes the first job from the menu, does all of it, is paid, quits.   again: everything is right to the last
 ## credit, and the next job can be taken.   half: the same as first, but quits in the middle of the job.   on: goes on
 ## with that job from the menu, does the rest, is paid, quits.
@@ -83,6 +83,8 @@ func _run() -> void:
 		return
 	print("%s, %s" % [trade, leg])
 	Traffic.apply_preset(Args.text("traffic", "empty"))
+	if Args.has("weather"):
+		Settings.put("world/weather", Args.text("weather"))
 	career = Career.me()
 	check(career.path.begins_with(folder), "the career is kept in the test's own folder")
 	if leg in ["first", "half"]:
@@ -119,6 +121,8 @@ func _prepare() -> void:
 	if l != "car":
 		career.xp = Economy.xp_for(int(Economy.LICENCES[l]["level"]))
 		career.money = maxi(career.money, int(Economy.LICENCES[l]["price"]) + 300)
+	if Args.has("clock"):
+		career.clock = Args.number("clock")
 	career.save(true)
 
 

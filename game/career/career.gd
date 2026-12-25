@@ -259,6 +259,8 @@ func licence_wait(id: String) -> String:
 	var l: Dictionary = Economy.LICENCES[id]
 	if has_licence(id):
 		return "You have it"
+	if Economy.closed(id):
+		return "Not in this version yet"
 	if level() < int(l["level"]):
 		return "From level %d" % int(l["level"])
 	if money < int(l["price"]):
