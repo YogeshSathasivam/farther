@@ -3,6 +3,7 @@ extends RefCounted
 ## The one way to ask what is where: settlements, facilities, addresses and the
 ## names of streets. Works on any thread and for any part of the world, seen or not.
 
+static var side := 1.0 # 1 where people drive on the right, as RoadCursor.side: that script needs the whole world, this one must load without it
 const CELL := 3000.0
 const KEEP := 160 # cells kept on hand
 
@@ -223,7 +224,7 @@ func signs(node: Vector3i) -> Array[Dictionary]:
 		var key: Vector3i = arm[0]
 		var starts: bool = arm[1]
 		var d := gen.get_road(key.x, key.y, key.z)
-		if not d.get("exists", false) or (bool(d["one_way"]) and starts != (RoadCursor.side > 0.0)):
+		if not d.get("exists", false) or (bool(d["one_way"]) and starts != (side > 0.0)):
 			continue
 		var pts: PackedFloat64Array = d["points"]
 		var n := pts.size() / 2
@@ -286,7 +287,7 @@ func _lead(one: Dictionary, from: Vector3i, start: Vector3i, start_ahead: bool, 
 			if k == key:
 				continue
 			var q := gen.get_road(k.x, k.y, k.z)
-			if bool(q["one_way"]) and bool(arm[1]) != (RoadCursor.side > 0.0):
+			if bool(q["one_way"]) and bool(arm[1]) != (side > 0.0):
 				continue
 			var qp: PackedFloat64Array = q["points"]
 			var c := qp.size() / 2

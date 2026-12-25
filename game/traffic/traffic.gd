@@ -72,6 +72,7 @@ func _ready() -> void:
 	_debug_near = Args.has("traffic-near")
 	chatty = Args.has("verbose")
 	RoadCursor.side = -1.0 if String(Settings.v("traffic/side")) == "left" else 1.0
+	Places.side = RoadCursor.side
 	Settings.changed.connect(_on_setting)
 	Controls.action.connect(_on_action)
 	world.shifted.append(_on_shift)
@@ -124,6 +125,7 @@ static func apply_preset(preset: String) -> void:
 func _on_setting(key: String) -> void:
 	if key == "traffic/side":
 		RoadCursor.side = -1.0 if String(Settings.v("traffic/side")) == "left" else 1.0
+		Places.side = RoadCursor.side
 		clear()
 	elif key == "traffic/collisions":
 		var solid: bool = Settings.v("traffic/collisions")
