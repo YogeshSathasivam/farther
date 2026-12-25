@@ -37,6 +37,9 @@ var _no_abs := false # nothing in the vehicle keeps its wheels from locking
 var _no_tc := false # or from spinning
 var _turned := 0.0 # how fast the vehicle turned a tick ago, and how quickly that changes
 var _swing := 0.0
+var _rim_rest := NAN # where a real wheel was when autodrive began to steer
+var _led_for := 0.0 # seconds since then
+var _against := 0.0 # seconds that it has stood away from where autodrive wants it
 var _held := 0.0 # seconds a steering key has been down
 var _held_way := 0.0
 var _wheel_speed := 0.0 # how fast the wheel is being turned on keys, a stick or autodrive, degrees a second
@@ -396,6 +399,32 @@ func put(xf: Transform3D) -> void:
 	_flipped_time = 0.0
 
 
+## Whether the motor of a real wheel turns it along with autodrive.
+func _leads_wheel() -> bool:
+	return Controls.wheel != null and Controls.wheel.ffb_available() and float(Settings.v("wheel/ffb_gain")) > 0.05
+
+
+## Whether somebody steers against autodrive. A wheel that moves the way it is pushed is not a driver: it has to stand
+## away from where autodrive wants it for a while. One without a motor stays where it is, unless a hand turns it.
+func _hand_on_wheel(dt: float) -> bool:
+	var angle := Controls.wheel_angle_deg
+	_led_for += dt
+	if is_nan(_rim_rest):
+		_rim_rest = angle
+		_led_for = 0.0
+		_against = 0.0
+	var off := angle - _rim_rest
+	var most := 15.0
+	var follows := false
+	if _leads_wheel():
+		var wanted := rim_for(steer)
+		off = angle - wanted
+		most = maxf(15.0, absf(wanted) * 0.2)
+		follows = -signf(off) * Controls.wheel_speed_deg > 25.0 or _led_for < 1.5 # on its way there, or only just begun
+	_against = _against + dt if absf(off) > most and not follows else 0.0
+	return _against > 0.3
+
+
 func _physics_process(dt: float) -> void:
 	if vehicle == null:
 		return
@@ -415,10 +444,12 @@ func _physics_process(dt: float) -> void:
 	var auto := auto_mode()
 	if auto != "":
 		# A firm input on whatever autodrive is looking after takes the car back.
-		var steered := (on_wheel and absf(Controls.wheel_speed_deg) > 250.0) or (not on_wheel and absf(Controls.steer_request) > 0.5)
+		var steered := _hand_on_wheel(dt) if on_wheel and auto != "cruise" else (not on_wheel and absf(Controls.steer_request) > 0.5)
 		if (b > 0.3 and auto != "lane") or (steered and auto != "cruise"):
 			set_autodrive(false)
 			auto = ""
+	if auto == "" or auto == "cruise":
+		_rim_rest = NAN
 	if autodrive != null:
 		autodrive.steer_only = auto == "lane"
 	var cmd: Dictionary = autodrive.drive(vehicle, dt) if auto != "" else {}
@@ -548,7 +579,8 @@ func _physics_process(dt: float) -> void:
 		_flipped_time = 0.0
 
 	if on_wheel:
-		ffb.update(dt, vehicle, Controls.wheel, Controls.wheel_angle_deg, Controls.wheel_speed_deg)
+		var led := (auto == "full" or auto == "lane") and _leads_wheel()
+		ffb.update(dt, vehicle, Controls.wheel, Controls.wheel_angle_deg, Controls.wheel_speed_deg, rim_for(steer) if led else NAN)
 		var shift_light := clampf((vehicle.rpm / float(vehicle.spec["redline_rpm"]) - 0.7) / 0.27, 0.0, 1.0)
 		Controls.wheel.set_rev_leds(int(round(shift_light * 5.0)))
 

@@ -92,6 +92,22 @@ func _run() -> void:
 	await _seconds(1.0)
 	d.set_autodrive(true)
 
+	# The force turns the wheel along with it, softly, and a hand that only rests on it is no driver.
+	for hand: float in [0.0, 0.05]:
+		w.hands_grip = hand
+		w.hands_target_deg = 0.0
+		w.throttle = 0.3
+		var gap := 0.0
+		var quick := 0.0
+		for i in int(12.0 * Engine.physics_ticks_per_second):
+			await get_tree().physics_frame
+			if i > 240:
+				gap = maxf(gap, absf(w.angle_deg - d.rim_for(d.steer)))
+				quick = maxf(quick, absf(w.velocity))
+		var who := "hands off" if hand == 0.0 else "a light hand"
+		check(d.auto_mode() == "lane", "%s: lane keeping stays on" % who)
+		check(gap < 60.0 and quick < 400.0, "%s: the wheel goes along without spinning (at most %.0f degrees behind, %.0f degrees a second)" % [who, gap, quick])
+
 	# A firm turn of the wheel takes the steering back.
 	w.hands_grip = 1.0
 	w.hands_target_deg = 120.0 if w.angle_deg < 0.0 else -120.0
