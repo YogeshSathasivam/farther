@@ -128,6 +128,10 @@ func _rotation(id: String) -> void:
 	check(car.in_steer > 0.10 and car.in_steer < 0.15, "%s: calmer near the middle (%.3f at a fifth)" % [id, car.in_steer])
 	await _hold(half, 0.12)
 	check(car.in_steer > 0.99, id + ": and still full lock at the end")
+	for middle: float in [0.5, 1.0, 1.5]:
+		Settings.put_base("wheel/middle", middle)
+		for share: float in [-0.8, 0.0, 0.25, 1.0]:
+			check(absf(driver.rim_for(PlayerDriver.answer(share, middle)) - share * half) < (1.0 if middle < 1.5 or absf(share) < 0.9 else 6.0), "%s: rim_for undoes the curve (%.1f, %.2f)" % [id, middle, share])
 	Settings.put_base("wheel/middle", 1.0)
 	# A wheel the game can set stops just past the car's own lock.
 	w.sets_range = true
@@ -161,6 +165,7 @@ func _move(place: int) -> void:
 
 func _gears(id: String) -> void:
 	var gears := (car.spec["gears"] as Array).size()
+	check(gears / int(car.spec.get("ranges", 1)) <= 6, id + ": no more than six places for the lever")
 	var electric: bool = car.spec.get("electric", false)
 	Settings.put_base("wheel/has_shifter", "yes")
 	Settings.put_base("drive/gearbox", "manual_clutch")
@@ -192,7 +197,7 @@ func _gears(id: String) -> void:
 			check(car.gear == want, "%s: place %d gives gear %d (%d)" % [id, place, want, car.gear])
 			if place > gears:
 				check(not said.is_empty() and "%d gears" % gears in said[-1], id + ": and says why there is none")
-		if gears == 12:
+		if int(car.spec.get("ranges", 1)) == 2:
 			await _ranges(id)
 	w.shifter_gear = 0
 	# Reverse is not for the open road.

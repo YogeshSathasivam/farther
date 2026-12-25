@@ -73,6 +73,20 @@ static func answer(share: float, middle: float) -> float:
 	return middle * x + (1.0 - middle) * x * x * x
 
 
+## The other way round: how far a wheel has to be turned, in degrees, for that much steering.
+func rim_for(steering: float) -> float:
+	var middle := float(Settings.v("wheel/middle"))
+	var least := -1.0
+	var most := 1.0
+	for i in 16:
+		var x := (least + most) * 0.5
+		if answer(x, middle) < steering:
+			least = x
+		else:
+			most = x
+	return (least + most) * 0.5 * lock_degrees(vehicle.spec) * 0.5
+
+
 func attach(v: Vehicle) -> void:
 	vehicle = v
 	reversing = false
@@ -245,7 +259,7 @@ func _hitch() -> bool:
 
 ## Whether the gears are twice six, as in a lorry.
 func two_ranges() -> bool:
-	return vehicle != null and not vehicle.spec.get("electric", false) and (vehicle.spec["gears"] as Array).size() > A_RANGE
+	return vehicle != null and int(vehicle.spec.get("ranges", 1)) == 2
 
 
 ## Chooses the high or the low range. Like the switch on a real gear lever it only says what is wanted: the change is
