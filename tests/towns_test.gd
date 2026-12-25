@@ -5,6 +5,8 @@ extends SceneTree
 ##   godot --headless --path . -s tests/towns_test.gd [-- --seed=7 --speed]
 
 var failures := 0
+var finished := 0
+var ended := false
 
 
 func check(ok: bool, what: String) -> void:
@@ -21,8 +23,19 @@ func _init() -> void:
 		_speed()
 	for cell: Vector2i in [Vector2i(0, 1), Vector2i(-1, -1), Vector2i(2, 0)]:
 		_cell(gen, places, cell)
+	check(finished == 3, "%d of 3 places were tried to the end" % finished)
+	ended = true
 	print("%s" % ["PASSED" if failures == 0 else "FAILED (%d)" % failures])
 	quit(0 if failures == 0 else 1)
+
+
+## Only reached if a script error broke off the test above.
+func _process(_dt: float) -> bool:
+	if ended:
+		return true
+	print("FAILED: the test did not come to its end")
+	quit(1)
+	return true
 
 
 func _cell(gen: WorldGen, places: Places, cell: Vector2i) -> void:
@@ -87,6 +100,7 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i) -> void:
 	check(ghosts.is_empty(), "%d benches to sit on, only where they are drawn %s" % [seats, ghosts.slice(0, 4)])
 	check(moved.is_empty(), "cars at home stand in the same place near and far %s" % [moved.slice(0, 4)])
 	check(walls.is_empty(), "the same walls stand near and far %s" % [walls.slice(0, 4)])
+	finished += 1
 
 
 func _big(boxes: PackedFloat32Array) -> Array:

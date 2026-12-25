@@ -11,6 +11,9 @@ var failures := 0
 
 func _ready() -> void:
 	_run.call_deferred()
+	await get_tree().create_timer(150.0).timeout
+	print("FAILED: the test did not come to its end")
+	get_tree().quit(1)
 
 
 func check(ok: bool, what: String) -> void:

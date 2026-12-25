@@ -20,10 +20,12 @@ const MOST := [24000, 4500, 900] # triangles one building may have at each dista
 const OVER := [2.0, 2.0, 2.0] # how far eaves, balconies and awnings may stand out over the lot's edge, metres
 
 var failures := 0
+var finished := false
 
 
 func _ready() -> void:
 	_run.call_deferred()
+	_end.call_deferred() # comes even if a script error breaks off the test
 
 
 func check(ok: bool, what: String) -> void:
@@ -40,6 +42,7 @@ func _run() -> void:
 		if not SIZES.has(name):
 			missing.append(name)
 	check(missing.is_empty(), "every use has a size to be tried at %s" % [missing])
+	var changing := {}
 	for name in names:
 		if not SIZES.has(name):
 			continue
@@ -53,11 +56,13 @@ func _run() -> void:
 			for style in 6:
 				for seed_value: int in [3, 40, 77]:
 					var lot := {"w": size.x, "d": size.y, "use": use, "seed": seed_value + style, "left": seed_value == 40, "right": seed_value == 77}
+					var dice := []
 					for lod in 3:
 						var t := Time.get_ticks_usec()
 						var r := kit.build(lot, style, lod)
 						slowest = maxi(slowest, Time.get_ticks_usec() - t)
 						worst[lod] = maxi(worst[lod], int(r["tris"]))
+						dice.append(r["dice"])
 						if r["solid"] == null and not (lod == 2 and name in ["bus_stop", "taxi_rank"]):
 							empty.append([style, lod])
 						for part: String in ["solid", "loose", "cut", "glass"]:
@@ -78,8 +83,17 @@ func _run() -> void:
 								if b[i + 4] <= 0.0 or b[i + 5] <= 0.0 or b[i + 6] <= 0.0:
 									broken.append(["box", style, i / 7])
 									break
+					for lod in 2:
+						if dice[lod] != dice[lod + 1] and not String(changing.get(name, "")).contains("%d%s" % [style, "a" if lod == 0 else "b"]):
+							changing[name] = str(changing.get(name, "")) + "%d%s " % [style, "a" if lod == 0 else "b"]
 		var good: bool = empty.is_empty() and broken.is_empty() and out < float(OVER[0]) and worst[0] < int(MOST[0]) and worst[1] < int(MOST[1]) and worst[2] < int(MOST[2]) and slowest < 40000
 		check(good, "%-10s at most %d, %d and %d triangles, %.1f ms, %.2f m over the edge %s %s" % [name, worst[0], worst[1], worst[2], slowest / 1000.0, out, "empty: %s" % [empty.slice(0, 4)] if not empty.is_empty() else "", "wrong: %s" % [broken.slice(0, 4)] if not broken.is_empty() else ""])
+	check(changing.is_empty(), "buildings are the same ones at every distance %s" % [changing])
+	finished = true
+
+
+func _end() -> void:
+	check(finished, "the test ran to its end")
 	print("%s" % ["PASSED" if failures == 0 else "FAILED (%d)" % failures])
 	get_tree().quit(0 if failures == 0 else 1)
 
