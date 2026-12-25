@@ -83,16 +83,16 @@ func _run() -> void:
 				var p := body.global_transform * Vector3(body.ray_setup[w * 6], 0.0, body.ray_setup[w * 6 + 2])
 				var x := p.x + world.origin_x
 				var z := p.z + world.origin_z
-				var far := ruler.past(x, z)
+				var beyond := ruler.past(x, z)
 				if Args.has("why"):
 					var c: Vector3 = body.wheel_contact_pos[w]
 					var s := world.gen.surface_at(c.x + world.origin_x, c.z + world.origin_z)
 					if s[1] >= 0.0 and absf(s[2]) - s[3] > old:
 						old = absf(s[2]) - s[3]
 						say = "%s wheel %d, nearest middle line %.1f m, half width %.1f, surface %d, contact %.1f m from the wheel" % ["lorry" if body == v else "trailer", w, s[4], s[3], int(s[0]), Vector2(c.x - p.x, c.z - p.z).length()]
-				if float(far[0]) > out:
-					out = far[0]
-					place = "%s wheel %d at (%.0f, %.0f) by road %s" % ["lorry" if body == v else "trailer", w, x, z, _name(world, far[1])]
+				if float(beyond[0]) > out:
+					out = beyond[0]
+					place = "%s wheel %d at (%.0f, %.0f) by road %s" % ["lorry" if body == v else "trailer", w, x, z, _name(world, beyond[1])]
 		if Args.has("why") and maxf(out, old) > 0.4:
 			var auto := session.driver.autodrive
 			print("    %.1f s: old measure %.2f m, tarmac %.2f m; %.0f km/h, fold %.0f, bend 1/%.0f, wide %.2f, steer %.2f, on %s; %s; %s" % [i / 120.0, old, out, v.speed_kmh(), rad_to_deg(t.fold_angle()), 1.0 / auto.bend if auto.bend != 0.0 else INF, auto._wide, v.in_steer, _name(world, auto.cursor.key), place if out > 0.0 else "-", say])
