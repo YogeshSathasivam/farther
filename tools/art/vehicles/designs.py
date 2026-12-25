@@ -480,23 +480,29 @@ def truck(S):
             if not light:
                 tank = lambda x, y, z: box(x, y, z, (s * .82, y0 - 3.35, .68), (.24, .50, .22), .12)
                 solid(P, "chrome_dark" if s < 0 else "frame", tank, (s * .82 - .3, y0 - 4.0, .40), (s * .82 + .3, y0 - 2.7, .96), .035)
-                guard = lambda x, y, z: smax(np.abs(np.sqrt((y - b.ax[1]) ** 2 + (z - b.R) ** 2) - b.R - .10) - .014, smax(np.abs(x - s * .86) - .27, .30 - z, .02), .01)
+                guard = lambda x, y, z: smax(np.abs(np.sqrt((y - b.ax[1]) ** 2 + (z - b.R) ** 2) - b.R - .10) - .014, smax(np.abs(x - s * .86) - .27, np.where(y < b.ax[1], .37, .30) - z, .02), .01)
                 solid(P, "trim", guard, (s * .86 - .3, b.ax[1] - .6, .2), (s * .86 + .3, b.ax[1] + .6, 1.0), .020)
         if not light:
-            brick(P, "frame", (-1.10, yb + .02, .47), (1.10, yb + .10, .59), .012)
+            # The bar that stops a car from running under reaches from tyre to tyre: from behind one sees what it stands on.
+            brick(P, "frame", (-.68, yb + .02, .47), (.68, yb + .10, .58), .012)
             for s in (1, -1):
                 for k in range(3):
                     for z in (.62 + k * .28,):
                         rail = lambda X, Y, Z: box(X, Y, Z, (s * 1.08, y0 - 4.35, z - .02), (.012, .48, .035), .01)
                         if k < 2:
                             solid(P, "chrome_dark", rail, (s * 1.08 - .04, y0 - 4.9, z - .1), (s * 1.08 + .04, y0 - 3.8, z + .06), .03, relax=0)
-        # A board across the ends of the frame carries the lamps and the number plate.
-        brick(P, "frame", (-1.13, yb - .015, .645), (1.13, yb + .03, .835), .010)
+        # Mud flaps close behind the twin tyres, nearly down to the road: from the high camera behind it the box hides the
+        # tyres themselves, and these show where it stands.
         for s in (1, -1):
-            brick(P, "frame", (s * .36, yb + .02, .50), (s * .46, yb + .09, .72), .008)
+            brick(P, "clad" if light else "trim", (s * .765, yb + .94, .085), (s * 1.115, yb + .956, .90), .004)
+            brick(P, "box", (s * .775, yb + .934, .125), (s * 1.105, yb + .945, .165), .002)
+        # A board close below the doors carries the lamps and the number plate.
+        brick(P, "frame", (-1.13, yb - .015, .838), (1.13, yb + .03, .968), .010)
+        for s in (1, -1):
+            brick(P, "frame", (s * .36, yb + .02, .50), (s * .46, yb + .09, .86), .008)
         if not light:
-            quad(next(p for p in pieces if p.name == "extras"), "plate", (0, yb - .0235, .74), (.26, 0, 0), (0, 0, .056))
-            brick(P, "trim", (-.272, yb - .022, .678), (.272, yb - .010, .802), .004)
+            quad(next(p for p in pieces if p.name == "extras"), "plate", (0, yb - .0235, .903), (.26, 0, 0), (0, 0, .056))
+            brick(P, "trim", (-.272, yb - .022, .842), (.272, yb - .010, .964), .004)
         # Rear lamps, and marker lamps along the box.
         for s in (1, -1):
             for k, mat in enumerate(("taillight", "brake", "ind_r" if s > 0 else "ind_l", "reverse")):
@@ -504,8 +510,8 @@ def truck(S):
                     continue
                 w = .20 if light else .055
                 x = s * (.70 + (.18 if light else k * .118))
-                f = lambda X, Y, Z: box(X, Y, Z, (x, y0 - 7.142, .74), (w, .025, .060), .012)
-                solid(P, mat, f, (x - w - .02, y0 - 7.2, .66), (x + w + .02, y0 - 7.1, .82), .05 if light else .016, relax=0)
+                f = lambda X, Y, Z: box(X, Y, Z, (x, y0 - 7.142, .903), (w, .025, .052), .012)
+                solid(P, mat, f, (x - w - .02, y0 - 7.2, .83), (x + w + .02, y0 - 7.1, .98), .05 if light else .016, relax=0)
             if not light:
                 for d in (2.6, 4.6, 6.8):
                     f = lambda X, Y, Z: box(X, Y, Z, (s * (hw + .010), y0 - d, z0 + .02), (.008, .05, .018), .005)

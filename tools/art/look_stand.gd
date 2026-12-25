@@ -141,11 +141,12 @@ func _run() -> void:
 	get_tree().quit(0)
 
 
-## Can one see the springs work? Full braking, a bend, and one wheel on a plank: how far the drawn body tips and
-## each drawn wheel moves in its arch, with pictures at the moment it is most.
+## Can one see the springs work? At rest, under full brakes, in a bend and with one wheel on a plank: how far the drawn
+## body tips over its wheels, and how it looks from the side and from the chase camera at the moment it is most.
 func _ride(session: DriveSession, id: String, home: Transform3D, cam: Camera3D) -> void:
 	var v: Vehicle = session.vehicle
-	for what: String in ["brake", "bend", "plank"]:
+	var rest: Array[float] = []
+	for what: String in ["rest", "brake", "bend", "plank"]:
 		v.linear_velocity = Vector3.ZERO
 		v.angular_velocity = Vector3.ZERO
 		v.global_transform = home.translated(Vector3.UP * 0.3)
@@ -153,65 +154,73 @@ func _ride(session: DriveSession, id: String, home: Transform3D, cam: Camera3D) 
 		v.in_steer = 0.0
 		v.in_brake = 0.0
 		v.in_handbrake = 1.0
+		session.rig.set_mode(0)
+		session.rig.snap()
+		await _ticks(400)
+		if what == "rest":
+			for i in v.wheel_count:
+				rest.append(v.wheel_drawn_position(i).y)
 		var plank := StaticBody3D.new()
-		await _ticks(500)
-		var rest: Array[float] = []
-		for i in v.wheel_count:
-			rest.append(v.wheel_drawn_position(i).y)
-		var up := home.basis.y
-		var still := v.global_transform.basis
 		if what == "plank":
-			var box := BoxShape3D.new()
-			box.size = Vector3(0.6, 0.08, 1.2)
 			var shape := CollisionShape3D.new()
-			shape.shape = box
-			plank.add_child(shape)
+			shape.shape = BoxShape3D.new()
+			(shape.shape as BoxShape3D).size = Vector3(0.6, 0.08, 1.2)
 			var mi := MeshInstance3D.new()
 			mi.mesh = BoxMesh.new()
-			(mi.mesh as BoxMesh).size = box.size
+			(mi.mesh as BoxMesh).size = Vector3(0.6, 0.08, 1.2)
+			plank.add_child(shape)
 			plank.add_child(mi)
 			plank.collision_layer = 1
 			world.add_child(plank)
 			var hub := v.global_transform * v.wheel_local_position(0)
 			v.global_position += Vector3.UP * 0.2
-			plank.global_transform = Transform3D(home.basis, hub - up * (float(v.spec["wheel_radius"]) - 0.04))
-			await _ticks(150)
-		else:
+			plank.global_transform = Transform3D(home.basis, hub - home.basis.y * (float(v.spec["wheel_radius"]) - 0.04))
+			await _ticks(200)
+		elif what != "rest":
 			v.in_handbrake = 0.0
-			v.linear_velocity = still * Vector3(0.0, 0.0, -20.0)
+			v.linear_velocity = v.global_transform.basis * Vector3(0.0, 0.0, -20.0)
 			await _ticks(20)
-		var most := 0.0
+		var most := -1.0
 		var line := ""
-		for i in 1 if what == "plank" else 70:
-			if what == "brake":
-				v.in_brake = 1.0
-			elif what == "bend":
-				v.in_steer = 0.22
-			if what != "plank":
-				await get_tree().physics_frame
-			var b := v.global_transform.basis
-			var pitch := rad_to_deg(asin(clampf(-b.z.y, -1.0, 1.0)) - asin(clampf(-still.z.y, -1.0, 1.0)))
-			var roll := rad_to_deg(asin(clampf(b.x.y, -1.0, 1.0)) - asin(clampf(still.x.y, -1.0, 1.0)))
-			if Args.has("series") and i % 7 == 0:
-				print("%s %s %d: %.1f m/s, nose %+.2f, lean %+.2f degrees, springs %s" % [id, what, i, v.speed, pitch, roll, " ".join(range(v.wheel_count).map(func(w: int) -> String: return "%.0f" % (v.wheel_value(w, 4) * 1000.0)))])
+		var pictures := {}
+		for i in 1 if what in ["rest", "plank"] else 90:
+			v.in_brake = 1.0 if what == "brake" else 0.0
+			v.in_steer = 0.11 if what == "bend" else 0.0
+			await get_tree().physics_frame
+			var off := false
+			for w in v.wheel_count:
+				off = off or v.wheel_surface[w] != 0
+			if off and what != "plank":
+				break
+			var travel: Array[float] = []
+			for w in v.wheel_count:
+				travel.append(v.wheel_drawn_position(w).y - rest[w])
+			var last := v.wheel_count - 1
+			var base := v.wheel_local_position(last).z - v.wheel_local_position(0).z
+			var pitch := rad_to_deg((travel[last - 1] + travel[last] - travel[0] - travel[1]) * 0.5 / base)
+			var roll := rad_to_deg((travel[0] - travel[1]) / float(VehicleSpecs.axles(v.spec)[0]["track"]))
 			var tip := absf(pitch) + absf(roll)
-			if tip < most * 1.04 and what != "plank":
+			if tip < most + 0.15:
 				continue
 			most = tip
-			var travel: PackedStringArray = []
-			for w in v.wheel_count:
-				travel.append("%+.0f" % ((session.visual.wheel_nodes[w].position.y - rest[w]) * 1000.0))
-			line = "nose %+.2f degrees, lean %+.2f degrees, wheels in their arches %s mm" % [pitch, roll, " ".join(travel)]
-			if not Args.has("no-pictures"):
-				var half := float(v.spec["length"]) * 0.5
-				var mid := v.global_transform * Vector3(0.0, 0.5, VehicleSpecs.body_middle(v.spec))
-				var side := Vector3(b.x.x, 0.0, b.x.z).normalized()
-				var fwd := -Vector3(b.z.x, 0.0, b.z.z).normalized()
-				cam.look_at_from_position(mid + (side * (half * 1.75 + 1.6) if what == "brake" else fwd * (half + 4.5) - side * 1.2) + Vector3.UP * 0.2, mid)
-				cam.current = true
+			line = "nose %+.1f degrees, lean %+.1f degrees, wheels in their arches %s mm" % [pitch, roll, " ".join(travel.map(func(t: float) -> String: return "%+.0f" % (t * 1000.0)))]
+			if Args.has("no-pictures"):
+				continue
+			for view: String in ["side", "chase"]:
+				if view == "side":
+					var b := v.global_transform.basis
+					var mid := v.global_transform * Vector3(0.0, 0.5, VehicleSpecs.body_middle(v.spec))
+					cam.look_at_from_position(mid - Vector3(b.x.x, 0.0, b.x.z).normalized() * (float(v.spec["length"]) * 1.15 + 1.8) + Vector3.UP * 0.3, mid)
+					cam.current = true
+				else:
+					session.rig.camera.current = true
+				get_tree().paused = true # one moment, both views
 				await get_tree().process_frame
 				await RenderingServer.frame_post_draw
-				get_viewport().get_texture().get_image().save_png("%s_%s_%s_ride.png" % [Args.text("out", "stand"), id, what])
+				pictures[view] = get_viewport().get_texture().get_image()
+				get_tree().paused = false
+		for view: String in pictures:
+			(pictures[view] as Image).save_png("%s_%s_%s_%s.png" % [Args.text("out", "stand"), id, what, view])
 		print("%s, %s: %s" % [id, what, line])
 		plank.queue_free()
 
