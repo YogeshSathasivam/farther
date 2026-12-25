@@ -269,9 +269,9 @@ func _drive(offer: Dictionary, half: bool) -> void:
 		print("    knock %.1f at %d, %d, %d km/h: %s" % [strength, int(duty.where().x), int(duty.where().y), int(v._last_velocity.length() * 3.6), ", ".join(at)]))
 	while t < limit and duty.job != null:
 		await get_tree().physics_frame
-		var gate_near: bool = session.vehicle.trailer != null and session.nav.has_route and session.nav.remaining < 160.0 and duty.job != null and bool(duty.job.step().get("yard", false))
+		var gate_near: bool = trade == "lorry" and session.nav.has_route and session.nav.remaining < 160.0 and duty.job != null and bool(duty.job.step().get("yard", false))
 		if Args.has("auto") and duty.job != null and not gate_near and not duty.job.step().get("do", "") in ["dock", "hitch", "unhitch"]:
-			# As many players will: autodrive does the way, and people the yards, with a trailer from before the gate.
+			# As many players will: autodrive does the way, and people the yards, with a lorry from before the gate.
 			if not session.driver.autodrive_on and int(t / dt) % 30 == 0:
 				hand.let_go()
 				session.driver.set_autodrive(true)
