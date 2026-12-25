@@ -232,15 +232,19 @@ func _yard() -> void:
 	# A climb of 8 %, as a steady push back on both, and a run downhill past what the limiter allows.
 	trailer.load_up(1.0)
 	await _reset(0.0)
-	await _hold(1.0, {"brake": 1.0})
+	await _hold(0.5, {"throttle": 1.0})
+	await _hold(1.0, {"brake": 1.0}) # stops, and lets go before it would select reverse
+	await _hold(0.5, {})
 	lorry.constant_force = Vector3(0.0, 0.0, lorry.mass * 9.81 * 0.08)
 	trailer.constant_force = Vector3(0.0, 0.0, trailer.mass * 9.81 * 0.08)
-	await _hold(2.0, {"brake": 1.0})
+	await _hold(2.0, {}, "climb")
 	var held := lorry.global_position.z
 	var back := 0.0
 	Controls.script_input = {"throttle": 1.0}
 	for i in 1800:
 		await _tick(Controls.script_input)
+		if trace == "climb" and i % 24 == 0 and i < 480:
+			print("    %.1f s %.2f km/h gear %d, brake %.2f hill %.2f clutch %.2f throttle %.2f, back %.2f m" % [i / TICKS, lorry.speed_kmh(), lorry.gear, lorry.in_brake, lorry._hill, lorry.out[Vehicle.O_CLUTCH], lorry.in_throttle, lorry.global_position.z - held])
 		back = maxf(back, lorry.global_position.z - held)
 	check(back < 0.6 and lorry.speed_kmh() > 12.0, "pulls %.0f t away up an 8 %% climb: rolls back %.2f m, %.0f km/h after 15 s" % [lorry.train_mass() / 1000.0, back, lorry.speed_kmh()])
 	lorry.constant_force = Vector3.ZERO
