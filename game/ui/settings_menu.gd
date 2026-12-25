@@ -91,6 +91,7 @@ func _page_driving() -> void:
 	_add(UiRow.slider("Stability control", "drive/esc", 0.0, 1.0, 0.05, "Brakes single wheels to catch a slide. Turn it down to drift."))
 	_add(UiRow.toggle("Aids follow the vehicle", "drive/assists_follow_vehicle", "On: each vehicle keeps its factory tuning, and the three sliders scale it. Off: the sliders are used as they are."))
 	_add(UiRow.toggle("Steering help", "drive/steer_assist", "On keys and gamepads, helps to catch a slide when you cannot hold an exact angle."))
+	_add(UiRow.toggle("Trailer reversing help", "drive/trailer_help", "On keys and gamepads, backing up with a trailer: press the way its rear should go, and the wheel is worked for you."))
 	_heading("AUTODRIVE")
 	_add(UiRow.setting("Driving style", "drive/autodrive_style", [["relaxed", "Relaxed"], ["normal", "Normal"], ["brisk", "Brisk"]], "How fast autodrive takes bends and how hard it brakes."))
 	_add(UiRow.setting("What it does", "drive/autodrive_mode", [["full", "Steering + speed"], ["cruise", "Speed only"], ["lane", "Steering only"]], "Autodrive follows the road, keeps to speed limits, stops for traffic and follows a route if you have set one."))

@@ -30,6 +30,7 @@ const DEFAULTS: Dictionary = {
 	"drive/gearbox": "auto", # auto, manual, manual_clutch
 	"drive/allow_stall": false,
 	"drive/steer_assist": true,
+	"drive/trailer_help": true, # reversing a trailer on keys or a gamepad: steer where the trailer should go
 	"drive/hill_hold": true,
 	"drive/camera": 0,
 	"drive/vehicle": "coupe",

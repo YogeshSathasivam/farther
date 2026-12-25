@@ -129,6 +129,7 @@ func _connect_up() -> void:
 	add_child(effects)
 	if "shifted" in world:
 		world.shifted.append(effects.shift)
+		world.shifted.append(func(by: Vector3) -> void: Trailer.shift_all(get_tree(), by))
 	driver.message.connect(hud.say)
 	driver.recover_point = world.recover
 	fader = Fader.new()

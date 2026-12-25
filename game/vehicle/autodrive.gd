@@ -21,6 +21,7 @@ var _reseat := 0.0
 var _blocked := 0.0
 var _backing := 0.0
 var _back_steer := 0.0
+var _wide := 0.0 # metres a long vehicle is held to the outside of a bend, so its tail does not cut the corner
 
 
 func _init(w: World) -> void:
@@ -53,7 +54,7 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	var spec := v.spec
 	var snow := float(world.snow_cover)
 	var grip := (1.0 - 0.3 * float(world.wetness) * (1.0 - snow) - 0.66 * snow) * float(spec.get("tyre_mu", 1.0))
-	var a_lat := 4.2 * grip * style
+	var a_lat := minf(4.2 * grip * style, v.safe_g() * 9.81 * 0.55)
 	var a_dec := 3.2 * grip
 
 	# Steering: aim for a point ahead in the right-hand lane.
@@ -61,6 +62,7 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	var lane := cursor.lane_offset() + _shift
 	if hold_lateral:
 		lane = clampf(lateral, -cursor.half_width() - 4.0, cursor.half_width() + 4.0)
+	lane += _swing_wide(v, speed, dt)
 	var ahead := cursor.copy()
 	var reach := clampf(speed * 0.72, 7.0, 46.0)
 	ahead.advance(reach)
@@ -101,6 +103,24 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	if pass_shift != 0.0 or absf(_shift) > 0.1:
 		allowed = minf(allowed, 4.0 if absf(_shift - pass_shift) > 0.8 else 9.0) # carefully round whatever it is
 	return _pedals(v, allowed, steer, dt)
+
+
+## The rear of anything long runs inside the front in a bend, by about its length squared over twice the radius.
+## Half of that is taken up by keeping the front to the outside.
+func _swing_wide(v: Vehicle, speed: float, dt: float) -> float:
+	var base := float(v.spec["wheelbase"])
+	var tail := v.trailer.reach() if v.trailer != null else 0.0
+	if tail == 0.0 and base < 4.5:
+		_wide = 0.0
+		return 0.0
+	var on := cursor.copy()
+	var from := on.tangent()
+	if on.advance(9.0):
+		var bend := from.signed_angle_to(on.tangent(), Vector3.UP) / 9.0 # to the left is positive
+		var spare := maxf(cursor.half_width() * 0.5 - float(v.spec["width"]) * 0.5, 0.0) + 0.7
+		var want := clampf(bend * (base * base + tail * tail) * 0.25, -spare, spare)
+		_wide = lerpf(_wide, want, 1.0 - exp(-speed * dt / (3.0 if absf(want) > absf(_wide) else 7.0)))
+	return _wide
 
 
 ## Laps of a race circuit, briskly but well within what the car can do. Empty if the track is not near.
@@ -196,7 +216,7 @@ func _pedals(v: Vehicle, allowed: float, steer: float, dt: float) -> Dictionary:
 	var throttle := 0.0
 	var brake := 0.0
 	if err > 0.0:
-		throttle = clampf(err * 0.35 + 0.12, 0.0, 1.0)
+		throttle = clampf(err * 0.35 * sqrt(v.train_mass() / v.mass) + 0.12, 0.0, 1.0)
 		# Feed the power in gently on a slippery road or while turning hard.
 		throttle = minf(throttle, lerpf(1.0, 0.45, clampf(absf(steer) * 2.0, 0.0, 1.0)))
 		throttle = minf(throttle, lerpf(1.0, 0.55, snow))

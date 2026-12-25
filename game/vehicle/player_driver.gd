@@ -228,7 +228,10 @@ func _physics_process(dt: float) -> void:
 
 	# --- Steering ---
 	if auto == "full" or auto == "lane":
-		steer = _turn_wheel(dt, cmd["steer"], absf(speed), 1.5, 0.3)
+		var aim: float = cmd["steer"]
+		if vehicle.trailer != null and bool(cmd.get("reverse", false)):
+			aim = _steer_trailer(aim)
+		steer = _turn_wheel(dt, aim, absf(speed), 1.5, 0.3)
 	elif on_wheel:
 		# A real wheel is the driver's own hands: straight through, nothing added.
 		var half_lock := lock_degrees(vehicle.spec) * 0.5
@@ -342,6 +345,9 @@ func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 	var v := absf(vehicle.speed)
 	var helped: bool = Settings.v("drive/steer_assist")
 	var max_steer := deg_to_rad(float(spec["max_steer_deg"]))
+	if vehicle.trailer != null and reversing and vehicle.speed < 1.0 and Settings.v("drive/trailer_help"):
+		_holding = false
+		return _turn_wheel(dt, _steer_trailer(request), v, float(Settings.v("controls/key_steer_speed")) * 1.3, 0.3)
 	var target := request * _useful_lock(v)
 	var basis := vehicle.global_transform.basis
 	var yaw := atan2(basis.z.x, basis.z.z) # grows to the left
@@ -380,6 +386,16 @@ func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 	return _turn_wheel(dt, target, v, quick, hurry)
 
 
+## Backing up with a trailer: the wheel that brings the trailer's rear round to the side asked for (right is
+## positive), and lines everything up again when nothing is asked.
+func _steer_trailer(request: float) -> float:
+	var t := vehicle.trailer
+	var fold := t.fold_angle()
+	var want := -request * 0.62
+	var bend := clampf(want - fold, -0.5, 0.5) * 0.42 - sin(fold) / t.reach()
+	return clampf(atan(float(vehicle.spec["wheelbase"]) * bend) / deg_to_rad(float(vehicle.spec["max_steer_deg"])), -1.0, 1.0)
+
+
 ## The most lock that is any use at a speed, 0 to 1: a little short of where the front tyres give way, and
 ## never so much that a tall vehicle would go over.
 func _useful_lock(v: float) -> float:
@@ -388,8 +404,8 @@ func _useful_lock(v: float) -> float:
 	var peak := deg_to_rad(float(spec.get("tyre_peak_slip_angle_deg", 8.0)))
 	var slick := clampf(maxf(vehicle.wetness * 0.28, vehicle.snow_cover * 0.55), 0.0, 0.6)
 	var grip := 9.81 * float(spec.get("tyre_mu", 1.0)) * (1.0 - slick) * KEY_GRIP
-	var tip := 9.81 * float(spec["track"]) * 0.5 / float(spec["com_height"]) * 0.72
-	var share := clampf(tip / grip, 0.3, 1.0)
+	var tip := 9.81 * vehicle.safe_g() * (0.66 if vehicle.trailer != null else 1.0)
+	var share := clampf(tip / grip, 0.2, 1.0)
 	return clampf((peak * KEY_SLIP * share * share + atan(float(spec["wheelbase"]) * grip * share / maxf(v * v, 1.0))) / max_steer, 0.03, 1.0)
 
 

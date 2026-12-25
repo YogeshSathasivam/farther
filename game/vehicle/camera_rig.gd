@@ -33,6 +33,7 @@ var _pull := 0.0 # how far the camera has been left behind by acceleration
 var _sway := 0.0
 var _arm := 6.0 # how far out the camera stands, and how fast that is changing
 var _arm_speed := 0.0
+var _tail := 0.0 # metres of trailer to keep in the picture
 var _lift := 0.0 # raised this much to stay above the ground
 # Looking round with the mouse, radians. The goal goes round and round without end; the view follows it.
 var _look_yaw := 0.0
@@ -275,6 +276,10 @@ func _chase(xf: Transform3D, speed: float, dt: float) -> float:
 	var far := mode == 1
 	var fwd := -xf.basis.z
 	var vel := vehicle.linear_velocity
+	var tail := 0.0
+	if vehicle.trailer != null:
+		tail = maxf(float(vehicle.trailer.spec["length"]) - 1.5, 0.0)
+	_tail = tail if _snap else lerpf(_tail, tail, _ease(1.6, dt))
 	var car_yaw := atan2(-fwd.x, -fwd.z)
 	# In a slide, look part of the way towards where the car is really going.
 	var want := car_yaw
@@ -303,8 +308,8 @@ func _chase(xf: Transform3D, speed: float, dt: float) -> float:
 	_pull = lerpf(_pull, clampf(-_accel.z * 0.055, -0.45, 0.6), _ease(3.0, dt))
 	_sway = lerpf(_sway, clampf(_accel.x * 0.022, -0.28, 0.28), _ease(3.0, dt))
 
-	var dist := (length * (1.75 if far else 1.02) + (2.0 if far else 1.05)) + maxf(height - 1.9, 0.0) * 1.5 + _pull + clampf(speed * 0.010, 0.0, 0.9)
-	var rise := height * (0.95 if far else 0.50) + (0.65 if far else 0.34)
+	var dist := (length * (1.75 if far else 1.02) + (2.0 if far else 1.05)) + maxf(height - 1.9, 0.0) * 1.5 + _pull + clampf(speed * 0.010, 0.0, 0.9) + _tail * (1.05 if far else 0.85)
+	var rise := height * (0.95 if far else 0.50) + (0.65 if far else 0.34) + _tail * 0.16
 	var turn := _yaw + _peek - _look_side * 1.35 + _behind * PI
 	var dir := Vector3(-sin(turn), 0.0, -cos(turn))
 	var focus := Vector3(xf.origin.x, _height + height * 0.62, xf.origin.z)
@@ -378,6 +383,8 @@ func _on_board(xf: Transform3D, speed: float) -> float:
 
 func _orbit(xf: Transform3D) -> float:
 	var focus := xf.origin + Vector3.UP * (float(vehicle.spec["height"]) * 0.5)
+	if vehicle.trailer != null:
+		focus = focus.lerp(vehicle.trailer.get_global_transform_interpolated().origin + Vector3.UP * 2.0, 0.5)
 	var dir := Vector3(sin(orbit_angle) * cos(orbit_pitch), sin(orbit_pitch), cos(orbit_angle) * cos(orbit_pitch))
 	var place := focus + dir * orbit_distance
 	place.y = maxf(place.y, _ground_height(place) + 0.25)
@@ -411,7 +418,7 @@ func _room(from: Vector3, arm: Vector3) -> float:
 
 
 func _own_bodies() -> Array[RID]:
-	return [vehicle.get_rid()]
+	return [vehicle.get_rid()] if vehicle.trailer == null else [vehicle.get_rid(), vehicle.trailer.get_rid()]
 
 
 func _ground_height(p: Vector3) -> float:

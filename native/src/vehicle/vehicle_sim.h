@@ -71,6 +71,7 @@ public:
 		bool rear = false; // behind the middle of the weight
 		bool air = false; // air springs, which pump themselves level whatever the load
 		int group = 0; // axles of one group share their load
+		double load = 0.0; // kg it carries at rest
 	};
 
 	VehicleSim();
@@ -201,6 +202,7 @@ private:
 	double ratio_of(int g) const;
 	void update_level(double dt);
 	void update_arms();
+	void pump();
 	void tyre_force(double mu, double shape_c, double peak_scale, double fz, double ux, double uy, double &fx, double &fy, double &rho) const;
 	void update_auto_gearbox(double dt);
 	void update_reference(double dt, double delta, double yaw_rate, double v_right, const double *mu);

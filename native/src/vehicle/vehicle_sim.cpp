@@ -180,10 +180,7 @@ void VehicleSim::configure(const Dictionary &cfg) {
 			w.handbrake_torque = hb * dget(d, "handbrake", 0.0) * 0.5;
 			w.ground_id = 0;
 		}
-		level[k] = 1.0;
-		if (ax.air) {
-			level[k] = clampd(dget(d, "load", mass / axle_count) * GRAVITY * 0.5 / wheels[k * 2].static_load, 0.12, 1.6);
-		}
+		ax.load = dget(d, "load", mass / axle_count);
 	}
 	double sum = 0.0;
 	int fixed = 0;
@@ -199,7 +196,9 @@ void VehicleSim::configure(const Dictionary &cfg) {
 	points.resize(count);
 	double wid = dget(cfg, "width", 1.8), len = dget(cfg, "length", std::fabs(axles[axle_count - 1].z - axles[0].z) * 1.6);
 	body_inertia = mass * (len * len + wid * wid) / 12.0;
+	carried = 0.0;
 	update_arms();
+	pump();
 	reset_state();
 }
 
@@ -528,6 +527,27 @@ void VehicleSim::set_carried(double p_mass, double p_z) {
 	carried = std::max(p_mass, 0.0);
 	carried_z = p_z;
 	update_arms();
+	pump();
+}
+
+// Pumps the air springs up for the load they are about to carry, so nothing jumps or sags when a trailer comes or
+// goes. Steel springs always stand at 1.
+void VehicleSim::pump() {
+	double z[2] = { 0.0, 0.0 }, rated[2] = { 0.0, 0.0 };
+	for (int k = 0; k < axle_count; k++) {
+		int end = axles[k].rear ? 1 : 0;
+		z[end] += axles[k].z * wheels[k * 2].static_load;
+		rated[end] += wheels[k * 2].static_load;
+	}
+	double front = 0.0; // the front axles' share of what is carried
+	if (rated[0] > 0.0 && rated[1] > 0.0) {
+		front = (z[1] / rated[1] - carried_z) / (z[1] / rated[1] - z[0] / rated[0]);
+	}
+	for (int k = 0; k < axle_count; k++) {
+		int end = axles[k].rear ? 1 : 0;
+		double now = axles[k].load + carried * (end == 0 ? front : 1.0 - front) * wheels[k * 2].static_load / std::max(rated[end], 1.0);
+		level[k] = axles[k].air ? clampd(now * GRAVITY * 0.5 / wheels[k * 2].static_load, 0.12, 1.6) : 1.0;
+	}
 }
 
 // Air springs are pumped up or let down slowly until the vehicle stands level.
