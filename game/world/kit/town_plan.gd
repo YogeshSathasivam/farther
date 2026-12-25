@@ -361,15 +361,18 @@ static func _parking(gen: WorldGen, tiles: Dictionary, d: Dictionary, key: Vecto
 		# In a sharp bend a car's nose or tail would stand out into the lane.
 		var e := road_at(d, bay * 5.8 * per)
 		var g := road_at(d, (bay + 1.0) * 5.8 * per)
-		var tight := float(e["tx"]) * float(g["tx"]) + float(e["tz"]) * float(g["tz"]) < 0.985
+		var bend := float(e["tx"]) * float(g["tx"]) + float(e["tz"]) * float(g["tz"])
 		for side: float in [-1.0, 1.0]:
 			var right := Vector2(-float(r["tz"]), float(r["tx"])) * side
 			var x := float(r["x"]) + right.x * (hw + park * 0.5)
 			var z := float(r["z"]) + right.y * (hw + park * 0.5)
 			var along := Vector3(float(r["tx"]), 0.0, float(r["tz"])) * side * drive_side
-			if tight:
+			if bend < 0.985:
 				continue
-			spots.append([x, float(r["y"]) + float(r["bank"]) * side * hw + 0.03, z, along, rng.randf(), rng.randf()])
+			var spot := [x, float(r["y"]) + float(r["bank"]) * side * hw + 0.03, z, along, rng.randf(), rng.randf()]
+			if bend < 0.992:
+				continue # its outer wheels would touch the kerb; the dice are thrown all the same
+			spots.append(spot)
 			ends.append_array([x, z, x + along.x * 2.3, z + along.z * 2.3, x - along.x * 2.3, z - along.z * 2.3])
 		bay += 1
 	# None where another street or a roundabout comes in from the side.

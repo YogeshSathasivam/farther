@@ -80,6 +80,7 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 	var short: Array = []
 	var off: Array = []
 	var told := 0
+	var looked := 0
 	var steepest := 1.0
 	var steep_at := ""
 	var other: Array = []
@@ -128,6 +129,7 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 			var out := (b - a) / maxi(1, int(a.distance_to(b)))
 			var right := Vector3(-out.z, 0.0, out.x).normalized() * 1.35
 			for k in range(3, int(a.distance_to(b))):
+				looked += 3
 				for e: float in [-1.0, 0.0, 1.0]:
 					var p := a + out * k + right * e
 					var land := _land(gen, cell, ox + p.x, p.y, oz + p.z)
@@ -145,7 +147,7 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 	if Args.has("profile"):
 		print("STEEPEST %.1f degrees at %s" % [rad_to_deg(acos(steepest)), steep_at])
 	check(bad.is_empty() and stood > wanted / 2, "%s: of %d places %d are flat enough, %d of them on a slope, and the worst wheel is %.1f cm off%s" % [name, wanted, stood, tilted, worst * 100.0, "" if bad.is_empty() else "; %d are wrong, as %s" % [bad.size(), bad.slice(0, 5 if not Args.has("list") else 60).map(func(b: Array) -> Array: return b.slice(1))]])
-	check(short.is_empty() and off.size() <= drives / 10, "%s: %d drives, %d end off the road%s and %d places on them are over or under the ground%s" % [name, drives, short.size(), "" if short.is_empty() else " %s" % [short.slice(0, 4)], off.size(), "" if off.is_empty() else " %s" % [off.slice(0, 5)]])
+	check(short.is_empty() and off.size() <= looked / 100, "%s: %d drives, %d end off the road%s and %d of %d places on them are over or under the ground%s" % [name, drives, short.size(), "" if short.is_empty() else " %s" % [short.slice(0, 4)], off.size(), looked, "" if off.is_empty() else " %s" % [off.slice(0, 5)]])
 	check(other.is_empty(), "%s: the same cars from far away, slowest square %.0f ms %s" % [name, slowest / 1000.0, other.slice(0, 3)])
 
 

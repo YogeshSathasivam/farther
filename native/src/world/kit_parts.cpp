@@ -144,7 +144,28 @@ bool Site::drive(float u0, float u1, float n0, const Paint &pt, bool wheels, flo
 	at.erase(std::unique(at.begin(), at.end(), [](float a, float b) { return b - a < 0.05f; }), at.end());
 	// As high as the ground under it anywhere from side to side near each place, so that no grass comes through.
 	std::vector<float> l(at.size()), r(at.size());
+	const float middle_paved = paved, middle_tarmac = tarmac;
+	// The street may run at an angle to the drive: the rows turn towards it, so that each side comes to the kerb with its own row.
+	std::vector<float> ln = at, rn = at;
+	if (tarmac < 1e5f) {
+		const float start = stands ? std::fmax(n0, stand1) : n0, way = std::fmin(paved, tarmac) - start;
+		for (int side = 0; side < 2 && way > 0.5f; side++) {
+			const float u = side ? u1 : u0, own = reach(u, true);
+			if (own > 1e5f || reach(u, false) > 1e5f) {
+				continue;
+			}
+			const float turn = std::fmin(std::fmax(own - paved, -way * 0.6f), 1.5f);
+			for (size_t i = 0; i < at.size(); i++) {
+				(side ? rn : ln)[i] += turn * std::fmin(std::fmax((at[i] - start) / way, 0.0f), 1.0f);
+			}
+		}
+	}
 	auto top = [&](float u, float n) {
+		float paved = reach(u, true), tarmac = reach(u, false);
+		if (paved > 1e5f || tarmac > 1e5f) {
+			paved = middle_paved;
+			tarmac = middle_tarmac;
+		}
 		// The grid is too wide for a kerb: there the edges say how high it is.
 		if (tarmac < 1e5f && n > tarmac) {
 			return edge(u, kerb ? 3 : 2) + thin;
@@ -155,8 +176,8 @@ bool Site::drive(float u0, float u1, float n0, const Paint &pt, bool wheels, flo
 		return under(u, n) + over;
 	};
 	for (size_t i = 0; i < at.size(); i++) {
-		l[i] = top(u0, at[i]);
-		r[i] = top(u1, at[i]);
+		l[i] = top(u0, ln[i]);
+		r[i] = top(u1, rn[i]);
 		const float hump = at[i] > std::fmin(paved, tarmac) - 0.02f ? 0.0f : std::fmax(top(c, at[i]) - (l[i] + r[i]) * 0.5f, 0.0f), door = std::fmin(std::fmax(1.0f - (at[i] - n0) / 2.5f, 0.0f), 1.0f);
 		l[i] += hump;
 		r[i] += hump;
@@ -164,6 +185,21 @@ bool Site::drive(float u0, float u1, float n0, const Paint &pt, bool wheels, flo
 			l[i] += (std::fmax(0.035f, l[i]) - l[i]) * door; // level with the floor of the garage
 			r[i] += (std::fmax(0.035f, r[i]) - r[i]) * door;
 		}
+	}
+	// Nor between two places, where the ground may bulge.
+	for (size_t i = 0; i + 1 < at.size(); i++) {
+		if (at[i + 1] > std::fmin(paved, tarmac) - 0.02f) {
+			break;
+		}
+		float more = 0.0f;
+		for (float g : { 0.25f, 0.5f, 0.75f }) {
+			const float n = at[i] + (at[i + 1] - at[i]) * g, nl = ln[i] + (ln[i + 1] - ln[i]) * g, nr = rn[i] + (rn[i + 1] - rn[i]) * g, a = l[i] + (l[i + 1] - l[i]) * g, b = r[i] + (r[i + 1] - r[i]) * g;
+			more = std::fmax(more, std::fmax(top(u0, nl) - a, std::fmax(top(u1, nr) - b, top(c, n) - (a + b) * 0.5f)));
+		}
+		l[i] += more;
+		r[i] += more;
+		l[i + 1] += more;
+		r[i + 1] += more;
 	}
 	bool good = stands;
 	if (stands) {
@@ -209,20 +245,20 @@ bool Site::drive(float u0, float u1, float n0, const Paint &pt, bool wheels, flo
 	}
 	const size_t from = m.pos.size();
 	for (size_t i = 0; i + 1 < at.size(); i++) {
-		const float n = at[i], k = at[i + 1];
-		const Vector3 a = f.at(u0, l[i + 1], k), b = f.at(u1, r[i + 1], k), e = f.at(u1, r[i], n), g = f.at(u0, l[i], n);
-		m.quad(a, b, e, g, Vector2(u0, -k), Vector2(u1, -k), Vector2(u1, -n), Vector2(u0, -n), pt);
+		const float n = ln[i], k = ln[i + 1], n2 = rn[i], k2 = rn[i + 1];
+		const Vector3 a = f.at(u0, l[i + 1], k), b = f.at(u1, r[i + 1], k2), e = f.at(u1, r[i], n2), g = f.at(u0, l[i], n);
+		m.quad(a, b, e, g, Vector2(u0, -k), Vector2(u1, -k2), Vector2(u1, -n2), Vector2(u0, -n), pt);
 		const Paint side = pt.shaded(0.75f);
 		m.quad(f.at(u0, l[i] - skirt, n), f.at(u0, l[i + 1] - skirt, k), a, g, side);
-		m.quad(f.at(u1, r[i + 1] - skirt, k), f.at(u1, r[i] - skirt, n), e, b, side);
+		m.quad(f.at(u1, r[i + 1] - skirt, k2), f.at(u1, r[i] - skirt, n2), e, b, side);
 		if (wheels) {
 			laid.insert(laid.end(), { a, e, b, a, g, e });
 		}
 	}
-	m.quad(f.at(u0, l.back() - skirt, n1), f.at(u1, r.back() - skirt, n1), f.at(u1, r.back(), n1), f.at(u0, l.back(), n1), pt.shaded(0.75f));
+	m.quad(f.at(u0, l.back() - skirt, ln.back()), f.at(u1, r.back() - skirt, rn.back()), f.at(u1, r.back(), rn.back()), f.at(u0, l.back(), ln.back()), pt.shaded(0.75f));
 	settled.push_back({ from, m.pos.size() });
 	if (wheels && tarmac < 1e5f) {
-		const Vector3 a = f.at(c, (l[0] + r[0]) * 0.5f, n0), b = f.at(c, (l.back() + r.back()) * 0.5f, n1);
+		const Vector3 a = f.at(c, (l[0] + r[0]) * 0.5f, n0), b = f.at(c, (l.back() + r.back()) * 0.5f, (ln.back() + rn.back()) * 0.5f);
 		out.drives.insert(out.drives.end(), { a.x, a.y, a.z, b.x, b.y, b.z });
 	}
 	return good;

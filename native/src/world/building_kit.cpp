@@ -1,5 +1,7 @@
 #include "building_kit.h"
 
+#include <algorithm>
+
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/core/class_db.hpp>
 
@@ -291,7 +293,7 @@ static const int FEET = 12; // four wheels of a middling car, then of the larges
 static void wheel_places(const float *c, Vector3 *w) {
 	const Vector3 nose(std::sin(c[3]), 0, std::cos(c[3])), right(-nose.z, 0, nose.x);
 	for (int k = 0; k < FEET; k++) {
-		const float base = k < 4 ? HALF_BASE : k < 8 ? 1.66f : 1.22f, track = k < 4 ? HALF_TRACK : k < 8 ? 0.87f : 0.72f;
+		const float base = k < 4 ? HALF_BASE : k < 8 ? 1.66f : 1.22f, track = k < 4 ? HALF_TRACK : k < 8 ? 0.95f : 0.72f;
 		w[k] = Vector3(c[0], c[1], c[2]) + nose * (k % 4 < 2 ? base : -base) + right * (k % 2 ? track : -track);
 	}
 }
@@ -357,13 +359,14 @@ Dictionary BuildingKit::build(const Dictionary &lot, int style, int lod) const {
 	return pack(out);
 }
 
-// A lot on which cars can stand: its number, and where its triangles are in the solid and the loose mesh.
+// Where the triangles of a lot are in the solid and the loose mesh, and whether it brought parked cars of its own.
 struct CarLot {
 	int64_t lot;
+	bool cars;
 	size_t solid0, solid1, loose0, loose1;
 };
 
-static void raise_all(Out &out, const Array &lots, double ox, double oz, int lod, std::vector<CarLot> *with_cars = nullptr) {
+static void raise_all(Out &out, const Array &lots, double ox, double oz, int lod, std::vector<CarLot> *list = nullptr) {
 	const Frame level{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
 	for (int64_t i = 0; i < lots.size(); i++) {
 		Dictionary lot = lots[i];
@@ -371,8 +374,8 @@ static void raise_all(Out &out, const Array &lots, double ox, double oz, int lod
 		f.o = Vector3((float)((double)lot["x"] - ox), (float)(double)lot.get("y", 0.0), (float)((double)lot["z"] - oz));
 		const size_t cars = out.cars.size(), solid = out.solid.idx.size(), loose = out.loose.idx.size();
 		add_lot(out, lot, (int)lot.get("style", 0), lod, f);
-		if (with_cars && out.cars.size() > cars) {
-			with_cars->push_back({ i, solid, out.solid.idx.size(), loose, out.loose.idx.size() });
+		if (list) {
+			list->push_back({ i, out.cars.size() > cars, solid, out.solid.idx.size(), loose, out.loose.idx.size() });
 		}
 	}
 }
@@ -383,6 +386,20 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 	std::vector<CarLot> yards;
 	raise_all(out, lots, ox, oz, lod, &yards);
 	out.cars.insert(out.cars.end(), parked.ptr(), parked.ptr() + parked.size());
+	// Only lots with parked cars matter below: their own, or places laid out by the town, as on a car park.
+	yards.erase(std::remove_if(yards.begin(), yards.end(), [&](const CarLot &y) {
+		if (y.cars) {
+			return false;
+		}
+		const Dictionary lot = lots[y.lot];
+		const double x = (double)lot["x"] - ox, z = (double)lot["z"] - oz, far = ((double)lot.get("w", 12.0) + (double)lot.get("d", 16.0)) * 0.5 + 3.0;
+		for (int64_t i = 0; i + 5 < parked.size(); i += 6) {
+			if (std::fabs(parked[i] - x) < far && std::fabs(parked[i + 2] - z) < far) {
+				return false;
+			}
+		}
+		return true;
+	}), yards.end());
 	for (int64_t i = 0; i < streets.size(); i++) {
 		Dictionary d = streets[i];
 		StreetSide st;
