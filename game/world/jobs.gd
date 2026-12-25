@@ -37,8 +37,9 @@ var _busy: Dictionary = {} # new scripts with a job running
 
 
 func _init() -> void:
-	max_running = clampi(OS.get_processor_count() - 2, 2, 6)
-	rush = clampi(OS.get_processor_count() - 3, 2, 12)
+	var cores := int(Args.number("threads", OS.get_processor_count())) # --threads=4: as on a small laptop
+	max_running = clampi(cores - 2, 2, 6)
+	rush = clampi(cores - 3, 2, 12)
 
 
 ## Lower priority numbers run first. work runs on a thread and returns a

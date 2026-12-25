@@ -155,10 +155,10 @@ func _parts(place: String, level: String, all: Dictionary) -> void:
 		print("PART (no sun or moon light here)")
 	var switches := {} if Args.has("only") else {
 		"sun shadows": [func() -> void: light.shadow_enabled = false, func() -> void: light.shadow_enabled = true],
-		"ambient shade": [_set.bind(env, "ssao_enabled", false), _set.bind(env, "ssao_enabled", env.ssao_enabled)],
-		"wet mirror": [_set.bind(env, "ssr_enabled", false), _set.bind(env, "ssr_enabled", env.ssr_enabled)],
-		"glow": [_set.bind(env, "glow_enabled", false), _set.bind(env, "glow_enabled", env.glow_enabled)],
-		"soft edges": [_set.bind(get_viewport(), "use_taa", false), _set.bind(get_viewport(), "use_taa", get_viewport().use_taa)],
+		"ambient shade": [_use.bind(env, "ssao_enabled", false), _use.bind(env, "ssao_enabled", env.ssao_enabled)],
+		"wet mirror": [_use.bind(env, "ssr_enabled", false), _use.bind(env, "ssr_enabled", env.ssr_enabled)],
+		"glow": [_use.bind(env, "glow_enabled", false), _use.bind(env, "glow_enabled", env.glow_enabled)],
+		"soft edges": [_use.bind(get_viewport(), "use_taa", false), _use.bind(get_viewport(), "use_taa", get_viewport().use_taa)],
 	}
 	world.atmosphere.set_process(false)
 	for what: String in switches:
@@ -203,7 +203,7 @@ func _parts(place: String, level: String, all: Dictionary) -> void:
 	world.atmosphere.set_process(true)
 
 
-func _set(what: Object, key: String, value: Variant) -> void:
+func _use(what: Object, key: String, value: Variant) -> void:
 	what.set(key, value)
 
 
