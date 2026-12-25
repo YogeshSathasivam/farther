@@ -99,9 +99,8 @@ func _world(s: int, reach: int) -> void:
 					edges += 1
 					if o.y - gen.base_height(out.x, out.z) < DROP or _on_road(d, out, f):
 						continue
-					var ray := PhysicsRayQueryParameters3D.create(o + right * side * (hw + 0.2) + up * 0.3, o + right * side * (hw + 2.3) + up * 0.3)
-					ray.hit_back_faces = true
-					if space.intersect_ray(ray).is_empty():
+					# An opening counts from 1.2 m: no vehicle is so narrow, and none has to be found twice.
+					if _free(space, d, f, side) and ((_free(space, d, f + 0.1, side) and _free(space, d, f + 0.2, side)) or (_free(space, d, f - 0.1, side) and _free(space, d, f - 0.2, side))):
 						_note(open, road[0], o, f)
 			f += STEP / 6.0
 	for body in bodies:
@@ -110,6 +109,17 @@ func _world(s: int, reach: int) -> void:
 	_tell(s, stuck, "seed %d: nothing stands in the way of a car or a lorry on a bridge" % s)
 	_tell(s, sharp, "seed %d: no bend in open country tighter than half of what its kind of road may have" % s, true)
 	_tell(s, open, "seed %d: a wall wherever the deck has an edge (%d places)" % [s, edges])
+
+
+## Whether nothing stands between the edge of the road and the place beside it where the drop was measured.
+func _free(space: PhysicsDirectSpaceState3D, d: Dictionary, f: float, side: float) -> bool:
+	var at := TownBuilder.curve_at(d, f)
+	var hw := float(d["half_width"])
+	var out := Vector3(-float(at["tz"]), float(at["bank"]), float(at["tx"])).normalized() * side
+	var from := Vector3(at["x"], float(at["y"]) + 0.3, at["z"])
+	var ray := PhysicsRayQueryParameters3D.create(from + out * (hw + 0.2), from + out * (hw + 4.0))
+	ray.hit_back_faces = true
+	return space.intersect_ray(ray).is_empty()
 
 
 ## Bends no lorry could follow, measured over 6 m and over 12 m each way. The junctions themselves are left out.

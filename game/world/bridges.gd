@@ -126,12 +126,15 @@ func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 	for i in range(i0, i1 + 1, 3):
 		height = maxf(height, float(d["y"][i]) - gen.base_height(pts[i * 2], pts[i * 2 + 1]))
 	var profile := _underside(length, stone, height)
-	# More rows where the underside runs straight, so that the bridge follows the road.
+	var tight := _tight(d, int(f0), int(f1), hw + SHOULDER + WALL)
+	# More rows where the underside runs straight, so that the bridge follows the road; many round a corner.
 	var rows: Array = []
 	for k in profile.size():
 		if k > 0:
 			var gap := float(profile[k][0]) - float(profile[k - 1][0])
-			var parts := int(ceil(gap / 3.0))
+			var middle := f0 + (float(profile[k][0]) + float(profile[k - 1][0])) / 12.0
+			var fine := Array(tight).any(func(i: int) -> bool: return absf(i - middle) < 2.5 + gap / 12.0)
+			var parts := int(ceil(gap / (0.4 if fine else 3.0)))
 			for q in range(1, parts):
 				rows.append([lerpf(profile[k - 1][0], profile[k][0], float(q) / parts), profile[k][1] if is_inf(profile[k - 1][1]) else lerpf(profile[k - 1][1], profile[k][1], float(q) / parts)])
 		rows.append(profile[k])
@@ -141,7 +144,6 @@ func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 	var tone := Color(1.0, 0.0, 0.0) if stone else Color(0.5, 0.0, 0.0)
 	var tones := [tone, tone, tone, tone]
 	var prev: Dictionary = {}
-	var tight := _tight(d, int(f0), int(f1), out)
 	for row: Array in rows:
 		var at := TownBuilder.curve_at(d, f0 + float(row[0]) / 6.0)
 		var o := Vector3(float(at["x"]) - ox, float(at["y"]), float(at["z"]) - oz)
@@ -154,7 +156,7 @@ func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 			under = minf(ground - 0.8, o.y - 1.5)
 		var here := {"o": o, "right": right, "bank": float(at["bank"]), "s": float(row[0]), "under": under, "ahead": Vector3(float(at["tx"]), 0.0, float(at["tz"]))}
 		for side: float in [-1.0, 1.0]:
-			here[side] = tight and _on_road(d, f0 + float(row[0]) / 6.0, float(at["x"]) + right.x * inner * side, float(at["z"]) + right.z * inner * side)
+			here[side] = not tight.is_empty() and _on_road(d, f0 + float(row[0]) / 6.0, float(at["x"]) + right.x * inner * side, float(at["z"]) + right.z * inner * side)
 		if not prev.is_empty():
 			_piece(shell, prev, here, out, inner, top, tones, stone)
 		prev = here
@@ -167,22 +169,24 @@ func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 	return {"ox": ox, "oz": oz, "mesh": shell.st.commit(), "shape": shape}
 
 
-## Whether the road bends so sharply between two of its samples that a wall on the inside of the bend would
-## come to stand on the road.
-static func _tight(d: Dictionary, i0: int, i1: int, out: float) -> bool:
+## The samples at which the road bends so sharply that a wall on the inside of the bend would come to stand
+## on the road.
+static func _tight(d: Dictionary, i0: int, i1: int, out: float) -> PackedInt32Array:
+	var found := PackedInt32Array()
 	var pts: PackedFloat64Array = d["points"]
 	for i in range(maxi(i0, 1), mini(i1 + 1, pts.size() / 2 - 1)):
 		var a := Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1])
 		var b := Vector2(pts[i * 2 + 2] - pts[i * 2], pts[i * 2 + 3] - pts[i * 2 + 1])
 		if absf(a.angle_to(b)) * (out + 3.0) > (a.length() + b.length()) * 0.5:
-			return true
-	return false
+			found.append(i)
+	return found
 
 
-## Whether a place beside the road at sample f is on the road's own carriageway a little further along.
+## Whether a place beside the road at sample f is on the road's own carriageway a little further along. The two
+## walls on the inside of a corner run on half a metre past the point where they meet, so that it is closed.
 static func _on_road(d: Dictionary, f: float, x: float, z: float) -> bool:
 	var pts: PackedFloat64Array = d["points"]
-	var room := float(d["half_width"]) + 1.3
+	var room := float(d["half_width"]) + 1.0
 	for i in range(maxi(int(f) - 6, 0), mini(int(f) + 7, pts.size() / 2 - 1)):
 		# From the place itself, so that the numbers stay small.
 		var a := Vector2(pts[i * 2] - x, pts[i * 2 + 1] - z)
@@ -247,7 +251,7 @@ func _rails(shell: Tunnels.Shell, d: Dictionary, f0: float, length: float, hw: f
 			var right := Vector3(-float(at["tz"]), 0.0, float(at["tx"]))
 			var ahead := Vector3(float(at["tx"]), 0.0, float(at["tz"]))
 			var foot := Vector3(float(at["x"]) - ox, float(at["y"]) + float(at["bank"]) * side * lat + top + 0.1, float(at["z"]) - oz) + right * (lat * side)
-			if tight and _on_road(d, f0 + length * k / count / 6.0, float(at["x"]) + right.x * lat * side, float(at["z"]) + right.z * lat * side):
+			if not tight.is_empty() and _on_road(d, f0 + length * k / count / 6.0, float(at["x"]) + right.x * lat * side, float(at["z"]) + right.z * lat * side):
 				stood = false
 				continue
 			for f: Array in [[right, ahead], [-right, ahead], [ahead, right], [-ahead, right]]:
