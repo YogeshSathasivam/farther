@@ -497,6 +497,10 @@ func _tune(what: String) -> void:
 			"grip": PlayerDriver.KEY_GRIP = list
 			"slip": PlayerDriver.KEY_SLIP = list[0]
 			"gas": PlayerDriver.EASE_GAS = list[0]
+			"rear": PlayerDriver.EASE_REAR = list[0]
+			"from": PlayerDriver.REAR_FROM = list[0]
+			"rack": PlayerDriver.RACK_SHARE = list[0]
+			"across": PlayerDriver.ACROSS = list[0]
 
 
 func _vehicle(id: String) -> void:

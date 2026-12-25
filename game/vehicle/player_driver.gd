@@ -607,6 +607,9 @@ func _ease_off(dt: float, gas: float, braking: float) -> Vector2:
 			want.y = maxf(want.y, WIDE_BRAKE * smoothstep(1.0, 1.8, absf(vehicle.out[Vehicle.O_FRONT_SLIDE])))
 		if gas > 0.05 and Controls.steer_request != 0.0 and vehicle.speed > 3.0 and Controls.level == Controls.Level.KEYBOARD:
 			want.x = maxf(want.x, EASE_GAS * smoothstep(0.75, 1.3, absf(vehicle.out[Vehicle.O_FRONT_SLIDE])))
+		if gas > 0.05 and vehicle.speed > 3.0 and Controls.level == Controls.Level.KEYBOARD:
+			# A key gives all the gas or none, and a strong car needs its rear tyres to hold the bend.
+			want.x = maxf(want.x, EASE_REAR * smoothstep(REAR_FROM, REAR_FROM + 0.45, absf(vehicle.out[Vehicle.O_REAR_SLIDE])))
 		if gas > 0.05 and vehicle.speed > 3.0 and float(vehicle.spec["assists"]["esc"]) == 0.0:
 			# Built without anything that would do it: a foot also lifts when the tail comes round.
 			want.x = maxf(want.x, 0.9 * smoothstep(0.9, 1.5, absf(vehicle.out[Vehicle.O_REAR_SLIDE])))
@@ -741,6 +744,10 @@ func _wind_wheel(dt: float, target: float, v: float, quick: float, hurry: float,
 	var weight := float(vehicle.spec.get("steer_feel", 0.35))
 	var top := lerpf(_along(wind[0], v), _along(wind[1], v), weight) * quick * (1.0 + hurry)
 	var soft: Array = settle_back if let_go else settle
+	# A slow rack is work for arms, not for a key: every car's wheel gets to the same place in about the same time.
+	top *= lerpf(1.0, clampf(half * 2.0 / RACK, 0.8, 2.0), RACK_SHARE)
+	if not let_go and target * steer < 0.0:
+		top *= ACROSS # the other way is asked for: no time to lose getting out of this one
 	if let_go:
 		top *= lerpf(1.25, 1.0, smoothstep(8.0, 20.0, v)) # by itself it runs back faster than arms wind it
 	var gather := lerpf(_along(soft[0], v), _along(soft[1], v), weight) / clampf(quick, 0.6, 1.6) * (1.0 - 0.6 * hurry)
@@ -790,6 +797,13 @@ func _useful_lock(v: float, analogue := false) -> float:
 static var KEY_SLIP := 0.36
 static var KEY_GRIP := [0.95, 0.95, 0.95, 0.86, 0.66, 0.54]
 static var EASE_GAS := 0.7
+static var EASE_REAR := 0.85
+static var REAR_FROM := 0.55
+## Degrees from lock to lock that the winding speeds below are for, how far other racks are evened out, and how much
+## faster the wheel goes when the other way is asked for.
+static var RACK := 860.0
+static var RACK_SHARE := 1.0
+static var ACROSS := 1.6
 ## Share of the brake and of the wheel given back while the front runs wide.
 static var WIDE_BRAKE := 0.8
 static var WIDE_WHEEL := 0.2

@@ -37,13 +37,13 @@ func _line(kind: String) -> Line:
 ## Left, right or nothing: whatever brings the car back when it is about to leave the line.
 func _decide(line: Line, at: int, here: Vector2, v: float, _now: Dictionary, kind: String, fixed: float) -> Dictionary:
 	var keys := {"throttle": 0.0, "brake": 0.0, "steer": 0.0}
-	var far := maxf(5.0 if not _heavy() else 7.0, v * Args.number("far", 0.95))
+	var far := maxf(5.0 if not _heavy() else 7.0, v * Args.number("far", 0.7))
 	var to: int = mini(at + int(far * 2.0), line.p.size() - 1)
 	var heading := _heading()
 	var right := Vector2(cos(heading), sin(heading))
-	var drift := _yaw() * far * Args.number("drift", 0.475)
+	var drift := _yaw() * far * Args.number("drift", 0.4)
 	var miss := (line.p[to] - here).dot(right) - drift
-	var bears := Args.number("bear", 0.3) + far * Args.number("bear2", 0.012)
+	var bears := Args.number("bear", 0.4) + far * Args.number("bear2", 0.012)
 	if stick:
 		keys["steer"] = clampf(miss / (bears * 4.0), -1.0, 1.0)
 	elif absf(miss) > bears:
@@ -172,7 +172,7 @@ func _pace(kind: String) -> float:
 
 func _vehicle(id: String) -> void:
 	title = "EASY"
-	late = Args.number("late", 0.25)
+	late = Args.number("late", 0.15)
 	car = Vehicle.new()
 	add_child(car)
 	car.setup(id)
