@@ -10,6 +10,7 @@ var spec: Dictionary
 var visual: Dictionary
 ## How far it reaches back behind the tail of the lorry, metres.
 var tail := 0.0
+var length := 13.6
 var _way := Vector3.FORWARD # the way it points, level
 var _reach := 7.0 # from the pin to the middle of its axles
 var _pin := Vector3.ZERO
@@ -33,6 +34,7 @@ func setup(c: TrafficCar, throw: float) -> void:
 	for z: float in spec["axles"]:
 		middle += z / (spec["axles"] as Array).size()
 	_reach = middle - _pin.z
+	length = spec["length"]
 	tail = _hitch.z + float(spec["length"]) * 0.5 - _pin.z - float(car.spec["length"]) * 0.5
 	var deck := float(spec["deck"])
 	var top := float(spec["height"])
@@ -63,6 +65,11 @@ func snap() -> void:
 	_rise = 0.0
 	_place(1.0)
 	reset_physics_interpolation()
+
+
+## The way it points, level.
+func way() -> Vector3:
+	return _way
 
 
 ## Follows the lorry, which has just moved by this much.

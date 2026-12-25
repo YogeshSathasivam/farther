@@ -303,13 +303,22 @@ func _look_ahead(car: TrafficCar) -> void:
 			for o: TrafficCar in near:
 				var g := _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, car.half_w + 0.25)
 				if g >= 0.0:
-					g = travelled + g * seg_len - (o.length + car.length) * 0.5 - o.tail
+					g = travelled + g * seg_len - (o.length + car.length) * 0.5
 					if o.passing and o.heading.dot(t) < -0.4:
 						g -= 28.0 # leave it room to get back to its own side
 					if g < gap:
 						gap = g
 						gap_speed = maxf(0.0, o.heading.dot(t) * o.speed)
 						lead = o
+				if o.trailer != null:
+					var way := o.trailer.way()
+					g = _on_path(prev_p, seg, seg2, seg_len, t, o.trailer.global_position, way, o.speed, o.half_w, o.trailer.length * 0.5, car.half_w + 0.25)
+					if g >= 0.0:
+						g = travelled + g * seg_len - (o.trailer.length + car.length) * 0.5
+						if g < gap:
+							gap = g
+							gap_speed = maxf(0.0, way.dot(t) * o.speed)
+							lead = o
 			if player_near:
 				for b in _player_bodies:
 					var pf := -b.global_transform.basis.z
@@ -334,7 +343,7 @@ func _look_ahead(car: TrafficCar) -> void:
 	car.waiting = false
 	if car.has_lock and car.lock_node != node_id:
 		var info: Dictionary = world.roads.nodes.get(car.lock_node, {})
-		if info.is_empty() or _node_pos(info).distance_to(here) > float(info.get("radius", 12.0)) + 6.0:
+		if info.is_empty() or _node_pos(info).distance_to(here) > float(info.get("radius", 12.0)) + 6.0 + car.tail:
 			release(car)
 			stats["passed_junctions"] += 1
 	if not (car.has_lock and car.lock_node == node_id):
@@ -365,7 +374,7 @@ func _look_ahead(car: TrafficCar) -> void:
 			var beside := rel.dot(across)
 			var ahead := rel.dot(car.heading)
 			var room := (o.length + car.length) * 0.5
-			if beside > 0.5 and beside < width + o.half_w + car.half_w + 0.3 and ahead < room + o.tail + 1.5 and ahead > -room - car.tail - 1.5 and absf(rel.y) < 3.0:
+			if beside > 0.5 and beside < width + o.half_w + car.half_w + 0.3 and ahead < room + 1.5 + (o.tail if o.heading.dot(car.heading) > 0.0 else 0.0) and ahead > -room - car.tail - 1.5 and absf(rel.y) < 3.0:
 				car.hold_lane = true
 				if ahead > -1.0 and o.heading.dot(car.heading) > 0.0:
 					var g := maxf(ahead - room, 0.0) + 1.0
@@ -389,7 +398,7 @@ func _look_ahead(car: TrafficCar) -> void:
 		var done := not is_instance_valid(car.pass_obj)
 		if not done:
 			var rel: Vector3 = (car.pass_obj as Node3D).global_position - here
-			done = rel.dot(car.heading) < -(car.length * 0.5 + 7.0) or rel.length() > 60.0
+			done = rel.dot(car.heading) < -(car.length * 0.5 + car.tail + 7.0) or rel.length() > 60.0
 		if done:
 			car.passing = false
 			car.pass_obj = null
@@ -785,6 +794,8 @@ func _lane_clear(car: TrafficCar, offset: float, reach: float) -> bool:
 			# The thing being passed counts too: if it sits across both lanes there is no way round.
 			if o != car and here.distance_squared_to(o.global_position) < 52900.0:
 				if _on_path(prev, seg, seg2, seg_len, t, o.global_position, o.heading, 0.0, o.half_w, o.length * 0.5, car.half_w + 0.2) >= 0.0:
+					return false
+				if o.trailer != null and _on_path(prev, seg, seg2, seg_len, t, o.trailer.global_position, o.trailer.way(), 0.0, o.half_w, o.trailer.length * 0.5, car.half_w + 0.2) >= 0.0:
 					return false
 		for b in _player_bodies:
 			if _on_path(prev, seg, seg2, seg_len, t, b.global_position, -b.global_transform.basis.z, 0.0, _player_half_w, float(b.spec["length"]) * 0.5, car.half_w + 0.2) >= 0.0:
@@ -1192,11 +1203,19 @@ func _scan_for_player(v: Vehicle, c: RoadCursor, shift: float) -> Array:
 				continue
 			var g := _on_path(prev, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, _player_half_w + 0.3)
 			if g >= 0.0:
-				g = travelled + g * seg_len - (o.length + _player_length) * 0.5 - o.tail
+				g = travelled + g * seg_len - (o.length + _player_length) * 0.5
 				if g < best:
 					best = g
 					best_speed = maxf(0.0, o.heading.dot(t) * o.speed)
 					blocker = o
+			if o.trailer != null:
+				g = _on_path(prev, seg, seg2, seg_len, t, o.trailer.global_position, o.trailer.way(), o.speed, o.half_w, o.trailer.length * 0.5, _player_half_w + 0.3)
+				if g >= 0.0:
+					g = travelled + g * seg_len - (o.trailer.length + _player_length) * 0.5
+					if g < best:
+						best = g
+						best_speed = maxf(0.0, o.trailer.way().dot(t) * o.speed)
+						blocker = o
 		prev = p
 		travelled += 6.0
 	return [best, best_speed, blocker]
