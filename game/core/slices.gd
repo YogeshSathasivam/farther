@@ -36,6 +36,8 @@ static func wake(node: Node, mode: Node.ProcessMode) -> void:
 	for c in node.get_children():
 		if c is World:
 			parts.append_array(c.get_children())
+		elif c is CanvasLayer:
+			after.append_array(c.get_children())
 		else:
 			after.append(c)
 	parts.append_array(after)
@@ -44,6 +46,9 @@ static func wake(node: Node, mode: Node.ProcessMode) -> void:
 	for p in parts:
 		modes.append(p.process_mode)
 		p.process_mode = Node.PROCESS_MODE_DISABLED
+	await tree.process_frame # what was built last has had its share of this one
+	if not is_instance_valid(node) or not node.is_inside_tree():
+		return
 	node.process_mode = mode
 	await tree.process_frame
 	for i in parts.size():

@@ -28,6 +28,12 @@ var _physics_ms := 0.0
 var _tick_from := 0
 var _ticks_now := 0.0 # ms in physics scripts; the rest of the physics is the engine moving things and taking in new ones
 var _ticks_ms := 0.0
+var _before: Dictionary = {}
+var _deferred_from := 0
+var _deleting_from := 0
+var _step_from := 0
+var _answers_from := 0
+var _turn := ""
 var _process_from := 0
 var _process_ms := 0.0
 var _compiled := 0
@@ -47,6 +53,7 @@ func _ready() -> void:
 	process_priority = -100000
 	process_physics_priority = -100000
 	limit = maxf(Args.number("spikes", 25.0), 2.0) if Args.has("spikes") else 1e9
+	get_tree().process_frame.connect(_frame_begins)
 	_late = LateProbe.new()
 	_late.early = self
 	add_child(_late)
@@ -69,15 +76,30 @@ static func _count_things() -> PackedInt64Array:
 
 
 func _physics_process(_dt: float) -> void:
+	if _step_from > 0:
+		note("engine step", _step_from)
+		_step_from = 0
 	if _physics_ticks == 0:
 		_physics_from = Time.get_ticks_usec()
+		_before = _parts # what is noted from now on belongs to the frame that is starting
+		_parts = {}
 	_tick_from = Time.get_ticks_usec()
 	_physics_ticks += 1
+
+
+## Whoever waits for process_frame goes on before the scripts of the frame.
+func _frame_begins() -> void:
+	if _step_from > 0:
+		note("engine step", _step_from)
+		_step_from = 0
+	_answers_from = Time.get_ticks_usec()
 
 
 ## A new frame's scripts begin here: close the books on the frame before.
 func _process(dt: float) -> void:
 	var now := Time.get_ticks_usec()
+	if _answers_from > 0 and _physics_ticks > 0:
+		note("waiting for the frame", _answers_from)
 	_time += dt
 	if _start > 0:
 		# The physics that just ran belongs to the frame that is starting, so take it off this one.
@@ -90,16 +112,17 @@ func _process(dt: float) -> void:
 		if frame > limit:
 			count += 1
 			var made := _compilations()
-			var names := _parts.keys()
-			names.sort_custom(func(a: String, b: String) -> bool: return _parts[a] > _parts[b])
+			var parts := _before if _physics_ticks > 0 else _parts
+			var names := parts.keys()
+			names.sort_custom(func(a: String, b: String) -> bool: return parts[a] > parts[b])
 			var text := ""
-			for k: String in names.slice(0, 5):
-				if _parts[k] >= 0.3:
-					text += ", %s %.1f" % [k, _parts[k]]
+			for k: String in names.slice(0, 9):
+				if parts[k] >= 0.3:
+					text += ", %s %.1f" % [k, parts[k]]
 			var things := _count_things()
 			text += ", nodes %+d, resources %+d, pictures %+.1f MB" % [things[0] - _things[0], things[1] - _things[1], (things[2] - _things[2]) / 1048576.0]
-			if waking != "":
-				text += ", first turn of %s" % waking
+			if _turn != "":
+				text += ", first turn of %s" % _turn
 			if where.is_valid():
 				text += ", " + String(where.call())
 			slow.append("%6.1f s  %5.1f ms: physics %.1f (%d ticks, %.1f of it scripts), scripts %.1f, drawing and waiting %.1f, new pipelines %d%s" % [_time, frame, _physics_ms, _last_ticks, _ticks_ms, _process_ms, frame - _physics_ms - _process_ms, made - _compiled, text])
@@ -110,18 +133,38 @@ func _process(dt: float) -> void:
 		_physics_ms = physics_now
 		_ticks_ms = _ticks_now
 		_last_ticks = _physics_ticks
+	if _physics_ticks == 0:
+		_parts.clear()
 	_physics_ticks = 0
 	_ticks_now = 0.0
-	_parts.clear()
 	_start = now
 	_process_from = now
+	_turn = waking
 
 
 var _last_ticks := 0
 
 
+## After the scripts of a tick come deferred calls, then nodes are deleted, and then the engine moves things.
 func _late_tick() -> void:
-	_ticks_now += (Time.get_ticks_usec() - _tick_from) / 1000.0
+	var now := Time.get_ticks_usec()
+	_ticks_now += (now - _tick_from) / 1000.0
+	_deferred_from = now
+	_after_deferred.call_deferred()
+	var last := LastWord.new()
+	last.early = self
+	add_child(last)
+	last.queue_free()
+
+
+func _after_deferred() -> void:
+	note("deferred calls", _deferred_from)
+	_deleting_from = Time.get_ticks_usec()
+
+
+func _after_deleting() -> void:
+	note("deleting", _deleting_from)
+	_step_from = Time.get_ticks_usec()
 
 
 func _late_process() -> void:
@@ -197,6 +240,15 @@ static func _measure(world: Node3D) -> Array:
 		sum[3] += vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME) / 24.0
 		sum[4] += vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME) / 24.0
 	return sum
+
+
+## Deleted after everything else that was to be deleted in a tick.
+class LastWord extends Node:
+	var early: FrameProbe
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE and is_instance_valid(early):
+			early._after_deleting()
 
 
 class LateProbe extends Node:
