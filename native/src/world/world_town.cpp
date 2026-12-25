@@ -1814,6 +1814,14 @@ void Planner::set_levels() {
 		}
 		const Junction &a = out.nodes[s.a], &b = out.nodes[s.b];
 		double l = at.back(), ra = std::min(a.radius + 2.0, l * 0.35), rb = std::min(b.radius + 2.0, l * 0.35);
+		// A roundabout is level out to its rim, however short the street is that leaves it.
+		const double left = (l - rb) * 0.68, right = (l - ra) * 0.68;
+		if (a.ring > 0.0) {
+			ra = std::max(ra, std::min(a.radius + 2.0, left));
+		}
+		if (b.ring > 0.0) {
+			rb = std::max(rb, std::min(b.radius + 2.0, right));
+		}
 		auto plane = [&](const Junction &j, size_t i) { return j.y + j.gx * (s.x[i] - j.x) + j.gz * (s.z[i] - j.z); };
 		size_t ia = 0, ib = n - 1; // the last sample on each junction
 		while (ia + 1 < n && at[ia + 1] <= ra) {

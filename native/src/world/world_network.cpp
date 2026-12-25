@@ -514,7 +514,15 @@ std::unique_ptr<WorldGen::Road> WorldGen::cut_road(const Road &raw, double s0, d
 // Brings both ends of a road onto the surfaces of its junctions.
 void WorldGen::settle_ends(Road &r, double most) {
 	const size_t n = r.x.size();
-	const double ra = std::min(r.a.radius + 2.0, r.length * 0.35), rb = std::min(r.b.radius + 2.0, r.length * 0.35);
+	double ra = std::min(r.a.radius + 2.0, r.length * 0.35), rb = std::min(r.b.radius + 2.0, r.length * 0.35);
+	// A roundabout is level out to its rim, however short the road is that leaves it.
+	const double left = (r.length - rb) * 0.68, right = (r.length - ra) * 0.68;
+	if (r.a.ring > 0.0) {
+		ra = std::max(ra, std::min(r.a.radius + 2.0, left));
+	}
+	if (r.b.ring > 0.0) {
+		rb = std::max(rb, std::min(r.b.radius + 2.0, right));
+	}
 	std::vector<double> at(n, 0.0), y(n), t;
 	for (size_t i = 1; i < n; i++) {
 		at[i] = at[i - 1] + std::hypot(r.x[i] - r.x[i - 1], r.z[i] - r.z[i - 1]);
