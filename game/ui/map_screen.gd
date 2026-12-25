@@ -136,7 +136,7 @@ func _place() -> void:
 
 func _say_hints() -> void:
 	if panel.active:
-		hints.show_items([["accept", "SHOW"], ["arrows", "CHOOSE"], ["x", "BACK TO THE MAP"], ["back", "BACK TO THE MAP"]])
+		hints.show_items([["accept", "SHOW"], ["arrows", "CHOOSE"], ["page_left page_right", "KIND"], ["back", "BACK TO THE MAP"]])
 	else:
 		var what := "PICK"
 		if not selected.is_empty():
@@ -269,11 +269,12 @@ func _gui_input(event: InputEvent) -> void:
 			panel.field.release_focus()
 			_leave_list()
 			if event.pressed:
-				if event.double_click and not selected.is_empty():
+				_moved = 0.0
+				if event.double_click and not selected.is_empty() and not _on_card(at):
 					_accept()
+					_moved = INF # letting go must not pick the spot again
 					return
 				_dragging = not _on_card(at)
-				_moved = 0.0
 				_drift = Vector2.ZERO
 				_fly = Vector2.INF
 			else:
@@ -408,7 +409,7 @@ func _item(what: String, title: String, line: String, icon: String, colour: Colo
 
 func _place_item(type: int, title: String, x: float, z: float, data: Dictionary) -> Dictionary:
 	var line := String(PlaceNames.KINDS[clampi(type, 0, 4)]).capitalize()
-	if acts != null and Navigator.is_place(type) and not acts.discovered(data["cell"]):
+	if acts != null and Navigator.is_place(type) and int(data.get("slot", 0)) == 0 and not acts.discovered(data["cell"]):
 		line += ", not visited yet"
 	return _item("place", title, line, "pin", Color("c8641c"), x, z, data)
 
@@ -424,7 +425,7 @@ func _sign_item(what: String, kind: String, title: String, x: float, z: float, d
 func _from_label(l: Dictionary) -> Dictionary:
 	match String(l.get("what", "")):
 		"place":
-			return _place_item(int(l["type"]), l["text"], float(l["x"]), float(l["z"]), {"cell": l["cell"], "type": l["type"], "name": l["text"]})
+			return _place_item(int(l["type"]), l["text"], float(l["x"]), float(l["z"]), {"cell": l["cell"], "type": l["type"], "name": l["text"], "slot": l.get("slot", 0)})
 		"facility":
 			return _sign_item("facility", l["kind"], l["text"], float(l["x"]), float(l["z"]), l["data"])
 		"site":
@@ -496,7 +497,10 @@ func _accept() -> void:
 	var data: Dictionary = it["data"]
 	match String(it["what"]):
 		"place":
-			nav.go_to(data["cell"], it["name"], int(data.get("type", 0)))
+			if int(data.get("slot", 0)) == 0:
+				nav.go_to(data["cell"], it["name"], int(data.get("type", 0)))
+			else:
+				_go_near(it, {}) # a further village in the same cell
 		"site":
 			var gate := data
 			if not data.has("along"):
@@ -504,16 +508,21 @@ func _accept() -> void:
 			gate["name"] = it["name"]
 			nav.go_to_landmark(gate)
 		_:
-			var to := {"x": it["x"], "z": it["z"], "name": it["name"], "kind": data.get("kind", it["what"])}
-			for part: String in ["road", "along", "side"]:
-				if data.has(part):
-					to[part] = data[part]
-			if nav.has_method("go_to_point"):
-				nav.call("go_to_point", to)
-			else:
-				var n := nav.nearest_node(float(it["x"]), float(it["z"]))
-				if not n.is_empty():
-					nav.go_to(n["cell"], it["name"], int(n["type"]))
+			_go_near(it, data)
+
+
+## Guides to a spot that is no junction, or to the junction nearest to it.
+func _go_near(it: Dictionary, data: Dictionary) -> void:
+	if nav.has_method("go_to_point"):
+		var to := {"x": it["x"], "z": it["z"], "name": it["name"], "kind": data.get("kind", it["what"])}
+		for part: String in ["road", "along", "side"]:
+			if data.has(part):
+				to[part] = data[part]
+		nav.call("go_to_point", to)
+		return
+	var n := nav.nearest_node(float(it["x"]), float(it["z"]))
+	if not n.is_empty():
+		nav.go_to(n["cell"], it["name"], int(n["type"]))
 
 
 # --- The list ---

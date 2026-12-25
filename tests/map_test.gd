@@ -255,6 +255,21 @@ func _drive() -> void:
 		if not s.nav.planning and s.nav.has_route and s.nav.dest_name != here["name"]:
 			break
 	check(s.nav.has_route and s.nav.dest_name != here["name"], "and the same button sets the route there")
+	# With a mouse: one click picks, a second sets the route, and letting go picks nothing.
+	s.nav.clear_route()
+	m._fly = Vector2.INF
+	for click: Array in [[true, false], [false, false], [true, true], [false, false]]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = m._cross()
+		e.pressed = click[0]
+		e.double_click = click[1]
+		m._gui_input(e)
+	check(m.selected.is_empty() and s.nav.planning, "a double click sets a route and leaves nothing picked")
+	for i in 200:
+		await get_tree().process_frame
+		if not s.nav.planning:
+			break
 	UiNav.press("ui_cancel")
 	for i in 40:
 		await get_tree().process_frame

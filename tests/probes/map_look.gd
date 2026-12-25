@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of the map screen and the display in use, to look at.
-##   tools/godot_run.sh 90 --windowed --resolution 1600x900 res://tests/probes/map_look.tscn -- --quit=1 --mock --night --text=1.2
+##   tools/godot_run.sh 90 --windowed --resolution 1600x900 res://tests/probes/map_look.tscn -- --quit=300 --mock --night --text=1.2
 
 var main: Node
 
@@ -14,12 +14,14 @@ func _shot(name: String) -> void:
 	get_viewport().get_texture().get_image().save_png("res://tests/output/look_%s%s.png" % [Args.text("label", ""), name])
 
 
-func _wait(n: int) -> void:
-	for i in n:
-		await get_tree().process_frame
+## In seconds: frames are far too short here for the threads that make the map.
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds, true, false, true).timeout
 
 
 func _ready() -> void:
+	# With it on, a window behind another one gets no frames at all.
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	_run.call_deferred()
 
 
@@ -29,10 +31,12 @@ func _run() -> void:
 	Settings.put_base("ui/text_scale", Args.number("text", 1.0))
 	main = load("res://game/main.tscn").instantiate()
 	add_child(main)
-	await _wait(30)
+	await _wait(1.0)
 	Settings.put_base("world/start", int(Args.number("start", 7)))
 	main.begin_drive({"scene": "world", "vehicle": Args.text("vehicle", "coupe")})
-	await _wait(200)
+	while main.session == null or main.loading != null or main.session.vehicle == null:
+		await get_tree().process_frame
+	await _wait(5.0)
 	var s: DriveSession = main.session
 	if Args.has("mock"):
 		var store := MapStore.of(s.world)
@@ -48,29 +52,29 @@ func _run() -> void:
 	if Args.has("route"):
 		var n := s.nav.nearest_node(s.vehicle.global_position.x + s.world.origin_x + 9000.0, s.vehicle.global_position.z + s.world.origin_z)
 		s.nav.go_to(n["cell"], n["name"], int(n["type"]))
-		await _wait(120)
+		await _wait(3.0)
 	await _shot("drive")
 	main.open_drive_screen("map")
 	var m: MapScreen = main.overlay
-	await _wait(80)
+	await _wait(3.0)
 	await _shot("open")
 	for z: float in [0.45, 1.6, 14.0, 55.0]:
 		var at := Vector2(1500, 1500) if Args.has("mock") else m._me()
 		m._go(at, z)
-		await _wait(120)
+		await _wait(3.0)
 		await _shot("z%s" % z)
 	m._go(Vector2(1500, 1500) if Args.has("mock") else m._me(), 3.0)
-	await _wait(100)
+	await _wait(3.0)
 	m.panel.choose_kind(2 if Args.has("mock") else 6)
 	m._enter_list()
 	UiNav.press("ui_down")
 	m._key = true
-	await _wait(60)
+	await _wait(2.0)
 	await _shot("list")
 	m._leave_list()
 	if not m.panel.items.is_empty():
 		m._from_list(m.panel.items[0])
 	m._take_aim()
-	await _wait(80)
+	await _wait(3.0)
 	await _shot("card")
 	get_tree().quit()
