@@ -13,7 +13,7 @@ func _ready() -> void:
 	if Args.has("look"):
 		var least := int(Args.number("least"))
 		var good := c.money >= least and c.licences.has("taxi") and c.log.size() > 0 and c.trouble == ""
-		print("%s  %d on file, at least %d was saved; %s" % ["ok" if good else "FAIL", c.money, least, "the last kept one was in use" if not FileAccess.file_exists(c.path) else c.trouble])
+		print("%s  %d on file, at least %d was saved, licences %s, %d lines in the book; %s" % ["ok" if good else "FAIL", c.money, least, ", ".join(c.licences), c.log.size(), "the last kept one was in use" if not FileAccess.file_exists(c.path) else c.trouble])
 		get_tree().quit(0 if good else 1)
 		return
 	if not c.licences.has("taxi"):

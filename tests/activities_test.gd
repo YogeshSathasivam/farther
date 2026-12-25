@@ -148,6 +148,10 @@ func _run() -> void:
 	check(not pumps.is_empty(), "there is fuel within reach (%d)" % pumps.size())
 	if not pumps.is_empty():
 		var f: Dictionary = pumps[0]
+		for one in pumps: # not the one it may have stopped beside: that way would be over at once
+			if Vector2(float(one["x"]) - here.x - world.origin_x, float(one["z"]) - here.z - world.origin_z).length() > 600.0:
+				f = one
+				break
 		nav.go_to_point({"x": f["x"], "z": f["z"], "name": f["name"], "kind": f["kind"], "road": f["road"], "along": f["along"], "side": f["side"]})
 		for i in 900:
 			await get_tree().process_frame
