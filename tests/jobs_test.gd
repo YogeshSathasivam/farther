@@ -66,6 +66,26 @@ func _run() -> void:
 	get_tree().quit(1 if failures > 0 else 0)
 
 
+## A place on a route, so many metres before its last road ends, and the way to face there.
+func _before_end(route: Array, metres: float) -> Dictionary:
+	for i in range(route.size() - 1, -1, -1):
+		var leg: Dictionary = route[i]
+		var long := float(leg["length"])
+		if metres < long - 30.0:
+			var k: Vector3i = leg["key"]
+			var pts: PackedFloat64Array = session.world.gen.get_road(k.x, k.y, k.z)["points"]
+			var n := pts.size() / 2
+			var q := clampi(int((long - metres) / long * n), 2, n - 3)
+			if not leg["forward"]:
+				q = n - 1 - q
+			var on := 1 if leg["forward"] else -1
+			var way := Vector2(pts[(q + on) * 2] - pts[q * 2], pts[(q + on) * 2 + 1] - pts[q * 2 + 1]).normalized()
+			var lane := Vector2(-way.y, way.x) * RoadCursor.side * 1.8
+			return {"x": pts[q * 2] + lane.x, "z": pts[q * 2 + 1] + lane.y, "facing": Vector3(way.x, 0.0, way.y), "lift": 0.6, "road": true}
+		metres = maxf(metres - long, 40.0)
+	return {}
+
+
 func _job(trade: String) -> void:
 	print(trade)
 	var duty := session.acts.duty
@@ -113,6 +133,8 @@ func _job(trade: String) -> void:
 	var over_two := 0
 	var noise_over := 0
 	var stood := 0.0
+	var skipped := -1
+	var set_off := -1.0
 	var replans := session.nav.replans
 	if Args.has("verbose"):
 		var hit := func(strength: float) -> void:
@@ -129,6 +151,18 @@ func _job(trade: String) -> void:
 			print("        noticed %s at t=%d on %s: junction %s, %.1f m to it, line %.1f, red for %.1f; %s" % [what, int(job.time), session.nav.cursor.key, job.score._node, job.score._to_node, job.score._line, job.score._red_for, hand.where() if hand != null else ""]))
 	while t < limit and not over[0]:
 		await get_tree().physics_frame
+		# A long way in parts: with --skip=1.5 the middle of it is left out, all but the first and last so many kilometres.
+		if Args.has("skip") and session.nav.has_route and duty.job != null and duty.job.step().get("do", "") == "stop" and not session.moving and duty.link.yard_at(duty.where().x, duty.where().y).is_empty():
+			var some := Args.number("skip", 1.5) * 1000.0
+			if skipped != duty.job.at and session.nav.remaining > some * 2.0 + 500.0:
+				if set_off < 0.0 or set_off < session.nav.remaining:
+					set_off = session.nav.remaining
+				elif set_off - session.nav.remaining > some:
+					skipped = duty.job.at
+					set_off = -1.0
+					var spot := _before_end(session.nav.route, some)
+					print("    t=%d  %.1f km are left out" % [int(t), (session.nav.remaining - some) / 1000.0])
+					session.take(func() -> Dictionary: return spot)
 		if hand != null:
 			hand.step(1.0 / Engine.physics_ticks_per_second)
 		var t0 := Time.get_ticks_usec()
