@@ -55,7 +55,7 @@ func _run() -> void:
 		for size: Vector2 in SIZES[name]:
 			for style in 6:
 				for seed_value: int in [3, 40, 77]:
-					var lot := {"w": size.x, "d": size.y, "use": use, "seed": seed_value + style, "left": seed_value == 40, "right": seed_value == 77}
+					var lot := {"w": size.x, "d": size.y, "use": use, "seed": seed_value + style, "left": seed_value == 40, "right": seed_value == 77, "district": [3, 4, 2, 5, 7, 3][(style + seed_value) % 6]}
 					var dice := []
 					for lod in 3:
 						var t := Time.get_ticks_usec()

@@ -11,7 +11,8 @@ Facade city_look(Site &s, int &manner) {
 	Facade f;
 	float t = r.f();
 	static const float modern[] = { 0.3f, 0.22f, 0.25f, 0.35f, 0.8f, 0.3f };
-	float share = modern[s.style % 6];
+	// Each quarter keeps a character of its own: nothing new among the old streets, much glass in the middle of a city.
+	float share = s.old_quarter() ? 0.03f : s.district == 3 ? std::fmin(modern[s.style % 6] + 0.28f, 0.85f) : modern[s.style % 6];
 	manner = t < share ? 2 : t < share + (1.0f - share) * 0.4f ? 0 : 1;
 	float g = r.f(0.9f, 1.08f);
 	if (manner == 2) {
@@ -161,6 +162,22 @@ struct Block {
 	float bay = 2.6f;
 };
 
+// A tall strip of glass with the stairs behind it, standing a little out of the front and above the roof.
+static void stair_shaft(Site &s, const Frame &L, float u, float n0, float n1, float v0, float top, const Paint &wall_paint) {
+	const float half = 1.5f, out = 0.45f, deep = std::fmin(5.0f, n1 - n0 - 0.5f);
+	Frame w = L.moved(u - half, 0, n1 + out);
+	s.m.box(L, u - half, v0, n1 - deep, u + half, top, n1 + out, wall_paint, SIDES | TOP | BOTTOM);
+	Facade g;
+	g.win = W_CURTAIN_DARK;
+	g.wall = Paint(PLAIN, hex(0x3c4248), METAL);
+	g.sill = false;
+	int near = s.lod;
+	s.lod = std::max(near, 1);
+	int floors = std::max(1, (int)((top - 0.8f - v0) / 3.1f));
+	wall(s, w.moved(0.35f, 0, 0.02f), half * 2 - 0.7f, v0 + 0.2f, floors, (top - 0.8f - v0) / floors, 1.15f, g);
+	s.lod = near;
+}
+
 static float upper(Site &s, const Block &b, const Facade &f, int manner, bool balconies) {
 	const Frame &L = s.f;
 	Rng &r = s.rng;
@@ -248,6 +265,31 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 		Keep keep(s, true);
 		s.m.rod(front.at(0.1f, 0.1f, 0.09f), front.at(0.1f, top - 0.4f, 0.09f), 0.05f, 0.05f, 6, Paint(PLAIN, hex(0x2a2c2c), GLOSS));
 	}
+	// A turret at a corner nobody has built against.
+	bool cornered = manner != 2 && b.floors > 1 && w > 7.0f && !(s.left && s.right) && r.chance(s.old_quarter() ? 0.6f : s.middle() ? 0.45f : 0.12f);
+	float side = s.left ? 1.0f : s.right ? -1.0f : r.chance(0.5f) ? 1.0f : -1.0f;
+	int cap = s.style == 2 ? 2 : s.style == 1 || s.style == 3 ? 1 : r.i(2);
+	Paint skin = r.chance(0.5f) ? Paint(SEAM, hex(0x6a9a86)) : Paint(SLATE, Color(0.58f, 0.66f, 0.82f));
+	if (cornered) {
+		float size = std::fmin(1.7f, w * 0.17f);
+		float u = side > 0.0f ? b.u1 - size * 0.4f : b.u0 + size * 0.4f;
+		turret(s, L, u, b.n1 - size * 0.4f, size, b.ground + 0.45f, top, b.floors, b.storey, f, cap, skin);
+	}
+	if (manner == 2) {
+		bool shaft = b.floors > 1 && w > 9.0f && r.chance(0.35f);
+		bool back = b.floors > 1 && r.chance(0.55f);
+		int more = 1 + r.i(s.district == 3 ? 3 : 2);
+		float at = (r.chance(0.5f) ? 1.0f : -1.0f) * (w * 0.5f - 2.2f);
+		if (shaft) {
+			stair_shaft(s, L, (b.u0 + b.u1) * 0.5f + at, b.n0, b.n1, b.ground, top + (back ? more * 3.1f + 0.6f : 2.9f), r.chance(0.5f) ? f.wall : Paint(BRICK_BROWN, Color(0.6f, 0.56f, 0.52f)));
+		}
+		if (back) {
+			flat_roof(s, L, b.u0, b.n0, b.u1, b.n1, top, 0.75f, f.wall, f.trim, Paint(BLOCKS, Color(0.5f, 0.48f, 0.46f)));
+			float high = set_back(s, L, b.u0, b.n0, b.u1, b.n1, top, more, f, s.left, s.right);
+			roof_plant(s, L, b.u0 + 1.8f, b.n0 + 1.0f, b.u1 - 1.8f, b.n1 - 3.0f, high, 0);
+			return high;
+		}
+	}
 	// Roof.
 	if (manner == 2 || s.style == 3 || r.chance(manner == 0 ? 0.3f : 0.4f)) {
 		Paint cope = manner == 2 ? f.trim : Paint(CONCRETE, hex(0xc8c2b4));
@@ -268,6 +310,16 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 		return top + 2.7f;
 	}
 	roof.pitch = std::fmin(roof.pitch, 0.75f);
+	bool gabled = r.chance(s.old_quarter() ? 0.7f : 0.35f) && !cornered;
+	if (gabled) {
+		static const int kinds[6][2] = { { 2, 0 }, { 1, 2 }, { 2, 2 }, { 1, 1 }, { 0, 2 }, { 0, 1 } };
+		int kind = kinds[s.style % 6][r.i(2)];
+		int n = w > 11.0f ? 2 : 1;
+		float wide = std::fmin(w / n - 0.3f, 7.0f);
+		for (int k = 0; k < n; k++) {
+			street_gable(s, L, b.u0 + w * (k + 0.5f) / n, wide, b.n1 + 0.02f, d * 0.5f, top, f, roof, kind);
+		}
+	}
 	float ridge = gable_roof(s, L, b.u0, b.n0, b.u1, b.n1, top, true, roof, f.wall);
 	for (int k = 1; k < 4; k += 2) {
 		if (!(k == 1 ? s.right : s.left)) {
@@ -278,7 +330,7 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 		Keep keep(s, false);
 		float nm = (b.n0 + b.n1) * 0.5f;
 		chimney(s, L, b.u1 - 0.4f, nm + 0.8f, top + 1.0f, ridge + 0.8f, f.wall.layer <= BRICK_BROWN ? f.wall : Paint(BRICK_OLD), 3 + r.i(3), false);
-		if (roof.pitch > 0.55f && r.chance(0.6f)) {
+		if (!gabled && roof.pitch > 0.55f && r.chance(0.6f)) {
 			int n = std::max(1, (int)(w / 3.4f));
 			for (int k = 0; k < n; k++) {
 				dormer(s, L, b.u0 + w * (k + 0.5f) / n, top + 1.1f * roof.pitch, b.n1 - 0.85f, b.n1 - 3.4f, roof, f, 0.7f);
@@ -388,7 +440,7 @@ void build_shop(Site &s) {
 	Block b;
 	b.ground = r.f(3.7f, 4.1f);
 	b.storey = manner == 2 ? 3.1f : r.f(3.0f, 3.4f);
-	b.floors = 1 + r.i(s.w > 9.0f ? 4 : 3);
+	b.floors = s.old_quarter() ? 1 + r.i(3) : s.district == 3 ? 2 + r.i(s.w > 9.0f ? 5 : 3) : 1 + r.i(s.w > 9.0f ? 4 : 3);
 	b.bay = manner == 2 ? 3.1f : r.f(2.4f, 2.8f);
 	float d = std::fmin(r.f(11.0f, 14.0f), s.d - 0.5f);
 	b.u0 = -s.w * 0.5f;
@@ -500,7 +552,7 @@ void build_office(Site &s) {
 	Block b;
 	b.ground = r.f(4.2f, 4.8f);
 	b.storey = manner == 2 ? 3.7f : 3.6f;
-	b.floors = 3 + r.i(manner == 2 ? 6 : 3);
+	b.floors = 3 + r.i(s.old_quarter() ? 2 : manner == 2 ? (s.district == 3 ? 8 : 6) : 3);
 	b.bay = manner == 2 ? 3.0f : 2.9f;
 	float d = std::fmin(r.f(14.0f, 20.0f), s.d - 0.5f);
 	b.u0 = -s.w * 0.5f + (s.left || s.w < 14.0f ? 0.0f : 0.8f);
@@ -597,10 +649,15 @@ void build_tower(Site &s) {
 	float storey_h = 3.9f;
 	int floors = 18 + r.i(26);
 	floors = std::max(9, std::min(floors, (int)(std::fmin(bw, bd) * 5.5f / storey_h))); // never a needle
-	int shape = r.i(4); // 0 plain shaft, 1 set back twice, 2 slab with a core, 3 stacked and shifted
+	// 0 plain shaft, 1 set back twice, 2 slab with a core, 3 stacked and shifted, 4 eight-sided, 5 round, 6 many steps
+	int shape = r.i(7);
 	Facade f;
 	bool dark = r.chance(0.45f);
-	bool stone = r.chance(0.28f);
+	bool stone = r.chance(shape == 6 ? 0.85f : 0.28f);
+	int head = r.i(6); // see crown()
+	if (stone && head < 3) {
+		head += 2;
+	}
 	static const uint32_t metals[] = { 0x9aa4aa, 0x6a7278, 0xb0a894, 0x4a5258 };
 	f.win = stone ? W_PUNCHED : dark ? W_CURTAIN_DARK : W_CURTAIN;
 	f.wall = stone ? Paint(STONE_PANEL, r.chance(0.5f) ? hex(0xc8bca4) : hex(0x9a9a98)) : Paint(PLAIN, dark ? hex(0x2a3036) : hex(r.pick(metals)), METAL);
@@ -651,6 +708,18 @@ void build_tower(Site &s) {
 	if (shape == 1) {
 		int a = (int)(floors * r.f(0.35f, 0.5f)), b = (int)(floors * r.f(0.7f, 0.82f));
 		parts = { { -hu, c - hn, hu, c + hn, 0, a }, { -hu * 0.82f, c - hn * 0.82f, hu * 0.82f, c + hn * 0.82f, a, b }, { -hu * 0.62f, c - hn * 0.62f, hu * 0.62f, c + hn * 0.62f, b, floors } };
+	} else if (shape == 6) {
+		static const float IN[] = { 1.0f, 0.88f, 0.74f, 0.6f, 0.46f }, UPTO[] = { 0.0f, 0.38f, 0.58f, 0.75f, 0.89f, 1.0f };
+		for (int k = 0; k < 5; k++) {
+			parts.push_back({ -hu * IN[k], c - hn * IN[k], hu * IN[k], c + hn * IN[k], (int)(floors * UPTO[k]), (int)(floors * UPTO[k + 1]) });
+		}
+	} else if (shape == 4 || shape == 5) {
+		float k = std::fmin(hu, hn) * 0.98f;
+		int a = shape == 4 ? (int)(floors * r.f(0.55f, 0.8f)) : floors;
+		parts.push_back({ -k, c - k, k, c + k, 0, a });
+		if (a < floors) {
+			parts.push_back({ -k * 0.74f, c - k * 0.74f, k * 0.74f, c + k * 0.74f, a, floors });
+		}
 	} else if (shape == 2) {
 		float t = hu * 0.24f;
 		parts = { { -hu, c - hn * 0.85f, -t * 0.0f - 0.0f, c + hn * 0.85f, 0, floors }, { 0.0f, c - hn, hu, c + hn, 0, (int)(floors * 0.86f) } };
@@ -668,6 +737,21 @@ void build_tower(Site &s) {
 		int near = s.lod;
 		// Up high the bars are drawn by the shader: thousands of them would not be seen.
 		s.lod = std::max(near, 1);
+		if (shape == 4 || shape == 5) {
+			const int sides = shape == 4 ? 8 : 16;
+			const float turn = shape == 4 ? 0.0f : 0.19635f, rad = q.u1 / std::cos(3.14159265f / sides);
+			round_walls(s, L, 0.0f, c, rad, sides, v0, q.to - q.from, storey_h, bay, f, turn);
+			Paint fin = stone ? f.wall : f.trim;
+			for (int j = q.from; j <= q.to && near < 2; j += 6) {
+				float v = podium + j * storey_h;
+				m.lathe(L.at(0, v - 0.25f, c), { Vector2(rad, 0), Vector2(rad + 0.2f, 0.02f), Vector2(rad + 0.2f, 0.48f), Vector2(rad, 0.5f) }, sides, fin, turn - 3.14159265f / sides, turn - 3.14159265f / sides + 6.2831853f);
+			}
+			s.lod = near;
+			round_deck(s, L, 0.0f, c, rad, sides, v1, 1.3f, f.wall, Paint(GRAVEL, Color(0.42f, 0.42f, 0.42f)), turn);
+			top = std::fmax(top, v1);
+			s.solid_box(L, q.u0, v0, q.n0, q.u1, v1, q.n1);
+			continue;
+		}
 		for (int k = 0; k < 4; k++) {
 			Frame w = side_of(L, q.u0, q.n0, q.u1, q.n1, k);
 			float len = k % 2 ? q.n1 - q.n0 : q.u1 - q.u0;
@@ -696,34 +780,19 @@ void build_tower(Site &s) {
 		top = std::fmax(top, v1);
 		s.solid_box(L, q.u0, v0, q.n0, q.u1, v1, q.n1);
 	}
-	// The crown: plant behind louvres, lights round it, a mast.
+	// The crown.
 	const Part &last = shape == 2 ? parts[0] : parts.back();
-	float cu = (last.u0 + last.u1) * 0.5f, cn = (last.n0 + last.n1) * 0.5f, ku = (last.u1 - last.u0) * 0.36f, kn = (last.n1 - last.n0) * 0.36f;
-	float crown = r.f(4.0f, 8.0f);
-	m.box(L, cu - ku, top, cn - kn, cu + ku, top + crown, cn + kn, Paint(SHUTTER, hex(0x6a7074)), SIDES | TOP);
-	static const uint32_t lights[] = { 0xdfeaff, 0xffe2b0, 0x9ac4ff, 0xffd0a0 };
-	Paint strip(PLAIN, hex(r.pick(lights)));
-	strip.mode = GLOW;
-	strip.a = 120;
-	for (int k = 0; k < 4; k++) {
-		Frame w = side_of(L, cu - ku, cn - kn, cu + ku, cn + kn, k);
-		float len = k % 2 ? kn * 2 : ku * 2;
-		m.box(w, 0, top + crown - 0.5f, 0, len, top + crown - 0.15f, 0.08f, strip, FRONT | TOP | BOTTOM);
-		if (s.lod < 2 && k % 2 == 0) {
-			Keep keep(s, false);
-			float len_s = std::fmin(len * 0.7f, 14.0f);
-			sign(s, w, (len - len_s) * 0.5f, top + crown * 0.4f, (len + len_s) * 0.5f, top + crown * 0.4f + len_s / 8.0f, 0.12f, p.sign);
-		}
+	float cu = (last.u0 + last.u1) * 0.5f, cn = (last.n0 + last.n1) * 0.5f, k = 1.0f;
+	if (shape == 4 || shape == 5) {
+		k = 0.68f; // it stands inside the circle
+		head = head == 1 || head == 2 ? 5 : head;
 	}
-	if (floors > 28 || r.chance(0.4f)) {
-		float h = r.f(8.0f, 20.0f);
-		Vector3 q = L.at(cu, top + crown, cn);
-		m.rod(q, q + Vector3(0, h * 0.5f, 0), 0.3f, 0.2f, 6, Paint(PLAIN, hex(0xd8d8d8), METAL));
-		m.rod(q + Vector3(0, h * 0.5f, 0), q + Vector3(0, h, 0), 0.12f, 0.05f, 5, Paint(PLAIN, hex(0xd8d8d8), METAL));
-		Paint red(PLAIN, hex(0xff2a18));
-		red.mode = GLOW;
-		red.a = 255;
-		m.box(Frame{ q, L.r, L.up, L.n }, -0.25f, h, -0.25f, 0.25f, h + 0.5f, 0.25f, red, OPEN);
+	float hk = (last.u1 - last.u0) * 0.5f * k, nk = (last.n1 - last.n0) * 0.5f * k;
+	float peak = crown(s, L, cu - hk, cn - nk, cu + hk, cn + nk, top, head, f, p.sign);
+	bool with_mast = r.chance(floors > 28 ? 0.75f : 0.3f);
+	float tall = r.f(8.0f, 20.0f);
+	if (with_mast && (head == 0 || head == 2)) {
+		mast(s, L.at(cu, head == 2 ? top + (peak - top) * 0.55f : peak, cn), tall);
 	}
 	// The space round the foot: paving, trees in boxes, seats.
 	m.box(L, -s.w * 0.5f, -0.1f, -s.d * 0.5f, s.w * 0.5f, 0.02f, s.d * 0.5f, Paint(STONE_PANEL, hex(0x9c9c98)), TOP | (s.lod ? 0 : SIDES));

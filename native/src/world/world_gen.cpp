@@ -1433,8 +1433,8 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			double edge_q = 1.0 - 0.5 * std::min(ex / 4.0, 1.0);
 			double q = d <= flat0 ? 1.0 : (d <= flat ? 1.0 - (1.0 - edge_q) * (d - flat0) / std::max(ex, 1e-6) : edge_q * w);
 			if (ex > 0.5 && max_built(r->built[i], r->built[i + 1]) >= 2 && max_built(r->built[i], r->built[i + 1]) <= 3) {
-				// Towns and cities stand on bare ground, not meadow.
-				hit.verge = std::max(hit.verge, 0.85 * (1.0 - smoothstep(flat - 2.0, flat + 3.0, d)));
+				// Towns and cities stand on worn ground, not meadow. (More than this is a field of mud beside the pavement.)
+				hit.verge = std::max(hit.verge, 0.3 * (1.0 - smoothstep(flat - 2.0, flat + 3.0, d)));
 			}
 			int slot = -1;
 			for (int q = 0; q < nr; q++) {

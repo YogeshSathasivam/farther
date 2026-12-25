@@ -745,6 +745,11 @@ void build_terrace(Site &s) {
 			roof_plant(s, L, -s.w * 0.5f, n0, s.w * 0.5f, n1, top, s.style == 3 ? 2 : 0);
 		}
 	} else {
+		// Gables to the street, one for each house or every second one, as a whole row was built.
+		int gables = r.chance(s.old_quarter() ? 0.65f : 0.3f) && s.style != 1 ? 1 + r.i(2) : 0, kind = s.style == 5 ? r.i(2) : 2;
+		for (int h = 0; gables && h < n; h += gables) {
+			street_gable(s, L, -s.w * 0.5f + part * (h + 0.5f), std::fmin(part * (gables == 1 ? 0.72f : 0.9f), 5.0f), n1 + 0.02f, hd * 0.5f, top, f, roof, kind);
+		}
 		float peak = gable_roof(s, L, -s.w * 0.5f, n0, s.w * 0.5f, n1, top, true, roof, f.wall);
 		for (int k = 1; k < 4; k += 2) {
 			if (!(k == 1 ? s.right : s.left)) {
@@ -872,6 +877,8 @@ void build_flats(Site &s) {
 	}
 	float d = std::fmin(r.f(11.0f, 13.5f), std::fmax(s.d - 2.0f, 6.0f));
 	float setback = s.d - d > 9.0f ? r.f(3.0f, 4.5f) : 0.4f;
+	int head = r.i(3), more = 1 + r.i(2); // what stands on its roof
+	bool cornered = r.chance(s.old_quarter() || s.middle() ? 0.5f : 0.2f);
 	float n1 = s.d * 0.5f - setback, n0 = n1 - d, u0 = -s.w * 0.5f + side, u1 = s.w * 0.5f - side, w = u1 - u0;
 	s.face = n1;
 	float top = v0 + floors * height + 0.2f;
@@ -937,14 +944,28 @@ void build_flats(Site &s) {
 	}
 	if (manner == 2 || s.style == 3 || r.chance(0.4f)) {
 		flat_roof(s, L, u0, n0, u1, n1, top, 0.8f, f.wall, manner == 2 ? Paint(PLAIN, hex(0x4a4e52), METAL) : f.trim, s.style == 3 ? Paint(YARD, hex(0xd0c0a0)) : Paint(FELT));
-		roof_plant(s, L, u0 + 0.6f, n0 + 0.6f, u1 - 0.6f, n1 - 0.6f, top, s.style == 3 ? 2 : 0);
+		if (head > 0 && floors > 2 && manner == 2) {
+			// Fewer homes on top, set back behind a terrace over a part of the length or all of it.
+			float a = head == 1 ? u0 : u0 + w * (s.seed & 1 ? 0.0f : 0.42f), b = head == 1 ? u1 : a + w * 0.58f;
+			float high = set_back(s, L, a, n0, b, n1, top, more, f, false, false);
+			roof_plant(s, L, a + 1.8f, n0 + 1.0f, b - 1.8f, n1 - 3.0f, high, 0);
+		} else {
+			roof_plant(s, L, u0 + 0.6f, n0 + 0.6f, u1 - 0.6f, n1 - 0.6f, top, s.style == 3 ? 2 : 0);
+		}
 	} else {
+		if (cornered && !(s.left && s.right)) {
+			float size = 1.8f, u = s.left ? u1 - size * 0.4f : u0 + size * 0.4f;
+			turret(s, L, u, n1 - size * 0.4f, size, v0 + height + 0.4f, top, floors - 1, height, f, s.style == 2 ? 2 : more - 1, Paint(SEAM, hex(more == 1 ? 0x5c666c : 0x6a9a86)));
+		}
 		Roof roof;
 		Facade ignored = home_look(s, roof, true);
 		roof.eave = 0.5f;
 		if (r.chance(0.5f) && s.style != 1) {
 			mansard_roof(s, L, u0, n0, u1, n1, top, roof, 2.6f, f, true);
 		} else {
+			if (head > 0) {
+				street_gable(s, L, (u0 + u1) * 0.5f, std::fmin(w * 0.34f, 7.0f), n1 + 0.02f, d * 0.5f, top, f, roof, s.style == 0 || s.style == 2 ? 2 : head - 1);
+			}
 			float ridge = hip_roof(s, L, u0, n0, u1, n1, top, roof);
 			if (s.lod < 2) {
 				Keep keep(s, false);

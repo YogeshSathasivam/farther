@@ -519,7 +519,22 @@ void build_hall(Site &s) {
 		s.door(q, hu);
 		s.light(q.at(hu, 5.0f, 2.4f), Color(1.0f, 0.85f, 0.62f), 13.0f);
 	}
-	// The clock tower.
+	// A dome over the middle, or the clock tower.
+	if (s.seed % 5 < 2) {
+		float c = (n0 + n1) * 0.5f, rad = std::fmin(d * 0.36f, 6.0f);
+		Paint skin(SEAM, hex(0x6a9a86));
+		int sides = s.lod == 0 ? 24 : s.lod == 1 ? 12 : 8;
+		m.lathe(L.at(0, top, c), { Vector2(rad * 1.2f, 0), Vector2(rad * 1.2f, 1.6f), Vector2(rad, 1.7f), Vector2(rad, 5.2f), Vector2(rad * 1.12f, 5.5f), Vector2(rad * 1.12f, 5.9f) }, sides, stone);
+		if (s.lod < 2) {
+			Keep keep(s, false);
+			for (int k = 0; k < 12; k++) {
+				float g = 6.2831853f * k / 12.0f;
+				Vector3 at = L.at(std::sin(g) * (rad + 0.25f), top + 1.7f, c + std::cos(g) * (rad + 0.25f));
+				m.rod(at, at + Vector3(0, 3.5f, 0), 0.24f, 0.2f, s.lod ? 5 : 9, trim);
+			}
+		}
+		dome(s, L.at(0, top + 5.9f, c), rad * 1.05f, skin, trim, true);
+	} else {
 	float tw = std::fmin(d * 0.36f, 5.4f), c = (n0 + n1) * 0.5f, tv = top + 0.2f, th = r.f(8.0f, 12.0f);
 	for (int k = 0; k < 4; k++) {
 		Frame e = side_of(L, -tw * 0.5f, c - tw * 0.5f, tw * 0.5f, c + tw * 0.5f, k);
@@ -539,6 +554,7 @@ void build_hall(Site &s) {
 	Paint copper(SEAM, hex(0x6a9a86));
 	m.lathe(k0, { Vector2(tw * 0.42f, 0), Vector2(tw * 0.42f, 1.8f) }, s.lod ? 6 : 14, trim);
 	m.lathe(k0 + Vector3(0, 1.8f, 0), { Vector2(tw * 0.48f, 0), Vector2(tw * 0.44f, tw * 0.16f), Vector2(tw * 0.3f, tw * 0.36f), Vector2(tw * 0.1f, tw * 0.5f), Vector2(0.05f, tw * 0.95f) }, s.lod ? 8 : 18, copper);
+	}
 	flagpole(s, L.at(-ph - 3.0f, 0, n1 + pd + 1.0f), 9.0f, hex(0x1f3f7a), hex(0xf0d870));
 	flagpole(s, L.at(ph + 3.0f, 0, n1 + pd + 1.0f), 9.0f, hex(0x8a2a24), hex(0xf0f0ea));
 	for (float u : { -w * 0.36f, w * 0.36f }) {
@@ -1000,6 +1016,83 @@ static void yard_fence(Site &s, float gate0, float gate1) {
 	}
 }
 
+// An old store of brick by the docks or the railway: gables in a row with a hoist in each, or teeth of a saw, and a tank.
+static void brick_store(Site &s, float u0, float n0, float u1, float n1) {
+	Rng &r = s.rng;
+	const Frame &L = s.f;
+	Mesher &m = s.m;
+	Facade f = plain_facade(s, W_FACTORY);
+	f.wall = Paint(r.chance(0.6f) ? BRICK_OLD : BRICK_BROWN, Color(0.56f, 0.52f, 0.48f));
+	f.trim = Paint(CONCRETE, hex(0xc4bca8));
+	f.frame = F_DARK;
+	const float w = u1 - u0, d = n1 - n0, low = 4.9f, storey_h = 3.2f;
+	const int floors = 1 + r.i(3), bays = std::max(1, (int)std::round(w / 11.0f));
+	const float top = low + floors * storey_h + 0.4f, part = w / bays;
+	const bool saw = r.chance(0.35f);
+	for (int k = 0; k < 4; k++) {
+		Frame q = side_of(L, u0, n0, u1, n1, k);
+		float len = k % 2 ? d : w;
+		m.panel(q, 0, -0.4f, len, low, f.wall, 0, 0.65f, 1.0f);
+		wall(s, q, len, low, floors, storey_h, 3.7f, f);
+		m.panel(q, 0, top - 0.4f, len, top, f.wall);
+		if (s.lod < 2) {
+			Keep keep(s, false);
+			m.box(q, 0, low - 0.35f, 0, len, low - 0.1f, 0.12f, f.trim, FRONT | TOP | BOTTOM);
+			for (float u = 0.0f; u <= len + 0.1f; u += len / std::max(1.0f, std::round(len / 7.4f))) {
+				m.box(q, u - 0.3f, 0, 0, u + 0.3f, top, 0.2f, f.wall.shaded(0.92f), FRONT | LEFT | RIGHT, 0.7f, 1.0f);
+			}
+		}
+	}
+	Roof roof;
+	roof.top = Paint(SLATE, Color(0.5f, 0.52f, 0.56f));
+	roof.pitch = 0.8f;
+	roof.eave = roof.verge = 0.05f;
+	roof.gutters = false;
+	Frame front = side_of(L, u0, n0, u1, n1, 0);
+	for (int k = 0; k < bays; k++) {
+		float a = u0 + part * k, b = a + part;
+		if (saw) {
+			Frame turned = L.turned(3);
+			// Each tooth leans to the left, with glass on its steep side.
+			float up = 2.8f;
+			m.quad(L.at(a, top, n1), L.at(b, top + up, n1), L.at(b, top + up, n0), L.at(a, top, n0), Paint(CORRUGATED, hex(0x7a7670)));
+			m.tri(L.at(a, top, n1), L.at(b, top, n1), L.at(b, top + up, n1), Vector2(0, 0), Vector2(part, 0), Vector2(part, up), f.wall);
+			m.tri(L.at(b, top, n0), L.at(a, top, n0), L.at(b, top + up, n0), Vector2(0, 0), Vector2(part, 0), Vector2(0, up), f.wall);
+			Paint glass(PLAIN);
+			glass.mode = PANE;
+			glass.a = (uint8_t)(W_STRIP | (F_DARK << 6));
+			m.quad(L.at(b, top, n1), L.at(b, top, n0), L.at(b, top + up, n0), L.at(b, top + up, n1), Vector2(0, 0), Vector2(d, 0), Vector2(d, up), Vector2(0, up), glass, 1, 1, Vector2(1.4f, up));
+			(void)turned;
+			continue;
+		}
+		gable_roof(s, L, a, n0, b, n1, top, false, roof, f.wall);
+		if (s.lod < 2) {
+			// Doors one over the other, and the beam of the hoist.
+			Keep keep(s, false);
+			float c = part * (k + 0.5f);
+			for (int j = 0; j < floors; j++) {
+				float v = low + j * storey_h + 0.1f;
+				m.box(front, c - 0.9f, v, 0, c + 0.9f, v + 2.3f, 0.06f, Paint(BARN, hex(0x3a5648, 1.5f)), OPEN);
+				m.box(front, c - 1.05f, v - 0.16f, 0, c + 1.05f, v, 0.35f, f.trim, ALL);
+			}
+			m.box(front, c - 0.12f, top + part * 0.28f, 0, c + 0.12f, top + part * 0.28f + 0.26f, 1.3f, Paint(PLAIN, hex(0x24282a), METAL), ALL);
+		}
+	}
+	bool tank = r.chance(0.6f);
+	if (tank) {
+		// A water tank on legs, over all the roofs.
+		Vector3 p = L.at(u1 - 4.5f, top, n0 + 4.5f);
+		float up = part * 0.4f + 2.5f;
+		Paint iron(PLAIN, hex(0x3c3632), METAL);
+		for (int k = 0; k < 4; k++) {
+			Vector3 leg = p + L.r * (k & 1 ? 1.3f : -1.3f) + L.n * (k & 2 ? 1.3f : -1.3f);
+			m.rod(leg, leg + Vector3(0, up, 0), 0.11f, 0.11f, 4, iron);
+		}
+		m.lathe(p + Vector3(0, up, 0), { Vector2(0.1f, 0), Vector2(1.9f, 0.02f), Vector2(1.9f, 3.0f), Vector2(2.05f, 3.05f), Vector2(0.05f, 4.1f) }, s.lod == 0 ? 16 : s.lod == 1 ? 9 : 6, Paint(BOARDS, hex(0x6a5240, 1.2f)));
+	}
+	s.solid_box(L, u0, 0, n0, u1, top, n1);
+}
+
 void build_warehouse(Site &s) {
 	Rng &r = s.rng;
 	Color stripe;
@@ -1008,7 +1101,12 @@ void build_warehouse(Site &s) {
 	float hu = s.w * 0.5f - std::fmin(3.0f, s.w * 0.06f);
 	float n1 = s.d * 0.5f - std::fmin(15.0f, s.d * 0.38f), n0 = -s.d * 0.5f + 1.0f;
 	float h = r.f(7.0f, 10.0f);
-	big_shed(s, -hu, n0, hu, n1, h, skin, stripe, true);
+	bool brick = r.chance(0.5f);
+	if (brick) {
+		brick_store(s, -hu, n0, hu, n1);
+	} else {
+		big_shed(s, -hu, n0, hu, n1, h, skin, stripe, true);
+	}
 	float office = std::fmin(hu * 0.6f, 11.0f);
 	shed_offices(s, -hu + 0.5f, -hu + 0.5f + office, n1, 88 + (s.seed & 3), stripe);
 	Frame q = side_of(s.f, -hu, n0, hu, n1, 0);

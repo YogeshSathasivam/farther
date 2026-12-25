@@ -880,7 +880,7 @@ void WorldGen::lot_ground(double x, double z, double widen, bool road_owns, Road
 	const double front = t < 0.5 ? lerp(l.front_l, l.front_m, t * 2.0) : lerp(l.front_m, l.front_r, t * 2.0 - 1.0);
 	const double g = clamp01((back - 0.4) / std::clamp(std::fabs(front) * 2.2, 3.0, 11.0));
 	hit.weight = 1.0;
-	hit.target = l.y + front * (1.0 - g * g * (3.0 - 2.0 * g)) - 0.05 - widen * 0.04;
+	hit.target = l.y + front * (1.0 - g * g * (3.0 - 2.0 * g)) - 0.1 - widen * 0.04;
 }
 
 // ---------------------------------------------------------------------------

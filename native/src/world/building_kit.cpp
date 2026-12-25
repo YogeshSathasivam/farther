@@ -252,6 +252,8 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 	const Marks before(out);
 	size_t first = out.boxes.size();
 	int use = (int)lot.get("use", 0), district = (int)lot.get("district", 0);
+	s.use = use;
+	s.district = district;
 	s.kerbside = use == U_BUS_STOP || use == U_TAXI_RANK;
 	if (lod < 2 && district >= 2 && district <= 4 && use != U_PARK && use != U_HOUSE && use != U_SEMI && use != U_SQUARE && use != U_BUS_STOP && use != U_TAXI_RANK) {
 		// In the middle of a town the ground is paved from the street to the yard behind.

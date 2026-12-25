@@ -52,7 +52,10 @@ struct Site {
 	Rng own; // for what must be the same at every distance
 	bool left = false, right = false; // a neighbour stands wall to wall there
 	uint8_t seed;
-	int use = 0;
+	int use = 0, district = 0; // district: see town::District
+	bool old_quarter() const { return district == 4; }
+	bool middle() const { return district == 2 || district == 3; }
+	bool works() const { return district == 7; }
 	float foot = 0.0f; // stands alone on uneven ground: how far its foundations go down, and no garden
 	float fl = 0.0f, fm = 0.0f, fr = 0.0f; // the pavement at its two front corners and between them, against the level of the lot
 	bool kerbside = false; // stands on the pavement itself
@@ -205,6 +208,16 @@ void chimney(Site &s, const Frame &w, float u, float n, float v0, float v1, cons
 // Things on flat roofs: plant, tanks, vents, aerials, stair heads.
 void roof_plant(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, int kind);
 void aerial(Site &s, const Vector3 &at, float h, int kind);
+
+// Outlines (kit_crowns.cpp).
+void dome(Site &s, const Vector3 &foot, float r, const Paint &skin, const Paint &trim, bool lantern);
+void turret(Site &s, const Frame &w, float u, float n, float r, float v0, float v1, int floors, float storey_h, const Facade &f, int cap, const Paint &skin); // cap: 0 cone, 1 dome, 2 onion
+void street_gable(Site &s, const Frame &L, float c, float wide, float n1, float deep, float v, const Facade &f, const Roof &roof, int kind); // 0 steps, 1 curves, 2 plain
+float set_back(Site &s, const Frame &L, float u0, float n0, float u1, float n1, float v, int floors, const Facade &f, bool left, bool right);
+void round_walls(Site &s, const Frame &L, float u, float n, float r, int sides, float v0, int floors, float storey_h, float bay, const Facade &f, float turn);
+void round_deck(Site &s, const Frame &L, float u, float n, float r, int sides, float v, float parapet, const Paint &wall_paint, const Paint &top, float turn);
+void mast(Site &s, const Vector3 &q, float h);
+float crown(Site &s, const Frame &L, float u0, float n0, float u1, float n1, float v, int kind, const Facade &f, int sign_no);
 
 // Four walls of a box as frames: front, right, back, left. Each starts at its lower left corner.
 Frame side_of(const Frame &w, float u0, float n0, float u1, float n1, int which);
