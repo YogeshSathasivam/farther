@@ -226,10 +226,10 @@ static func _views(gen: WorldGen, d: Dictionary, drive_side: float, key: Vector3
 	var length := float(d["length"])
 	for last: bool in [false, true]:
 		var id: Vector3i = d["b_node" if last else "a_node"]
-		if not RoadSigns.says_something(gen.get_node(id.x, id.y, id.z)):
+		if not SignPlace.says_something(gen.get_node(id.x, id.y, id.z)):
 			continue
 		var side := (1 if last else -1) * (1 if drive_side > 0.0 else -1)
-		var gap := RoadSigns.town_gap(key, length, last, side, facilities)
+		var gap := SignPlace.town_gap(key, length, last, side, facilities)
 		var row: PackedFloat32Array = out[side]
 		row.append_array([length - gap - 24.0, length - gap + 1.0] if last else [gap - 1.0, gap + 24.0])
 		out[side] = row

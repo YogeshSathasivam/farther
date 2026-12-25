@@ -4,7 +4,6 @@ extends Node3D
 ## What they say comes from Places.signs(). A car can knock them over.
 
 const REACH := 850.0
-const WAITS := {"town": 42.0, "open": 100.0, "fast": 380.0} # metres before the junction
 const READ := {"town": 24.0, "open": 55.0, "fast": 130.0} # metres before a sign from which it has to be in sight
 const LINE := {"town": 0.36, "open": 0.46, "fast": 1.35} # height of a line of text
 const FOOT := {"town": 2.1, "open": 1.5, "fast": 2.0} # height of the lower edge
@@ -95,7 +94,7 @@ func _process(dt: float) -> void:
 		if d > REACH + 80.0:
 			continue
 		near[id] = true
-		if d < REACH and not _built.has(id) and says_something(info):
+		if d < REACH and not _built.has(id) and SignPlace.says_something(info):
 			_built[id] = null
 			world.jobs.add(d + 250.0, _work.bind(id, info), _deliver.bind(id))
 	for id: Vector3i in _built.keys():
@@ -103,32 +102,6 @@ func _process(dt: float) -> void:
 			if _built[id] != null:
 				(_built[id] as Node).queue_free()
 			_built.erase(id)
-
-
-## Ordinary corners in a town have no direction signs.
-static func says_something(info: Dictionary) -> bool:
-	if (info.get("arms", []) as Array).size() < 3:
-		return false
-	return int(info["district"]) < 1 or int(info["control"]) in [2, 3]
-
-
-## How far before the junction a sign stands.
-static func gap_before(style: String, length: float) -> float:
-	return minf(float(WAITS[style]), length * 0.55)
-
-
-## The same for a street, where it stands before a bus stop or taxi rank rather than behind it. last: at the end of the
-## street, not its start. side: 1 for the right-hand kerb, seen along the street. facilities: those of the street's cell.
-static func town_gap(key: Vector3i, length: float, last: bool, side: int, facilities: Array) -> float:
-	var gap := gap_before("town", length)
-	for l: Dictionary in facilities:
-		if not int(l["use"]) in [LotUse.BUS_STOP, LotUse.TAXI_RANK] or l.get("road") != key or int(l.get("side", 0)) != side:
-			continue
-		var far := length - float(l["along"]) if last else float(l["along"])
-		var half := float(l["w"]) * 0.5 + 2.0
-		if far + half > gap and far - half < gap + 24.0 and far + half < length * 0.75:
-			return far + half
-	return gap
 
 
 ## Runs on a worker: where the signs of a junction stand, and what is on them.
@@ -161,9 +134,9 @@ func _work(id: Vector3i, info: Dictionary) -> Dictionary:
 			continue
 		var lines: Array = []
 		var style := "fast" if int(r["kind"]) == 2 else ("town" if r["in_town"] else "open")
-		var gap := gap_before(style, float(r["length"]))
+		var gap := SignPlace.gap_before(style, float(r["length"]))
 		if style == "town":
-			gap = town_gap(key, float(r["length"]), not starts, (-1 if starts else 1) * (1 if RoadCursor.side > 0.0 else -1), gen.get_cell(key.x, key.y).get("facilities", []))
+			gap = SignPlace.town_gap(key, float(r["length"]), not starts, (-1 if starts else 1) * (1 if RoadCursor.side > 0.0 else -1), gen.get_cell(key.x, key.y).get("facilities", []))
 		if gap < float(info["radius"]) + 12.0:
 			continue
 		# Back along the road from the junction.
