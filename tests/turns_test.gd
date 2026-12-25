@@ -82,28 +82,86 @@ func _on_hit(what: Node, shape: int, who: WheeledBody) -> void:
 	var name_of := "%s of %s in %s %s" % [what.name, up.name, up.get_parent().name if up.get_parent() != null else &"", " ".join(what.get_meta_list())]
 	if hits.has(name_of):
 		return
-	# The underside that brushes the road where its slope changes is no knock, as long as it does not hit it hard.
-	var touch := PhysicsServer3D.body_get_direct_state(who.get_rid())
-	var push := 0.0
-	var steepest := INF
-	for k in touch.get_contact_count():
-		if touch.get_contact_collider_object(k) == what:
-			push += touch.get_contact_impulse(k).length()
-			steepest = minf(steepest, touch.get_contact_local_normal(k).y)
-	if steepest > 0.9 and not is_inf(steepest) and push < who.mass * 0.4:
-		print("         the underside brushes the road, %.2f m/s of push" % (push / who.mass))
-		return
 	hits[name_of] = true
+	_tell_touch(who)
 	if Args.has("trace") and what is CollisionObject3D:
 		var body := (what as CollisionObject3D).get_rid()
 		var at := PhysicsServer3D.body_get_state(body, PhysicsServer3D.BODY_STATE_TRANSFORM) as Transform3D * PhysicsServer3D.body_get_shape_transform(body, shape)
 		var kind := PhysicsServer3D.body_get_shape(body, shape)
 		var there := who.global_transform.affine_inverse() * at.origin
-		var state := PhysicsServer3D.body_get_direct_state(who.get_rid())
-		for k in state.get_contact_count():
-			var point := who.global_transform.affine_inverse() * state.get_contact_local_position(k)
-			print("         contact %.2f m to the right, %.2f up, %.2f back, push %.0f, facing %s" % [point.x, point.y, point.z, state.get_contact_impulse(k).length(), state.get_contact_local_normal(k)])
 		print("         the %s touches %s: its part %d, kind %d %s, at (%.1f, %.1f), %.1f m to the right, %.1f up and %.1f back from the middle of it" % ["trailer" if who is Trailer else "vehicle", name_of, shape, PhysicsServer3D.shape_get_type(kind), PhysicsServer3D.shape_get_data(kind) if PhysicsServer3D.shape_get_type(kind) != PhysicsServer3D.SHAPE_CONCAVE_POLYGON else "", at.origin.x + world.origin_x, at.origin.z + world.origin_z, there.x, there.y, there.z])
+
+
+## With a window: the place from straight above, 7 m across, north up, without the vehicle.
+func _picture(at: Vector3) -> void:
+	session.vehicle.visible = false
+	var eye := Camera3D.new()
+	eye.projection = Camera3D.PROJECTION_ORTHOGONAL
+	eye.size = 7.0
+	add_child(eye)
+	eye.global_position = at + Vector3.UP * 12.0
+	eye.global_rotation = Vector3(-PI * 0.5, 0.0, 0.0)
+	eye.make_current()
+	for k in 3:
+		await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("res://tests/output/touch_%d.png" % number)
+	eye.queue_free()
+	session.vehicle.visible = true
+
+
+func nearest_node(who: Node3D) -> Vector3i:
+	var here := Vector2(who.global_position.x + world.origin_x, who.global_position.z + world.origin_z)
+	var best := INF
+	var out := Vector3i.ZERO
+	for n: Dictionary in world.roads.nodes.values():
+		var far := here.distance_to(Vector2(float(n["x"]), float(n["z"])))
+		if far < best:
+			best = far
+			out = n["id"]
+	return out
+
+
+## Where it was touched, and the road's height under it from nose to tail, both measured from the vehicle itself.
+func _tell_touch(who: WheeledBody) -> void:
+	var state := PhysicsServer3D.body_get_direct_state(who.get_rid())
+	var into := who.global_transform.affine_inverse()
+	for k in state.get_contact_count():
+		var at := state.get_contact_local_position(k)
+		var point := into * at
+		print("         contact %.2f m to the right, %.2f up, %.2f back, at (%.2f, %.3f, %.2f) in the world, push %.0f, facing %s, its own part %d, %.0f km/h" % [point.x, point.y, point.z, at.x + world.origin_x, at.y, at.z + world.origin_z, state.get_contact_impulse(k).length(), state.get_contact_local_normal(k), state.get_contact_local_shape(k), who.linear_velocity.length() * 3.6])
+	if state.get_contact_count() > 0 and Args.has("trace") and who is Vehicle and session.driver.autodrive.cursor.valid():
+		# The place from above, a point every 0.3 m, north up: height in cm over the lowest, and the planner's room to a kerb in cm.
+		var node := nearest_node(who)
+		var mid := state.get_contact_local_position(0)
+		if Args.has("pictures"):
+			_picture(mid)
+		var low := INF
+		var high: Array = []
+		for j in 17:
+			for i in 17:
+				var from := mid + Vector3((i - 8) * 0.3, 1.0, (j - 8) * 0.3)
+				var ask := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 3.0, 1)
+				ask.exclude = [who.get_rid()]
+				var hit := who.get_world_3d().direct_space_state.intersect_ray(ask)
+				high.append((hit["position"] as Vector3).y if not hit.is_empty() else NAN)
+				if not hit.is_empty():
+					low = minf(low, high[-1])
+		for j in 17:
+			var one := ""
+			var two := ""
+			for i in 17:
+				one += "%4.0f" % ((high[j * 17 + i] - low) * 100.0)
+				two += "%5.0f" % (world.gen.turn_room(node, mid.x + (i - 8) * 0.3 + world.origin_x, mid.z + (j - 8) * 0.3 + world.origin_z) * 100.0)
+			print("         ", one, "   |", two)
+	for side: float in [-0.7, 0.0, 0.7]:
+		var line := ""
+		for i in 17:
+			var from := who.global_transform * Vector3(side, 1.0, -3.2 + i * 0.4)
+			var ask := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 4.0, 1)
+			ask.exclude = [who.get_rid()]
+			var hit := who.get_world_3d().direct_space_state.intersect_ray(ask)
+			line += " %.2f" % (into * (hit["position"] as Vector3)).y if not hit.is_empty() else " -"
+		print("         ground under it, %.1f m to the right, from 3.2 m ahead to 3.2 m behind:%s" % [side, line])
 
 
 ## Turns to take in the nearest place of a type: some of every kind, spread over the place, and one roundabout by
@@ -190,6 +248,7 @@ func _drive(c: Dictionary, place: String) -> void:
 		return
 	hits.clear()
 	var kerb := 0.0
+	var strayed := 0.0 # metres beside the turn's line at the most
 	var where := ""
 	var done := false
 	var wrong := false
@@ -202,6 +261,9 @@ func _drive(c: Dictionary, place: String) -> void:
 		if auto.turn != null and auto.turn.node == c["node"]:
 			clear = auto.turn.clear
 			top = maxf(top, v.speed_kmh())
+			var rear := v.global_transform * Vector3(0.0, 0.0, auto._body["rear"])
+			if not auto.turn.awkward:
+				strayed = maxf(strayed, absf(auto.turn.beside(rear.x + world.origin_x, rear.z + world.origin_z, auto._turn_s)))
 		if k % 6 == 0 and k > 60:
 			for body: Array in [[v, ""], [v.trailer, "trailer "]]:
 				if body[0] == null:
@@ -234,8 +296,8 @@ func _drive(c: Dictionary, place: String) -> void:
 	tally["missed"] += 0 if done else 1
 	tally["kerbs"] += 1 if kerb > KERB else 0
 	tally["knocks"] += 0 if hits.is_empty() else 1
-	print("  %s %3d %-7s %-5s %4.0f degrees at (%.0f, %.0f), planned with %.2f m to spare: %.0f s, up to %.0f km/h in it%s%s%s" % [
-		"ok  " if done and kerb <= KERB and hits.is_empty() else "BAD ", number, place, c["kind"], c["angle"], c["x"], c["z"], clear, t, top,
+	print("  %s %3d %-7s %-5s %4.0f degrees at (%.0f, %.0f), planned with %.2f m to spare, at most %.2f m off its line: %.0f s, up to %.0f km/h in it%s%s%s" % [
+		"ok  " if done and kerb <= KERB and hits.is_empty() else "BAD ", number, place, c["kind"], c["angle"], c["x"], c["z"], clear, strayed, t, top,
 		"" if done else (", MISSED it" if wrong else ", NEVER got through it"), "" if kerb <= KERB else ", %.2f m over the kerb with %s" % [kerb, where], "" if hits.is_empty() else ", HIT %s" % ", ".join(hits.keys().map(func(k: Variant) -> String: return str(k)))])
 
 
@@ -294,7 +356,7 @@ func _stand(c: Dictionary) -> void:
 		await get_tree().physics_frame
 	# In the lane of this very road: a jump in the game would rather take another road than one as short as some here.
 	auto.cursor.seat(Vector3(pts[i * 2] - world.origin_x, v.global_position.y, pts[i * 2 + 1] - world.origin_z), facing)
-	var lane := auto.cursor.lane_point(0.0)
+	var lane := auto.cursor.lane_point(auto.cursor.lane_offset())
 	v.place(world.teleport(lane.x + world.origin_x, lane.z + world.origin_z, auto.cursor.tangent(), 0.0))
 
 
