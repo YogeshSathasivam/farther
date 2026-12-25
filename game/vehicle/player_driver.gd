@@ -26,6 +26,9 @@ var _holding := false # keeping to a straight line with nothing pressed
 var _hold_yaw := 0.0
 var _soft_throttle := 0.0
 var _soft_brake := 0.0
+var _eased := Vector2.ZERO # how much of the accelerator and the brake is being held back
+var _held := 0.0 # seconds a steering key has been down
+var _held_way := 0.0
 var _wheel_speed := 0.0 # how fast the wheel is being turned on keys, a stick or autodrive, degrees a second
 
 
@@ -43,6 +46,8 @@ func _ready() -> void:
 static func lock_degrees(spec: Dictionary) -> float:
 	var own := int(Settings.v("drive/steer_rotation"))
 	var lock := float(own) if own > 0 else float(spec["lock_to_lock_deg"])
+	if Controls.level < Controls.Level.WHEEL:
+		return clampf(lock, 90.0, 2000.0)
 	var physical := SimWheel.RANGE_DEG if Controls.wheel_is_simulated else float(Settings.v("wheel/range"))
 	return clampf(minf(lock, physical), 90.0, 2000.0)
 
@@ -279,6 +284,10 @@ func _physics_process(dt: float) -> void:
 		_soft_brake = move_toward(_soft_brake, b, dt * (lerpf(4.5, 2.8, weight) if b > _soft_brake else 7.0))
 		t = _soft_throttle
 		b = _soft_brake
+		if Settings.v("drive/steer_assist"):
+			var ease := _ease_off(dt, t, b)
+			t *= 1.0 - ease.x
+			b *= 1.0 - ease.y
 
 	# --- Gearbox ---
 	if auto == "" or auto == "lane":
@@ -361,18 +370,52 @@ func _physics_process(dt: float) -> void:
 		Controls.wheel.set_rev_leds(int(round(shift_light * 5.0)))
 
 
+## A foot feels the wheels spin, lock or run wide and gives a little; a key cannot. Returns the share of the
+## accelerator and of the brake to hold back, for vehicles whose own aids do not see to it.
+func _ease_off(dt: float, gas: float, braking: float) -> Vector2:
+	var want := Vector2.ZERO
+	if absf(vehicle.speed) > 1.5 and (gas > 0.05 or braking > 0.05):
+		var spin := PackedFloat64Array()
+		var lock := PackedFloat64Array()
+		for w in vehicle.wheel_count:
+			var slip := vehicle.wheel_value(w, Vehicle.W_SLIP_RATIO) * signf(vehicle.speed)
+			spin.append(slip)
+			lock.append(-slip)
+		spin.sort()
+		lock.sort()
+		# The second worst counts: a wheel with no weight on it says nothing.
+		if gas > 0.05:
+			want.x = 0.6 * smoothstep(0.22, 0.5, spin[-2])
+		if braking > 0.05:
+			want.y = 0.85 * smoothstep(0.15, 0.35, lock[-2])
+		if gas > 0.05 and Controls.steer_request != 0.0 and vehicle.speed > 3.0:
+			want.x = maxf(want.x, EASE_GAS * smoothstep(0.75, 1.3, absf(vehicle.out[Vehicle.O_FRONT_SLIDE])))
+	_eased.x = move_toward(_eased.x, want.x, dt * (8.0 if want.x > _eased.x else 2.0))
+	_eased.y = move_toward(_eased.y, want.y, dt * (12.0 if want.y > _eased.y else 3.0))
+	return _eased
+
+
 ## Keys and sticks cannot hold a precise angle, so shape the request: the most lock offered is what the front
-## tyres can use at this speed, the wheel is turned as a pair of arms would turn it, slides are caught with some
-## opposite lock, and with nothing pressed the car keeps to the line it is on.
+## tyres can use at this speed, the wheel is wound quickly but softly, slides are caught with some opposite lock,
+## and with nothing pressed the car keeps to the line it is on.
 func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 	var spec := vehicle.spec
 	var v := absf(vehicle.speed)
 	var helped: bool = Settings.v("drive/steer_assist")
 	var max_steer := deg_to_rad(float(spec["max_steer_deg"]))
+	var quick := float(Settings.v("controls/key_steer_speed"))
 	if vehicle.trailer != null and reversing and vehicle.speed < 1.0 and Settings.v("drive/trailer_help"):
 		_holding = false
-		return _turn_wheel(dt, _steer_trailer(request), v, float(Settings.v("controls/key_steer_speed")) * 1.3, 0.3)
-	var target := request * _useful_lock(v)
+		return _turn_wheel(dt, _steer_trailer(request), v, quick * 1.3, 0.3)
+	if signf(request) != _held_way:
+		_held_way = signf(request)
+		_held = 0.0
+	_held += dt
+	var target := request * _useful_lock(v, analogue)
+	if not analogue:
+		# A tap asks for a little; only a key that stays down asks for everything.
+		target *= lerpf(_along(TAP, v), 1.0, smoothstep(0.0, _along(GROW, v) / clampf(quick, 0.5, 1.5), _held))
+	var let_go := absf(request) < 0.02
 	var basis := vehicle.global_transform.basis
 	var yaw := atan2(basis.z.x, basis.z.z) # grows to the left
 	var turning := vehicle.angular_velocity.dot(basis.y)
@@ -382,12 +425,12 @@ func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 		var slide := atan2(local_v.x, maxf(absf(local_v.z), 1.0))
 		if v > 4.0:
 			# The tail is out: steer where the car is going, and ease off as the swing dies.
-			var tail := smoothstep(1.0, 1.9, absf(vehicle.out[Vehicle.O_REAR_SLIDE])) * smoothstep(0.03, 0.10, absf(slide))
+			var tail := smoothstep(1.0, 1.9, absf(vehicle.out[Vehicle.O_REAR_SLIDE])) * smoothstep(0.03, 0.10, absf(slide)) * smoothstep(4.0, 7.0, v)
 			if tail > 0.0:
 				var catching := clampf((slide * 0.9 + turning * 0.06) / max_steer, -0.9, 0.9)
 				target = lerpf(target, target * 0.35 + catching, tail)
 				hurry = tail
-		if absf(request) < 0.02 and vehicle.wheels_on_ground() >= 2 and hurry < 0.3:
+		if let_go and vehicle.wheels_on_ground() >= 2 and hurry < 0.3:
 			var reach := float(spec["wheelbase"]) / maxf(v, 3.0) # wheel needed for a given turning rate
 			if not _holding and absf(turning) < 0.03 and absf(steer) < 0.03 and absf(_wheel_speed) < 40.0:
 				_holding = true
@@ -398,16 +441,55 @@ func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 					_holding = false # knocked off line: do not fight it
 				else:
 					target += clampf((off * 3.2 + turning * 1.1) * reach / max_steer, -0.2, 0.2) * smoothstep(1.0, 5.0, v)
+			else:
+				# Stop the swing before the wheels point straight again, or the car runs on for a second.
+				target += clampf(turning * reach / max_steer * 0.8, -0.25, 0.25) * smoothstep(10.0, 24.0, v)
 		else:
 			_holding = false
 	else:
 		_holding = false
-	target = clampf(target, -1.0, 1.0)
-	var quick := float(Settings.v("controls/key_steer_speed")) * (1.2 if analogue else 1.0)
-	if absf(target) < absf(steer) and absf(request) < 0.02 and hurry < 0.1:
-		# Let go: the wheel runs back through the hands, hardly at all when the car stands still.
-		quick *= lerpf(0.35, 0.9, smoothstep(0.0, 6.0, v))
-	return _turn_wheel(dt, target, v, quick, hurry)
+	return _wind_wheel(dt, clampf(target, -1.0, 1.0), v, quick * (1.25 if analogue else 1.0), hurry, let_go)
+
+
+## Figures for keys and sticks at rest, then at 3, 8, 14, 22 and 33 m/s; a pair is for a sports car and a heavy
+## lorry. Quick in a town, where a corner is over in two seconds; calm on the open road, where little wheel does much.
+const SPEEDS := [0.0, 3.0, 8.0, 14.0, 22.0, 33.0]
+## How fast the wheel is wound, degrees a second at the rim.
+static var wind := [[900.0, 860.0, 720.0, 560.0, 380.0, 300.0], [700.0, 680.0, 560.0, 420.0, 280.0, 230.0]]
+## Seconds to get going and to settle, with a key down and after letting go.
+static var settle := [[0.08, 0.08, 0.08, 0.09, 0.11, 0.13], [0.13, 0.13, 0.13, 0.14, 0.17, 0.20]]
+static var settle_back := [[0.07, 0.07, 0.06, 0.06, 0.07, 0.08], [0.11, 0.11, 0.10, 0.10, 0.11, 0.12]]
+## Share of the lock a key asks for the moment it goes down, and the seconds until it asks for all of it.
+static var TAP := [1.0, 1.0, 0.75, 0.45, 0.35, 0.30]
+static var GROW := [0.10, 0.10, 0.20, 0.35, 0.45, 0.50]
+
+
+static func _along(list: Array, v: float) -> float:
+	for i in range(1, SPEEDS.size()):
+		if v < SPEEDS[i]:
+			return lerpf(list[i - 1], list[i], (v - SPEEDS[i - 1]) / (SPEEDS[i] - SPEEDS[i - 1]))
+	return list[-1]
+
+
+## Winds the wheel towards an angle for keys and sticks: it starts softly, has a top speed and settles without
+## going past. quick scales it all; hurry (0 to 1) is for catching a slide.
+func _wind_wheel(dt: float, target: float, v: float, quick: float, hurry: float, let_go: bool) -> float:
+	var half := float(vehicle.spec["lock_to_lock_deg"]) * 0.5 # as built: the rotation chosen for a real wheel is not for keys
+	var weight := float(vehicle.spec.get("steer_feel", 0.35))
+	var top := lerpf(_along(wind[0], v), _along(wind[1], v), weight) * quick * (1.0 + hurry)
+	var soft: Array = settle_back if let_go else settle
+	if let_go:
+		top *= lerpf(1.25, 1.0, smoothstep(8.0, 20.0, v)) # by itself it runs back faster than arms wind it
+	var gather := lerpf(_along(soft[0], v), _along(soft[1], v), weight) / clampf(quick, 0.6, 1.6) * (1.0 - 0.6 * hurry)
+	if _holding:
+		gather = minf(gather, 0.10)
+	var want := clampf((target - steer) * half / gather, -top, top)
+	_wheel_speed = move_toward(_wheel_speed, want, top / gather * dt)
+	var next := steer + _wheel_speed * dt / half
+	if absf(next) > 1.0:
+		next = signf(next)
+		_wheel_speed = 0.0
+	return next
 
 
 ## Backing up with a trailer: the wheel that brings the trailer's rear round to the side asked for (right is
@@ -424,28 +506,34 @@ func _steer_trailer(request: float) -> float:
 
 ## The most lock that is any use at a speed, 0 to 1: a little short of where the front tyres give way, and
 ## never so much that a tall vehicle would go over.
-func _useful_lock(v: float) -> float:
+func _useful_lock(v: float, analogue := false) -> float:
 	var spec := vehicle.spec
 	var max_steer := deg_to_rad(float(spec["max_steer_deg"]))
 	var peak := deg_to_rad(float(spec.get("tyre_peak_slip_angle_deg", 8.0)))
 	var slick := clampf(maxf(vehicle.wetness * 0.28, vehicle.snow_cover * 0.55), 0.0, 0.6)
-	var grip := 9.81 * float(spec.get("tyre_mu", 1.0)) * (1.0 - slick) * KEY_GRIP
+	var calm_grip := _along(KEY_GRIP, v)
+	if analogue:
+		calm_grip = lerpf(calm_grip, 0.95, 0.5) # a thumb can hold back by itself
+	var grip := 9.81 * float(spec.get("tyre_mu", 1.0)) * (1.0 - slick) * calm_grip
 	var tip := 9.81 * vehicle.safe_g() * (0.66 if vehicle.trailer != null else 1.0)
 	var calm := lerpf(1.0, 0.66, smoothstep(0.6, 1.0, float(spec.get("steer_feel", 0.35)))) # nobody throws a lorry about
 	var share := clampf(minf(tip / grip, calm), 0.2, 1.0)
-	return clampf((peak * KEY_SLIP * share * share + atan(float(spec["wheelbase"]) * grip * share / maxf(v * v, 1.0))) / max_steer, 0.03, 1.0)
+	return clampf((peak * KEY_SLIP * pow(share * calm_grip / 0.95, 2.0) + atan(float(spec["wheelbase"]) * grip * share / maxf(v * v, 1.0))) / max_steer, 0.03, 1.0)
 
 
 ## Share of the best slip angle, and of the grip, that a held key asks for in a steady bend. The rest is kept
-## back: right at the limit the front tyres go vague, and the car would answer late and then all at once.
-const KEY_SLIP := 0.36
-const KEY_GRIP := 0.93
+## back: right at the limit the front tyres go vague, and the car would answer late and then all at once. The
+## faster, the more is kept back: nobody can judge the limit at 120 km/h with a key.
+static var KEY_SLIP := 0.36
+static var KEY_GRIP := [0.95, 0.95, 0.95, 0.86, 0.72, 0.56]
+static var EASE_GAS := 0.7
 
 
-## Moves the wheel towards an angle the way arms do: it gathers speed, has a top speed and slows before it gets
-## there. Heavy vehicles are slower to wind. quick scales it all; hurry (0 to 1) is for catching a slide.
+## For autodrive, and for backing up with a trailer: moves the wheel towards an angle the way arms do. It gathers
+## speed, has a top speed and slows before it gets there. Heavy vehicles are slower to wind. quick scales it all; hurry (0 to 1) is for
+## catching a slide.
 func _turn_wheel(dt: float, target: float, v: float, quick: float, hurry: float) -> float:
-	var half := lock_degrees(vehicle.spec) * 0.5
+	var half := minf(lock_degrees(vehicle.spec), 900.0) * 0.5
 	var weight := float(vehicle.spec.get("steer_feel", 0.35)) # 0 a sports car, 1 a heavy lorry
 	var parking := lerpf(640.0, 560.0, weight)
 	var town := lerpf(340.0, 285.0, weight)

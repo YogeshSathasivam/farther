@@ -200,6 +200,8 @@ func _update_level() -> void:
 		new_level = Level.GAMEPAD
 	elif wanted == "auto" and gamepad >= 0 and _last_pad_use > _last_key_use:
 		new_level = Level.GAMEPAD
+	if script_input.has("stick"):
+		new_level = Level.GAMEPAD # a scripted run that steers as a thumb does
 	if new_level != level:
 		level = new_level
 		level_changed.emit(level)
@@ -274,7 +276,7 @@ func _read_keyboard() -> void:
 		b = script_input.get("brake", 0.0)
 		s = script_input.get("steer", 0.0)
 		hb = script_input.get("handbrake", 0.0)
-	if level == Level.KEYBOARD:
+	if level == Level.KEYBOARD or (level == Level.GAMEPAD and script_input.has("stick")):
 		throttle = t
 		brake = b
 		steer_request = s

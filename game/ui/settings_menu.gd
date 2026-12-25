@@ -90,7 +90,7 @@ func _page_driving() -> void:
 	_add(UiRow.slider("Traction control", "drive/tc", 0.0, 1.0, 0.05, "Stops the driven wheels spinning when you accelerate."))
 	_add(UiRow.slider("Stability control", "drive/esc", 0.0, 1.0, 0.05, "Brakes single wheels to catch a slide. Turn it down to drift."))
 	_add(UiRow.toggle("Aids follow the vehicle", "drive/assists_follow_vehicle", "On: each vehicle keeps its factory tuning, and the three sliders scale it. Off: the sliders are used as they are."))
-	_add(UiRow.toggle("Steering help", "drive/steer_assist", "On keys and gamepads, helps to catch a slide when you cannot hold an exact angle."))
+	_add(UiRow.toggle("Steering help", "drive/steer_assist", "On keys and gamepads: keeps to a straight line, stops the car swinging on when you let go, gives a little when the wheels spin, lock or run wide, and helps to catch a slide."))
 	_add(UiRow.toggle("Trailer reversing help", "drive/trailer_help", "On keys and gamepads, backing up with a trailer: press the way its rear should go, and the wheel is worked for you."))
 	_heading("AUTODRIVE")
 	_add(UiRow.setting("Driving style", "drive/autodrive_style", [["relaxed", "Relaxed"], ["normal", "Normal"], ["brisk", "Brisk"]], "How fast autodrive takes bends and how hard it brakes."))
@@ -125,7 +125,7 @@ func _page_vehicle() -> void:
 	var percent := func(v: float) -> String: return "%.0f%%" % (v * 100.0)
 	_own(UiRow.span("Steering rotation", "How far the wheel turns from lock to lock. Never more than the wheel itself can turn.", blank, blank, 180.0, 1500.0, 10.0, func(v: float) -> String: return "%.0f°" % v), "drive/steer_rotation")
 	_own(UiRow.span("Force strength", "How hard a steering wheel pulls in this vehicle.", blank, blank, 0.0, 1.0, 0.05, percent), "wheel/ffb_gain")
-	_own(UiRow.span("Key steering speed", "How quickly the wheels turn when you hold a key.", blank, blank, 0.4, 2.0, 0.05, percent), "controls/key_steer_speed")
+	_own(UiRow.span("Key steering speed", "How quickly the wheels turn when you hold a key.", blank, blank, 0.5, 1.6, 0.05, percent), "controls/key_steer_speed")
 	_own(UiRow.span("Anti-lock brakes", "Stops the wheels locking under hard braking.", blank, blank, 0.0, 1.0, 0.05, percent), "drive/abs")
 	_own(UiRow.span("Traction control", "Stops the driven wheels spinning.", blank, blank, 0.0, 1.0, 0.05, percent), "drive/tc")
 	_own(UiRow.span("Stability control", "Brakes single wheels to catch a slide.", blank, blank, 0.0, 1.0, 0.05, percent), "drive/esc")
@@ -137,7 +137,8 @@ func _page_vehicle() -> void:
 func _page_controls() -> void:
 	_note = "Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A handbrake, X and B change gear, Y changes view, Start pauses. The direction pad has headlights, map, autodrive and low range."
 	_add(UiRow.setting("Drive with", "controls/level", [["auto", "Last used"], ["keyboard", "Keyboard"], ["gamepad", "Gamepad"], ["wheel", "Steering wheel"]], "Just now: %s." % Controls.level_name()))
-	_add(UiRow.slider("Key steering speed", "controls/key_steer_speed", 0.4, 2.0, 0.05, "How quickly the wheel is turned when you hold a key or a stick."))
+	_add(UiRow.slider("Key steering speed", "controls/key_steer_speed", 0.5, 1.6, 0.05, "How quickly the wheel is turned when you hold a key or a stick. A tap is a small correction; hold the key for a corner."))
+	_add(UiRow.toggle("Steering help", "drive/steer_assist", "On keys and gamepads: keeps to a straight line, stops the car swinging on when you let go, gives a little when the wheels spin, lock or run wide, and helps to catch a slide."))
 	_heading("MOUSE")
 	_add(UiRow.setting("Look with the mouse", "mouse/look", [["free", "Freely"], ["hold", "While a button is held"]], "Move the mouse to look round, as far as you like in either direction."))
 	_add(UiRow.slider("Mouse speed", "mouse/speed", 0.2, 3.0, 0.05, "How far the view turns when you move the mouse."))

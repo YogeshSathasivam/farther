@@ -48,6 +48,10 @@ for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar" "0 taxi" "3 c
 done
 for v in $(sed -n 's/^const ORDER.*= \[\(.*\)\]/\1/p' game/vehicle/vehicle_specs.gd | tr -d '",'); do
 	run "smooth turns on keys, $v" godot --fixed-fps 60 res://tests/feel_test.tscn -- --vehicle=$v
+	run "a set course on keys alone, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v
+done
+for v in hatchback supercar bus; do
+	run "the same course with a stick, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v --stick
 done
 run "every vehicle and trailer is complete" godot --fixed-fps 60 res://tests/fleet_test.tscn
 run "looking round with the mouse, and who has it" godot --fixed-fps 60 res://tests/look_test.tscn
