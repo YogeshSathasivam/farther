@@ -152,6 +152,11 @@ func auto_mode() -> String:
 func set_autodrive(on: bool, why: String = "") -> void:
 	if on == autodrive_on:
 		return
+	if on and autodrive != null and vehicle != null and String(Settings.v("drive/autodrive_mode")) != "cruise":
+		var wrong: String = autodrive.begin(vehicle)
+		if wrong != "":
+			message.emit("Autodrive cannot start here: %s. Drive to the road first" % wrong)
+			return
 	autodrive_on = on and autodrive != null
 	_auto_reverse = false
 	if reversing and not autodrive_on:

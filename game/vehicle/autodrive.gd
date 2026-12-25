@@ -20,6 +20,11 @@ var halt: Dictionary = {} # where to come to a stand at the side of the road: {k
 var way_out := PackedVector2Array() # on an airfield or in a quarry: the way to the road
 var _way_at := -1
 var _left := PackedVector2Array() # the way out that it has come to the end of
+var _yard: YardWay # out of a yard or off open ground, while it is on the way to the road
+var _yard_at := 0
+var _yard_wait := 0.0
+var _yard_look := 0.0
+var _yard_clear := INF
 var _lap_at := -1
 var _lap_way := 1
 var _was_at := Vector2.INF # where it was a moment ago, in the world, to notice that it was put somewhere else
@@ -74,6 +79,10 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	_way_at = -1
 	_reseat -= dt
 	_know(v)
+	if _yard != null:
+		var out := _out_of_yard(v, dt)
+		if not out.is_empty():
+			return out
 	var here := Vector2(pos.x + world.origin_x, pos.z + world.origin_z)
 	if not is_inf(_was_at.x) and (here.distance_to(_was_at) > 5.0 + absf(v.speed) * dt * 3.0 or _was_facing.dot(fwd) < 0.8):
 		fresh()
@@ -583,6 +592,67 @@ func _drive_circuit(v: Vehicle, pos: Vector3, fwd: Vector3, dt: float) -> Dictio
 
 func _fog() -> float:
 	return clampf(float(world.atmosphere.fog), 0.0, 1.0) if world.atmosphere != null else 0.0
+
+
+## Asked when a driver switches it on: whether it can get to the road from here. "" if so, otherwise what is wrong.
+func begin(v: Vehicle) -> String:
+	_yard = null
+	if not circuit.is_empty() or not way_out.is_empty():
+		return ""
+	_know(v)
+	var way := YardWay.new(world, _body)
+	if not way.needed(v):
+		return ""
+	if not way.find(v):
+		return way.why
+	_yard = way
+	_yard_at = 0
+	_yard_wait = 0.0
+	_yard_look = 0.0
+	_yard_clear = INF
+	return ""
+
+
+## Along the way out of a yard, at a walking pace, and onto the road when nobody comes. {} when it is there.
+func _out_of_yard(v: Vehicle, dt: float) -> Dictionary:
+	var rear := v.global_transform * Vector3(0.0, 0.0, float(_body["rear"]))
+	var p := Vector2(rear.x + world.origin_x, rear.z + world.origin_z)
+	var path := _yard.path
+	while _yard_at < path.size() - 1 and p.distance_squared_to(path[_yard_at + 1]) <= p.distance_squared_to(path[_yard_at]):
+		_yard_at += 1
+	var far := p.distance_to(path[_yard_at])
+	if _yard_at >= path.size() - 3 or far > 4.0:
+		_yard = null
+		_moved = true # there, or put somewhere else
+		return {}
+	turn = null
+	_lane_at = INF
+	var speed := maxf(v.speed, 0.0)
+	var on := mini(_yard_at + int(ceilf(maxf(float(_body["base"]) * 0.8, 2.6) / YardWay.STEP)), path.size() - 1)
+	var to := path[on] - p
+	var fwd := -v.global_transform.basis.z
+	var d := Vector2(fwd.x, fwd.z).normalized()
+	var want := 2.0 * d.cross(to) / maxf(to.length_squared(), 1.0)
+	var steer := clampf(atan(float(_body["base"]) * want) / deg_to_rad(float(v.spec["max_steer_deg"])), -1.0, 1.0)
+	var allowed := 3.4
+	_yard_look -= dt
+	if _yard_look <= 0.0:
+		_yard_look = 0.1
+		_yard_clear = _yard.clear_ahead(_yard_at, 5.0)
+		if world.people != null:
+			_yard_clear = minf(_yard_clear, float(world.people.on_road_ahead(v.global_position, fwd, 14.0, float(_body["width"]) * 0.5 + 0.5)) - float(v.spec["length"]) * 0.5 - 1.0)
+		# At the edge of the road it lets others by, but not for ever.
+		var left := (_yard.edge - _yard_at) * YardWay.STEP
+		if left > -0.5 and left < 3.0 and _yard_wait < 25.0 and _yard.someone_comes():
+			_yard_wait += 0.1
+			_yard_clear = minf(_yard_clear, maxf(left, 0.0))
+	if _yard_clear < 5.0:
+		allowed = minf(allowed, maxf(_yard_clear - 1.0, 0.0))
+	if allowed < 0.3:
+		_blocked = 0.0
+		target_speed = 0.0
+		return {"steer": steer, "throttle": 0.0, "brake": 0.5 if speed > 0.2 else 0.3}
+	return _pedals(v, allowed, steer, dt)
 
 
 ## Whether it has come out of an airfield or a quarry far enough to turn onto the road. It turns to its own side,
