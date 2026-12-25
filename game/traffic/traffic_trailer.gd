@@ -122,9 +122,10 @@ func _place(part: float, near: bool) -> void:
 		var right := Vector3(-_way.z, 0.0, _way.x)
 		var x := axle.x + world.origin_x
 		var z := axle.z + world.origin_z
-		var crossing := car.in_junction()
-		var high := car.road_below(x + right.x, z + right.z, true) if crossing else car.road_height(x + right.x, z + right.z)
-		var low := car.road_below(x - right.x, z - right.z, true) if crossing else car.road_height(x - right.x, z - right.z)
+		var crossing := car.in_junction() or car.cursor != null and car.cursor.on_bridge()
+		var about := pin.y - _pin.y - _rise * _reach
+		var high := car.road_below(x + right.x, z + right.z, about, true) if crossing else car.road_height(x + right.x, z + right.z)
+		var low := car.road_below(x - right.x, z - right.z, about, true) if crossing else car.road_height(x - right.x, z - right.z)
 		var rise := (pin.y - _pin.y - (high + low) * 0.5) / _reach
 		# Where there is another road below or above, the lorry's own slope is the better guess.
 		if absf(rise - _rise) < 0.08 and absf(high - low) < 0.3:

@@ -302,13 +302,15 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		fwd = Vector3(way.x, 0.0, way.y)
 		var axle := turn.scene_point(turn_s, world.origin_x, world.origin_z) + Vector3(-fwd.z, 0.0, fwd.x) * _aside * (1.0 - smoothstep(0.0, 14.0, turn_s))
 		var nose := axle + fwd * float(body["base"])
-		axle.y = road_below(axle.x + world.origin_x, axle.z + world.origin_z, near)
-		nose.y = road_below(nose.x + world.origin_x, nose.z + world.origin_z, near)
+		turn.place(cursor, minf(turn_s + float(body["rear"]), turn.length))
+		var about := cursor.point().y
+		var climb := cursor.grade()
+		axle.y = road_below(axle.x + world.origin_x, axle.z + world.origin_z, about - climb * float(body["rear"]), near)
+		nose.y = road_below(nose.x + world.origin_x, nose.z + world.origin_z, about + climb * (float(body["base"]) - float(body["rear"])), near)
 		if near:
-			bank = clampf(road_below(axle.x - fwd.z + world.origin_x, axle.z + fwd.x + world.origin_z, near) - axle.y, -0.12, 0.12)
+			bank = clampf(road_below(axle.x - fwd.z + world.origin_x, axle.z + fwd.x + world.origin_z, axle.y, near) - axle.y, -0.12, 0.12)
 		fwd = (nose - axle).normalized()
 		p = axle + fwd * float(body["rear"])
-		turn.place(cursor, minf(turn_s + float(body["rear"]), turn.length))
 		if turn_s >= turn.length:
 			cursor.advance(float(body["rear"]))
 			turn = null
@@ -411,18 +413,21 @@ func road_height(x: float, z: float, tarmac: bool = false) -> float:
 	return s[6] + ((BRIDGE_ABOVE if s[7] > 0.5 else ROAD_ABOVE) if paved else 0.0)
 
 
-## The same in a junction. Close by it feels for the solid road, because where roads join, that is not quite the shape
-## the ground was cut to.
-func road_below(x: float, z: float, near: bool) -> float:
-	var y := road_height(x, z, true)
+## The same in a junction, where the road should be at about this height. Close by it feels for the solid road, because
+## where roads join, that is not quite the shape the ground was cut to. On a bridge the ground is far below the road.
+func road_below(x: float, z: float, about: float, near: bool) -> float:
+	var ground: PackedFloat32Array = traffic.world.gen.surface_at(x, z)
+	var y := ground[6] + ROAD_ABOVE
+	if ground[7] > 0.5 or absf(y - about) > 1.0:
+		y = about
 	if not near:
 		return y
 	var world: World = traffic.world
 	if _ray == null:
 		_ray = PhysicsRayQueryParameters3D.new()
 		_ray.collision_mask = 1
-	_ray.from = Vector3(x - world.origin_x, y + 0.45, z - world.origin_z)
-	_ray.to = _ray.from + Vector3.DOWN * 0.8
+	_ray.from = Vector3(x - world.origin_x, maxf(y, about) + 0.4, z - world.origin_z)
+	_ray.to = Vector3(_ray.from.x, minf(y, about) - 0.35, _ray.from.z)
 	var hit := world.get_world_3d().direct_space_state.intersect_ray(_ray)
 	return (hit["position"] as Vector3).y if not hit.is_empty() and (hit["normal"] as Vector3).y > 0.9 else y
 
@@ -432,8 +437,9 @@ func road_below(x: float, z: float, near: bool) -> float:
 func _axles_on_road(p: Vector3, fwd: Vector3, near: bool) -> Array[Vector3]:
 	var base := float(spec["wheelbase"])
 	var on := Vector3(fwd.x, 0.0, fwd.z).normalized() * base * 0.5
-	var back := road_below(p.x - on.x + traffic.world.origin_x, p.z - on.z + traffic.world.origin_z, near)
-	var front := road_below(p.x + on.x + traffic.world.origin_x, p.z + on.z + traffic.world.origin_z, near)
+	var climb := fwd.y / maxf(Vector2(fwd.x, fwd.z).length(), 0.001) * base * 0.5
+	var back := road_below(p.x - on.x + traffic.world.origin_x, p.z - on.z + traffic.world.origin_z, p.y - climb, near)
+	var front := road_below(p.x + on.x + traffic.world.origin_x, p.z + on.z + traffic.world.origin_z, p.y + climb, near)
 	if on == Vector3.ZERO or absf((back + front) * 0.5 - p.y) > 0.6 or absf(front - back) > base * 0.25:
 		return [p, fwd]
 	return [Vector3(p.x, (back + front) * 0.5, p.z), on * 2.0 + Vector3.UP * (front - back)]
