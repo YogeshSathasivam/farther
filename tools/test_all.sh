@@ -56,8 +56,12 @@ for v in $(sed -n 's/^const ORDER.*= \[\(.*\)\]/\1/p' game/vehicle/vehicle_specs
 	run "smooth turns on keys, $v" godot --fixed-fps 60 res://tests/feel_test.tscn -- --vehicle=$v
 	run "a set course on keys alone, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v
 done
-for v in hatchback supercar classic bus; do
+for v in hatchback supercar sedan_ev classic bus; do
 	run "the same course with a stick, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v --stick
+done
+for v in coupe camper lorry; do
+	run "the same course on keys in rain, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v --wet=1
+	run "the same course on keys in snow, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v --snow=1
 done
 run "every vehicle and trailer is complete" godot --fixed-fps 60 res://tests/fleet_test.tscn
 run "every camera keeps its place in the car" godot res://tests/seat_test.tscn

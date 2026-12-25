@@ -28,6 +28,7 @@ var _soft_throttle := 0.0
 var _soft_brake := 0.0
 var _eased := Vector2.ZERO # how much of the accelerator and the brake is being held back
 var _no_abs := false # nothing in the vehicle keeps its wheels from locking
+var _no_tc := false # or from spinning
 var _turned := 0.0 # how fast the vehicle turned a tick ago, and how quickly that changes
 var _swing := 0.0
 var _held := 0.0 # seconds a steering key has been down
@@ -87,6 +88,7 @@ func apply_settings() -> void:
 		tc_level *= float(a["tc"])
 		esc_level *= float(a["esc"])
 	_no_abs = abs_level <= 0.0
+	_no_tc = tc_level <= 0.0
 	# While autodrive looks after the speed it also changes gear.
 	if autodrive_on and auto_mode() != "lane":
 		mode = "auto"
@@ -388,7 +390,7 @@ func _ease_off(dt: float, gas: float, braking: float) -> Vector2:
 		spin.sort()
 		lock.sort()
 		# The second worst counts: a wheel with no weight on it says nothing.
-		if gas > 0.05:
+		if gas > 0.05 and not _no_tc:
 			want.x = 0.6 * smoothstep(0.22, 0.5, spin[-2])
 		if braking > 0.05 and not _no_abs:
 			want.y = 0.85 * smoothstep(0.15, 0.35, lock[-2])
@@ -400,7 +402,10 @@ func _ease_off(dt: float, gas: float, braking: float) -> Vector2:
 		if gas > 0.05 and vehicle.speed > 3.0 and float(vehicle.spec["assists"]["esc"]) == 0.0:
 			# Built without anything that would do it: a foot also lifts when the tail comes round.
 			want.x = maxf(want.x, 0.9 * smoothstep(0.9, 1.5, absf(vehicle.out[Vehicle.O_REAR_SLIDE])))
-	_eased.x = move_toward(_eased.x, want.x, dt * (8.0 if want.x > _eased.x else 2.0))
+	if _no_tc and gas > 0.05 and absf(vehicle.speed) > 0.3 and want.x <= _eased.x:
+		_eased.x = clampf(_eased.x + dt * _feel_for_spin(), want.x, 0.95)
+	else:
+		_eased.x = move_toward(_eased.x, want.x, dt * (8.0 if want.x > _eased.x else 2.0))
 	if _no_abs and braking > 0.05 and absf(vehicle.speed) > 1.5:
 		_eased.y = clampf(_eased.y + dt * _feel_for_lock(), 0.0, 0.95)
 	else:
@@ -411,6 +416,19 @@ func _ease_off(dt: float, gas: float, braking: float) -> Vector2:
 ## Brakes just short of locking, for a vehicle without anti-lock: off quickly when a wheel begins to lag behind the
 ## road, on again gently. Returns how fast to let the brake go, a second; below zero is pressing it again.
 func _feel_for_lock() -> float:
+	# With the wheel turned the tyres slip a little more anyway.
+	var over := _slipping(-1.0) / (LOCKS_AT + 0.02 * absf(Controls.steer_request)) - 1.0
+	return minf(over * 8.0, 25.0) if over > 0.0 else over * PRESS_AGAIN
+
+
+## The same for the gas, for a vehicle without traction control. Getting away from a stand needs more slip.
+func _feel_for_spin() -> float:
+	var over := _slipping(1.0) / lerpf(0.8, SPINS_AT, smoothstep(0.5, 5.0, absf(vehicle.speed))) - 1.0
+	return minf(over * 6.0, 12.0) if over > 0.0 else over * GAS_AGAIN
+
+
+## How far the wheels of the worst axle run ahead of the road (1) or lag behind it (-1), as a share of the speed.
+func _slipping(way: float) -> float:
 	var worst := 0.0
 	for axle in vehicle.wheel_count / 2:
 		# Both wheels by the weight on them: in a bend the light one inside may lag without harm.
@@ -418,12 +436,10 @@ func _feel_for_lock() -> float:
 		var weight := 1.0
 		for w: int in [axle * 2, axle * 2 + 1]:
 			var load_ := maxf(vehicle.wheel_value(w, Vehicle.W_LOAD), 0.0)
-			lag -= vehicle.wheel_value(w, Vehicle.W_SLIP_RATIO) * signf(vehicle.speed) * load_
+			lag += vehicle.wheel_value(w, Vehicle.W_SLIP_RATIO) * signf(vehicle.speed) * way * load_
 			weight += load_
 		worst = maxf(worst, lag / weight)
-	# A tyre that also has to turn the car has less left for braking.
-	var over := worst / (LOCKS_AT * (1.0 - 0.25 * absf(Controls.steer_request))) - 1.0
-	return minf(over * 8.0, 25.0) if over > 0.0 else over * PRESS_AGAIN
+	return worst
 
 
 ## Keys and sticks cannot hold a precise angle, so shape the request: the most lock offered is what the front
@@ -552,7 +568,7 @@ func _useful_lock(v: float, analogue := false) -> float:
 	var slick := clampf(maxf(vehicle.wetness * 0.28, vehicle.snow_cover * 0.55), 0.0, 0.6)
 	var calm_grip := _along(KEY_GRIP, v)
 	if analogue:
-		calm_grip = lerpf(calm_grip, 0.95, 0.5) # a thumb can hold back by itself
+		calm_grip = lerpf(calm_grip, 0.95, 0.25) # a thumb can hold back by itself
 	var grip := 9.81 * float(spec.get("tyre_mu", 1.0)) * (1.0 - slick) * calm_grip
 	var tip := 9.81 * vehicle.safe_g() * (0.66 if vehicle.trailer != null else 1.0)
 	var calm := lerpf(1.0, 0.66, smoothstep(0.6, 1.0, float(spec.get("steer_feel", 0.35)))) # nobody throws a lorry about
@@ -573,9 +589,12 @@ static var WIDE_WHEEL := 0.2
 static var SWING_STOP := 0.8
 static var SWING_AHEAD := 0.12
 ## How far a wheel may lag behind the road under braking without anti-lock.
-static var LOCKS_AT := 0.16
+static var LOCKS_AT := 0.10
 ## How quickly that brake is pressed again, a second.
 static var PRESS_AGAIN := 4.0
+## The same for spinning under gas.
+static var SPINS_AT := 0.10
+static var GAS_AGAIN := 1.5
 
 
 ## For autodrive, and for backing up with a trailer: moves the wheel towards an angle the way arms do. It gathers

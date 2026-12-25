@@ -1,8 +1,8 @@
 extends Node
 ## Drives a set course with key presses only, as a person does: keys are down or up, seen a moment late and changed
 ## a few times a second. Town corners, a roundabout, a lane change at 100, a slalom, a mountain bend, a U-turn and a
-## parking bay. Then it presses single keys and measures how soon the car answers and how soon it is straight again.
-##   tools/godot_run.sh 200 --headless --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=coupe [--stick] [--only=roundabout,lane] [--late=0.15] [--trace]
+## parking bay. In rain and snow the driver goes as much slower as the grip is less. Then it presses single keys and measures how soon the car answers and how soon it is straight again.
+##   tools/godot_run.sh 200 --headless --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=coupe [--stick] [--wet=1] [--snow=1] [--only=roundabout,lane] [--late=0.15] [--trace]
 
 const TICKS := 120.0
 var late := 0.12 # seconds between seeing and pressing
@@ -16,6 +16,7 @@ var car: Vehicle
 var driver: PlayerDriver
 var stick := false # the same course with a stick, held as exactly as a thumb can
 var t := 0.0
+var grip := 1.0 # what rain or snow leaves of the grip
 
 
 ## A line to follow: points every half metre, the way the road runs there and how fast to be going.
@@ -232,10 +233,13 @@ func _middle(kind: String) -> Dictionary:
 
 func _follow(kind: String) -> Dictionary:
 	var line := _line(kind)
+	for i in line.fast.size():
+		line.fast[i] *= sqrt(grip)
 	await _reset()
 	if kind == "lane":
-		await _up_to(80.0 if _heavy() else 100.0)
-		await _hold_speed(80.0 if _heavy() else 100.0, 0.3, 0.0)
+		var pace := (80.0 if _heavy() else 100.0) * sqrt(grip)
+		await _up_to(pace)
+		await _hold_speed(pace, 0.3, 0.0)
 	var from := car.global_position
 	var at := 0
 	var r := {"far": 0.0, "sum": 0.0, "n": 0, "presses": 0, "esc": 0.0, "up": 1.0, "wrong": 0.0, "speed": 0.0}
@@ -449,6 +453,7 @@ func _run() -> void:
 		Controls.script_input = {"stick": true}
 		Controls._update_level()
 	_tune(Args.text("tune", ""))
+	grip = 1.0 - maxf(Args.number("wet", 0.0) * 0.3, Args.number("snow", 0.0) * 0.66)
 	var ground := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
@@ -464,7 +469,7 @@ func _run() -> void:
 		ids.assign(Args.text("vehicle").split(","))
 	for id: String in ids:
 		await _vehicle(id)
-	var part := ["only", "tune", "late", "wet", "snow"].any(func(o: String) -> bool: return Args.has(o))
+	var part := ["only", "tune", "late"].any(func(o: String) -> bool: return Args.has(o))
 	print("KEYS TEST ", "FAILED (%d)" % failures if failures > 0 else ("PART ONLY, not the whole test" if part else "PASSED"))
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -499,7 +504,7 @@ func _vehicle(id: String) -> void:
 	add_child(driver)
 	driver.attach(car)
 	await _reset()
-	print("%s%s" % [id, ", with a stick" if stick else ""])
+	print("%s%s%s" % [id, ", with a stick" if stick else "", ", with %.0f%% of the grip" % (grip * 100.0) if grip < 1.0 else ""])
 	var only := Args.text("only", "")
 	if not stick and (only == "" or only == "answers"):
 		var speeds: Array = [10.0, 20.0, 30.0, 50.0, 80.0, 120.0]
@@ -526,7 +531,7 @@ func _vehicle(id: String) -> void:
 		r = await _stop()
 		print("    brake       stops from 80 in %.1f m, wheels locked %.2f s, %.1f deg askew" % [r["metres"], r["locked"], r["askew"]])
 		check(r["locked"] < 0.15 and r["askew"] < 4.0, "%s stops straight and without locking its wheels (%.2f s, %.0f degrees)" % [id, r["locked"], r["askew"]])
-		if car.spec["assists"]["abs"] == 0.0:
+		if car.spec["assists"]["abs"] == 0.0 and grip > 0.5: # in snow it does not even get to 80 without the help
 			Settings.put_base("drive/steer_assist", false)
 			var alone := await _stop()
 			Settings.put_base("drive/steer_assist", true)
@@ -557,7 +562,9 @@ const HARDER := {"classic": 2.2}
 
 
 func _judge_answer(id: String, r: Dictionary) -> void:
-	var most: Array = MOST[float(r["kmh"])][1 if _heavy() else 0]
+	var most: Array = MOST[float(r["kmh"])][1 if _heavy() else 0].map(func(x: float) -> float: return x / sqrt(grip))
+	most[1] /= sqrt(grip) # to stop turning takes grip and nothing else
+	most[2] /= sqrt(grip)
 	var at := "%s at %.0f km/h: " % [id, r["kmh"]]
 	check(r["half"] < most[0], at + "a held key turns it at once (%.2f s, at most %.2f)" % [r["half"], most[0]])
 	check(r["straight"] >= 0.0 and r["straight"] < most[1], at + "straight soon after letting go (%.2f s, at most %.2f)" % [r["straight"], most[1]])
@@ -565,13 +572,13 @@ func _judge_answer(id: String, r: Dictionary) -> void:
 	check(r["back"] < (5.0 if id != "lorry" else 9.0), at + "or swinging back (%.1f degrees a second)" % r["back"])
 	check(r["over"] < 0.3 * HARDER.get(id, 1.0), at + "it does not turn in too far first (%.0f%%)" % (r["over"] * 100.0))
 	check(r["tap10"] > -0.3 and r["tap10"] < most[3], at + "a tap is a small correction (%.1f degrees, at most %.1f)" % [r["tap10"], most[3]])
-	check(r["tap25"] > 0.4 and r["tap25"] < most[4], at + "a longer tap a bigger one (%.1f degrees, at most %.1f)" % [r["tap25"], most[4]])
+	check(r["tap25"] > 0.4 * grip and r["tap25"] < most[4], at + "a longer tap a bigger one (%.1f degrees, at most %.1f)" % [r["tap25"], most[4]])
 	check(r["up"] > 0.96, at + "it stays level with the key held (%.0f degrees)" % rad_to_deg(acos(r["up"])))
 
 
 func _judge(id: String, kind: String, r: Dictionary) -> void:
 	var most: Array = OFF[kind][1 if _heavy() else 0]
-	var slack: float = HARDER.get(id, 1.0) * (1.25 if stick else 1.0)
+	var slack: float = HARDER.get(id, 1.0) * (1.25 if stick else 1.0) / sqrt(grip)
 	check(r["done"], "%s gets round %s" % [id, NAMES[kind]])
 	check(r["far"] < most[0] * slack and r["mean"] < most[1] * slack, "%s, %s: on the line (%.2f m off at most, %.2f on average; %.1f and %.2f allowed)" % [id, NAMES[kind], r["far"], r["mean"], most[0] * slack, most[1] * slack])
 	check(r["up"] > 0.96, "%s, %s: stays on its wheels" % [id, NAMES[kind]])
@@ -579,12 +586,12 @@ func _judge(id: String, kind: String, r: Dictionary) -> void:
 
 
 func _judge_round(id: String, r: Dictionary) -> void:
-	check(r["time"] < (8.0 if _heavy() else 5.0) and r["wide"] < r["least"] * 1.35, "%s turns round in one go (%.1f s, %.1f m)" % [id, r["time"], r["wide"]])
+	check(r["time"] < (8.0 if _heavy() else 5.0) / sqrt(grip) and r["wide"] < r["least"] * 1.35, "%s turns round in one go (%.1f s, %.1f m)" % [id, r["time"], r["wide"]])
 	check(r["past"] < 32.0, "%s: and stops turning when let go (%.0f degrees past)" % [id, r["past"]])
 
 
 func _judge_together(id: String, r: Dictionary) -> void:
 	check(r["spin"] < 0.75, "%s pulls away flat out in a turn without spinning its wheels (%.2f)" % [id, r["spin"]])
 	check(r["turned"] > 12.0, "%s still turns while it brakes hard (%.0f degrees)" % [id, r["turned"]])
-	check(maxf(r["slide"], r["tail"]) < (16.0 if id != "classic" else 22.0), "%s: the tail stays behind (%.0f degrees pulling away, %.0f braking)" % [id, r["slide"], r["tail"]])
-	check(r["stop"] < (3.4 if _heavy() or id == "classic" else 2.8), "%s: and it does stop (%.1f s)" % [id, r["stop"]])
+	check(maxf(r["slide"], r["tail"]) < (16.0 if id != "classic" else 22.0) / sqrt(grip), "%s: the tail stays behind (%.0f degrees pulling away, %.0f braking)" % [id, r["slide"], r["tail"]])
+	check(r["stop"] < (3.4 if _heavy() or id == "classic" else 2.8) / grip, "%s: and it does stop (%.1f s)" % [id, r["stop"]])
