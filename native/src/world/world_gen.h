@@ -130,6 +130,7 @@ public:
 
 	// A road between the middles of two cells, before settlements cut it up.
 	typedef std::vector<std::unique_ptr<Road>> Roads;
+	typedef std::vector<std::shared_ptr<const Road>> RawRoads;
 
 	struct Settlement {
 		town::Plan plan;
@@ -260,9 +261,9 @@ private:
 
 	// Steps on the way to a cell, each a pure function kept for the next time.
 	mutable std::shared_mutex steps_mtx;
-	mutable Land::Once raw_made, places_made; // so that no two threads lay out the same roads or streets
+	mutable Land::Once raw_made[4], places_made; // so that no two threads lay out the same roads or streets
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
-	mutable std::unordered_map<uint64_t, std::shared_ptr<const Roads>> raw_cache;
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const Road>> raw_cache[4]; // by direction
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Settlements>> place_cache;
 	struct RouteCell; // the bare network of a cell, for finding routes
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const RouteCell>> route_cache;
@@ -279,13 +280,14 @@ private:
 	double place_radius(int64_t ci, int64_t cj, const NodeInfo &n) const;
 	int road_class(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const;
 	bool is_wet(double x, double z, double h) const;
-	std::shared_ptr<const Roads> raw_roads(int64_t ci, int64_t cj) const;
+	RawRoads raw_roads(int64_t ci, int64_t cj) const;
+	std::shared_ptr<const Road> raw_road(int64_t ci, int64_t cj, int dir) const;
+	bool raw_reaches(int64_t ci, int64_t cj, int dir, double x, double z, double room) const;
 	std::shared_ptr<const Settlements> settlements(int64_t ci, int64_t cj) const;
 	std::shared_ptr<const Settlement> plan_place(const NodeInfo &middle, int type, double radius, int slot, std::vector<Settlement::Way> ways) const;
 	NodeInfo lonely_node(int64_t ci, int64_t cj) const;
 	static NodeInfo town_node(const Settlement &s, int i);
 	std::unique_ptr<Road> cut_road(const Road &raw, double s0, double s1) const;
-	const Road *raw_road(int64_t ci, int64_t cj, int dir, std::shared_ptr<const Roads> &hold) const;
 	bool has_hamlet(int64_t ci, int64_t cj, int dir) const;
 	static void settle_ends(Road &r, double ease);
 	void add_farms(Road &r) const;

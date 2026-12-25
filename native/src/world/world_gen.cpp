@@ -69,7 +69,9 @@ void WorldGen::clear_cache() {
 	lot_buckets.clear();
 	std::unique_lock<std::shared_mutex> steps(steps_mtx);
 	node_cache.clear();
-	raw_cache.clear();
+	for (auto &one : raw_cache) {
+		one.clear();
+	}
 	place_cache.clear();
 	route_cache.clear();
 }
