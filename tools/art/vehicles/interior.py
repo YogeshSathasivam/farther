@@ -254,7 +254,8 @@ def build_cabin(b, pieces):
             if cut[2] in ("ws", "rw"):
                 sk.cut(behind(b, screen_view(b, cut[1], cut[2] == "ws")), "hole", length=.014)
             elif cut[2] == "sw":
-                sk.cut(behind(b, side_view(b, cut[1])), "hole", length=.014)
+                pane = behind(b, side_view(b, cut[1]))  # never through the floor, which is close below the glass of a low bus door
+                sk.cut(lambda v, pane=pane: np.maximum(pane(v), c.floor_at(v[:, 1]) + .05 - v[:, 2]), "hole", length=.014)
         sk.cut(lambda v: v[:, 2] - c.floor_at(v[:, 1]) - .030, "carpet", only="body", length=.03)
         belt = lambda v: b.belt(v[:, 1]) - .01 - v[:, 2]
         sk.cut(belt, "liner", only="body", length=.02)

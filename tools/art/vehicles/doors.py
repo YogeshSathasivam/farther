@@ -97,6 +97,8 @@ def split_doors(b, cabin, pieces):
                         c = v[t].mean(1)
                         d = outline_distance(poly, b.y0 - c[:, 1], c[:, 2])
                         near = (c[:, 0] * s > .35) & (d < .0004)
+                        if near.any():  # a door is a thin slab: what is further in (a seat's foot, the floor) belongs to the cabin
+                            near[near] = c[near, 0] * s > on_side(b, c[near, 1], c[near, 2]) - .30
                         if near.any() and p.name == "interior":
                             near &= (mat not in KEEP) & (cabin.hollow(np.abs(c[:, 0]), c[:, 1], c[:, 2]) > -.125)
                         if near.any():
