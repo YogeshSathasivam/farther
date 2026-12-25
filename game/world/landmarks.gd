@@ -854,7 +854,7 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 		mi.mesh = text
 		mi.transform = t[1]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 700.0
+		Fades.far(mi, 700.0)
 		node.add_child(mi)
 	for part: Array in [["tyres", _tyres], ["barriers", _barrier]]:
 		var buffer: PackedFloat32Array = result[part[0]]
@@ -867,7 +867,7 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 		mm.buffer = buffer
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.visibility_range_end = 600.0
+		Fades.far(mmi, 600.0)
 		node.add_child(mmi)
 		if part[0] == "tyres":
 			world.knock.add_panels(mmi, buffer, 0.3, 0.9, 30.0, [_tyre, _tyre, _tyre])

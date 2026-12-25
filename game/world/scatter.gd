@@ -259,7 +259,7 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 			mmi.visibility_range_end = near_range + SWAP_ROOM
 			mmi.add_to_group("tree_near")
 		elif not is_tree:
-			mmi.visibility_range_end = 260.0
+			Fades.far(mmi, 280.0, 60.0)
 			bushes.append([mmi, near[nk]])
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if tree_level < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		holder.add_child(mmi)
@@ -280,7 +280,7 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 	for which: int in rocks:
 		var mmi := _multimesh(rocks[which], rock_meshes[which], false)
 		mmi.position = Vector3(size * 0.5, 0.0, size * 0.5)
-		mmi.visibility_range_end = 420.0
+		Fades.far(mmi, 440.0, 70.0)
 		holder.add_child(mmi)
 	# Solid trunks and boulders close by.
 	var trunks: Array = result["trunks"]

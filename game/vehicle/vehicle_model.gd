@@ -272,7 +272,7 @@ static func light(id: String, colour: Color) -> Dictionary:
 			tail = s
 		elif mat_name == "ind_l" or mat_name == "ind_r":
 			ind[-1 if mat_name == "ind_l" else 1] = s
-	body.visibility_range_end = 900.0
+	Fades.far(body, 900.0, 120.0)
 	root.add_child(body)
 	var wheels: Array[Node3D] = []
 	var wheel_mesh: Mesh = meshes["lod_tyre"]
@@ -290,7 +290,7 @@ static func light(id: String, colour: Color) -> Dictionary:
 			w.set_surface_override_material(s, light_material(src_mat.resource_name if src_mat != null else ""))
 		if left:
 			w.rotation.y = PI
-		w.visibility_range_end = 250.0
+		Fades.far(w, 260.0, 50.0)
 		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pivot.add_child(w)
 		wheels.append(pivot)

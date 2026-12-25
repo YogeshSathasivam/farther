@@ -1355,6 +1355,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	car.lane_home = lane
 	car.lane_target = lane
 	add_child(car)
+	Fades.arrive.call_deferred(car, 1.0)
 	cars.append(car)
 	stats["spawned"] += 1
 	# Now and then one has broken down at the side of the road.
