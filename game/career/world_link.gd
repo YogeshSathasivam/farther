@@ -57,22 +57,47 @@ func yard_at(x: float, z: float, past: float = 1.0) -> Dictionary:
 	return {}
 
 
-## The way out of the yard that a point is in, for autodrive; empty if it is in none. With a trailer it leads straight
-## on to the middle of the road, so that the trailer is through the gate before the lorry turns.
-func way_out(x: float, z: float, trailer: bool = false) -> PackedVector2Array:
+## The way out of the yard that a point is in, for autodrive; empty if it is in none. With a trailer it goes through
+## the gate on the outer side, well into the road and round to the lane, so that the trailer clears the gate post.
+func way_out(x: float, z: float, v: Vehicle = null, nav: Navigator = null) -> PackedVector2Array:
 	var f := yard_at(x, z)
-	if f.is_empty() and trailer and _leaving:
-		f = yard_at(x, z, _past)
-	_leaving = not f.is_empty()
-	if f.is_empty():
-		return PackedVector2Array()
-	var way := gate(f)
-	if trailer:
-		var hit := gen.nearest_road(way[2].x, way[2].y, 60.0)
-		if hit.get("found", false):
-			_past = maxf(Vector2(float(hit["x"]), float(hit["z"])).distance_to(way[1]) - 2.0, 1.0)
-			way[2] = way[1] + (way[2] - way[1]).normalized() * (_past + 6.0)
-	return way
+	if v == null or v.trailer == null:
+		_way = PackedVector2Array()
+		return gate(f) if not f.is_empty() else _way
+	if not f.is_empty():
+		_way = _way_with_trailer(f, nav)
+	elif not _way.is_empty():
+		# On the road: done as soon as lorry and trailer are in line with it.
+		var on := (_way[-1] - _way[-2]).normalized()
+		var nose := v.global_transform.basis.z
+		var tail := v.trailer.global_transform.basis.z
+		var far := Vector2(x, z).distance_to(_way[1])
+		if far > 60.0 or Vector2(x, z).distance_to(_way[-1]) < 14.0 or (Vector2(-nose.x, -nose.z).dot(on) > 0.94 and Vector2(-tail.x, -tail.z).dot(on) > 0.8):
+			_way = PackedVector2Array()
+	return _way
+
+
+var _way := PackedVector2Array()
+
+
+func _way_with_trailer(f: Dictionary, nav: Navigator) -> PackedVector2Array:
+	var g := gate(f)
+	var out := (g[2] - g[1]).normalized()
+	var hit := gen.nearest_road(g[2].x, g[2].y, 60.0)
+	if not hit.get("found", false):
+		return g
+	var middle := g[1] + out * maxf(Vector2(float(hit["x"]), float(hit["z"])).distance_to(g[1]), 6.0)
+	var along := Vector2(float(hit["tx"]), float(hit["tz"]))
+	if nav != null and nav.has_route and not nav.route.is_empty() and nav.route[0]["key"] == hit["key"]:
+		along = along if nav.route[0]["forward"] else -along
+	elif along.dot(Vector2(-out.y, out.x)) * RoadCursor.side < 0.0:
+		along = -along # nothing planned: into the near lane
+	var right := Vector2(-along.y, along.x) * RoadCursor.side # from the middle to the lane to drive in
+	var far_lane := right.dot(out) > 0.0
+	var lane := minf(float(hit["half_width"]) * 0.5, 3.0)
+	var wide := -along * 2.0 # through the gate on the side away from the turn
+	var corner := middle + out * (lane + 2.0 if far_lane else 2.0)
+	return PackedVector2Array([g[1] - out * 24.0 + wide, g[1] + wide, corner, middle + right * lane + along * 20.0, middle + right * lane + along * 45.0])
 
 
 ## Points somebody who comes out of a gate, square to the road, the way that the route goes. By where the nose points
@@ -93,8 +118,6 @@ func face_route(c: RoadCursor, nav: Navigator) -> void:
 	c.choices.clear()
 
 
-var _leaving := false
-var _past := 1.0
 
 
 static func _gate_along(f: Dictionary) -> float:
