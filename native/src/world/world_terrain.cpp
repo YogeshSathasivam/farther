@@ -520,6 +520,48 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 	return out;
 }
 
+WorldGen::DrawnGround::DrawnGround(const WorldGen &g, double ox, double oz, double size) :
+		gen(g), i0(ifloor(ox / 2.0)), j0(ifloor(oz / 2.0)), across((int)std::ceil(size / 2.0) + 2) {
+	heights.assign((size_t)across * across, NAN);
+}
+
+// The finished height at one corner, worked out when it is first asked for.
+double WorldGen::DrawnGround::point(int64_t i, int64_t j) {
+	int64_t a = std::clamp<int64_t>(i - i0, 0, across - 1), b = std::clamp<int64_t>(j - j0, 0, across - 1);
+	float &h = heights[(size_t)(b * across + a)];
+	if (std::isnan(h)) {
+		double x = (double)(i0 + a) * 2.0, z = (double)(j0 + b) * 2.0;
+		Fields f;
+		gen.fields(x, z, f);
+		double base = gen.height_from_fields(x, z, f);
+		RoadHit hit;
+		gen.road_query(x, z, base, 0.0, hit);
+		h = (float)(hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base);
+	}
+	return h;
+}
+
+// Height and upright share of the triangle under a place; the triangles lie as in build_chunk.
+double WorldGen::DrawnGround::at(double x, double z, double &ny) {
+	int64_t i = ifloor(x / 2.0), j = ifloor(z / 2.0);
+	double u = x / 2.0 - (double)i, v = z / 2.0 - (double)j;
+	double a = point(i, j), b = point(i + 1, j), c = point(i, j + 1), d = point(i + 1, j + 1);
+	double du, dv, h; // rise over the whole square
+	if ((i + j) & 1) {
+		const bool first = u + v < 1.0;
+		du = first ? b - a : d - c;
+		dv = first ? c - a : d - b;
+		h = first ? a + du * u + dv * v : d - du * (1.0 - u) - dv * (1.0 - v);
+	} else {
+		const bool first = u > v;
+		du = first ? b - a : d - c;
+		dv = first ? d - b : c - a;
+		h = a + du * u + dv * v;
+	}
+	ny = 2.0 / std::sqrt(du * du + dv * dv + 4.0);
+	return h;
+}
+
 PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_size, double spacing) {
 	double ox = (double)gx * cell_size, oz = (double)gz * cell_size;
 	ensure_region(ox, oz, ox + cell_size, oz + cell_size);
@@ -527,6 +569,7 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 	int n = std::max(1, (int)std::round(cell_size / spacing));
 	std::vector<float> acc;
 	acc.reserve((size_t)n * n * 16);
+	DrawnGround drawn(*this, ox, oz, cell_size);
 	for (int j = 0; j < n; j++) {
 		for (int i = 0; i < n; i++) {
 			int64_t wx = gx * n + i, wz = gz * n + j;
@@ -558,10 +601,12 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 			if (hit.site && (hit.paved_out < 0.35 + 0.4 * r3 || (hit.site->kind == 2 && (hit.site_out < 1.0 || hit.target < base - 1.0)))) {
 				continue;
 			}
-			double h = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;
-			double hx = base_height(x + 1.0, z), hz = base_height(x, z + 1.0);
-			double nx = base - hx, nz = base - hz;
-			double ny = 1.0 / std::sqrt(nx * nx + nz * nz + 1.0);
+			double ny;
+			double h = drawn.at(x, z, ny);
+			if (hit.weight <= 0.0) {
+				double nx = base - base_height(x + 1.0, z), nz = base - base_height(x, z + 1.0);
+				ny = std::min(ny, 1.0 / std::sqrt(nx * nx + nz * nz + 1.0));
+			}
 			float rock, sand, snow, dirt;
 			splat(x, z, h, ny, f, rock, sand, snow, dirt);
 			// Rock carries no grass once it is mostly rock, rather than a thin scatter of tufts.

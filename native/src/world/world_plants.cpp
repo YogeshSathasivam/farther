@@ -262,6 +262,7 @@ void WorldGen::plants_in(int lod, int64_t ix, int64_t iz, std::vector<Plant> &ou
 	}
 	// Close by: undergrowth, hedges, heath and reeds on a finer grid.
 	const double FINE = 2.4;
+	DrawnGround drawn(*this, ox, oz, size);
 	gx1 = ifloor((ox + size) / FINE), gz1 = ifloor((oz + size) / FINE);
 	for (int64_t gz = ifloor(oz / FINE); gz <= gz1; gz++) {
 		for (int64_t gx = ifloor(ox / FINE); gx <= gx1; gx++) {
@@ -336,6 +337,11 @@ void WorldGen::plants_in(int lod, int64_t ix, int64_t iz, std::vector<Plant> &ou
 			double h;
 			if (kind < 0 || !plant_room(x, z, base, room, false, false, h)) {
 				continue;
+			}
+			double upright;
+			h = drawn.at(x, z, upright);
+			if (upright < 0.6) {
+				continue; // the bare bank of a cutting
 			}
 			out.push_back({ kind, (float)(x - ox), (float)h, (float)(z - oz), (float)scale, (float)(hash01(seed, gx, gz, 521) * 6.2831853), dice ^ (dice >> 29) });
 		}
