@@ -3,6 +3,7 @@ extends Node
 ## finished one: streets cut into it, and the ground, the drawn road and the solid road at the same height. Then
 ## it goes down a road into a town at 250 km/h and looks whether the ground ahead is always finished in time.
 ##   tools/godot_run.sh 150 --windowed --resolution 1280x720 res://tests/ground_test.tscn -- [--slow] [--short]
+## Without a window (--headless) it needs --slowly, or there is no curtain to test.
 ## With --slow only four threads are left to the game and the picture stands still again and again.
 
 const REACH := 300.0
@@ -246,6 +247,11 @@ func _run() -> void:
 	print("        loading took %.1f s" % ((Time.get_ticks_msec() - began) / 1000.0))
 	var s: DriveSession = main.session
 	await get_tree().create_timer(1.0).timeout
+	if not s.driver.reset_by.is_valid():
+		print("ground test: FAILED, there is no curtain: without a window it needs --slowly")
+		_stop = true
+		get_tree().quit(1)
+		return
 	_way = "a reset"
 	s.driver.reset_by.call()
 	await _settled(s)

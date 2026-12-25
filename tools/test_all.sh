@@ -42,7 +42,7 @@ run "every menu screen" godot --fixed-fps 60 res://tests/ui_test.tscn
 run "picture suited to the computer" godot --fixed-fps 60 res://tests/graphics_test.tscn
 run "loading a drive without a hitch" godot res://tests/load_test.tscn -- --slowly
 run "jumps end in a lane, clear of junctions" godot res://tests/lane_test.tscn
-run "the dark lifts only over finished ground" godot res://tests/ground_test.tscn -- --short
+run "the dark lifts only over finished ground" godot res://tests/ground_test.tscn -- --slowly --short
 for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar" "0 taxi" "3 classic" "1 camper" "5 bus" "6 lorry"; do
 	set -- $c
 	run "sits still and goes straight, start $1, $2" godot --fixed-fps 60 res://tests/straight_test.tscn -- --start=$1 --vehicle=$2
