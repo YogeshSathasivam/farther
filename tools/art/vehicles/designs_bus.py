@@ -280,6 +280,9 @@ def bus_fit(c, P, pieces):
                 brick(P, "metal_dark", (s * .44, y - .14, zf), (s * .56, y + .10, zf + .012), .004)
             tube(P, "pole", [(s * .335, y - .235, z + .40), (s * .315, y - .262, z + .60), (s * .36, y - .280, z + .645), (s * .50, y - .285, z + .650), (s * .62, y - .283, z + .640)], .013, 8)
     brick(P, "bus_panel", (-1.16, y0 - 11.10, deck), (1.16, y0 - 10.72, 1.06), .02)  # the plinth of the back bench
+    # The step up to the raised floor at the back: a clean face with a yellow edge.
+    brick(P, "bus_floor", (-1.195, y0 - 7.390, low - .01), (1.195, y0 - 7.342, deck + .002), .003)
+    brick(P, "pole", (-1.190, y0 - 7.382, deck - .034), (1.190, y0 - 7.338, deck + .005), .003)
     # ---- poles from floor to ceiling, rails along the ceiling, straps
     rail = 2.14
     poles = [(.34, 4.20), (-.34, 4.20), (.34, 5.68), (-.34, 5.68), (.90, 5.94), (.90, 7.30), (-.34, 7.42), (.92, 2.02), (.36, 7.42), (.36, 9.72), (-.36, 9.72), (.36, 10.45), (-.36, 10.45)]

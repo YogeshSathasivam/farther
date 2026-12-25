@@ -54,11 +54,16 @@ def lorry(S):
         brick(Q, "frame", (-1.20, yb + .05, .73), (1.20, yb + .10, .80), .01)
         # Fairings that close the gap behind the cab.
         for s in (1, -1):
-            f = lambda X, Y, Z: smax(np.abs(X - s * (1.205 - .045 * np.clip((Z - 1.9) / 1.9, 0, 1))) - .013, outline_distance(fillet([(cab + .06, 1.20, .02), (cab - .36, 1.20, .06), (cab - .30, 3.70, .12), (cab + .06, 3.78, .02)]), Y, Z), .006)
+            side = fillet([(cab + .06, 1.20, .02), (cab - .36, 1.20, .06), (cab - .30, 3.70, .12), (cab + .06, 3.78, .02)])
+            def f(X, Y, Z, s=s, side=side):
+                # Thicker towards the front, right up to the cab, so no light shows between the two.
+                t = .013 + .032 * np.clip((Y - cab + .05) / .05, 0, 1)
+                out = 1.218 - .045 * np.clip((Z - 1.9) / 1.9, 0, 1)
+                return smax(smax(np.abs(X * s - out + t) - t, outline_distance(side, Y, Z), .006), -b.outer(X, Y, Z) - .006, .002)
             if light:
                 brick(P, "paint", (s * 1.150, cab - .33, 1.22), (s * 1.185, cab + .05, 3.66), .01)
             else:
-                solid(P, "paint", f, (s * 1.18 - .06, cab - .42, 1.15), (s * 1.18 + .06, cab + .08, 3.84), .022, relax=0)
+                solid(P, "paint", f, (s * 1.16 - .09, cab - .42, 1.15), (s * 1.16 + .09, cab + .08, 3.84), .020, relax=0)
         if light:
             x = np.linspace(-1.08, 1.08, 7)
             y = on_front(b, x, np.full(7, 2.985))

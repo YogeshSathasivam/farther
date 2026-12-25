@@ -4,7 +4,7 @@ name, poly (distance from the nose, height), kind (hinged, slide or plug), at (w
 from surf import *
 from parts import on_side
 
-KEEP = ("seat_side", "seat_insert", "seat_back", "belt", "carpet", "pedal")
+KEEP = ("seat_side", "seat_insert", "seat_back", "belt", "carpet", "bus_floor", "pedal")  # these stay in the vehicle when a door opens
 
 
 def even(poly, gap=.022):
@@ -121,8 +121,14 @@ def split_doors(b, cabin, pieces):
                 xi = inner_x(cabin, y, z, xo)
                 nn = np.stack([np.zeros(len(q)), -out[:, 0], out[:, 1]], 1) * sign
                 high = z > b.belt(y) - .03  # beside the glass everything is black
+                # Where two leaves meet there is no post: only the doors have an edge there.
+                alone = np.ones(len(q), bool)
+                if who is not door:
+                    for other in b.D["open"]:
+                        if other is not e:
+                            alone &= outline_distance(A(other["poly"], float), r[:, 0], r[:, 1]) > .008
                 for mat, k in ((e.get("edge", "paint"), ~high), ("seal", high)):
-                    ribbon(who, mat, np.stack([xo * s, y, z], 1), np.stack([xi * s, y, z], 1), nn, (.75, .55), k)
+                    ribbon(who, mat, np.stack([xo * s, y, z], 1), np.stack([xi * s, y, z], 1), nn, (.75, .55), k & alone)
             hinge = b.y0 - e["at"]
             x = float(on_side(b, hinge, e.get("z", (.5,))[0] + .25)[0])
             for p in (door, pane):
