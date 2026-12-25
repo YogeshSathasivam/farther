@@ -97,7 +97,7 @@ func _set_up() -> void:
 		var now := Time.get_ticks_usec()
 		longest = maxf(longest, (now - last) / 1000.0)
 		last = now
-	check(main.overlay is DriveSetup and longest < NEVER, "the page before a drive opens and shows place after place, the longest picture %d ms" % longest)
+	check(main.overlay is DriveSetup and longest < 300.0, "the page before a drive opens and shows place after place, the longest picture %d ms" % longest)
 	if DisplayServer.get_name() != "headless":
 		await get_tree().create_timer(0.5).timeout
 		check(UiPictures.named(UiPictures.place_name(int(Settings.base("world/start")))).get_width() > 480, "with the large photograph behind it")
