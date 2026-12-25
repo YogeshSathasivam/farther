@@ -64,15 +64,15 @@ static func compare(a: String, b: String, of: Career) -> Array[Dictionary]:
 	if float(ma.get("t100", 0.0)) > 0.0 and float(mb.get("t100", 0.0)) > 0.0:
 		out.append(_fact("Up to %s" % ("62 mph" if mph else "100 km/h"), float(ma["t100"]), float(mb["t100"]), -1.0, func(v: float) -> String: return "%.1f s" % v))
 	out.append(_fact("Range on a fill", reach(sa), reach(sb), 1.0, func(v: float) -> String: return Activities.distance_text(v * 1000.0)))
-	out.append(_fact("Fuel for %s" % ("60 mi" if mph else "100 km"), cost(sa) * (0.9656 if mph else 1.0), cost(sb) * (0.9656 if mph else 1.0), -1.0, func(v: float) -> String: return Economy.money(v)))
+	out.append(_fact("Fuel for %s" % ("60 mi" if mph else "100 km"), cost(sa) * (0.9656 if mph else 1.0), cost(sb) * (0.9656 if mph else 1.0), -1.0, func(v: float) -> String: return Economy.money(v), ["uses less", "uses more"]))
 	out.append(_fact("Seats", float(sa.get("seats", 2)), float(sb.get("seats", 2)), 1.0, func(v: float) -> String: return str(roundi(v))))
-	out.append(_fact("Price when new", float(Economy.vehicle_price(a)), float(Economy.vehicle_price(b)), -1.0, func(v: float) -> String: return Economy.money(roundi(v))))
+	out.append(_fact("Price when new", float(Economy.vehicle_price(a)), float(Economy.vehicle_price(b)), -1.0, func(v: float) -> String: return Economy.money(roundi(v)), ["cheaper", "dearer"]))
 	return out
 
 
-static func _fact(what: String, a: float, b: float, way: float, words: Callable) -> Dictionary:
+static func _fact(what: String, a: float, b: float, way: float, words: Callable, said: Array = ["better", "worse"]) -> Dictionary:
 	var most := maxf(maxf(a, b), 0.0001)
-	return {"name": what, "a": words.call(a), "b": words.call(b), "share_a": a / most, "share_b": b / most,
+	return {"name": what, "a": words.call(a), "b": words.call(b), "share_a": a / most, "share_b": b / most, "words": said,
 		"better": 0 if absf(a - b) < most * 0.015 else int(signf((a - b) * way))}
 
 
@@ -134,7 +134,7 @@ func _draw_vehicle(box: Rect2) -> void:
 	var s := t.get_size()
 	var k := minf(box.size.x / s.x, box.size.y / s.y)
 	var e := 1.0 - pow(1.0 - _age, 3.0)
-	draw_texture_rect(t, Rect2(box.get_center() - s * k * 0.5 + Vector2((1.0 - e) * 26.0, 0.0), s * k), false, Color(1, 1, 1, e))
+	UiPictures.draw_standing(self, t, Rect2(box.get_center() - s * k * 0.5 + Vector2((1.0 - e) * 26.0, 0.0), s * k), e)
 
 
 ## Level on the left, and what one is working towards on the right.
@@ -179,7 +179,7 @@ func _opens(from: int) -> String:
 func _draw_compare(y: float) -> void:
 	var same := id == career.active
 	var name_w := UiKit.px(150.0)
-	var mark_w := UiKit.px(92.0)
+	var mark_w := UiKit.px(104.0)
 	var value_w := UiKit.px(86.0)
 	var x := name_w
 	var bar_w := maxf(size.x - name_w - value_w * 2.0 - mark_w, 40.0)
@@ -206,19 +206,19 @@ func _draw_compare(y: float) -> void:
 		UiKit.write_mid(self, "strong", x + bar_w, m, String(f["a"]), _fit("strong", String(f["a"]), 16, value_w - 8.0), UiKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT, value_w)
 		UiKit.write_mid(self, "strong", x + bar_w + value_w, m, String(f["b"]), _fit("strong", String(f["b"]), 14, value_w - 8.0), UiKit.DIM, HORIZONTAL_ALIGNMENT_RIGHT, value_w)
 		if not same:
-			_draw_mark(Vector2(x + bar_w + value_w * 2.0 + UiKit.px(18.0), m), int(f["better"]))
+			_draw_mark(Vector2(x + bar_w + value_w * 2.0 + UiKit.px(18.0), m), int(f["better"]), f["words"])
 	_draw_price(y + UiKit.px(24.0) + row * FACTS + UiKit.px(6.0))
 
 
 ## An arrow and a word, so that nobody depends on the colour.
-func _draw_mark(at: Vector2, better: int) -> void:
+func _draw_mark(at: Vector2, better: int, words: Array) -> void:
 	var s := UiKit.px(6.0)
 	var colour := UiKit.GOOD if better > 0 else (UiKit.ACCENT_HI if better < 0 else UiKit.DIM)
 	if better == 0:
 		draw_rect(Rect2(at.x - s, at.y - 1.5, s * 2.0, 3.0), colour)
 	else:
 		draw_colored_polygon(PackedVector2Array([at + Vector2(-s, s * 0.7 * better), at + Vector2(s, s * 0.7 * better), at + Vector2(0.0, -s * 0.9 * better)]), colour)
-	UiKit.write_mid(self, "strong", at.x + s + 7.0, at.y, "better" if better > 0 else ("worse" if better < 0 else "the same"), UiKit.fs(14), colour)
+	UiKit.write_mid(self, "strong", at.x + s + 7.0, at.y, String(words[0]) if better > 0 else (String(words[1]) if better < 0 else "the same"), UiKit.fs(14), colour)
 
 
 ## What it is good for, what it costs, and whether that is there.

@@ -79,7 +79,7 @@ func _draw() -> void:
 		if t != null:
 			var s := t.get_size()
 			var k := minf(size.x * 0.7 / s.x, y * 0.84 / s.y)
-			draw_texture_rect(t, Rect2(Vector2(size.x * 0.5 - s.x * k * 0.5 + (1.0 - e) * 60.0, y - s.y * k + 6.0), s * k), false, Color(1, 1, 1, e))
+			UiPictures.draw_standing(self, t, Rect2(Vector2(size.x * 0.5 - s.x * k * 0.5 + (1.0 - e) * 60.0, y - s.y * k + 6.0), s * k), e)
 	var from := y + UiKit.px(26.0) if vehicle != "" else size.y * 0.42
 	UiKit.write_mid(self, "bold", 0.0, from, over, UiKit.fs(18), Color(UiKit.ACCENT_HI, e), HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	UiKit.write_mid(self, "wide", 0.0, from + UiKit.px(44.0), title, CareerStage._fit("wide", title, 52, size.x * 0.9), Color(UiKit.TEXT, e), HORIZONTAL_ALIGNMENT_CENTER, size.x)

@@ -22,6 +22,7 @@ const PLACES := {
 }
 
 static var _loaded := {}
+static var _pool: GradientTexture2D # the light on the floor
 static var _small := {}
 static var _coming: PackedStringArray = [] # being read on a thread
 static var _side_views := {} # "id:look" -> Texture2D
@@ -178,18 +179,8 @@ func _ready() -> void:
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_view.add_child(_cam)
 	var plane := PlaneMesh.new()
-	var dark := StandardMaterial3D.new()
-	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	dark.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	var fall := Gradient.new()
-	fall.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
-	fall.colors = PackedColorArray([Color(0, 0, 0, 0.92), Color(0, 0, 0, 0.72), Color(0, 0, 0, 0.0)])
-	var round_one := GradientTexture2D.new()
-	round_one.gradient = fall
-	round_one.fill = GradientTexture2D.FILL_RADIAL
-	round_one.fill_from = Vector2(0.5, 0.5)
-	round_one.fill_to = Vector2(1.0, 0.5)
-	dark.albedo_texture = round_one
+	var dark := ShaderMaterial.new()
+	dark.shader = load("res://game/ui/shaders/stage_shadow.gdshader")
 	plane.material = dark
 	_floor.mesh = plane
 	_floor.visible = false
@@ -314,7 +305,20 @@ func _aim_large() -> void:
 	_view.msaa_3d = Viewport.MSAA_2X
 	var half := Vector3(float(_car.spec["width"]) * 0.5 + 0.08, float(_car.spec["height"]) * 0.5, float(_car.spec["length"]) * 0.5)
 	var middle := Vector3(0.0, half.y, VehicleSpecs.body_middle(_car.spec))
-	(_floor.mesh as PlaneMesh).size = Vector2(half.x * 2.9, half.z * 2.5)
+	var ground := _floor.mesh as PlaneMesh
+	ground.size = Vector2(half.x + 0.9, half.z + 0.9) * 2.0
+	var list := VehicleSpecs.axles(_car.spec)
+	var z := Vector4.ZERO
+	var track := 0.0
+	for i in mini(list.size(), 4):
+		z[i] = float(list[i]["z"])
+		track += float(list[i]["track"]) / list.size()
+	var twin := list.any(func(a: Dictionary) -> bool: return bool(a.get("dual", false)))
+	var dark := ground.material as ShaderMaterial
+	dark.set_shader_parameter("body", Vector4((half.x - 0.08) * 0.97, half.z * 0.97, float(_car.spec["clearance"]), float(_car.spec["height"])))
+	dark.set_shader_parameter("tyre", Vector4(track * 0.5, float(_car.spec["wheel_width"]) * (0.8 if twin else 0.5), float(_car.spec["wheel_radius"]), mini(list.size(), 4)))
+	dark.set_shader_parameter("axles", z)
+	dark.set_shader_parameter("middle", middle.z)
 	_floor.position = Vector3(0.0, 0.01, middle.z)
 	_floor.visible = true
 	_cam.projection = Camera3D.PROJECTION_PERSPECTIVE
@@ -331,3 +335,22 @@ func _aim_large() -> void:
 		far = maxf(far, maxf(absf(p.x) / tx, absf(p.y) / ty) + p.z)
 	_cam.transform = Transform3D(basis, middle + way * far)
 	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+
+## A large picture on a page: the vehicle stands in a faint pool of light, or its shadow would not be seen on the dark.
+static func draw_standing(on: CanvasItem, t: Texture2D, box: Rect2, shown: float) -> void:
+	if _pool == null:
+		var fall := Gradient.new()
+		fall.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CUBIC
+		fall.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+		fall.colors = PackedColorArray([Color(1.0, 0.95, 0.86, 0.34), Color(1.0, 0.95, 0.86, 0.17), Color(1.0, 0.95, 0.86, 0.0)])
+		_pool = GradientTexture2D.new()
+		_pool.width = 256
+		_pool.height = 256
+		_pool.gradient = fall
+		_pool.fill = GradientTexture2D.FILL_RADIAL
+		_pool.fill_from = Vector2(0.5, 0.5)
+		_pool.fill_to = Vector2(1.0, 0.5)
+	var wide := Vector2(box.size.x * 1.24, box.size.y * 0.66)
+	on.draw_texture_rect(_pool, Rect2(Vector2(box.get_center().x, box.end.y - box.size.y * 0.21) - wide * 0.5, wide), false, Color(1, 1, 1, shown))
+	on.draw_texture_rect(t, box, false, Color(1, 1, 1, shown))
