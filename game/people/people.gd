@@ -826,6 +826,7 @@ func walk(p: Person, line: Variant, speed: float) -> void:
 # Getting in and out. While somebody is at it, they are placed by hand in the vehicle's own axes, step by step:
 # [seconds, position of the hips over the ground or floor, height of hips over feet (0 standing), way they face, clip]
 
+const HIDE := 0.9 # seconds to go at a door that cannot open and be in the seat
 const FLOOR := 0.30 # a car's floor under its door sill, when the seat does not tell
 
 
@@ -835,11 +836,15 @@ func find_door(v: Node3D, which: Variant, near: Vector3) -> Dictionary:
 	if which is Dictionary:
 		return which
 	var best: Dictionary = {}
+	var least := INF
 	for d: Dictionary in doors:
 		if which is String and d["name"] == which:
 			return d
-		if d["name"] != "driver" and (best.is_empty() or near.distance_squared_to(v.to_global(d["step"])) < near.distance_squared_to(v.to_global(best["step"]))):
+		# A door that really opens comes before one that is only drawn on.
+		var d2 := near.distance_to(v.to_global(d["step"])) + (0.0 if _opens(v, d) else 30.0)
+		if d["name"] != "driver" and d2 < least:
 			best = d
+			least = d2
 	if best.is_empty():
 		# A vehicle without a list: beside the front passenger's seat.
 		var seat: Vector3 = v.spec["seat"]
@@ -885,19 +890,43 @@ func _frame_of(v: Node3D) -> int:
 	return _frames[v]
 
 
+## The doors of a vehicle that can move, or null.
+func _doors_of(v: Node3D) -> Object:
+	if v.get("doors") is Object:
+		return v.get("doors")
+	for c in v.get_children():
+		if c is VehicleVisual:
+			var doors: Variant = c.get("doors")
+			return doors as Object if doors is Object and (doors as Object).has_method("is_open") else null
+	return null
+
+
+func _opens(v: Node3D, door: Dictionary) -> bool:
+	var doors := _doors_of(v)
+	return doors != null and (doors.call("names") as Array).has(door["name"])
+
+
 func _door_open(p: Person, on: bool) -> void:
-	var visual: Object = p.vehicle.get("visual")
-	var doors: Object = visual.get("doors") if visual != null else null
-	if doors != null and p.door["name"] != "" and doors.has_method("open"):
-		doors.call("open", p.door["name"], on)
+	var doors := _doors_of(p.vehicle)
+	if doors == null:
+		return
+	if not on:
+		# Held open for the next one.
+		for id: int in folk:
+			var o: Person = folk[id]
+			if o != p and o.vehicle == p.vehicle and o.busy in ["at_door", "board", "leave"] and o.door["name"] == p.door["name"]:
+				return
+	doors.call("open", p.door["name"], on)
 
 
 func _door_ready(p: Person) -> bool:
-	var visual: Object = p.vehicle.get("visual")
-	var doors: Object = visual.get("doors") if visual != null else null
-	if doors == null or not doors.has_method("is_open") or not (doors.call("names") as Array).has(p.door["name"]):
-		return true
-	return doors.call("is_open", p.door["name"])
+	return not _opens(p.vehicle, p.door) or bool(_doors_of(p.vehicle).call("is_open", p.door["name"]))
+
+
+## Where somebody waits for a door to open: behind the space that a hinged one swings through.
+static func _stand_at(door: Dictionary) -> Vector3:
+	var step: Vector3 = door["step"]
+	return step + Vector3(float(door["side"]) * 0.22, 0.0, 0.5) if door["kind"] == "hinged" else step
 
 
 func board(p: Person, v: Node3D, which: Variant) -> void:
@@ -907,7 +936,7 @@ func board(p: Person, v: Node3D, which: Variant) -> void:
 	p.vehicle = v
 	p.door = find_door(v, which, world.to_local_pos(at[0], at[1], at[2]))
 	p.seat = find_seat(v, p.door)
-	walk(p, _way_round(v, world.to_local_pos(at[0], at[1], at[2]), p.door["step"]), 0.0)
+	walk(p, _way_round(v, world.to_local_pos(at[0], at[1], at[2]), _stand_at(p.door)), 0.0)
 	p.busy = "to_door"
 
 
@@ -957,19 +986,29 @@ func _steps_in(p: Person) -> Array:
 	var step: Vector3 = d["step"]
 	var sill: Vector3 = d["pos"]
 	var out := -side * PI * 0.5 # facing away from the vehicle
+	if not _opens(p.vehicle, d):
+		# The model's door is part of its side: gone at the door, and there in the seat.
+		var floor_y := clampf(p.seat.y - 0.30, 0.08, 1.2)
+		return [
+			[0.0, _stand_at(d), 0.0, side * PI * 0.5, PeopleCrowd.Clip.STAND],
+			[0.6, step, 0.0, side * PI * 0.5, PeopleCrowd.Clip.WALK_SLOW],
+			[HIDE, Vector3(p.seat.x, floor_y, p.seat.z), p.seat.y - floor_y, 0.0, PeopleCrowd.Clip.SIT_CAR],
+		]
 	if d["kind"] == "hinged" or p.seat.y < 0.95 and d["kind"] != "plug":
 		var floor_y := clampf(p.seat.y - 0.30, 0.08, 1.2)
 		var edge := Vector3(side * maxf(absf(p.seat.x) + 0.12, absf(sill.x) - 0.30), 0.0, p.seat.z)
 		if p.seat.y > 0.95:
 			# High up: climb first, then sit down.
 			return [
-				[0.0, step, 0.0, side * PI * 0.5, PeopleCrowd.Clip.STAND],
+				[0.0, _stand_at(d), 0.0, side * PI * 0.5, PeopleCrowd.Clip.STAND],
+				[0.6, step, 0.0, side * PI * 0.5, PeopleCrowd.Clip.WALK_SLOW],
 				[0.7, Vector3(sill.x, floor_y * 0.55, p.seat.z), 0.0, side * PI * 0.5, PeopleCrowd.Clip.WALK_SLOW],
 				[0.7, Vector3(edge.x, floor_y, p.seat.z), 0.62, side * PI * 0.25, PeopleCrowd.Clip.CROUCH],
 				[0.7, Vector3(p.seat.x, floor_y, p.seat.z), p.seat.y - floor_y, 0.0, PeopleCrowd.Clip.SIT_CAR],
 			]
 		return [
-			[0.0, step, 0.0, side * PI * 0.5, PeopleCrowd.Clip.STAND],
+			[0.0, _stand_at(d), 0.0, side * PI * 0.5, PeopleCrowd.Clip.STAND],
+			[0.6, step, 0.0, side * PI * 0.5, PeopleCrowd.Clip.WALK_SLOW],
 			[0.55, Vector3(lerpf(step.x, sill.x, 0.45), 0.0, p.seat.z), 0.0, out, PeopleCrowd.Clip.STAND],
 			[0.75, Vector3(edge.x, 0.0, p.seat.z), p.seat.y + 0.03, out, PeopleCrowd.Clip.SIT],
 			[0.55, Vector3(lerpf(edge.x, p.seat.x, 0.55), floor_y * 0.8, p.seat.z), p.seat.y - floor_y * 0.8 + 0.03, out * 0.45, PeopleCrowd.Clip.SIT_CAR],
@@ -1069,13 +1108,24 @@ func _mind_doors(dt: float) -> void:
 		var a: Array = steps[p.stage]
 		var b: Array = steps[p.stage + way]
 		var seconds := maxf(float(b[0] if way > 0 else a[0]), 0.05) * (1.35 if p.style == 2 else 1.0)
-		if p.until == 0.0: # this step begins
+		var hidden := steps.size() == 3 and maxi(p.stage, p.stage + way) == 2 # through a door that cannot open
+		if p.until == 0.0 and not hidden: # this step begins
 			var clip: int = b[4] if way > 0 else (b[4] if b[2] > 0.0 or a[4] != PeopleCrowd.Clip.WALK_SLOW else a[4])
 			crowd.sim.play(p.id, clip, minf(0.35, seconds * 0.6))
 			crowd.sim.set_speed(p.id, (a[1] as Vector3).distance_to(b[1]) / seconds if clip == PeopleCrowd.Clip.WALK_SLOW else 0.0)
 			crowd.sim.set_sit(p.id, float(b[2]) if b[2] > 0.0 else -1.0, _legs(p, b), seconds)
+		var before := p.until
 		p.until += dt / seconds
 		var t := clampf(p.until, 0.0, 1.0)
+		if hidden:
+			p.shown = clampf(absf(t - 0.5) * 2.4 - 0.2, 0.0, 1.0)
+			crowd.sim.set_visible(p.id, p.shown)
+			if before < 0.5 and t >= 0.5:
+				crowd.sim.play(p.id, b[4], 0.0)
+				crowd.sim.set_speed(p.id, 0.0)
+				crowd.sim.set_sit(p.id, float(b[2]) if b[2] > 0.0 else -1.0, _legs(p, b), 0.0)
+			a = a if t < 0.5 else b
+			b = a
 		var s := t if a[2] <= 0.0 and b[2] <= 0.0 and p.stage + way != 0 else smoothstep(0.0, 1.0, t)
 		crowd.sim.set_frame(p.id, _frame_of(p.vehicle), (a[1] as Vector3).lerp(b[1], s), lerp_angle(a[3], b[3], s))
 		if t < 1.0:
@@ -1093,7 +1143,7 @@ func _mind_doors(dt: float) -> void:
 
 ## Back on their own feet, in the world.
 func _step_off(p: Person) -> void:
-	var at: Vector3 = p.vehicle.to_global(p.door["step"])
+	var at: Vector3 = p.vehicle.to_global(_stand_at(p.door))
 	at.y = _ground(at, at.y)
 	var face := p.vehicle.global_transform.basis * Vector3(float(p.door["side"]), 0.0, 0.0)
 	crowd.sim.set_frame(p.id, -1, Vector3.ZERO, 0.0)

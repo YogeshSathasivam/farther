@@ -12,6 +12,22 @@ var failures := 0
 class Stand:
 	extends Node3D
 	var spec: Dictionary
+	var doors: Doors
+
+
+## Doors that open at once when told to; a vehicle without them has doors that are only drawn on.
+class Doors extends RefCounted:
+	var all: Array = []
+	var wide := {}
+
+	func names() -> Array:
+		return all
+
+	func open(n: String, on: bool = true) -> void:
+		wide[n] = on
+
+	func is_open(n: String) -> bool:
+		return wide.get(n, false)
 
 
 func _ready() -> void:
@@ -275,9 +291,16 @@ func _on_benches(world: World, people: People, session: DriveSession) -> void:
 
 func _boarding(world: World, people: People, session: DriveSession) -> void:
 	var road := session.vehicle.global_transform
-	for id: String in VehicleSpecs.ORDER:
+	for k in VehicleSpecs.ORDER.size() + 2:
+		var id: String = VehicleSpecs.ORDER[k % VehicleSpecs.ORDER.size()]
+		var opens := k < VehicleSpecs.ORDER.size()
 		var v := Stand.new()
 		v.spec = VehicleSpecs.get_spec(id)
+		if opens:
+			v.doors = Doors.new()
+			v.doors.all = (v.spec.get("doors", []) as Array).map(func(d: Dictionary) -> String: return d["name"])
+			if v.doors.all.is_empty():
+				v.doors.all = [""] # the one beside the passenger's seat
 		world.add_child(v)
 		v.global_transform = road.translated_local(Vector3(0.0, 0.0, -14.0))
 		var p := people.spawn_waiting(v.to_global(Vector3(4.0, 0.0, -3.0)), Vector3.LEFT, 11)
@@ -291,7 +314,7 @@ func _boarding(world: World, people: People, session: DriveSession) -> void:
 			await get_tree().process_frame
 			if people.crowd.sim.doing(p.id) == 0:
 				var hips := people.crowd.sim.get_joint(p.id, 0)
-				if last != Vector3.INF:
+				if last != Vector3.INF and p.shown > 0.05:
 					most = maxf(most, hips.distance_to(last))
 				last = hips
 			if said.has("in"):
@@ -307,7 +330,8 @@ func _boarding(world: World, people: People, session: DriveSession) -> void:
 				await get_tree().process_frame
 				if said.has("out"):
 					break
-		check(seated and said.has("out"), "in and out of the %s" % id)
+		var shut := v.doors == null or not v.doors.wide.values().has(true)
+		check(seated and said.has("out") and most < 0.25 and p.shown > 0.99 and shut, "in and out of the %s%s, never more than %.2f m at once" % [id, "" if opens else " with doors that stay shut", most])
 		p.release()
 		if p.alive():
 			people._drop(p)
