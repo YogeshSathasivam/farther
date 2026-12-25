@@ -64,7 +64,7 @@ func _run() -> void:
 		if not c.has_licence(l):
 			c.licences.append(l)
 	c.xp = Economy.xp_for(5)
-	c.home_seed = 20261224
+	c.home_seed = 0
 	c._dirty = true
 	c.save(true)
 	for trade in Args.text("only", "taxi,delivery,truck,lorry,bus,rest").replace("+", ",").split(","):
@@ -136,6 +136,7 @@ func _trade(trade: String) -> void:
 	await _end()
 	var c := Career.me()
 	check(not HeldJob.about(c.held).is_empty() and c.held["title"] == was["title"], "the job is on file (%d bytes): %s" % [JSON.stringify(c.held).length(), HeldJob.about(c.held)])
+	check(c.home_seed == 20261224, "the next drive is in the same world (%d)" % c.home_seed)
 	await _begin(id, c.at)
 	var duty := session.acts.duty
 	await _until(func() -> bool: return duty.job != null, 20.0)

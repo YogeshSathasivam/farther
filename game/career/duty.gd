@@ -83,7 +83,7 @@ func _ready() -> void:
 	_chosen = session.options.get("job", {})
 	if career != null:
 		if career.home_seed == 0:
-			career.home_seed = link.world_seed
+			career.home_seed = int(world.options.get("seed", Settings.v("world/seed")))
 		_to_take_up = career.held
 		if career.trouble != "":
 			say(career.trouble, 8.0)
@@ -155,7 +155,7 @@ func _keep_job() -> void:
 func _take_up() -> void:
 	var kept := _to_take_up
 	var offer := HeldJob.offer_of(kept)
-	if offer.is_empty() or String(kept["vehicle"]) != vehicle.spec_id or int(Career._num(kept.get("world"), 0.0)) != link.world_seed:
+	if offer.is_empty() or String(kept["vehicle"]) != vehicle.spec_id or not HeldJob.same_world(kept, link.world_seed):
 		print("a job in hand: with the %s in world %s, now the %s in world %d%s" % [kept.get("vehicle"), kept.get("world"), vehicle.spec_id, link.world_seed, ", its offer cannot be read" if offer.is_empty() else ""])
 		_hand_on(kept)
 		return

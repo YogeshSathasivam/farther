@@ -347,16 +347,16 @@ func _ahead_and_back(now: Array, last: Array) -> bool:
 			continue
 		var k := Vector2i(int(floor(float(out[i][0]) / 2.0)), int(floor(float(out[i][1]) / 2.0)))
 		if not near.has(k):
-			near[k] = PackedInt32Array()
+			near[k] = []
 			ends.append(Vector2(float(out[i][0]), float(out[i][1])))
-		(near[k] as PackedInt32Array).append(i)
+		(near[k] as Array).append(i)
 	var meet := [-1]
 	var into := _forward(now, ends, func(s: Array) -> bool:
 		var best := INF
 		var cell := Vector2i(int(floor(float(s[0]) / 2.0)), int(floor(float(s[1]) / 2.0)))
 		for dz in range(-1, 2):
 			for dx in range(-1, 2):
-				for i: int in near.get(cell + Vector2i(dx, dz), PackedInt32Array()):
+				for i: int in near.get(cell + Vector2i(dx, dz), []):
 					var o: Array = out[i]
 					var turn := absf(angle_difference(s[2], o[2]))
 					var fold := absf(angle_difference(s[3], o[3]))
@@ -407,7 +407,7 @@ func _pull_out(last: Array) -> Array:
 		all.append(next)
 		trunk.append(all.size() - 1)
 	for from in trunk:
-		for bend: float in [-_tight, _tight, -_tight * 0.65, _tight * 0.65, -_tight * 0.35, _tight * 0.35]:
+		for bend: float in [-_tight * 0.6, _tight * 0.6, -_tight * 0.45, _tight * 0.45, -_tight * 0.3, _tight * 0.3]:
 			var at := from
 			var turned := 0.0
 			var k := 0
@@ -421,7 +421,7 @@ func _pull_out(last: Array) -> Array:
 				k += 1
 				if k % 3 == 0:
 					var tail := at
-					for i in 9:
+					for i in 14:
 						next = _on(all[tail], 0.0, tail)
 						if next.is_empty():
 							break

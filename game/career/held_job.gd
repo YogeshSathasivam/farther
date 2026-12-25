@@ -11,12 +11,18 @@ const REACH := 60.0 # metres that a place may lie beside where its road was
 static func pack(job: Job) -> Dictionary:
 	if job == null or job.over or job.trade == "parking" or job.safe.is_empty():
 		return {}
-	var out := {"v": VERSION, "world": job.duty.link.world_seed, "vehicle": job.duty.vehicle.spec_id, "title": job.title, "line": String(job.safe["line"]),
+	var out := {"v": VERSION, "world": str(job.duty.link.world_seed), "vehicle": job.duty.vehicle.spec_id, "title": job.title, "line": String(job.safe["line"]),
 		"offer": JSON.from_native(job.offer), "job": (job.safe["job"] as Dictionary).duplicate(true), "own": JSON.from_native(job.safe["own"]), "score": job.score.give()}
 	# The time runs on, whatever is being done.
 	out["job"]["time"] = job.time
 	out["job"]["helped"] = job.helped
 	return out
+
+
+## The number of a world is too long for the numbers in a file, so it is kept as text; older files have it cut short.
+static func same_world(kept: Dictionary, world_seed: int) -> bool:
+	var w: Variant = kept.get("world")
+	return w == str(world_seed) if w is String else (w is float or w is int) and float(w) == float(world_seed)
 
 
 ## The offer in it, or {} if this is not a job that can be read.
