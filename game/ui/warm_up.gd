@@ -7,17 +7,21 @@ extends Control
 
 signal finished
 
+const DRAWN := 1.4 # seconds in which the name draws itself
 const SLOW := 3.6 # seconds after which it is worth explaining
 
 ## Only the dark picture with the name and the line: for when a drive is put away.
 var only_cover := false
 ## The menu draws the name itself from here on.
-var name_taken := false
+var name_taken := false:
+	set(on):
+		name_taken = on
+		_logo.visible = not on
 var saying := "" # a line of words while something out of the ordinary is done
 var progress := -1.0 # of what comes after the shaders
 var _shown := 0.0
 
-var _logo := TextureRect.new()
+var _logo := LogoDraw.new()
 var _line := UiHorizon.new()
 var _view := SubViewport.new()
 var _camera := Camera3D.new()
@@ -37,10 +41,9 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	z_index = 60
-	_logo.texture = load("res://assets/ui/logo.svg")
-	_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	add_child(_logo)
+	if only_cover:
+		_logo.t = 0.0 # it draws itself; when the game starts it is whole, as in the picture before
 	_line.spread = 1.6
 	add_child(_line)
 	_began = Time.get_ticks_msec()
@@ -49,6 +52,11 @@ func _ready() -> void:
 		return
 	_build_view()
 	_run.call_deferred()
+
+
+## The name has drawn itself, so the menu can take it over without a jump.
+func name_whole() -> bool:
+	return _logo.t >= 1.0
 
 
 ## Where the name stands in the middle of a dark screen: the same in the picture shown while the game starts
@@ -175,6 +183,8 @@ func _process(dt: float) -> void:
 	_logo.size = box.size
 	_logo.position = box.position
 	_logo.visible = not name_taken
+	if only_cover and _logo.t < 1.0:
+		_logo.t = ease(minf((Time.get_ticks_msec() - _began) / 1000.0 / DRAWN, 1.0), 0.6)
 	var wide := minf(size.x * 0.4, 635.0)
 	_line.position = Vector2((size.x - wide) * 0.5, size.y * 0.64 - 20.0)
 	_line.size = Vector2(wide, 40.0)

@@ -29,9 +29,14 @@ var _shown := 0.0
 var _time := 0.0
 var _tip := ""
 var _line := UiHorizon.new()
+var _logo: Texture2D = load("res://assets/ui/logo.svg") # kept: a picture nobody holds is drawn as a white box
 var _words := 0.0 # they come in a moment after the picture
 var _drift := 1.0 # which way the picture moves
 const FOOT := 168.0
+
+
+func logo_rect() -> Rect2:
+	return Rect2(Vector2(maxf(UiScreen.EDGE, (size.x - UiScreen.WIDEST) * 0.5), 46.0), UiKit.logo_size(MainMenu.LOGO_BOX))
 
 
 func _ready() -> void:
@@ -94,8 +99,7 @@ func _draw() -> void:
 	var e := smoothstep(0.0, 1.0, _words)
 	var ink := Color(UiKit.TEXT, e)
 	var x := maxf(UiScreen.EDGE, (size.x - UiScreen.WIDEST) * 0.5)
-	var logo: Texture2D = load("res://assets/ui/logo.svg")
-	draw_texture_rect(logo, Rect2(Vector2(x, 46.0), UiKit.logo_size(MainMenu.LOGO_BOX)), false, Color(1, 1, 1, e))
+	draw_texture_rect(_logo, logo_rect(), false, Color(1, 1, 1, e))
 	var info: Array = UiPictures.PLACES.get(start, UiPictures.PLACES[-1])
 	var name: String = "PROVING GROUND" if is_track else info[1]
 	var line := "Flat, dry and empty. Find out what the car does." if is_track else String(info[2])

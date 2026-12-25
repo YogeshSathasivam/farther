@@ -10,6 +10,7 @@ const NEVER := 160.0
 var failures := 0
 var main: Node
 var _last := 0
+var _probe := FrameProbe.new() # says what a long frame was busy with
 var _gaps: Array = [] # [ms, what was being done]
 
 
@@ -17,6 +18,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_priority = -1000
 	set_process(false)
+	add_child(_probe)
+	_probe.limit = LONG
+	_probe.where = _doing
 	_run.call_deferred()
 
 
@@ -45,6 +49,8 @@ func _doing() -> String:
 func _watch(on: bool) -> void:
 	_last = Time.get_ticks_usec()
 	set_process(on)
+	if on:
+		_probe.reset()
 
 
 func _even(what: String) -> void:
@@ -55,7 +61,24 @@ func _even(what: String) -> void:
 	var seen := _gaps.filter(func(g: Array) -> bool: return g[1] == "in sight")
 	check(seen.is_empty() or (seen.size() == 1 and float(seen[0][0]) < 2.0 * LONG), "%s: %d of them where the player sees it" % [what, seen.size()])
 	check(_gaps.size() <= FEW and worst < NEVER, "%s: %d frames over %d ms, the longest %d %s" % [what, _gaps.size(), LONG, worst, _gaps])
+	for line in _probe.slow:
+		print("        ", line)
 	_gaps.clear()
+
+
+## How much of a part of the screen is white.
+func _white(part: Rect2) -> float:
+	var img := get_viewport().get_texture().get_image()
+	var k := Vector2(img.get_size()) / get_viewport().get_visible_rect().size
+	var n := 0
+	var all := 0
+	for y in range(int(part.position.y * k.y), int(part.end.y * k.y), 2):
+		for x in range(int(part.position.x * k.x), int(part.end.x * k.x), 2):
+			var c := img.get_pixel(x, y)
+			all += 1
+			if minf(c.r, minf(c.g, c.b)) > 0.8:
+				n += 1
+	return float(n) / maxf(all, 1.0)
 
 
 func _run() -> void:
@@ -71,13 +94,17 @@ func _run() -> void:
 	var began := Time.get_ticks_msec()
 	var shown := 0.0
 	var back := false
+	var white := -1.0
 	while main.loading != null and Time.get_ticks_msec() - began < 60000:
 		await get_tree().process_frame
 		if main.loading != null:
 			back = back or main.loading._shown < shown - 0.0001
 			shown = main.loading._shown
+			if white < 0.0 and shown > 0.97:
+				white = _white(main.loading.logo_rect())
 	check(main.loading == null, "the loading screen lifted after %.1f s" % ((Time.get_ticks_msec() - began) / 1000.0))
 	_even("loading")
+	check(white > 0.03 and white < 0.7, "the name is still a name at the end of loading, not a white box: %.2f of it is white" % white)
 	check(not back and shown > 0.95, "the bar only went forward, to the end")
 	var s: DriveSession = main.session
 	check(s != null and Controls.enabled, "the drive has begun")

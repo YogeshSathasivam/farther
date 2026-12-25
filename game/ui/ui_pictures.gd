@@ -137,6 +137,11 @@ func _process(_dt: float) -> void:
 	_wait = 5
 
 
+## Nothing is being photographed at the moment. The first vehicle takes long, so the opening screen waits for it.
+static func resting() -> bool:
+	return _worker == null or (_queue.is_empty() and not _worker._posing and _worker._wait == 0)
+
+
 func _bring(id: String) -> void:
 	_car = Vehicle.new()
 	_view.add_child(_car)

@@ -117,6 +117,8 @@ func _open_named(want: String) -> void:
 		"begin":
 			begin_drive({"scene": "world", "vehicle": Settings.v("drive/vehicle")})
 		"pause":
+			while not Stock.ready(): # a frame at a time: standing still here would stop the thread as well
+				await get_tree().process_frame
 			start_drive({"scene": "world", "vehicle": Settings.v("drive/vehicle")})
 			get_tree().create_timer(Args.number("at", 3.0)).timeout.connect(_pause)
 
@@ -160,9 +162,12 @@ func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 	Stages.mark("menu begins")
 	_make_menu(at_title, 1.0)
 	Stages.mark("menu made")
+	while not cover.name_whole() and loading == null:
+		await get_tree().process_frame
 	cover.name_taken = true
 	_show_slides()
-	while slides != null and not slides.ready_to_show and loading == null:
+	var from := Time.get_ticks_msec()
+	while slides != null and (not slides.ready_to_show or not UiPictures.resting()) and loading == null and Time.get_ticks_msec() - from < 4000:
 		await get_tree().process_frame
 	cover.progress = 1.0
 	cover.vanish(0.9)

@@ -11,6 +11,7 @@ static var _parts: Dictionary = {}
 
 var limit := 25.0
 var slow: Array[String] = []
+var where := Callable() # says what the player sees at the moment, for the list
 var count := 0
 var worst_parts: Dictionary = {}
 
@@ -22,6 +23,7 @@ var _physics_ms := 0.0
 var _process_from := 0
 var _process_ms := 0.0
 var _compiled := 0
+var _things := PackedInt64Array([0, 0, 0]) # nodes, resources and bytes of pictures, as of the last frame
 var _time := 0.0
 
 
@@ -53,6 +55,11 @@ static func _compilations() -> int:
 	return n
 
 
+## What came into being shows whether a slow frame unpacked something.
+static func _count_things() -> PackedInt64Array:
+	return PackedInt64Array([int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)), int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)), int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED))])
+
+
 func _physics_process(_dt: float) -> void:
 	if _physics_ticks == 0:
 		_physics_from = Time.get_ticks_usec()
@@ -76,10 +83,15 @@ func _process(dt: float) -> void:
 			for k: String in names.slice(0, 5):
 				if _parts[k] >= 0.3:
 					text += ", %s %.1f" % [k, _parts[k]]
+			var things := _count_things()
+			text += ", nodes %+d, resources %+d, pictures %+.1f MB" % [things[0] - _things[0], things[1] - _things[1], (things[2] - _things[2]) / 1048576.0]
+			if where.is_valid():
+				text += ", " + String(where.call())
 			slow.append("%6.1f s  %5.1f ms: physics %.1f (%d ticks), scripts %.1f, drawing and waiting %.1f, new pipelines %d%s" % [_time, frame, _physics_ms, _last_ticks, _process_ms, frame - _physics_ms - _process_ms, made - _compiled, text])
 			_compiled = made
 		else:
 			_compiled = _compilations()
+		_things = _count_things()
 		_physics_ms = physics_now
 		_last_ticks = _physics_ticks
 	_physics_ticks = 0
