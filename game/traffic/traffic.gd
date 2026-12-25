@@ -28,6 +28,7 @@ var driver: PlayerDriver
 var cars: Array[TrafficCar] = []
 var junctions := {} # node_id -> who is crossing
 var signals := {} # node_id -> lights at that junction
+var _asked := {} # [junction, road] that somebody on foot waits to cross
 var clock := 0.0
 var stats := {"spawned": 0, "removed_far": 0, "removed_stuck": 0, "wrecks": 0, "longest_stop": 0.0, "passed_junctions": 0}
 var _rng := RandomNumberGenerator.new()
@@ -925,6 +926,11 @@ func _just_turned_red(node_id: Vector3i, approach: Vector3i) -> bool:
 	return int(s["stage"]) == 2 and float(s["t"]) < 1.0 and (s["approaches"] as Array).find(approach) == int(s["phase"])
 
 
+## Somebody on foot waits to cross this road at the lights: its green ends as if a car waited on another road.
+func ask_to_cross(node_id: Vector3i, approach: Vector3i) -> void:
+	_asked[[node_id, approach]] = true
+
+
 ## Each set of lights gives one road at a time a green, for as long as cars
 ## keep coming (within limits), then moves on to the next road with anyone waiting.
 func _run_signals(dt: float) -> void:
@@ -947,7 +953,7 @@ func _run_signals(dt: float) -> void:
 		match int(s["stage"]):
 			0:
 				var own := int(demand.get([node_id, list[phase]], 0))
-				var others := false
+				var others := _asked.has([node_id, list[phase]])
 				for i in list.size():
 					if i != phase and demand.has([node_id, list[i]]):
 						others = true
@@ -969,6 +975,7 @@ func _run_signals(dt: float) -> void:
 					s["phase"] = next
 					s["stage"] = 0
 					s["t"] = 0.0
+	_asked.clear()
 
 
 func _update_signals() -> void:
