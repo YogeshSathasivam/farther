@@ -164,7 +164,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 				ground[(size_t)j * R + i] = hit.site->kind == 2 ? (hit.site_out < 0.5 || hit.target < base - 1.0 ? 2 : 0) : (hit.paved_out < 1.0 ? 3 : 1);
 			}
 			else if (hit.town) {
-				ground[(size_t)j * R + i] = hit.town == 2 ? 3 : 1;
+				ground[(size_t)j * R + i] = hit.town == 2 ? 3 : 4;
 			}
 			inner[(size_t)j * R + i] = hit.road && hit.dist < hit.road->half_width + TUNNEL_SIDE + 0.4;
 		}
@@ -204,7 +204,9 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			if (ground[g]) {
 				farm = 0.0;
 				trees = 0.0;
-				if (ground[g] >= 2) {
+				if (ground[g] == 4) {
+					rock *= 0.15f; // banks between gardens are grassed over
+				} else if (ground[g] >= 2) {
 					sand = snow = 0.0f;
 					dirt = ground[g] == 2 ? 0.25f : 0.8f;
 					rock = ground[g] == 2 ? std::max(rock, 0.72f) : 0.0f;

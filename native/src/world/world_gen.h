@@ -214,6 +214,9 @@ public:
 	Dictionary find_spawn(double near_x, double near_z, int64_t want_biome);
 	Dictionary nearest_road(double x, double z, double max_dist);
 	Dictionary map_tile(double x0, double z0, double step, int64_t n) const;
+	Dictionary get_place(int64_t ci, int64_t cj) const;
+	PackedFloat64Array road_line(int64_t ci, int64_t cj, int64_t dir) const;
+	Dictionary plan_route(Vector3i from, double at, bool forward, Vector3i to, double to_at, int64_t to_side, Vector3i to_node, int64_t profile, double turn_cost, double drive_side) const;
 	void ensure_region(double minx, double minz, double maxx, double maxz);
 	int64_t get_cached_cell_count() const;
 	void clear_cache();
@@ -242,6 +245,9 @@ private:
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Roads>> raw_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Settlements>> place_cache;
+	struct RouteCell; // the bare network of a cell, for finding routes
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const RouteCell>> route_cache;
+	std::shared_ptr<const RouteCell> route_cell(int64_t ci, int64_t cj) const;
 
 	static uint64_t key(int64_t a, int64_t b) { return ((uint64_t)(uint32_t)a << 32) | (uint64_t)(uint32_t)b; }
 

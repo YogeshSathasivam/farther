@@ -59,6 +59,7 @@ void WorldGen::clear_cache() {
 	node_cache.clear();
 	raw_cache.clear();
 	place_cache.clear();
+	route_cache.clear();
 }
 
 int64_t WorldGen::get_cached_cell_count() const {
@@ -1429,6 +1430,9 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("find_spawn", "near_x", "near_z", "want_biome"), &WorldGen::find_spawn);
 	ClassDB::bind_method(D_METHOD("ensure_region", "min_x", "min_z", "max_x", "max_z"), &WorldGen::ensure_region);
 	ClassDB::bind_method(D_METHOD("get_cached_cell_count"), &WorldGen::get_cached_cell_count);
+	ClassDB::bind_method(D_METHOD("get_place", "ci", "cj"), &WorldGen::get_place);
+	ClassDB::bind_method(D_METHOD("road_line", "ci", "cj", "dir"), &WorldGen::road_line);
+	ClassDB::bind_method(D_METHOD("plan_route", "from", "at", "forward", "to", "to_at", "to_side", "to_node", "profile", "turn_cost", "drive_side"), &WorldGen::plan_route);
 	ClassDB::bind_method(D_METHOD("clear_cache"), &WorldGen::clear_cache);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "hilliness"), "set_hilliness", "get_hilliness");

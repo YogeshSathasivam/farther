@@ -108,6 +108,7 @@ struct Mouth { // where a road meets a junction
 	double angle, half, pave, s;
 	double y_at(double side) const { return y + tilt * side; }
 	double y = 0.0, tilt = 0.0; // tilt towards the right of the way off
+	double climb = 0.0; // along the way off
 };
 
 struct Tile {
@@ -115,6 +116,7 @@ struct Tile {
 	int lod;
 	double drive_side;
 	Surf road, stone;
+	std::vector<Vector3> laps; // felt but not drawn: see lap()
 
 	Vector3 at(P2 p, double y) const { return Vector3((float)(p.x - ox), (float)y, (float)(p.z - oz)); }
 
@@ -165,6 +167,21 @@ struct Tile {
 				road.quad(verge[i][0], verge[i][1], verge[i + 1][1], verge[i + 1][0]);
 				road.quad(verge[i][1], verge[i][2], verge[i + 1][2], verge[i + 1][1]);
 			}
+		}
+	}
+
+	// Two pieces of road that meet may lie in different tiles, whose corners are rounded each in
+	// their own way. So that no wheel finds the hair's breadth between them, what is felt of a
+	// junction reaches a little way out over each of its roads.
+	void lap(const Mouth &m) {
+		const double OVER = 0.05, IN = 0.01;
+		const P2 side = right_of(m.away);
+		const P2 a = m.c - side * m.half, b = m.c + side * m.half, on = m.away * OVER, back = m.away * IN;
+		const double ya = m.y_at(-m.half), yb = m.y_at(m.half), up = m.climb * OVER, down = m.climb * IN;
+		const Vector3 q[4] = { at(a - back, ya - down), at(b - back, yb - down), at(b + on, yb + up), at(a + on, ya + up) };
+		const bool turned = (q[1] - q[0]).cross(q[2] - q[0]).y > 0.0f; // as Surf::tri has it
+		for (int k : { 0, turned ? 2 : 1, turned ? 1 : 2, 0, turned ? 3 : 2, turned ? 2 : 3 }) {
+			laps.push_back(q[k]);
 		}
 	}
 
@@ -465,7 +482,13 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 			e.s = d;
 			e.y = q.y;
 			e.tilt = q.bank * sign;
+			e.climb = q.grade * sign;
 			arms.push_back(e);
+		}
+		if (lod == 0) {
+			for (const Mouth &a : arms) {
+				t.lap(a);
+			}
 		}
 		std::sort(arms.begin(), arms.end(), [](const Mouth &a, const Mouth &b) { return a.angle < b.angle; });
 		const bool round = n.control == town::ROUNDABOUT && n.ring > 0.0;
@@ -584,19 +607,25 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 		auto tar = [&](P2 p, double y) {
 			return t.road.add(t.at(p, y), nrm, Vector2(0.0f, 0.0f), Vector2(100.0f, 1.0f), Color(0.0f, 0.0f, 1.0f, 1.0f), BARE);
 		};
-		std::vector<int> edge_i, mid_i;
+		// Round a roundabout the ring itself is one even plane; what is left of the way up or down to
+		// each road is made between the ring and the road's mouth.
+		std::vector<int> edge_i, mid_i, ring_i;
 		int heart = round ? -1 : tar(c, n.y);
 		for (size_t i = 0; i < rim_all.size(); i++) {
 			edge_i.push_back(tar(rim_all[i], rim_y[i]));
 			if (round) {
-				P2 p = c + unit(rim_all[i] - c) * (inner - 0.3);
+				P2 way = unit(rim_all[i] - c), p = c + way * (inner - 0.3), q = c + way * outer;
 				mid_i.push_back(tar(p, level(p)));
+				ring_i.push_back(len(rim_all[i] - c) < outer + 0.02 ? edge_i.back() : tar(q, level(q)));
 			}
 		}
 		for (size_t i = 0; i < edge_i.size(); i++) {
 			size_t j = (i + 1) % edge_i.size();
 			if (round) {
-				t.road.quad(mid_i[i], edge_i[i], edge_i[j], mid_i[j]);
+				t.road.quad(mid_i[i], ring_i[i], ring_i[j], mid_i[j]);
+				if (ring_i[i] != edge_i[i] || ring_i[j] != edge_i[j]) {
+					t.road.quad(ring_i[i], edge_i[i], edge_i[j], ring_i[j]);
+				}
 			} else {
 				t.road.tri(heart, edge_i[i], edge_i[j]);
 			}
@@ -651,7 +680,7 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 	out["origin_z"] = t.oz;
 	if (lod == 0) {
 		PackedVector3Array faces;
-		faces.resize((int64_t)(t.road.ind.size() + t.stone.ind.size()));
+		faces.resize((int64_t)(t.road.ind.size() + t.stone.ind.size() + t.laps.size()));
 		Vector3 *w = faces.ptrw();
 		int64_t count = 0;
 		for (const Surf *s : { &t.road, &t.stone }) {
@@ -663,6 +692,9 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 					w[count++] = s->v[(size_t)s->ind[i + k]];
 				}
 			}
+		}
+		for (const Vector3 &v : t.laps) {
+			w[count++] = v;
 		}
 		faces.resize(count);
 		out["faces"] = faces;

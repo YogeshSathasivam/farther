@@ -217,6 +217,12 @@ func advance(metres: float) -> bool:
 func _take_junction() -> bool:
 	var node := junction_ahead()
 	var pick: Array = plan.get(node, choices.get(node, []))
+	if not pick.is_empty() and pick[0] == key and plan.has(node):
+		# The route turns back here.
+		idx = float(count() - 1) if forward else 0.0
+		forward = not forward
+		turned_back = true
+		return true
 	if pick.is_empty() or pick[0] == key or not roads.roads.has(pick[0]):
 		var dir_in := tangent()
 		var options := roads.roads_at(node)

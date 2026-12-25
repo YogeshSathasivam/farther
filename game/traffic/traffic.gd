@@ -781,8 +781,9 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 	var j := _junction(node_id)
 	var holders: Array = j["holders"]
 	for i in range(holders.size() - 1, -1, -1):
-		var h: TrafficCar = holders[i]
-		if not is_instance_valid(h) or not h.has_lock or h.lock_node != node_id:
+		# Untyped, since it may have been taken off the road by now.
+		var h: Variant = holders[i]
+		if not is_instance_valid(h) or not (h as TrafficCar).has_lock or (h as TrafficCar).lock_node != node_id:
 			holders.remove_at(i)
 	if not holders.is_empty() and clock - float(j["t"]) > 25.0:
 		for h: TrafficCar in holders:

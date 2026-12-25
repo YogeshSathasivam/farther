@@ -822,7 +822,10 @@ void WorldGen::place_query(double x, double z, double base, double widen, RoadHi
 		double inside = std::min(l->w * 0.5 - std::fabs(dx * -fz + dz * fx), l->d * 0.5 - std::fabs(dx * fx + dz * fz));
 		if (inside > 0.0) {
 			hit.lot = l;
-			land = lerp(land, l->y - widen * 0.04, smoothstep(0.0, 1.5, inside));
+			// Level under the building; where the lot is cut into a slope, the garden takes up the difference.
+			const double level = l->y - widen * 0.04;
+			const double edge = std::clamp(std::fabs(level - land) * 1.8, 1.5, std::max(1.5, std::min(l->w, l->d) * 0.22));
+			land = lerp(land, level, smoothstep(0.0, edge, inside));
 			return;
 		}
 	}

@@ -182,6 +182,10 @@ func _init() -> void:
 		if not place.is_empty() and int(place["type"]) == 3:
 			for need: String in CITY_NEEDS:
 				check(have.has(need), "%s has a %s" % [place["name"], need.replace("_", " ")])
+			var stadium := false
+			for l: Dictionary in cells[c]["lots"]:
+				stadium = stadium or int(l["use"]) == LotUse.STADIUM
+			check(stadium, "%s has a stadium" % place["name"])
 	check(lost == 0, "every facility is on a road (%d are not)" % lost)
 	print("    ", kinds)
 	print("NETWORK TEST PASSED" if failures == 0 else "NETWORK TEST FAILED (%d)" % failures)
