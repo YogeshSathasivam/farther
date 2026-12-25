@@ -141,8 +141,7 @@ func _missing() -> void:
 
 
 ## Work that waits, as whoever gives it out tells of it.
-class Work extends RefCounted:
-	var career: Object = null
+class Work extends Duty:
 	var why := ""
 	var began := {}
 
@@ -196,7 +195,10 @@ func _pan(m: MapScreen, at: Vector2, points: Vector2) -> void:
 
 
 class WorkingActivities extends Activities:
-	var duty := Work.new()
+	var work := Work.new()
+
+	func _init() -> void:
+		duty = work
 
 	func job_offers() -> Array:
 		return [{"title": "Parcels", "line": "To the station", "icon": "box", "pay": 120, "trade": "delivery", "from": {"x": 400.0, "z": 300.0}}, {"title": "Nowhere", "line": "No place is given"}]
@@ -459,16 +461,17 @@ func _drive() -> void:
 	m.panel.choose_kind(1)
 	check(m.panel.items.size() == 1 and m.panel.items[0]["name"] == "Parcels", "work is in the list where it begins")
 	m._select(m.panel.items[0])
-	acts.duty.why = "Needs a car or van"
+	acts.work.why = "Needs a car or van"
 	m._accept()
-	check(main.overlay == m and acts.duty.began.is_empty(), "work that cannot be taken is not")
+	check(main.overlay == m and acts.work.began.is_empty(), "work that cannot be taken is not")
 	m._select(m.panel.items[0])
-	acts.duty.why = ""
+	acts.work.why = ""
 	m._accept()
-	var early := get_tree().paused and not acts.duty.began.is_empty()
+	var early := get_tree().paused and not acts.work.began.is_empty()
 	for i in 60:
 		await get_tree().process_frame
-	check(not early and main.overlay == null and acts.duty.began.get("title", "") == "Parcels", "and work that can be starts when the map has closed")
+	check(not early and main.overlay == null and acts.work.began.get("title", "") == "Parcels", "and work that can be starts when the map has closed")
+	acts.work.free()
 	acts.free()
 	main.queue_free()
 	for i in 10:
