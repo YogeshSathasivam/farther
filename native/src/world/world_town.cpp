@@ -81,6 +81,49 @@ Pt point_on(const std::vector<Pt> &p, double s, Pt *way = nullptr) {
 	return p[i - 1] + d * clamp01(l > 1e-9 ? left / l : 0.0);
 }
 
+// The radius of the tightest bend of a line.
+double tightest(const std::vector<Pt> &p) {
+	double least = 1e9;
+	for (size_t i = 1; i + 1 < p.size(); i++) {
+		const Pt a = p[i] - p[i - 1], b = p[i + 1] - p[i];
+		const double turn = std::fabs(std::atan2(cross(a, b), dot(a, b)));
+		least = std::min(least, (len(a) + len(b)) * 0.5 / std::max(turn, 1e-9));
+	}
+	return least;
+}
+
+// Takes the corners off a line until no bend is tighter than a radius, as far as its length allows.
+// Its ends stay. A street that bends within its own width would fold over itself.
+void open_bends(std::vector<Pt> &p, double radius) {
+	if (tightest(p) >= radius) {
+		return;
+	}
+	const double tight = radius * 1.06; // a little to spare for the curve drawn through the points
+	for (int round = 0; round < 24; round++) {
+		const double l = line_length(p);
+		const int n = std::max(4, (int)std::lround(l / 3.0));
+		std::vector<Pt> q;
+		for (int i = 0; i <= n; i++) {
+			q.push_back(point_on(p, l * i / n));
+		}
+		q.front() = p.front();
+		q.back() = p.back();
+		p = q;
+		if (tightest(p) >= tight) {
+			break;
+		}
+		for (int pass = 0; pass < 40; pass++) {
+			for (int i = 1; i < n; i++) {
+				const Pt a = p[i] - p[i - 1], b = p[i + 1] - p[i];
+				const double turn = std::fabs(std::atan2(cross(a, b), dot(a, b))), most = (len(a) + len(b)) * 0.5 / tight;
+				if (turn > most) {
+					p[i] = p[i] + ((p[i - 1] + p[i + 1]) * 0.5 - p[i]) * (0.9 * (1.0 - most / turn));
+				}
+			}
+		}
+	}
+}
+
 double segment_distance2(Pt p, Pt a, Pt b) {
 	Pt d = b - a;
 	double l2 = dot(d, d);
@@ -915,13 +958,13 @@ struct Planner {
 		return dot(hit.inward, way) > 0.6;
 	}
 
-	std::vector<Pt> bend(const Hit &a, const Hit &b, double bow) const {
+	std::vector<Pt> bend(const Hit &a, const Hit &b, double bow, double square = 1.0) const {
 		Pt chord = b.p - a.p;
 		double l = len(chord);
 		Pt d = chord * (1.0 / l), side = right_of(d);
 		// Set off squarely from the street at each end.
-		Pt ta = unit((a.edge_of_town ? d : a.inward) + d * 0.5 + side * (bow * 3.0));
-		Pt tb = unit((b.edge_of_town ? d * -1.0 : b.inward) - d * 0.5 + side * (bow * 3.0)) * -1.0;
+		Pt ta = unit((a.edge_of_town ? d : a.inward) * square + d * 0.5 + side * (bow * 3.0));
+		Pt tb = unit((b.edge_of_town ? d * -1.0 : b.inward) * square - d * 0.5 + side * (bow * 3.0)) * -1.0;
 		double k = l * (1.0 + std::fabs(bow));
 		int steps = std::max(3, (int)std::ceil(l / 9.0));
 		std::vector<Pt> p;
@@ -1013,10 +1056,14 @@ struct Planner {
 		}
 		std::vector<Pt> p = bend(a, b, bow);
 		double room = shape.width * 0.42;
-		if (!clear_of(o, p, room) || !passable(p, 0.115)) {
+		auto good = [&]() { return tightest(p) > 17.0 && clear_of(o, p, room) && passable(p, 0.115); };
+		if (!good()) {
 			p = bend(a, b, 0.0);
-			if (!clear_of(o, p, room) || !passable(p, 0.115)) {
-				return false;
+			if (!good()) {
+				p = bend(a, b, 0.0, 0.3); // straighter across
+				if (!good()) {
+					return false;
+				}
 			}
 		}
 		double l = line_length(p);
@@ -1494,7 +1541,7 @@ void Planner::finish_streets() {
 		}
 	}
 	for (size_t e = 0; e < ne; e++) {
-		const Edge &g = map.edges[e];
+		Edge &g = map.edges[e];
 		if (!g.road || g.arm >= 0) {
 			continue;
 		}
@@ -1502,6 +1549,8 @@ void Planner::finish_streets() {
 		Pt mid = point_on(g.p, g.length * 0.5);
 		m.district = district_at(mid);
 		m.sec = section_of(g, m.district, share_out(mid), (uint64_t)g.name);
+		open_bends(g.p, m.sec.wide() + 9.0);
+		g.length = line_length(g.p);
 		m.street = (int)out.streets.size();
 		Street s;
 		s.a = node_for(map.halves[2 * e].from);
@@ -1615,7 +1664,14 @@ void Planner::finish_streets() {
 				least = std::min(least, turn <= 0.0 ? turn + 2.0 * PI : turn);
 			}
 			double outer = std::max(lanes > 1 ? 24.0 : 17.0, (half * 2.0 + 4.0) / std::max(least, 0.5));
-			if (outer < 40.0) {
+			// And from the next junction.
+			bool room = outer < 40.0;
+			for (size_t k = 0; k < out.nodes.size() && room; k++) {
+				const Junction &o = out.nodes[k];
+				const double far = std::hypot(o.x - j.x, o.z - j.z);
+				room = k == i || far > outer + 16.0 + (k < i ? o.radius : (o.arms.size() < 3 ? 9.0 : 20.0));
+			}
+			if (room) {
 				j.control = ROUNDABOUT;
 				j.ring = outer - 3.6;
 				j.radius = outer + 5.0;
@@ -1761,15 +1817,17 @@ void Planner::set_levels() {
 				y[i] = t[i] * 0.5 + (t[i - 1] + t[i + 1]) * 0.25;
 			}
 		}
-		double ease = std::clamp((l - ra - rb) * 0.5, 3.0, 34.0);
+		// It leaves the even plane of each junction gradually, or a wheel would feel a corner there.
+		ease_profile(y, at, ia, ib);
 		s.y.resize(n);
 		s.bank.resize(n);
 		for (size_t i = 0; i < n; i++) {
-			double wa = 1.0 - smoothstep(ra, ra + ease, at[i]), wb = 1.0 - smoothstep(rb, rb + ease, l - at[i]);
+			// Across: from the lie of one junction to that of the other, and level far from both.
+			const double over = smoothstep(ra, std::max(l - rb, ra + 1.0), at[i]), firm = 1.0 - smoothstep(0.0, 70.0, std::min(at[i] - ra, l - rb - at[i]));
 			size_t i0 = i > 0 ? i - 1 : 0, i1 = i + 1 < n ? i + 1 : i;
 			Pt side = right_of(unit({ s.x[i1] - s.x[i0], s.z[i1] - s.z[i0] }));
 			s.y[i] = (float)y[i];
-			s.bank[i] = (float)((a.gx * side.x + a.gz * side.z) * wa + (b.gx * side.x + b.gz * side.z) * wb);
+			s.bank[i] = (float)(lerp(a.gx * side.x + a.gz * side.z, b.gx * side.x + b.gz * side.z, over) * firm);
 		}
 	}
 }
@@ -2466,6 +2524,26 @@ void shape_junction(Junction &j, double corner) {
 		reach = std::max(reach, std::max(ca, cb) + round_off);
 	}
 	j.radius = std::min(reach, 26.0);
+}
+
+// Bends the height y of a road, at metres along it, evenly out of the plane it lies on up to sample
+// ia, and into the one it lies on from ib. A short road is one even curve from end to end.
+void ease_profile(std::vector<double> &y, const std::vector<double> &at, size_t ia, size_t ib) {
+	if (ib <= ia + 1) {
+		return;
+	}
+	const double run = at[ib] - at[ia];
+	const double ga = ia > 0 ? (y[ia] - y[ia - 1]) / std::max(at[ia] - at[ia - 1], 1e-6) : (y[ib] - y[ia]) / run;
+	const double gb = ib + 1 < y.size() ? (y[ib + 1] - y[ib]) / std::max(at[ib + 1] - at[ib], 1e-6) : (y[ib] - y[ia]) / run;
+	const double free = smoothstep(45.0, 110.0, run), room = std::clamp(run * 0.5, 3.0, 40.0);
+	const double ya = y[ia], yb = y[ib];
+	for (size_t i = ia + 1; i < ib; i++) {
+		const double d = at[i] - at[ia], t = d / run, t2 = t * t, t3 = t2 * t;
+		const double even = ya * (2.0 * t3 - 3.0 * t2 + 1.0) + yb * (3.0 * t2 - 2.0 * t3) + ga * run * (t3 - 2.0 * t2 + t) + gb * run * (t3 - t2);
+		double own = lerp(y[i], ya + ga * d, 1.0 - smoothstep(0.0, room, d));
+		own = lerp(own, yb - gb * (run - d), 1.0 - smoothstep(0.0, room, run - d));
+		y[i] = lerp(even, own, free);
+	}
 }
 
 bool Ground::at(double x, double z, double &height, double &how_much) const {

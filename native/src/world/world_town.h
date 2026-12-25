@@ -179,6 +179,7 @@ struct Plan {
 };
 
 void shape_junction(Junction &j, double corner);
+void ease_profile(std::vector<double> &y, const std::vector<double> &at, size_t ia, size_t ib);
 
 Plan plan(const Input &in);
 

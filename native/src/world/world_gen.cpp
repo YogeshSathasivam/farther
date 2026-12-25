@@ -1112,6 +1112,27 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		hit.weight = 1.0;
 		hit.target = under_deck;
 	}
+	// Where streets meet, the ground of the blocks between them stays below the rounded corners.
+	if (nit != node_buckets.end()) {
+		for (const NodeInfo *np : nit->second) {
+			const NodeInfo &nd = *np;
+			const double dx = x - nd.x, dz = z - nd.z;
+			if (nd.district == 0 || dx * dx + dz * dz > (nd.radius + 3.0) * (nd.radius + 3.0)) {
+				continue;
+			}
+			double beyond = 1e9; // metres past the nearest pavement of a street
+			for (int q = 0; q < nr; q++) {
+				if (rds[q]->in_town) {
+					beyond = std::min(beyond, rd[q] - rds[q]->wide());
+				}
+			}
+			const double most = nd.level(x, z) - 0.12 - widen * 0.04 + 0.35 * std::max(beyond - 2.5, 0.0);
+			if (beyond < 1e8 && (hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base) > most) {
+				hit.weight = 1.0;
+				hit.target = most;
+			}
+		}
+	}
 	if (base != natural) {
 		// Put as one height and one weight against the natural ground.
 		double h = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;
@@ -1264,8 +1285,8 @@ Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 	d["bridge"] = br;
 	d["built"] = bu;
 	d["tunnel"] = tu;
-	d["a_radius"] = r->a.radius;
-	d["b_radius"] = r->b.radius;
+	d["a_radius"] = std::max((double)r->a.radius, r->a.dead_end ? 0.0 : mouth_at(*r, true));
+	d["b_radius"] = std::max((double)r->b.radius, r->b.dead_end ? 0.0 : mouth_at(*r, false));
 	// The village, town or city that each end lies in, be it only on its edge.
 	auto kind_at = [&](const NodeInfo &n) {
 		if (n.type != 0 || n.district < 1) {

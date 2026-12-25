@@ -4,7 +4,7 @@ extends Node
 ## town and a village, across every junction from arm to arm, and round every roundabout.
 ##   godot --headless --path . res://tests/streets_test.tscn [-- --verbose]
 
-const REACH := 330.0 # metres round the middle, all of it close enough to be solid
+const REACH := 330.0 # metres round the middle: what of it is near enough to be solid, see _solid
 const STEP := 0.25
 
 var failures := 0
@@ -108,6 +108,28 @@ func _run() -> void:
 	get_tree().quit(1 if failures > 0 else 0)
 
 
+## Whether a place lies in a square of streets near enough to be solid. Beyond that streets are
+## only drawn, and what one would feel there is the ground under them.
+func _solid(x: float, z: float) -> bool:
+	const SIDE := RoadStreamer.TILE
+	var a := Vector2(floorf(x / SIDE), floorf(z / SIDE)) * SIDE
+	var here := Vector2(world.focus_x, world.focus_z)
+	return here.distance_to(here.clamp(a, a + Vector2(SIDE, SIDE))) < float(RoadStreamer.TILE_DIST[0]) - 1.0
+
+
+## The square a street belongs to is the one its middle lies in.
+func _street_solid(d: Dictionary) -> bool:
+	var pts: PackedFloat64Array = d["points"]
+	var k := pts.size() / 4
+	return _solid(pts[k * 2], pts[k * 2 + 1])
+
+
+## Whether the junction at the end of a street is solid as well, so that one can drive on to it.
+func _end_solid(id: Vector3i) -> bool:
+	var n: Dictionary = world.roads.nodes.get(id, {})
+	return n.is_empty() or _solid(float(n["x"]), float(n["z"]))
+
+
 func _at(x: float, y: float, z: float) -> Vector3:
 	return Vector3(x - world.origin_x, y, z - world.origin_z)
 
@@ -126,7 +148,7 @@ func _town(name_of: String, middle: Vector2) -> void:
 		var far := 0.0
 		for i in n:
 			far = maxf(far, Vector2(pts[i * 2], pts[i * 2 + 1]).distance_to(middle))
-		if far > REACH:
+		if far > REACH or not _street_solid(d) or not _end_solid(d["a_node"]) or not _end_solid(d["b_node"]):
 			continue
 		streets += 1
 		var c := RoadCursor.new()
@@ -155,7 +177,7 @@ func _town(name_of: String, middle: Vector2) -> void:
 	var rounds := 0
 	for id: Vector3i in world.roads.nodes:
 		var n: Dictionary = world.roads.nodes[id]
-		if Vector2(float(n["x"]), float(n["z"])).distance_to(middle) > REACH or n["dead_end"]:
+		if Vector2(float(n["x"]), float(n["z"])).distance_to(middle) > REACH or n["dead_end"] or not _solid(float(n["x"]), float(n["z"])):
 			continue
 		var x := float(n["x"])
 		var z := float(n["z"])
@@ -169,7 +191,7 @@ func _town(name_of: String, middle: Vector2) -> void:
 			continue
 		# From well up each arm to the middle: over the seam between street and junction.
 		for arm: Array in n["arms"]:
-			if not world.roads.roads.has(arm[0]):
+			if not world.roads.roads.has(arm[0]) or not _street_solid(world.roads.roads[arm[0]]["data"]):
 				continue
 			crossings += 1
 			var c := RoadCursor.new()

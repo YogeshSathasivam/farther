@@ -220,13 +220,21 @@ std::shared_ptr<const WorldGen::Settlement> WorldGen::plan_place(const NodeInfo 
 		in.arms.push_back(a);
 	}
 	auto made = std::make_shared<Settlement>();
-	made->plan = town::plan(in);
+	// Where two roads come in side by side it is a smaller place, that ends before they do.
+	const double whole = in.radius;
+	for (double share : { 1.0, 0.8, 0.62, 0.48 }) {
+		in.radius = whole * share;
+		made->plan = town::plan(in);
+		if (!made->plan.nodes.empty()) {
+			break;
+		}
+	}
 	if (made->plan.nodes.empty()) {
 		return nullptr;
 	}
 	made->middle = middle;
 	made->middle.type = type;
-	made->radius = radius;
+	made->radius = in.radius;
 	made->style = in.style;
 	made->slot = slot;
 	made->first_node = slot * PER_PLACE;
@@ -541,14 +549,17 @@ void WorldGen::settle_ends(Road &r, double most) {
 			}
 		}
 	}
-	const double ease = std::clamp((r.length - ra - rb) * 0.5, 3.0, most);
+	// It leaves the even plane of each junction gradually: held to it and then let go, the profile
+	// would have a corner there which a wheel feels.
+	town::ease_profile(y, at, ia, ib);
 	for (size_t i = 0; i < n; i++) {
-		double wa = 1.0 - smoothstep(ra, ra + ease, at[i]), wb = 1.0 - smoothstep(rb, rb + ease, r.length - at[i]);
+		// Across: from the lie of one junction to that of the other, and its own banking far from both.
+		const double over = smoothstep(ra, std::max(r.length - rb, ra + 1.0), at[i]), own = smoothstep(0.0, r.in_town ? 70.0 : most, std::min(at[i] - ra, r.length - rb - at[i]));
 		size_t i0 = i > 0 ? i - 1 : 0, i1 = i + 1 < n ? i + 1 : i;
 		double dx = r.x[i1] - r.x[i0], dz = r.z[i1] - r.z[i0], l = std::hypot(dx, dz) + 1e-9;
 		double rx = -dz / l, rz = dx / l;
 		r.y[i] = (float)y[i];
-		r.bank[i] = (float)lerp(lerp((double)r.bank[i], r.a.gx * rx + r.a.gz * rz, wa), r.b.gx * rx + r.b.gz * rz, wb);
+		r.bank[i] = (float)lerp(lerp(r.a.gx * rx + r.a.gz * rz, r.b.gx * rx + r.b.gz * rz, over), r.in_town ? 0.0 : (double)r.bank[i], own);
 	}
 }
 
