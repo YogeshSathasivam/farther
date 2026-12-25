@@ -32,7 +32,7 @@ var turn_way := 0 # -1 left, 1 right, 0 on, 2 arrive, 3 turn round
 var turn_dist := 0.0
 var eta := 0.0 # seconds to go, as the road usually runs
 var exit_number := 0 # which exit to take when the next thing to do is a roundabout, otherwise 0
-var lanes_hint := PackedByteArray() # the lanes of this road from the middle outwards: 1 for those that lead the right way
+var lanes_hint: Array = [] # the lanes here from left to right, {ways: [-1, 0, 1] it leads, good: right for the route}; empty when any will do
 var steps: Array = [] # what is to be done on the way: {leg, text, way, exit, name, at (metres from the start), dist (metres from here)}
 var stops: Array = [] # the places of a line being followed, in turn
 var stop_index := 0
@@ -209,7 +209,7 @@ func clear_route() -> void:
 	_line = PackedVector2Array()
 	exit_number = 0
 	eta = 0.0
-	lanes_hint = PackedByteArray()
+	lanes_hint = []
 	leg = -1
 	turn = ""
 	remaining = 0.0
@@ -318,6 +318,12 @@ static func _plan(gen: WorldGen, places: Places, key: Vector3i, at: float, forwa
 		if leg["key"] == next["key"]:
 			step["text"] = "Turn round"
 			step["way"] = 3
+		elif int(next["kind"]) == 3 and int(leg["kind"]) == 2:
+			step["text"] = "Take the exit"
+			step["way"] = int(side)
+		elif int(next["kind"]) == 2 and int(leg["kind"]) == 3:
+			step["text"] = "Join the motorway"
+			step["way"] = 0
 		elif leg.has("exit"):
 			var n := int(leg["exit"])
 			step["exit"] = n
@@ -332,6 +338,9 @@ static func _plan(gen: WorldGen, places: Places, key: Vector3i, at: float, forwa
 			step["text"] = "Turn " + hand
 		else:
 			step["text"] = "Sharp " + hand
+		if int(leg["lanes"]) > 1:
+			var open := _open_ways(gen, leg, 35.0 if leg.has("exit") else 24.0, side)
+			step["lanes"] = lane_advice(int(leg["lanes"]), open, int(step["way"]), side)
 		out.append(step)
 	out.append({"leg": legs.size() - 1, "way": 2, "exit": 0, "name": "", "angle": 0.0, "text": "Arrive at " + String(dest["name"])})
 	way["steps"] = out
@@ -349,6 +358,66 @@ static func _plan(gen: WorldGen, places: Places, key: Vector3i, at: float, forwa
 			line.append(Vector2(pts[q * 2] - base.x, pts[q * 2 + 1] - base.y))
 	way["line"] = line
 	return way
+
+
+## The ways there are out of the junction at the end of a leg: -1 left, 0 straight on, 1 right.
+static func _open_ways(gen: WorldGen, leg: Dictionary, straight: float, side: float) -> Array:
+	var key: Vector3i = leg["key"]
+	var to: Vector3i = leg["to"]
+	var into := -_way_out(gen, key, not leg["forward"])
+	var out: Array = []
+	for arm: Array in gen.get_node(to.x, to.y, to.z).get("arms", []):
+		var k: Vector3i = arm[0]
+		if k == key:
+			continue
+		var d := gen.get_road(k.x, k.y, k.z)
+		if bool(d["one_way"]) and bool(arm[1]) != (side > 0.0):
+			continue
+		var angle := rad_to_deg(into.angle_to(_way_out(gen, k, arm[1])))
+		var way := 0 if absf(angle) < straight else (1 if angle > 0.0 else -1)
+		if int(d["kind"]) == 3 and int(leg["kind"]) == 2:
+			way = int(side) # slip roads leave a motorway on the outside, however gently
+		if not out.has(way):
+			out.append(way)
+	return out
+
+
+## The direction in which a road leads away from one of its ends.
+static func _way_out(gen: WorldGen, key: Vector3i, starts: bool) -> Vector2:
+	var pts := gen.road_line(key.x, key.y, key.z)
+	var n := pts.size() / 2
+	if n < 2:
+		return Vector2.RIGHT
+	var i := 0 if starts else n - 1
+	var j := mini(4, n - 1) if starts else maxi(n - 5, 0)
+	return Vector2(pts[j * 2] - pts[i * 2], pts[j * 2 + 1] - pts[i * 2 + 1]).normalized()
+
+
+## What each lane of a road is for at the junction ahead, from left to right as the driver sees
+## them, and which are right for going way (-1 left, 0 straight on, 1 right, 3 back again).
+## open: the ways there are. Turns are made from the lane on that side, as RoadCursor drives
+## them; empty when any lane will do.
+static func lane_advice(count: int, open: Array, way: int, side: float) -> Array:
+	var outside := int(side)
+	var out: Array = []
+	var bad := 0
+	for i in count: # from the middle of the road outwards
+		var ways: Array = []
+		for w: int in [-1, 0, 1]:
+			var here := w == 0 or (w == outside and i == count - 1) or (w == -outside and i == 0)
+			if here and (open.has(w) or w == way):
+				ways.append(w)
+		if ways.is_empty():
+			# Between the two, where there is no going straight on.
+			ways.append(outside if open.has(outside) and (i * 2 >= count or not open.has(-outside)) else -outside)
+		var good := i == 0 if way == 3 else ways.has(way)
+		bad += 0 if good else 1
+		out.append({"ways": ways, "good": good})
+	if bad == 0:
+		return []
+	if side < 0.0:
+		out.reverse()
+	return out
 
 
 ## The route's line is kept as metres from its end, so that small numbers will do far from the world's middle.
@@ -479,7 +548,7 @@ func _guide(dt: float) -> void:
 	eta = maxf(float(route[-1]["time"]) - float(route[found]["time"]) + here / leg_length * (float(route[found]["time"]) - (float(route[found - 1]["time"]) if found > 0 else 0.0)), 0.0)
 	# The next thing to do, however many junctions are driven straight across before it.
 	exit_number = 0
-	lanes_hint = PackedByteArray()
+	lanes_hint = []
 	var gone := here
 	var next := {}
 	var k := found
@@ -503,10 +572,5 @@ func _guide(dt: float) -> void:
 		turn_dist = remaining
 	elif String(next["name"]) != "":
 		turn += " onto " + String(next["name"])
-	var lanes := int(route[found]["lanes"])
-	if lanes > 1 and int(next["leg"]) == found:
-		for i in lanes:
-			var outer := i == lanes - 1
-			var inner := i == 0
-			var toward := turn_way * RoadCursor.side
-			lanes_hint.append(1 if turn_way in [0, 2, 3] or (toward > 0.0 and outer) or (toward < 0.0 and inner) else 0)
+	if int(next["leg"]) == found:
+		lanes_hint = next.get("lanes", [])

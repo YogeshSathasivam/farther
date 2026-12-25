@@ -142,6 +142,21 @@ func _run() -> void:
 		check(nav.remaining > float(s["dist"]) * 0.8 and nav.remaining < float(s["dist"]) * 4.0 + 4000.0, "    %.1f km to go for %.1f km in a straight line" % [nav.remaining / 1000.0, float(s["dist"]) / 1000.0])
 		nav.clear_route()
 
+	# To a filling station, as the map asks for one.
+	var here := session.vehicle.global_position
+	var pumps := world.places.facilities_near(here.x + world.origin_x, here.z + world.origin_z, 9000.0, ["fuel"])
+	check(not pumps.is_empty(), "there is fuel within reach (%d)" % pumps.size())
+	if not pumps.is_empty():
+		var f: Dictionary = pumps[0]
+		nav.go_to_point({"x": f["x"], "z": f["z"], "name": f["name"], "kind": f["kind"], "road": f["road"], "along": f["along"], "side": f["side"]})
+		for i in 900:
+			await get_tree().process_frame
+			if not nav.planning:
+				break
+		await _wait(0.5)
+		check(nav.has_route and nav.route[-1]["key"] == f["road"], "the way to %s ends on its own road (%s)" % [f["name"], nav.failed if nav.failed != "" else "%.1f km" % (nav.remaining / 1000.0)])
+		nav.clear_route()
+
 	# A delivery starts and sets a route.
 	await _wait(2.0)
 	places.clear()
