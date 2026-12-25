@@ -749,6 +749,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 	const Road *rds[MAXR];
 	double rw[MAXR], rt[MAXR], rd[MAXR], rq[MAXR];
 	bool rcore[MAXR];
+	double under_deck = INFINITY; // as high as the ground may be here, under the deck of a bridge
 	int nr = 0;
 	const double natural = base;
 	place_query(x, z, natural, widen, hit, base);
@@ -781,6 +782,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 				hit.road = r;
 				hit.along = (double)i + t;
 				hit.on_bridge = bridge;
+				under_deck = bridge && d <= r->half_width + 1.6 + widen ? yr + bank * lat - 0.3 : INFINITY;
 				hit.extra = ex;
 				hit.built = std::max(r->built[i], r->built[i + 1]);
 				hit.inside = -1.0;
