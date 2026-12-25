@@ -389,3 +389,23 @@ They come before anything new; steady running and driving feel come first of all
 | [ ] | 5. Steady running and driving feel before new features | No new features. 60 pictures a second, smooth steering, working junctions and safe career saves are measured in the last round and shown to you as figures |
 | [ ] | 6. Free drive stays apart from the career | Free drive keeps every vehicle, has no money and changes nothing in the career; a test holds it |
 | [ ] | 7. The Windows test on GitHub sometimes does not know WheelDevice | Cause proven in a clean copy, one single import that must succeed before tests start side by side, all physics and wheel tests passing, none skipped, the physics unchanged. No release until this is verified |
+
+## 13. Found by the owner while driving (25 December), all needed for 2.0.0
+
+Seen in the version of that morning. Each is ticked off only after it has been tried again in the joined version.
+
+1. **Blurred view.** Everything but the display was soft while driving. The picture must stay sharp on every level: the automatic resolution never falls so far that it shows, and movement is not smeared.
+2. **No way back onto the road.** After leaving the road, kerbs and pavements stop the car. Every vehicle must get back up a normal kerb, slowly and at a slant, from grass and from a standstill.
+3. **Map by trackpad.** Two fingers move the map wildly, and moving and zooming are not smooth. The map must follow the fingers exactly, glide out softly, and zoom smoothly to the pointer.
+4. **Grass inside the car.** In the cockpit view, grass comes through the floor when driving over it.
+5. **Vehicles that are hard to control.** Every one of the 13 must be easy to steer, brake and place on the keys, without a wheel.
+6. **Houses with gaps.** A slit one can look through between wall and gable (pictures 1, 2).
+7. **Drives and parked cars.** Drives end in the air or before the road; parked cars stand in the slab, hang over it or float above the slope (pictures 1, 2, 4).
+8. **Lorry models.** Torn rear edge of the cab, dents in doors and sides, plain black driving wheels, headlamps like white patches, and a cab so dark that nothing can be made out (pictures 2, 5, 6, 8).
+9. **Cars of the traffic.** Wheels sunk into the road, dented sides, broken gap lines (picture 9).
+10. **Red light on the road** beside and behind the car, far too strong by day (pictures 2, 3, 6).
+11. **The player's car seems to float** from behind: no tyres to be seen (pictures 3, 4).
+12. **Lorries at junctions of small streets.** One stands across the whole street, another fills a narrow lane and mounts the pavement (pictures 5, 7, 8). Traffic also stops or passes far too close to the player (pictures 2, 4).
+13. **Speed limit.** The display said 100 beside a sign that says 50 (picture 3).
+14. **Black title page.** The photograph behind the menu was missing (picture 10). The version shown must be 2.0.0.
+15. **"This vehicle has one range of gears"** came up while driving on; it must only come when the player asks for a range, and never by accident (picture 4).
