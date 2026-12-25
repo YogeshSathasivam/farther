@@ -70,6 +70,7 @@ func _run() -> void:
 	for trade in Args.text("only", "taxi,delivery,truck,lorry,bus,rest").replace("+", ",").split(","):
 		if trade == "rest":
 			await _gone()
+			_everywhere()
 			_nonsense()
 		else:
 			await _trade(trade)
@@ -193,6 +194,37 @@ func _gone() -> void:
 
 
 ## Whatever stands in the file, the career opens.
+## Every place that a job can lead to is found again from what the file keeps of it, near and far, also where a town
+## reaches over the edge of its cell of the world. The same for every yard one can stand in, and its bays.
+func _everywhere() -> void:
+	var link: WorldLink = session.acts.duty.link
+	var kinds := ["cafe", "services", "station", "hospital", "depot", "bus_depot", "bus_stop", "parking", "taxi_rank", "fuel"]
+	var seen := {}
+	var bad: Array[String] = []
+	var yards := 0
+	var over := 0
+	for from: Vector2 in [Vector2(1069.0, 1589.0), Vector2(-16000.0, 9000.0), Vector2(24000.0, -21000.0)]:
+		for s: Dictionary in link.facility_spots(from.x, from.y, 9000.0, kinds):
+			if seen.has(s["id"]):
+				continue
+			seen[s["id"]] = true
+			var kept: Dictionary = JSON.to_native(JSON.parse_string(JSON.stringify(JSON.from_native(s))))
+			if Vector2i(int(floor(float(s["x"]) / Places.CELL)), int(floor(float(s["z"]) / Places.CELL))) != Vector2i(s["id"].x, s["id"].y):
+				over += 1
+			if not HeldJob._spot_there(kept, link):
+				bad.append("%s %s" % [s["name"], s["id"]])
+			if s["kind"] == "depot":
+				yards += 1
+				var f := link.places.facility(s["id"])
+				if link.yard_at(float(f["x"]), float(f["z"])).get("id") != s["id"]:
+					bad.append("the yard of %s %s" % [s["name"], s["id"]])
+				for b: Dictionary in f.get("bays", []):
+					if not HeldJob._bay_there(JSON.to_native(JSON.parse_string(JSON.stringify(JSON.from_native(b)))), link):
+						bad.append("a bay of %s %s" % [s["name"], s["id"]])
+						break
+	check(seen.size() > 300 and over > 10 and yards > 5 and bad.is_empty(), "%d places, %d of them over an edge, and %d yards are found again: %d missing %s" % [seen.size(), over, yards, bad.size(), bad.slice(0, 6)])
+
+
 func _nonsense() -> void:
 	print("files that make no sense")
 	var c := Career.new()

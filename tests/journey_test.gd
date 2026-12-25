@@ -2,7 +2,7 @@ extends Node
 ## One leg of the way a player goes with a career, as a program of its own: from the main menu to a job, through the
 ## job, out of the game and in again. tools/journey.sh runs the legs one after the other, each in a new process, with
 ## the career's file in a folder of the test.
-##   --saves=<folder> --trade=delivery|taxi|truck|lorry|bus --leg=first|again|half|on [--traffic=realistic] [--auto] [--clock=23 --weather=rain]
+##   --saves=<folder> --trade=delivery|taxi|truck|lorry|bus --leg=first|again|half|on [--traffic=realistic] [--auto] [--late: quits on the last way instead of the first] [--clock=23 --weather=rain]
 ## first: takes the first job from the menu, does all of it, is paid, quits.   again: everything is right to the last
 ## credit, and the next job can be taken.   half: the same as first, but quits in the middle of the job.   on: goes on
 ## with that job from the menu, does the rest, is paid, quits.
@@ -295,7 +295,7 @@ func _drive(offer: Dictionary, half: bool) -> void:
 			step = job.at
 			since = 0.0
 		since += absf(session.vehicle.speed) * dt
-		if half and _loaded(duty) and job.step().get("do", "") in ["via", "stop"] and since > 250.0 and session.nav.remaining > 60.0:
+		if half and _loaded(duty) and job.step().get("do", "") in ["via", "stop"] and since > 250.0 and session.nav.remaining > 60.0 and (not Args.has("late") or not job.steps.slice(job.at + 1).any(func(one: Dictionary) -> bool: return one["do"] == "stop")):
 			hand.let_go()
 			print("    leaves in the middle of it after %d s, %.1f km before the next place, at %d km/h" % [int(t), session.nav.remaining / 1000.0, int(session.vehicle.speed_kmh())])
 			check(career.money == money, "nothing is paid yet")

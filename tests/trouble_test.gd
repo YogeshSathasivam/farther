@@ -161,7 +161,10 @@ func _trade(trade: String) -> void:
 	check(v.fuel_used and v.fuel > 0.0, "and with them again (%.2f in the tank)" % v.fuel)
 	check(duty.next_vehicle() == "", "the vehicle cannot be changed with a job in hand")
 
+	if not duty.lent:
+		await _broke(duty, c)
 	# To the end, whatever it looks like by now.
+	c.owed = 100000
 	var money := c.money
 	job.driven = job.km * 1000.0
 	job.score.metres = job.driven
@@ -174,11 +177,46 @@ func _trade(trade: String) -> void:
 		await get_tree().physics_frame
 	var s: Dictionary = ended[0]
 	check(not s.is_empty() and int(s.get("total", 0)) > 0 and c.money == money + int(s["total"]), "it is paid all the same: %s, %.1f stars, %s" % [s.get("total", 0), s.get("stars", 0.0), s.get("words", [])])
+	var back := 0
+	for l: Array in s.get("lines", []):
+		if String(l[0]).begins_with("Paid back"):
+			back = -int(l[1])
+	check(back > 0 and c.owed == 100000 - back and absi(back - ceili((int(s.get("total", 0)) + back) * Economy.CREDIT_BACK)) <= 1, "a quarter of it, %d cr, went to what was owed, and the card says so" % back)
+	c.owed = 0
 	await _wait(2.0)
 	var riders := duty.get_children().filter(func(n: Node) -> bool: return n is Rider and not n.is_queued_for_deletion() and (n as Rider).state in [Rider.WAITING, Rider.COMING, Rider.RIDING]).size()
 	check(duty.job == null and riders == 0 and v.trailer == null and duty.docking.is_empty() and c.held.is_empty(), "and nothing is left over")
 	var odd := said.filter(func(t: String) -> bool: return t.contains("%") and not t.contains("% ") and not t.ends_with("%") or t.contains("<null>") or t.contains("{") or t.contains("  "))
 	check(odd.is_empty(), "%d things were said, all of them in order %s" % [said.size(), odd])
+	said.clear()
+
+
+## Without a credit in the purse: help and enough to go on with all the same, to be paid later.
+func _broke(duty: Duty, c: Career) -> void:
+	var v := duty.vehicle
+	var had := c.money
+	c.money = 0
+	c.owed = 0
+	v.fuel = 0.0
+	await _wait(0.4)
+	duty.use()
+	await _wait(6.7)
+	check(v.fuel > 0.25 and c.money == 0 and c.owed == Economy.HELP_PRICE, "without money help comes too: %d cr to pay later" % c.owed)
+	v.fuel = 0.05
+	duty._start_filling()
+	var n := 0
+	while duty.filling and n < 3000:
+		duty._fill()
+		n += 1
+	check(absf(v.fuel - Economy.CREDIT_FUEL) < 0.03 and c.money == 0 and c.owed > Economy.HELP_PRICE, "and a tank %d%% full, %d cr owed now" % [roundi(v.fuel * 100.0), c.owed])
+	c.owed = Economy.CREDIT_MOST
+	v.fuel = 0.0
+	await _wait(0.4)
+	duty.use()
+	await _wait(6.7)
+	check(v.fuel > 0.25 and c.owed == Economy.CREDIT_MOST, "beyond the limit it is on the house")
+	c.owed = 0
+	c.money = had
 	said.clear()
 
 

@@ -5,6 +5,7 @@ extends RefCounted
 
 static var side := 1.0 # 1 where people drive on the right, as RoadCursor.side: that script needs the whole world, this one must load without it
 const CELL := 3000.0
+const SPILL := 1700.0 # metres that a town reaches out of the cell it belongs to
 const KEEP := 160 # cells kept on hand
 
 const FIRST := ["Mill", "Church", "Station", "Market", "Bridge", "School", "Garden", "Castle", "River", "Forest", "Orchard", "Meadow", "Chapel", "Linden", "Birch", "Oak", "Elm", "Maple", "Willow", "Rose", "Poplar", "Harbour", "Weaver", "Cooper", "Smith", "Baker", "Potter", "Tanner", "Saddler", "Mason", "Miller", "Abbey", "Priory", "Quarry", "Spring", "Brook", "Hill", "Valley", "Sunny", "Long", "Silver", "Copper", "Kestrel", "Heron", "Swallow", "Lark", "Fox", "Hazel", "Juniper", "Laurel", "Juno", "Tower", "Granary", "Windmill", "Ferry", "Cloister", "Bell", "Lantern", "Marble", "Amber"]
@@ -130,6 +131,8 @@ func keep(c: Vector2i, d: Dictionary) -> void:
 
 func _around(x: float, z: float, reach: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	if reach < 4000.0:
+		reach += SPILL # or whatever stands close by would be missed when its town belongs to the cell next door
 	for j in range(int(floor((z - reach) / CELL)), int(floor((z + reach) / CELL)) + 1):
 		for i in range(int(floor((x - reach) / CELL)), int(floor((x + reach) / CELL)) + 1):
 			out.append(cell(Vector2i(i, j)))
