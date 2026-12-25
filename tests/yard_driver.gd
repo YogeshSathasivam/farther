@@ -99,23 +99,22 @@ func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null, leaving:
 	for step: Vector2 in [Vector2.ZERO, ahead(h) * 0.7, ahead(h) * 1.4, ahead(h) * 2.1]: # at a door the tail all but touches the wall
 		_clear_under([last[0] + step.x, last[1] + step.y, h, h])
 	if leaving:
-		var way := _spread(now, 90000, 140.0, func(s: Array) -> bool:
-			return Vector2(float(s[0]) - float(last[0]), float(s[1]) - float(last[1])).length() < 1.4 and absf(angle_difference(s[2], last[2])) < 0.12 and absf(angle_difference(s[3], last[3])) < 0.16)
-		var end: Array = way[-1]
-		said = "no way ahead to the gate, %d places looked at" % way.size()
-		if Vector2(float(end[0]) - float(last[0]), float(end[1]) - float(last[1])).length() >= 1.4 or absf(angle_difference(end[2], last[2])) >= 0.12:
+		path = _forward(now, [Vector2(last[0], last[1])], func(s: Array) -> bool:
+			return Vector2(float(s[0]) - float(last[0]), float(s[1]) - float(last[1])).length() < 1.5 and absf(angle_difference(s[2], last[2])) < 0.14 and absf(angle_difference(s[3], last[3])) < 0.2)
+		if path.is_empty():
+			said = "no way ahead to the gate, " + said
+			draw(yard, last)
 			return false
-		var n := way.size() - 1
-		while n >= 0:
-			path.push_front([way[n][0], way[n][1], way[n][2], way[n][3], 1])
-			n = way[n][7]
 		_go()
 		return true
 	if _with != null and _ahead_and_back(now, last):
 		_go()
 		return true
-	var line := _search(last, now)
+	var why := said
+	var line := _search(last, now) if _with == null else []
 	if line.is_empty():
+		if _with != null:
+			said = why
 		draw(yard, last)
 		return false
 	line.reverse()
@@ -337,20 +336,22 @@ func _search(start: Array, goal: Array) -> Array:
 	return []
 
 
-## With a trailer, as drivers do it: ahead to a good place, then back in one go. Every place from which one goes straight
-## back is looked at first, by pulling out of the bay; then the way ahead to any of them.
+## With a trailer, as drivers do it: ahead to a good place, then back in one go. All the good places are found first, by
+## pulling out of the bay: straight on, round a bend, and straight on again. Then the way ahead to any of them.
 func _ahead_and_back(now: Array, last: Array) -> bool:
-	var out := _spread(last, 45000, 48.0)
+	var out := _pull_out(last)
 	var near := {}
+	var ends: Array[Vector2] = []
 	for i in out.size():
-		if float(out[i][6]) < 6.0:
+		if float(out[i][6]) < 5.0:
 			continue
 		var k := Vector2i(int(floor(float(out[i][0]) / 2.0)), int(floor(float(out[i][1]) / 2.0)))
 		if not near.has(k):
 			near[k] = PackedInt32Array()
+			ends.append(Vector2(float(out[i][0]), float(out[i][1])))
 		(near[k] as PackedInt32Array).append(i)
-	var meet := [-1, -1]
-	var into := _spread(now, 60000, 110.0, func(s: Array) -> bool:
+	var meet := [-1]
+	var into := _forward(now, ends, func(s: Array) -> bool:
 		var best := INF
 		var cell := Vector2i(int(floor(float(s[0]) / 2.0)), int(floor(float(s[1]) / 2.0)))
 		for dz in range(-1, 2):
@@ -360,60 +361,132 @@ func _ahead_and_back(now: Array, last: Array) -> bool:
 					var turn := absf(angle_difference(s[2], o[2]))
 					var fold := absf(angle_difference(s[3], o[3]))
 					var off := Vector2(float(s[0]) - float(o[0]), float(s[1]) - float(o[1])).length()
-					if off < 1.0 and turn < 0.10 and fold < 0.10 and off + turn * 8.0 + fold * 8.0 < best:
+					if off < 1.0 and turn < 0.12 and fold < 0.12 and off + turn * 8.0 + fold * 8.0 < best:
 						best = off + turn * 8.0 + fold * 8.0
-						meet[1] = i
+						meet[0] = i
 		return best < INF)
-	if meet[1] < 0:
-		said = "no place to set back from, %d looked at from the bay and %d from here" % [out.size(), into.size()]
+	if into.is_empty():
+		said = "%d places to set back from, but none is reached: %s" % [out.size(), said]
 		return false
-	var line: Array = []
-	var n := into.size() - 1
+	path = into
+	var n: int = out[meet[0]][7]
 	while n >= 0:
-		line.append([into[n][0], into[n][1], into[n][2], into[n][3], 1])
-		n = into[n][7]
-	line.reverse()
-	n = out[meet[1]][7]
-	while n >= 0:
-		line.append([out[n][0], out[n][1], out[n][2], out[n][3], -1])
+		path.append([out[n][0], out[n][1], out[n][2], out[n][3], -1])
 		n = out[n][7]
-	path = line
 	return true
 
 
-## All the places that one gets to by driving ahead from a place, the nearest first. Stops at one that is good, the last of the list.
-func _spread(start: Array, most: int, long: float, good := Callable()) -> Array:
-	var all: Array = [[start[0], start[1], wrapf(start[2], -PI, PI), wrapf(start[3], -PI, PI), 1, 0.0, 0.0, -1]]
-	var shut := {_key(all[0]): true}
-	var bends: Array[float] = [0.0, -_tight, _tight, -_tight * 0.5, _tight * 0.5]
-	var n := 0
-	while n < all.size() and all.size() < most:
-		var s: Array = all[n]
-		if float(s[6]) < long:
-			for bend in bends:
-				var h: float = s[2]
-				var t: float = s[3]
-				var x: float = s[0]
-				var z: float = s[1]
-				for half in 2:
-					var ds := MOVE * 0.5
-					var m := h + bend * ds * 0.5
-					t += (ahead(m) + right(m) * bend * _hitch).dot(right(t)) / _axle * ds
-					x += sin(m) * ds
-					z -= cos(m) * ds
-					h += bend * ds
-				if absf(angle_difference(t, h)) > 0.95 or not _free(x, z, h, t):
-					continue
-				var next := [x, z, wrapf(h, -PI, PI), wrapf(t, -PI, PI), 1, bend, float(s[6]) + MOVE, n]
-				var k := _key(next)
-				if shut.has(k):
-					continue
-				shut[k] = true
+## One move on from a place, or [] where there is no room.
+func _on(s: Array, bend: float, before: int) -> Array:
+	var h: float = s[2]
+	var t: float = s[3]
+	var x: float = s[0]
+	var z: float = s[1]
+	for half in 2:
+		var ds := MOVE * 0.5
+		var m := h + bend * ds * 0.5
+		if _with != null:
+			t += (ahead(m) + right(m) * bend * _hitch).dot(right(t)) / _axle * ds
+		x += sin(m) * ds
+		z -= cos(m) * ds
+		h += bend * ds
+	if _with == null:
+		t = h
+	if absf(angle_difference(t, h)) > 1.05 or not _free(x, z, h, t):
+		return []
+	return [x, z, wrapf(h, -PI, PI), wrapf(t, -PI, PI), 1, bend, float(s[6]) + MOVE, before]
+
+
+func _pull_out(last: Array) -> Array:
+	var all: Array = [[last[0], last[1], wrapf(last[2], -PI, PI), wrapf(last[3], -PI, PI), 1, 0.0, 0.0, -1]]
+	var trunk: Array[int] = [0]
+	while trunk.size() < 24:
+		var next := _on(all[trunk[-1]], 0.0, trunk[-1])
+		if next.is_empty():
+			break
+		all.append(next)
+		trunk.append(all.size() - 1)
+	for from in trunk:
+		for bend: float in [-_tight, _tight, -_tight * 0.65, _tight * 0.65, -_tight * 0.35, _tight * 0.35]:
+			var at := from
+			var turned := 0.0
+			var k := 0
+			while turned < 1.9:
+				var next := _on(all[at], bend, at)
+				if next.is_empty():
+					break
 				all.append(next)
-				if good.is_valid() and good.call(next):
-					return all
-		n += 1
+				at = all.size() - 1
+				turned += absf(bend) * MOVE
+				k += 1
+				if k % 3 == 0:
+					var tail := at
+					for i in 9:
+						next = _on(all[tail], 0.0, tail)
+						if next.is_empty():
+							break
+						all.append(next)
+						tail = all.size() - 1
 	return all
+
+
+## The way ahead, without ever setting back, from a place to one that is good. [] if there is none.
+func _forward(start: Array, ends: Array[Vector2], good: Callable) -> Array:
+	var left := _distances(ends)
+	var all: Array = [[start[0], start[1], wrapf(start[2], -PI, PI), wrapf(start[3], -PI, PI), 1, 0.0, 0.0, -1]]
+	var open: Array = []
+	var shut := {}
+	var bends: Array[float] = [0.0, -_tight, _tight, -_tight * 0.5, _tight * 0.5]
+	_push(open, [0.0, 0])
+	var looked := 0
+	while not open.is_empty() and looked < MOST:
+		var n: int = _pop(open)[1]
+		var s: Array = all[n]
+		var key := Vector4i(int(floor(float(s[0]) / 1.5)), int(floor(float(s[1]) / 1.5)), int(floor(float(s[2]) / TAU * 40.0)), int(floor(float(s[3]) / TAU * 30.0)))
+		if shut.has(key):
+			continue
+		shut[key] = true
+		looked += 1
+		if good.call(s):
+			var line: Array = []
+			while n >= 0:
+				line.append([all[n][0], all[n][1], all[n][2], all[n][3], 1])
+				n = all[n][7]
+			line.reverse()
+			return line
+		for bend in bends:
+			var next := _on(s, bend, n)
+			if next.is_empty():
+				continue
+			var far: float = left.get(Vector2i(int(floor(float(next[0]) / 2.0)), int(floor(float(next[1]) / 2.0))), INF)
+			if far == INF or float(next[6]) > 160.0:
+				continue
+			all.append(next)
+			_push(open, [float(next[6]) + (0.3 if bend != s[5] else 0.0) + far * 1.3, all.size() - 1])
+	said = "%d places looked at" % looked
+	return []
+
+
+## Metres from anywhere in the yard to the nearest of some places, round what stands there, on squares of two metres.
+func _distances(ends: Array[Vector2]) -> Dictionary:
+	var out := {}
+	var line: Array[Vector2i] = []
+	for e in ends:
+		var c := Vector2i(int(floor(e.x / 2.0)), int(floor(e.y / 2.0)))
+		if not out.has(c):
+			out[c] = 0.0
+			line.append(c)
+	var n := 0
+	while n < line.size() and n < 12000:
+		var c := line[n]
+		n += 1
+		for d: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN, Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1)]:
+			var to := c + d
+			if out.has(to) or _blocked.has(to * 2) and _blocked.has(to * 2 + Vector2i.ONE):
+				continue
+			out[to] = float(out[c]) + 2.0 * d.length()
+			line.append(to)
+	return out
 
 
 func _key(s: Array) -> int:

@@ -120,6 +120,8 @@ func use() -> bool:
 	var s := step()
 	if s.get("do", "") != "call":
 		return false
+	if _aboard_wait > 0.0:
+		return true # the doors are closing
 	if not open:
 		_doors(true)
 	elif not _at_the_doors():
@@ -130,7 +132,7 @@ func use() -> bool:
 
 
 func use_label() -> String:
-	if step().get("do", "") != "call":
+	if step().get("do", "") != "call" or _aboard_wait > 0.0:
 		return ""
 	return "Open the doors" if not open else ("Close the doors" if not _at_the_doors() else "")
 

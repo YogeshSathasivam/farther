@@ -156,6 +156,7 @@ func _take_up() -> void:
 	var kept := _to_take_up
 	var offer := HeldJob.offer_of(kept)
 	if offer.is_empty() or String(kept["vehicle"]) != vehicle.spec_id or int(Career._num(kept.get("world"), 0.0)) != link.world_seed:
+		print("a job in hand: with the %s in world %s, now the %s in world %d%s" % [kept.get("vehicle"), kept.get("world"), vehicle.spec_id, link.world_seed, ", its offer cannot be read" if offer.is_empty() else ""])
 		_hand_on(kept)
 		return
 	if searching:
@@ -360,17 +361,15 @@ func hitch() -> void:
 func hitch_now() -> void:
 	if waiting_trailer != null and is_instance_valid(waiting_trailer) and not moving:
 		moving = true
-		await _dark(true)
+		# The lorry is put in front of the trailer, not the other way round: the bay behind may be a wall.
+		var pin: Vector3 = waiting_trailer.call("pin_point")
+		var fwd := ParkingJudge._flat(-waiting_trailer.global_transform.basis.z)
+		var at := pin + fwd * (vehicle.spec["hitch"] as Vector3).z
+		at.y = world.ground_at(at)
+		await _taken_to(Transform3D(Basis.looking_at(fwd, Vector3.UP), at))
 		if waiting_trailer != null and is_instance_valid(waiting_trailer):
-			# The lorry is put in front of the trailer, not the other way round: the bay behind may be a wall.
-			var pin: Vector3 = waiting_trailer.call("pin_point")
-			var fwd := ParkingJudge._flat(-waiting_trailer.global_transform.basis.z)
-			var at := pin + fwd * (vehicle.spec["hitch"] as Vector3).z
-			at.y = world.ground_at(at)
-			vehicle.place(Transform3D(Basis.looking_at(fwd, Vector3.UP), at))
 			waiting_trailer.call("join", vehicle)
 			sound("hitch", 0.8)
-		await _dark(false)
 		moving = false
 
 
@@ -401,29 +400,20 @@ func _sweep() -> void:
 			(t as Node3D).queue_free()
 
 
-## Sets the vehicle down somewhere close by, behind a moment of black where there is one.
+## Sets the vehicle down somewhere close by, in a yard or a bay, behind the same moment of black as every jump: it lifts
+## once the ground is there and the picture runs evenly.
 func put(goal: Transform3D) -> void:
-	if moving:
+	if moving or session == null:
 		return
 	moving = true
-	await _dark(true)
-	if vehicle != null and is_instance_valid(vehicle):
-		vehicle.place(goal)
-		if driver.mode == "auto" and driver.reversing:
-			driver._set_reverse(false)
-		session.rig.snap()
-	await _dark(false)
+	await _taken_to(goal)
 	moving = false
 
 
-func _dark(on: bool) -> void:
-	var f: Object = session.get("fader") if session != null and "fader" in session else null
-	if f == null or DisplayServer.get_name() == "headless":
-		return
-	if on:
-		await f.call("close")
-	else:
-		f.call("open", 0.35)
+func _taken_to(goal: Transform3D) -> void:
+	var fwd := ParkingJudge._flat(-goal.basis.z)
+	var spot := {"x": goal.origin.x + world.origin_x, "z": goal.origin.z + world.origin_z, "y": goal.origin.y, "facing": fwd, "lift": 0.02}
+	await session.take(func() -> Dictionary: return spot)
 
 
 # --- Jobs ---
@@ -451,11 +441,10 @@ func _swap(id: String, offer: Dictionary) -> void:
 	if moving:
 		return
 	moving = true
-	await _dark(true)
+	# In a lane close by, clear of junctions and of everybody there.
 	var xf := vehicle.global_transform
-	xf.origin += Vector3.UP * 0.6
-	session.spawn_vehicle(id, world.recover(xf))
-	await _dark(false)
+	xf.origin += Vector3(world.origin_x, 0.0, world.origin_z)
+	await session.take(world.find_spot.bind("teleport", xf, -xf.basis.z), id)
 	moving = false
 	if not offer.is_empty():
 		_chosen = offer
