@@ -139,7 +139,7 @@ func _job(trade: String) -> void:
 		over[0] = true)
 	await _wait(1.0)
 	var cards := {}
-	var hand: HandDriver = HandDriver.new(session) if Args.has("hand") else null
+	var hand: HandDriver = HandDriver.new(session) if Args.has("hand") or Args.has("keys") else null
 	session.driver.set_autodrive(hand == null)
 	var t := 0.0
 	var limit := Args.number("minutes", 9.0) * 60.0
@@ -255,6 +255,8 @@ func _job(trade: String) -> void:
 	duty.set_physics_process(true)
 	if hand != null:
 		hand.let_go()
+		if hand.keys:
+			print("    steered with %d presses of a key" % hand.presses)
 	print("    the career takes %.3f ms a step, %.1f ms at worst, over 2 ms %d times in %d (a short loop that does nothing: %d times)" % [spent / 1000.0 / maxi(calls, 1), worst / 1000.0, over_two, calls, noise_over])
 	check(over[0] and not (ended[0] as Dictionary).is_empty(), "it is done after %d s" % int(t))
 	if (ended[0] as Dictionary).is_empty():

@@ -5,7 +5,12 @@ extends RefCounted
 const EASY := 1.5 # m/s2 on the brakes
 const BEND := 1.9 # m/s2 sideways
 
+const THINK := 0.1 # seconds between one decision and the next, with keys
+const LATE := 0.12 # seconds between seeing and pressing
+
 var session: DriveSession
+var keys := false # with key presses alone: a key is down or up, and nothing in between
+var presses := 0
 var path := PackedVector2Array() # world points of the lane, 2 m apart
 var pace := PackedFloat32Array() # m/s at each of them
 var lights: Array[Dictionary] = [] # {at (index of the path), node, key}
@@ -24,10 +29,17 @@ var _speed := 0.0
 var _pull := 0.0
 var _start_shift := 0.0
 var _limit := PackedFloat32Array()
+var _now := {"throttle": 0.0, "brake": 0.0, "steer": 0.0} # the keys that are down
+var _next: Array[Dictionary] = [] # decided, but the fingers are not there yet
+var _clock := 0.0
+var _think := 0.0
+var _line_p := PackedVector2Array()
+var _line_way := PackedFloat64Array()
 
 
 func _init(s: DriveSession) -> void:
 	session = s
+	keys = Args.has("keys")
 
 
 func let_go() -> void:
@@ -163,6 +175,9 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 		return
 	var pull := clampf((want - v.speed) * 0.9, -2.1, 1.4)
 	hold = minf(hold, left)
+	if keys:
+		_with_keys(dt, v, me, want, hold, stop, shift)
+		return
 	if v.speed > 1.0 and hold < 90.0:
 		# What it takes to stand still at the place, whatever the plan was.
 		var need := v.speed * v.speed / (2.0 * maxf(hold, 0.5))
@@ -172,6 +187,95 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	if v.speed < 0.6 and want > 0.5:
 		_pedal = maxf(_pedal, 0.2)
 	Controls.script_input = {"throttle": maxf(_pedal, 0.0), "brake": maxf(-_pedal, 0.0), "steer": steer, "handbrake": 0.0}
+
+
+## The same with keys: somebody who knows the car pictures where it goes with left, right or nothing, and taps the brake.
+func _with_keys(dt: float, v: Vehicle, me: Vector2, want: float, hold: float, stop: int, shift: float) -> void:
+	_clock += dt
+	_think -= dt
+	if _think <= 0.0:
+		_think = THINK
+		var k := {"at": _clock + LATE, "throttle": 0.0, "brake": 0.0, "steer": _key_for(v, me, stop, shift)}
+		var need := v.speed * v.speed / (2.0 * maxf(hold - 0.3, 0.4)) if hold < 90.0 and v.speed > 0.4 else 0.0
+		var slow := maxf(need if need > EASY - 0.5 else 0.0, clampf((v.speed - want) * 0.9, 0.0, 2.1) if v.speed > want + 0.5 else 0.0)
+		if slow > 0.0:
+			k["brake"] = 1.0 if -_pull < slow else 0.0
+		elif v.speed < want - 0.5 and need < EASY - 0.6:
+			k["throttle"] = 1.0
+		_next.append(k)
+	while not _next.is_empty() and float(_next[0]["at"]) <= _clock:
+		var k: Dictionary = _next.pop_front()
+		if k["steer"] != _now["steer"] and k["steer"] != 0.0:
+			presses += 1
+		_now = k
+	# Held down at a standstill, the brake is reverse.
+	Controls.script_input = {"throttle": _now["throttle"], "brake": _now["brake"] if v.speed > 0.35 else 0.0, "steer": _now["steer"], "handbrake": 0.0}
+
+
+func _key_for(v: Vehicle, me: Vector2, stop: int, shift: float) -> float:
+	_line_p.clear()
+	_line_way.clear()
+	for i in range(maxi(at - 2, 0), mini(at + 24, path.size())):
+		var over := shift * smoothstep(42.0, 14.0, (stop - i) * 2.0) if gate_at < 0 else 0.0
+		over += _start_shift * (1.0 - smoothstep(4.0, 34.0, i * 2.0))
+		_line_p.append(path[i] + _right(i) * over)
+	for i in _line_p.size():
+		var w := _line_p[mini(i + 1, _line_p.size() - 1)] - _line_p[maxi(i - 1, 0)]
+		_line_way.append(atan2(w.x, -w.y))
+	var least := INF
+	var best := 0.0
+	var held := float(_now["steer"])
+	for first: float in [-1.0, 0.0, 1.0]:
+		for then: float in [-1.0, 0.0, 1.0]:
+			var cost := _picture(v, me, held, first, then) + (0.005 if first != held else 0.0) + (0.0025 if first != then else 0.0) + 0.004 * (absf(first) + absf(then))
+			if cost < least:
+				least = cost
+				best = first
+	return best
+
+
+## How far off the line the next second would be, as in keys_test.
+func _picture(v: Vehicle, here: Vector2, held: float, first: float, then: float) -> float:
+	const STEP := 0.08
+	const STEPS := 14
+	var d := session.driver
+	var speed := maxf(v.speed, 0.5)
+	var spec := v.spec
+	var b := v.global_transform.basis
+	var heading := -atan2(b.z.x, b.z.z)
+	var yaw := -v.angular_velocity.dot(b.y)
+	var wheel := v.in_steer
+	var lock := d._useful_lock(speed)
+	var rate := 0.8 * lerpf(PlayerDriver._along(PlayerDriver.wind[0], speed), PlayerDriver._along(PlayerDriver.wind[1], speed), float(spec.get("steer_feel", 0.35))) / (float(spec["lock_to_lock_deg"]) * 0.5)
+	var most := 0.9 * 9.81 * float(spec.get("tyre_mu", 1.0)) / speed
+	var max_steer := deg_to_rad(float(spec["max_steer_deg"]))
+	var follow := STEP / ((0.15 if float(spec["mass"]) > 5000.0 else 0.10) + speed * 0.003)
+	var tap := PlayerDriver._along(PlayerDriver.TAP, speed)
+	var grow := PlayerDriver._along(PlayerDriver.GROW, speed)
+	var down := d._held
+	var way := d._held_way
+	var i := 0
+	var cost := 0.0
+	for n in STEPS:
+		var time := n * STEP
+		var key := held if time < LATE else (first if time < LATE + 0.24 else then)
+		if signf(key) != way:
+			way = signf(key)
+			down = 0.0
+		down += STEP
+		wheel += clampf(key * lock * lerpf(tap, 1.0, smoothstep(0.0, grow, down)) - wheel, -rate * STEP, rate * STEP)
+		var turn := speed * tan(wheel * max_steer) / float(spec["wheelbase"]) / (1.0 + speed * speed * 0.0006)
+		yaw += (clampf(turn, -most, most) - yaw) * follow
+		heading += yaw * STEP
+		here += Vector2(sin(heading), -cos(heading)) * speed * STEP
+		if n < 2:
+			continue
+		while i < _line_p.size() - 1 and here.distance_squared_to(_line_p[i + 1]) < here.distance_squared_to(_line_p[i]):
+			i += 1
+		var off := (here - _line_p[i]).dot(Vector2(cos(_line_way[i]), sin(_line_way[i])))
+		var askew := angle_difference(_line_way[i], heading) * 2.5
+		cost += off * off + askew * askew
+	return cost / STEPS
 
 
 ## The way leads back where it came from: forwards to the left, back to the right, and off.
@@ -190,17 +294,17 @@ func _turn_round(v: Vehicle) -> void:
 	_pedal = 0.0
 	match _turning:
 		0:
-			Controls.script_input = {"throttle": 0.22 if v.speed < 2.2 else 0.0, "brake": 0.0, "steer": -1.0, "handbrake": 0.0}
+			Controls.script_input = {"throttle": (1.0 if keys else 0.22) if v.speed < 2.2 else 0.0, "brake": 0.0, "steer": -1.0, "handbrake": 0.0}
 			if facing > -0.25 or side > 1.0:
 				_turning = 1
 		1:
 			# Holding the brake at a standstill is reverse, as with the keys.
 			var back := v.speed < -0.3
-			Controls.script_input = {"throttle": 0.0, "brake": 0.35 if v.speed > -1.8 else 0.0, "steer": 1.0 if back or v.speed < 0.8 else 0.0, "handbrake": 0.0}
+			Controls.script_input = {"throttle": 0.0, "brake": (1.0 if keys else 0.35) if v.speed > -1.8 else 0.0, "steer": 1.0 if back or v.speed < 0.8 else 0.0, "handbrake": 0.0}
 			if facing > 0.75 or side < -3.6 and back:
 				_turning = 2
 		2:
-			Controls.script_input = {"throttle": 0.35, "brake": 0.0, "steer": -1.0 if v.speed > 0.0 else 0.0, "handbrake": 0.0}
+			Controls.script_input = {"throttle": 1.0 if keys else 0.35, "brake": 0.0, "steer": -1.0 if v.speed > 0.0 else 0.0, "handbrake": 0.0}
 			if v.speed > 0.8:
 				_start_shift = clampf(side, -6.0, 6.0)
 				_turning = -1 if facing > 0.3 else 0
