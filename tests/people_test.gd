@@ -219,6 +219,9 @@ func _in_town() -> void:
 	var traffic := world.traffic as Traffic
 	await _where_the_renderer_looks(world, people)
 	var sunk := PackedFloat32Array()
+	for id: int in people.folk: # on their way across already: that light was seen by nobody here
+		if (people.folk[id] as Person).on_crossing != 0:
+			crossing[people.folk[id]] = true
 	for i in 60 * 40:
 		await get_tree().process_frame
 		ms += people.last_ms
@@ -229,7 +232,8 @@ func _in_town() -> void:
 				crossing[p] = true
 				var w: Walkways.Way = people.walkways.ways.get(p.on_crossing)
 				if w != null and traffic.signals.has(w.node) and traffic.signal_state(w.node, w.road) != Traffic.SIG_RED:
-					red += 1
+					# They looked in the frame before: a light that changed since then was still red.
+					red += int(traffic.signal_state(w.node, w.road) != Traffic.SIG_GREEN or float(traffic.signals[w.node]["t"]) > 0.0)
 		if i % 30 != 0:
 			continue
 		var space := people.get_world_3d().direct_space_state
@@ -389,7 +393,7 @@ func _on_benches(world: World, people: People, session: DriveSession) -> void:
 	for p: Person in sitting:
 		var at := p.place()
 		var on := false
-		for b: Array in world.towns.call("benches_near", at[0], at[2], 3.0):
+		for b: Array in world.towns.call("benches_near", at[0], at[2], 40.0): # a bench may stand past the edge of the square it belongs to
 			on = on or Vector2(float(b[0]) - at[0], float(b[2]) - at[2]).length() < 0.8 and absf(float(b[1]) - at[1]) < 0.3
 		off += int(not on)
 	check(sitting.size() > 0 and off == 0, "%d sit on benches, %d of them beside one" % [sitting.size(), off])
@@ -501,9 +505,11 @@ func _drive(v: Stand, on: bool) -> void:
 
 func _boarding(world: World, people: People, session: DriveSession) -> void:
 	var road := session.vehicle.global_transform
-	for k in VehicleSpecs.ORDER.size() + 2:
-		var id: String = VehicleSpecs.ORDER[k % VehicleSpecs.ORDER.size()]
-		var opens := k < VehicleSpecs.ORDER.size()
+	var traffic := world.traffic as Traffic
+	for k in VehicleSpecs.ORDER.size() + 3:
+		var tight := k == VehicleSpecs.ORDER.size() + 2 # a taxi with a parked car a metre from its side
+		var id: String = "taxi" if tight else VehicleSpecs.ORDER[k % VehicleSpecs.ORDER.size()]
+		var opens := tight or k < VehicleSpecs.ORDER.size()
 		var v := Stand.new()
 		v.spec = VehicleSpecs.get_spec(id)
 		if opens:
@@ -513,6 +519,16 @@ func _boarding(world: World, people: People, session: DriveSession) -> void:
 				v.doors.all = [""] # the one beside the passenger's seat
 		world.add_child(v)
 		v.global_transform = road.translated_local(Vector3(0.0, 0.0, -14.0))
+		# The jobs clear the bays where people get in, and so does this.
+		for c: TrafficCar in traffic.cars.duplicate():
+			if not c.temporary and c.global_position.distance_to(v.global_position) < 9.0:
+				traffic.remove(c)
+				world.towns.set("parked_count", int(world.towns.get("parked_count")) - 1)
+		var beside: TrafficCar = null
+		if tight:
+			var at := v.to_global(Vector3(float(v.spec["width"]) * 0.5 + 0.95 + float(VehicleSpecs.get_spec("pickup")["width"]) * 0.5, 0.0, 1.1))
+			beside = traffic.add_parked(at + Vector3(world.origin_x, 0.0, world.origin_z), -v.global_transform.basis.z, 0.7)
+			await get_tree().process_frame
 		var p := people.spawn_waiting(v.to_global(Vector3(4.0, 0.0, -3.0)), Vector3.LEFT, 11)
 		var said := {}
 		p.boarded.connect(func() -> void: said["in"] = true)
@@ -544,10 +560,12 @@ func _boarding(world: World, people: People, session: DriveSession) -> void:
 				if said.has("out"):
 					break
 		var shut := v.doors == null or not v.doors.wide.values().has(true)
-		check(seated and said.has("out") and most < 0.1 and p.shown > 0.99 and shut, "in and out of the %s%s, never more than %.2f m at once (step %d)" % [id, "" if opens else " with doors that stay shut", most, stage])
+		check(seated and said.has("out") and most < 0.1 and p.shown > 0.99 and shut, "in and out of the %s%s, never more than %.2f m at once (step %d)" % [id, " beside a parked car" if tight else ("" if opens else " with doors that stay shut"), most, stage])
 		if not (seated and said.has("out") and p.shown > 0.99 and shut):
 			print("    seated %s, out %s, shown %.2f, doors shut %s, busy '%s', stage %d" % [seated, said.has("out"), p.shown, shut, p.busy, p.stage])
 		p.release()
 		if p.alive():
 			people._drop(p)
+		if beside != null:
+			traffic.remove(beside)
 		v.queue_free()

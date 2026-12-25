@@ -130,6 +130,8 @@ func _accept(found: Array, piece: Array) -> void:
 		return
 	var ids: Array[int] = []
 	for w: Way in found:
+		if w.kind == Kind.STREET:
+			_keep_off_roads(w)
 		w.id = _next
 		_next += 1
 		ways[w.id] = w
@@ -141,6 +143,31 @@ func _accept(found: Array, piece: Array) -> void:
 				(joins[e[0]] as Array).append([w.id, e[1]])
 	_pieces[piece] = ids
 	version += 1
+
+
+## Where two streets meet at a narrow angle, the pavement between them runs out before the junction: it ends there.
+func _keep_off_roads(w: Way) -> void:
+	for end in 2:
+		var cut := 0.0
+		while cut < w.length * 0.4:
+			var s := spot(w, cut if end == 0 else w.length - cut)
+			var g: PackedFloat32Array = world.gen.surface_at(s[0], s[2])
+			if g[1] < 0.0 or g[4] > 1e5 or g[10] >= 0.0 or g[3] <= g[4]:
+				break
+			cut += 1.0
+		if cut <= 0.0:
+			continue
+		var from := cut if end == 0 else 0.0
+		var to := w.length if end == 0 else w.length - cut
+		var line := spot(w, from).slice(0, 3)
+		var gone := 0.0
+		for i in range(1, w.points.size() / 3 - 1):
+			gone += Vector2(w.points[i * 3] - w.points[i * 3 - 3], w.points[i * 3 + 2] - w.points[i * 3 - 1]).length()
+			if gone > from + 0.1 and gone < to - 0.1:
+				line.append_array(w.points.slice(i * 3, i * 3 + 3))
+		line.append_array(spot(w, to).slice(0, 3))
+		w.points = line
+		_finish(w)
 
 
 func _remove(id: int) -> void:

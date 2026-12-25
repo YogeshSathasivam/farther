@@ -1154,7 +1154,31 @@ func _door_ready(p: Person) -> bool:
 ## Where somebody waits for a door to open: behind the space that a hinged one swings through.
 static func _stand_at(door: Dictionary) -> Vector3:
 	var step: Vector3 = door["step"]
-	return step + Vector3(float(door["side"]) * 0.22, 0.0, 0.5) if door["kind"] == "hinged" else step
+	var out := (0.22 if door["kind"] == "hinged" else 0.0) - float(door.get("tight", 0.0))
+	return step + Vector3(float(door["side"]) * out, 0.0, 0.5 if door["kind"] == "hinged" else 0.0)
+
+
+## The same door, but with a place to stand closer to the vehicle where a parked car leaves little room beside it.
+func _with_room(v: Node3D, door: Dictionary) -> Dictionary:
+	var beside: Array[TrafficCar] = []
+	for c in _threats:
+		if c != v and is_instance_valid(c) and c is TrafficCar and (c as TrafficCar).speed < 0.3 and c.global_position.distance_to(v.global_position) < 14.0:
+			beside.append(c)
+	if beside.is_empty():
+		return door
+	var out := door.duplicate()
+	for k in 10:
+		out["tight"] = k * 0.05
+		var at := v.to_global(_stand_at(out))
+		var free := true
+		for c in beside:
+			var d := at - c.global_position
+			var along := d.x * c.heading.x + d.z * c.heading.z
+			var across := d.x * c.heading.z - d.z * c.heading.x
+			free = free and (absf(along) > c.length * 0.5 + 0.32 or absf(across) > c.half_w + 0.32)
+		if free:
+			return out
+	return door
 
 
 func board(p: Person, v: Node3D, which: Variant) -> void:
@@ -1162,7 +1186,7 @@ func board(p: Person, v: Node3D, which: Variant) -> void:
 		return
 	var at := p.place()
 	p.vehicle = v
-	p.door = find_door(v, which, world.to_local_pos(at[0], at[1], at[2]))
+	p.door = _with_room(v, find_door(v, which, world.to_local_pos(at[0], at[1], at[2])))
 	p.seat = find_seat(v, p.door)
 	p.home = at.slice(0, 3)
 	var there := v.to_global(p.door["step"])
@@ -1273,7 +1297,7 @@ func leave(p: Person, v: Node3D, which: Variant, line: Variant) -> void:
 	if not p.alive():
 		return
 	p.vehicle = v
-	p.door = find_door(v, which, v.to_global(p.seat)) if which != null or p.door.is_empty() else p.door
+	p.door = _with_room(v, find_door(v, which, v.to_global(p.seat)) if which != null or p.door.is_empty() else p.door)
 	p.after = PackedFloat64Array()
 	if line != null:
 		p.after = _world_line(p, line).slice(3)
