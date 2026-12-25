@@ -138,6 +138,13 @@ func _by_itself(session: DriveSession, world: World, s: Dictionary) -> void:
 	session.driver.active = true
 	session.driver.set_autodrive(true)
 	var knocks: int = session.acts.trip_knocks
+	v.contact_monitor = true
+	v.max_contacts_reported = 8
+	var told := func(strength: float) -> void:
+		if strength > 2.0:
+			var spot := "at (%.1f, %.1f), %.0f km/h" % [v.global_position.x + world.origin_x, v.global_position.z + world.origin_z, v.speed_kmh()]
+			print("    a knock of %.1f %s, against %s" % [strength, spot, ", ".join(v.get_colliding_bodies().map(func(b: Node) -> String: return "%s of %s in %s" % [b.name, b.get_parent().name, b.get_parent().get_parent().name]))])
+	v.impact.connect(told)
 	var before := int(session.acts.lap.get("count", 0))
 	var top := 0.0
 	var wide := 0.0
@@ -160,6 +167,7 @@ func _by_itself(session: DriveSession, world: World, s: Dictionary) -> void:
 				wide = maxf(wide, sqrt(near))
 			done = int(session.acts.lap.get("count", 0)) > before
 	session.driver.set_autodrive(false)
+	v.impact.disconnect(told)
 	check(done, "%s: autodrive %s (%.0f s, up to %.0f km/h)" % [name_of, "drives out to the road" if line.is_empty() else "laps it", float(i) / Engine.physics_ticks_per_second, top * 3.6])
 	check(session.acts.trip_knocks == knocks, "%s: autodrive hits nothing" % name_of)
 	if not line.is_empty():
