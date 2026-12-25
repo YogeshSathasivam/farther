@@ -693,19 +693,109 @@ std::shared_ptr<const Land::Tile> Land::make_tile(int level, int64_t ix, int64_t
 	}
 	const int BL = 8;
 	std::vector<const Piece *> near;
+	struct Spot {
+		Fields f;
+		float px, pz;
+		double land, side, cap, toe, floor_w;
+	};
+	std::vector<Spot> spots((size_t)BL * BL);
+	Lattice edge;
+	edge.i0 = ix * FCELLS - 4;
+	edge.j0 = iz * FCELLS - 4;
+	edge.w = FCELLS + 9;
+	edge.known.assign((size_t)edge.w * edge.w, 0);
+	edge.v.resize((size_t)edge.w * edge.w * NF);
+	std::vector<float> nearest_to;
 	// The pieces near a block, laid out number by number, so that all of them are measured at once.
 	std::vector<float> nx, nz, ndx, ndz, nil, nb0, nb1, nw0, nw1, nin, dist2, least, bed;
 	for (int bj = 0; bj < R; bj += BL) {
 		for (int bi = 0; bi < R; bi += BL) {
-			const double x0 = (bi - B - 1) * step - 170.0, x1 = (std::min(bi + BL, R) - 1 - B - 1) * step + 170.0;
-			const double z0 = (bj - B - 1) * step - 170.0, z1 = (std::min(bj + BL, R) - 1 - B - 1) * step + 170.0;
+			// Where the samples of this block lie, and the shape of the valleys there.
+			double x0 = 1e18, x1 = -1e18, z0 = 1e18, z1 = -1e18;
+			double side0 = 1e18, side1 = 0.0, cap0 = 1e18, cap1 = 0.0, toe0 = 1e18, toe1 = 0.0, floor1 = 0.0, floor0 = 1e18;
+			for (int j = bj; j < std::min(bj + BL, R); j++) {
+				for (int i = bi; i < std::min(bi + BL, R); i++) {
+					Spot &o = spots[(size_t)(j - bj) * BL + (i - bi)];
+					Fields &f = o.f;
+					const double lx = (i - B - 1) * step, lz = (j - B - 1) * step;
+					// The same whichever tile this sample belongs to, so that tiles meet exactly.
+					if (lx >= 0.0 && lz >= 0.0 && lx <= size && lz <= size) {
+						sample_fields(*t, lx, lz, f);
+					} else {
+						edge_fields(ox + lx, oz + lz, step * 4.0, f, &edge);
+					}
+					double bx, bz;
+					bend(ox + lx, oz + lz, f.mount, bx, bz);
+					o.px = (float)(lx + bx);
+					o.pz = (float)(lz + bz);
+					o.land = smoothstep(-0.055, 0.01, f.cont);
+					const double hf2 = f.hfield * f.hfield;
+					const double foot = smoothstep(0.0, 0.35, f.mount), high = smoothstep(0.25, 0.85, f.mount);
+					double side = lerp(0.035, 0.2, hf2) * (1.0 - 0.55 * f.desert) + 0.2 * foot + 0.45 * high;
+					double cap = (lerp(10.0, 74.0, hf2) * (1.0 - 0.5 * f.desert) + 110.0 * foot + 620.0 * high) * hilliness;
+					double toe = lerp(110.0, 30.0, foot);
+					o.side = lerp(side, 1.5, f.mesa) * o.land * std::sqrt(hilliness);
+					o.cap = lerp(cap, 118.0, f.mesa) * o.land;
+					o.toe = lerp(toe, 14.0, f.mesa);
+					o.floor_w = lerp(lerp(5.0, 3.2, foot), 6.0, f.mesa);
+					x0 = std::min(x0, (double)o.px);
+					x1 = std::max(x1, (double)o.px);
+					z0 = std::min(z0, (double)o.pz);
+					z1 = std::max(z1, (double)o.pz);
+					side0 = std::min(side0, o.side);
+					side1 = std::max(side1, o.side);
+					cap0 = std::min(cap0, std::max(o.cap, 0.0));
+					cap1 = std::max(cap1, o.cap);
+					toe0 = std::min(toe0, o.toe);
+					toe1 = std::max(toe1, o.toe);
+					floor0 = std::min(floor0, o.floor_w);
+					floor1 = std::max(floor1, o.floor_w);
+				}
+			}
 			near.clear();
+			nearest_to.clear();
+			// The lowest any one stream is sure to keep the whole block, and how near one is for sure.
+			double sure = 1e18, reach = 1e18;
 			for (const Piece &q : pieces) {
 				double ax = std::min(q.x, q.x + q.dx), bx = std::max(q.x, q.x + q.dx), az = std::min(q.z, q.z + q.dz), bz = std::max(q.z, q.z + q.dz);
 				double dx = std::max({ ax - x1, x0 - bx, 0.0 }), dz = std::max({ az - z1, z0 - bz, 0.0 });
-				if (dx * dx + dz * dz < NEAR * NEAR) {
-					near.push_back(&q);
+				const double d2 = dx * dx + dz * dz;
+				if (d2 >= NEAR * NEAR) {
+					continue;
 				}
+				near.push_back(&q);
+				nearest_to.push_back((float)std::sqrt(d2));
+				double far2 = 0.0;
+				for (int c = 0; c < 4; c++) {
+					const double cx = (c & 1 ? x1 : x0) - q.x, cz = (c & 2 ? z1 : z0) - q.z;
+					const double at = clamp01((cx * q.dx + cz * q.dz) * q.il2);
+					const double ex = cx - q.dx * at, ez = cz - q.dz * at;
+					far2 = std::max(far2, ex * ex + ez * ez);
+				}
+				const double far = std::sqrt(far2) + 0.1;
+				reach = std::min(reach, far);
+				if (far < 650.0) {
+					const double out = std::max(0.0, far - std::min(q.w0, q.w0 + q.w1) * 1.5 - 8.0 - floor0 * q.len);
+					const double up = side1 * out * out / (out + toe0);
+					sure = std::min(sure, std::max(q.b0, q.b0 + q.b1) + (q.water ? 1.0 : 0.2) + (cap1 > 0.01 ? std::min(up, cap1) : 0.0));
+				}
+			}
+			// The rest can make no difference to any sample here: they are left out.
+			float at_most2 = (float)(NEAR * NEAR);
+			if (reach < 649.0 && level != 1) {
+				at_most2 = (float)(reach * reach);
+				size_t kept = 0;
+				for (size_t k = 0; k < near.size(); k++) {
+					const Piece &q = *near[k];
+					const double d = std::max(nearest_to[k] - 0.1, 0.0), wide = std::max(q.w0, q.w0 + q.w1);
+					const double out = std::max(0.0, d - wide * 1.5 - 8.0 - floor1 * q.len);
+					const double up = side0 * out * out / (out + toe1);
+					const double low = std::min(q.b0, q.b0 + q.b1) + (q.water ? 1.0 : 0.2) + up * cap0 / (up + cap0 + 1e-3);
+					if (low < sure + 0.2 || (q.water && d - wide < 201.0)) {
+						near[kept++] = near[k];
+					}
+				}
+				near.resize(kept);
 			}
 			const size_t many = near.size();
 			for (std::vector<float> *v : { &nx, &nz, &ndx, &ndz, &nil, &nb0, &nb1, &nw0, &nw1, &nin, &dist2, &least, &bed }) {
@@ -726,29 +816,13 @@ std::shared_ptr<const Land::Tile> Land::make_tile(int level, int64_t ix, int64_t
 			}
 			for (int j = bj; j < std::min(bj + BL, R); j++) {
 				for (int i = bi; i < std::min(bi + BL, R); i++) {
+					const Spot &o = spots[(size_t)(j - bj) * BL + (i - bi)];
+					const Fields &f = o.f;
 					const double lx = (i - B - 1) * step, lz = (j - B - 1) * step;
-					// The same whichever tile this sample belongs to, so that tiles meet exactly.
-					Fields f;
-					if (lx >= 0.0 && lz >= 0.0 && lx <= size && lz <= size) {
-						sample_fields(*t, lx, lz, f);
-					} else {
-						edge_fields(ox + lx, oz + lz, step * 4.0, f);
-					}
-					double bx, bz;
-					bend(ox + lx, oz + lz, f.mount, bx, bz);
-					const float px = (float)(lx + bx), pz = (float)(lz + bz);
-					const double land = smoothstep(-0.055, 0.01, f.cont);
-					const double hf2 = f.hfield * f.hfield;
-					const double foot = smoothstep(0.0, 0.35, f.mount), high = smoothstep(0.25, 0.85, f.mount);
-					double side = lerp(0.035, 0.2, hf2) * (1.0 - 0.55 * f.desert) + 0.2 * foot + 0.45 * high;
-					double cap = (lerp(10.0, 74.0, hf2) * (1.0 - 0.5 * f.desert) + 110.0 * foot + 620.0 * high) * hilliness;
-					double toe = lerp(110.0, 30.0, foot);
-					side = lerp(side, 1.5, f.mesa) * land * std::sqrt(hilliness);
-					cap = lerp(cap, 118.0, f.mesa) * land;
-					toe = lerp(toe, 14.0, f.mesa);
-					const double floor_w = lerp(lerp(5.0, 3.2, foot), 6.0, f.mesa);
+					const float px = o.px, pz = o.pz;
+					const double land = o.land, side = o.side, cap = o.cap, toe = o.toe, floor_w = o.floor_w;
 					double best = 1e9, gap = 900.0, lk = -1e9;
-					float nearest2 = (float)(NEAR * NEAR);
+					float nearest2 = at_most2;
 					{
 						// How far off each stream is, and the lowest the land could possibly lie because of it.
 						const float fside = (float)side, fcap = (float)std::max(cap, 0.0), ftoe = (float)toe, ffloor = (float)floor_w;
@@ -1106,7 +1180,7 @@ void Land::sample_fields(const Tile &t, double lx, double lz, Fields &f) {
 }
 
 // The same as sample_fields gives, for a place outside the tile being made.
-void Land::edge_fields(double x, double z, double fstep, Fields &f) const {
+void Land::edge_fields(double x, double z, double fstep, Fields &f, Lattice *kept) const {
 	double gx = x / fstep, gz = z / fstep;
 	double i = std::floor(gx), j = std::floor(gz), u = gx - i, v = gz - j;
 	double o[NF] = {};
@@ -1115,9 +1189,20 @@ void Land::edge_fields(double x, double z, double fstep, Fields &f) const {
 		if (w < 1e-12) {
 			continue;
 		}
-		Fields g;
-		raw_fields((i + (k & 1)) * fstep, (j + (k >> 1)) * fstep, g);
-		const double q[NF] = { g.cont, g.coast, g.inland, g.mount, g.hfield, g.moist, g.temp, g.desert, g.dune, g.mesa, g.cliff };
+		const int64_t a = kept ? (int64_t)i + (k & 1) - kept->i0 : -1, b = kept ? (int64_t)j + (k >> 1) - kept->j0 : -1;
+		const bool fits = kept && a >= 0 && b >= 0 && a < kept->w && b < kept->w;
+		const size_t at = fits ? (size_t)(b * kept->w + a) : 0;
+		double own[NF];
+		double *q = fits ? &kept->v[at * NF] : own;
+		if (!fits || !kept->known[at]) {
+			Fields g;
+			raw_fields((i + (k & 1)) * fstep, (j + (k >> 1)) * fstep, g);
+			const double all[NF] = { g.cont, g.coast, g.inland, g.mount, g.hfield, g.moist, g.temp, g.desert, g.dune, g.mesa, g.cliff };
+			std::copy(all, all + NF, q);
+			if (fits) {
+				kept->known[at] = 1;
+			}
+		}
 		for (int n = 0; n < NF; n++) {
 			o[n] += (double)(float)q[n] * w;
 		}

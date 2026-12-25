@@ -166,7 +166,12 @@ private:
 	mutable Once tiles_made[3], blocks_made;
 
 	void raw_fields(double x, double z, Fields &f, double *lift = nullptr) const;
-	void edge_fields(double x, double z, double fstep, Fields &f) const;
+	struct Lattice { // slow fields already worked out round a tile
+		int64_t i0 = 0, j0 = 0, w = 0;
+		std::vector<uint8_t> known;
+		std::vector<double> v;
+	};
+	void edge_fields(double x, double z, double fstep, Fields &f, Lattice *kept = nullptr) const;
 	double lie(double x, double z, const Fields &f, double lift) const;
 	void bend(double x, double z, double mount, double &ox, double &oz) const;
 	std::shared_ptr<const Block> block(int64_t bi, int64_t bj) const;
