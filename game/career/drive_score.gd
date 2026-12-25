@@ -7,6 +7,7 @@ signal noticed(what: String, text: String)
 
 const LIMITS := {"brake": 4.6, "throttle": 4.4, "side": 4.8} # m/s2 that people put up with
 const SPEED_SLACK := 1.08
+const RED_GRACE := 1.2 # seconds of red before passing it counts: too late to stop gently for it
 const SPEED_GRACE := 3.0 # seconds over the limit before it counts
 
 var link: WorldLink
@@ -33,7 +34,7 @@ var _said := 0
 var _bad := {"brake": 0.0, "throttle": 0.0, "side": 0.0}
 var _road := Vector3i.ZERO
 var _node := Vector3i.ZERO
-var _was_red := false
+var _red_for := 0.0 # seconds that the light ahead has been red
 var _to_node := 0.0
 var _line := 12.0 # metres from the middle of the junction where the lights count
 
@@ -98,7 +99,7 @@ func tick(dt: float, v: Vehicle, nav: Navigator, on_auto: bool) -> void:
 	if loaded and speed > 0.8:
 		_ride(dt, v)
 	_speed(dt, v, nav)
-	_lights(nav, speed, float(v.spec["length"]))
+	_lights(dt, nav, speed, float(v.spec["length"]))
 
 
 func _ride(dt: float, v: Vehicle) -> void:
@@ -135,25 +136,25 @@ func _speed(dt: float, v: Vehicle, nav: Navigator) -> void:
 		_over = 0.0 if _over > 0.0 else minf(_over + dt, 0.0)
 
 
-func _lights(nav: Navigator, speed: float, long: float) -> void:
+func _lights(dt: float, nav: Navigator, speed: float, long: float) -> void:
 	if nav == null or not nav.on_road or not nav.cursor.valid():
 		return
 	var key := nav.cursor.key
 	if key != _road:
-		if _was_red and _to_node < _line + 6.0 and speed > 2.0:
+		if _red_for > RED_GRACE and _to_node < _line + 6.0 and speed > 2.0:
 			reds += 1
 			noticed.emit("red", "That light was red!")
 		_road = key
-		_was_red = false
+		_red_for = 0.0
 	_node = nav.cursor.junction_ahead()
 	_to_node = nav.cursor.to_junction()
 	_line = float(nav.cursor.data().get("b_radius" if nav.cursor.forward else "a_radius", 9.0)) + 2.5 + long * 0.5
 	# What counts is the light while the nose passes the line, not what it turns to in the middle. Whoever stops
 	# a little too far over it has still stopped.
 	if _to_node > _line and _to_node < _line + 50.0:
-		_was_red = link.light(_node, key) == 0
+		_red_for = _red_for + dt if link.light(_node, key) == 0 else 0.0
 	elif speed < 1.5:
-		_was_red = false
+		_red_for = 0.0
 
 
 ## The facts for Economy.stars_for().

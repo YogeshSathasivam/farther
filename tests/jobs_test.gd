@@ -172,6 +172,8 @@ func _job(trade: String) -> void:
 			if absf(v.speed) < 0.5 and duty.job != null and duty.job.step().get("do", "") in ["via", "stop"]:
 				var ob: Array = a.obstacle_ahead.call(v) if a.obstacle_ahead.is_valid() else []
 				print("        stands: throttle %.2f brake %.2f hand %.2f steer %.2f, %.1f m from the road, facing %.2f, ahead %s, halt %s, auto %s, frozen %s, up %.2f, touches %d" % [v.in_throttle, v.in_brake, v.in_handbrake, v.in_steer, a.cursor.follow(v.global_position) if a.cursor.valid() else INF, a.cursor.tangent().dot(-v.global_transform.basis.z) if a.cursor.valid() else 0.0, ob, a.halt, session.driver.autodrive_on, v.frozen_input, v.global_transform.basis.y.y, v.get_contact_count()])
+			if duty.job != null and not duty.job._kerb.is_empty():
+				print("        beside the marked place: %s" % ParkingJudge.compare(v.global_transform, Job._standing(duty.job._kerb), true))
 			if v.trailer != null and absf(v.speed) < 1.0:
 				var tx: Transform3D = v.trailer.global_transform
 				print("        lorry at %.1f, %.1f facing %.0f, trailer at %.1f, %.1f facing %.0f, it touches %s, wheel slip rear %.2f" % [v.global_position.x + session.world.origin_x, v.global_position.z + session.world.origin_z, v.global_rotation_degrees.y, tx.origin.x + session.world.origin_x, tx.origin.z + session.world.origin_z, v.trailer.global_rotation_degrees.y, v.trailer.get_colliding_bodies().map(func(b: Node) -> String: return "%s at %s" % [b.name, (b as Node3D).global_position + Vector3(session.world.origin_x, 0, session.world.origin_z)]), absf(v.out[Vehicle.O_REAR_SLIDE])])

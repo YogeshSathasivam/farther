@@ -169,6 +169,8 @@ func _physics_process(dt: float) -> void:
 	if current == "trial":
 		_trial_tick(dt)
 	_second -= dt
+	if _in_yard and vehicle.trailer != null and driver.autodrive_on:
+		_find_circuit() # a lorry with a trailer is led out by the metre
 	if _second <= 0.0:
 		_second = 0.5
 		_discover()

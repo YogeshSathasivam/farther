@@ -61,7 +61,7 @@ func find(trade: String, x: float, z: float, count: int = 6) -> Array[Dictionary
 			twice = twice or other["line"] == o["line"]
 		if not twice:
 			var start: Dictionary = o["stops"][0] if trade == "bus" else o["from"]
-			var way := link.road_km(here, start, PROFILES[trade]) if not here.is_empty() else -1.0
+			var way := link.road_km(here, start, PROFILES[trade], true) if not here.is_empty() else -1.0
 			o["away"] = way * 1000.0 if way >= 0.0 else Vector2(float(o["x"]), float(o["z"])).distance_to(on_foot) * 1.4
 			out.append(o)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["away"] < b["away"])

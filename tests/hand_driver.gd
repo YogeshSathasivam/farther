@@ -16,6 +16,8 @@ var said := ""
 var _route: Array = []
 var _step := -2
 var _opened := false # the doors, at this stop
+var _lost := false
+var _knows := false
 var _turning := -1 # while it turns round in the road: which part of that
 var _pedal := 0.0
 var _speed := 0.0
@@ -82,6 +84,15 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 		if d < best:
 			best = d
 			at = i
+	var beside := absf((me - path[at]).dot(_right(at)))
+	if beside > 4.0 and at > 20 and not _lost:
+		_lost = true
+		var way := PackedStringArray()
+		for i in range(maxi(at - 24, 0), mini(at + 16, path.size()), 3):
+			way.append("%.0f,%.0f" % [path[i].x, path[i].y])
+		print("        by hand: %.1f m beside the way at %.0f, %.0f, %d km/h, point %d of %d, the way: %s" % [beside, me.x, me.y, int(v.speed_kmh()), at, path.size(), " ".join(way)])
+	elif beside < 2.0:
+		_lost = false
 	var want := pace[at]
 	for i in range(at, mini(at + 6, path.size())):
 		want = minf(want, pace[i])
@@ -106,6 +117,11 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 				near = d
 				stop = i
 		shift = (k - path[stop]).dot(_right(stop))
+		if not _knows:
+			_knows = true
+			print("        by hand: sees the place, %d points ahead, %.1f m beside the lane, %d km/h" % [stop - at, shift, int(v.speed_kmh())])
+	else:
+		_knows = false
 	var left := (path[stop] - me).dot(_way(stop)) if stop - at < 6 else (stop - at) * 2.0
 	want = minf(want, sqrt(2.0 * (EASY - 0.3) * maxf(left - 0.3, 0.0)))
 	# The wheel: at a point some way along the lane, moved over to the kerb at both ends.
@@ -188,8 +204,17 @@ func _build(s: Dictionary) -> void:
 	gate_at = -1
 	var yard := link.yard_at(me.x, me.y)
 	if not yard.is_empty():
-		for p in link.gate(yard):
-			_put(pts, p, 4.0)
+		# Straight out of the bay first, then to the gate.
+		var nose := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
+		var g := link.gate(yard)
+		var long := float(v.spec["length"])
+		_put(pts, me, 3.0)
+		_put(pts, me + nose * (long * 0.5 + 3.0), 3.0)
+		if me.distance_to(g[1]) > long + 14.0:
+			_join(pts, {}, g[0], g[1] - g[0])
+			_slow(pts, 3.0)
+		_put(pts, g[1], 3.5)
+		_put(pts, g[2], 3.5)
 	for i in _route.size():
 		var leg: Dictionary = _route[i]
 		var k: Vector3i = leg["key"]
@@ -210,6 +235,7 @@ func _build(s: Dictionary) -> void:
 			_join(pts, gen.get_node(_route[i - 1]["to"].x, _route[i - 1]["to"].y, _route[i - 1]["to"].z), p[0], p[mini(1, p.size() - 1)] - p[0])
 		if i == 0 and not yard.is_empty():
 			_join(pts, {}, p[first], p[mini(first + 1, p.size() - 1)] - p[maxi(first - 1, 0)])
+			_slow(pts, 4.0)
 		for j in range(first, p.size()):
 			_put(pts, p[j], lim[j])
 		if i < _route.size() - 1:
@@ -235,9 +261,15 @@ func _build(s: Dictionary) -> void:
 			_limit.resize(end + 1)
 			if not f.is_empty():
 				var g := WorldLink.gate(f)
+				if float(v.spec["wheelbase"]) > 4.0:
+					# Something long goes a little wide first.
+					var out := (g[2] - g[1]).normalized()
+					for j in range(maxi(pts.size() - 9, 0), pts.size()):
+						pts[j] += out * 2.2 * float(j - pts.size() + 10) / 9.0
 				_join(pts, {}, g[1], g[0] - g[1])
-				_put(pts, g[1], 4.0)
-				_put(pts, g[0], 4.0)
+				_slow(pts, 4.0)
+				_put(pts, g[1], 3.5)
+				_put(pts, g[0], 3.5)
 				gate_at = pts.size() - 1
 		else:
 			end = mini(end + 6, pts.size() - 1)
@@ -255,6 +287,12 @@ func _build(s: Dictionary) -> void:
 	_pedal = 0.0
 	var fwd := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
 	_turning = 0 if yard.is_empty() and fwd.dot(_way(at)) < -0.4 else -1
+
+
+## The last dozen points no faster than this.
+func _slow(pts: PackedVector2Array, fast: float) -> void:
+	for i in range(maxi(pts.size() - 12, 0), pts.size()):
+		_limit[i] = minf(_limit[i], fast)
 
 
 func _put(pts: PackedVector2Array, p: Vector2, fast: float) -> void:

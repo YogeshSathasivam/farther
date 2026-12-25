@@ -54,47 +54,72 @@ func yard_at(x: float, z: float, past: float = 1.0) -> Dictionary:
 	return {}
 
 
-## The way out of the yard that a point is in, for autodrive; empty if it is in none. With a trailer it goes through
-## the gate on the outer side, well into the road and round to the lane, so that the trailer clears the gate post.
+## The way out of the yard that a point is in, for autodrive; empty if it is in none. With a trailer it is a line that
+## swings wide round the gate post, of which only the piece just ahead is given: [the nearest point, one to steer for].
 func way_out(x: float, z: float, v: Vehicle = null) -> PackedVector2Array:
-	var f := yard_at(x, z)
+	var here := Vector2(x, z)
 	if v == null or v.trailer == null:
 		_way = PackedVector2Array()
+		var f := yard_at(x, z)
 		return gate(f) if not f.is_empty() else _way
-	if not f.is_empty():
+	if _way.is_empty():
+		var f := yard_at(x, z)
+		if f.is_empty():
+			return _way
 		_way = _way_with_trailer(f)
-	elif not _way.is_empty():
-		# On the road: done as soon as lorry and trailer are in line with it.
-		var on := (_way[-1] - _way[-2]).normalized()
-		var nose := v.global_transform.basis.z
-		var tail := v.trailer.global_transform.basis.z
-		var far := Vector2(x, z).distance_to(_way[1])
-		if far > 60.0 or Vector2(x, z).distance_to(_way[-1]) < 14.0 or (Vector2(-nose.x, -nose.z).dot(on) > 0.94 and Vector2(-tail.x, -tail.z).dot(on) > 0.8):
-			_way = PackedVector2Array()
-	return _way
+		_way_at = 0
+	var near := INF
+	for i in range(_way_at, mini(_way_at + 60, _way.size())):
+		var d := _way[i].distance_squared_to(here)
+		if d < near:
+			near = d
+			_way_at = i
+	# On the road: done as soon as lorry and trailer are in line with it.
+	var on := (_way[-1] - _way[-2]).normalized()
+	var nose := v.global_transform.basis.z
+	var tail := v.trailer.global_transform.basis.z
+	var lined := Vector2(-nose.x, -nose.z).dot(on) > 0.97 and Vector2(-tail.x, -tail.z).dot(on) > 0.86
+	if near > 40.0 * 40.0 or _way_at > _way.size() - 10 or (_way_at > 40 and lined):
+		_way = PackedVector2Array()
+		return _way
+	return PackedVector2Array([_way[_way_at], _way[mini(_way_at + 7, _way.size() - 1)]])
 
 
-var _way := PackedVector2Array()
+var _way := PackedVector2Array() # a point for every metre
+var _way_at := 0
+
+const SWING := 9.0 # metres: the turn of a lorry's front out of a gate
 
 
 func _way_with_trailer(f: Dictionary) -> PackedVector2Array:
 	var g := gate(f)
 	var out := (g[2] - g[1]).normalized()
+	var along := Vector2(-out.y, out.x) * RoadCursor.side # to the right of whoever comes out: the way of the near lane
+	var middle := 9.0
+	var lane := 2.0
 	var hit := gen.nearest_road(g[2].x, g[2].y, 60.0)
-	if not hit.get("found", false):
-		return g
-	var middle := g[1] + out * maxf(Vector2(float(hit["x"]), float(hit["z"])).distance_to(g[1]), 6.0)
-	var along := Vector2(float(hit["tx"]), float(hit["tz"]))
-	if nav != null and nav.has_route and not nav.route.is_empty() and nav.route[0]["key"] == hit["key"]:
-		along = along if nav.route[0]["forward"] else -along
-	elif along.dot(Vector2(-out.y, out.x)) * RoadCursor.side < 0.0:
-		along = -along # nothing planned: into the near lane
-	var right := Vector2(-along.y, along.x) * RoadCursor.side # from the middle to the lane to drive in
-	var far_lane := right.dot(out) > 0.0
-	var lane := minf(float(hit["half_width"]) * 0.5, 3.0)
-	var wide := -along * 2.0 # through the gate on the side away from the turn
-	var corner := middle + out * (lane + 2.0 if far_lane else 2.0)
-	return PackedVector2Array([g[1] - out * 24.0 + wide, g[1] + wide, corner, middle + right * lane + along * 20.0, middle + right * lane + along * 45.0])
+	if hit.get("found", false):
+		middle = clampf((Vector2(float(hit["x"]), float(hit["z"])) - g[1]).dot(out), 5.0, 30.0)
+		lane = clampf(float(hit["half_width"]) - 2.2, 1.0, 4.0)
+		var t := Vector2(float(hit["tx"]), float(hit["tz"]))
+		if nav != null and nav.has_route and not nav.route.is_empty() and nav.route[0]["key"] == hit["key"]:
+			t = t if nav.route[0]["forward"] else -t
+			along = along if t.dot(along) > 0.0 else -along
+	# Out on the side away from the turn, round into the far half of the road, and over to the own lane from there.
+	var near_side := along.dot(Vector2(-out.y, out.x) * RoadCursor.side) > 0.0
+	var from := g[1] - along * 2.0
+	var deep := middle + lane # how far out the turn ends
+	var pts := PackedVector2Array()
+	for i in range(-24, int(deep - SWING) + 1):
+		pts.append(from + out * float(i))
+	var hub := from + out * (deep - SWING) + along * SWING
+	for i in range(1, 14):
+		var a := PI * 0.5 * i / 14.0
+		pts.append(hub - along * cos(a) * SWING + out * sin(a) * SWING)
+	for i in 46:
+		var back := lane * 2.0 * smoothstep(0.0, 24.0, float(i)) if near_side else 0.0
+		pts.append(hub + out * (SWING - back) + along * float(i))
+	return pts
 
 
 ## Points somebody who comes out of a gate, square to the road, the way that the route goes. By where the nose points
@@ -223,12 +248,16 @@ func go(s: Dictionary, profile: String = "car") -> void:
 
 
 ## Kilometres by road from one spot to another, or -1 if no road leads there. Takes a while: not for the main thread.
-func road_km(a: Dictionary, b: Dictionary, profile: String = "car") -> float:
+## either: one may set off in both directions, as out of a gate.
+func road_km(a: Dictionary, b: Dictionary, profile: String = "car", either: bool = false) -> float:
 	var from: Vector3i = a["road"]
 	var at := float(a["along"])
 	var forward := int(a["side"]) * RoadCursor.side > 0.0
 	var side := int(b["side"]) * int(RoadCursor.side)
-	var way := gen.plan_route(from, at, forward, b["road"], float(b["along"]), side, Vector3i(0, 0, -1), int(Navigator.PROFILES[profile]), 45.0 if profile == "car" else 600.0, RoadCursor.side)
+	var turn := 45.0 if profile == "car" else 600.0
+	if either or GATED.has(a.get("kind", "")):
+		turn = 0.0
+	var way := gen.plan_route(from, at, forward, b["road"], float(b["along"]), side, Vector3i(0, 0, -1), int(Navigator.PROFILES[profile]), turn, RoadCursor.side)
 	if way.has("error") or (way.get("legs", []) as Array).is_empty():
 		return -1.0
 	var first: Dictionary = way["legs"][0]
