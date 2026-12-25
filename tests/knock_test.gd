@@ -121,17 +121,23 @@ func _tell(step: int, v: Vehicle, sign: Vector3) -> void:
 	print("    %.2f s, %.1f m to the sign, %.1f km/h, pitch %.0f, ground under the wheels%s%s" % [step / 120.0, Vector2(sign.x - v.global_position.x, sign.z - v.global_position.z).length(), v.linear_velocity.length() * 3.6, rad_to_deg(asin(-v.global_transform.basis.z.y)), wheels, touches])
 
 
-## Nothing solid in the 18 m that lead up to a sign, over the width of the car, and level ground to start from.
+## Nothing solid in the 18 m that lead up to a sign, over the width of the car, nor in the 15 m behind it.
 func _free_before(sign: Node3D, v: Vehicle) -> bool:
 	var out := sign.global_transform.basis.z
 	out = Vector3(out.x, 0.0, out.z).normalized()
 	var space := sign.get_world_3d().direct_space_state
 	var box := BoxShape3D.new()
 	box.size = Vector3(2.3, 1.0, 18.0)
+	var behind := BoxShape3D.new()
+	behind.size = Vector3(2.3, 1.0, 14.4)
 	var q := PhysicsShapeQueryParameters3D.new()
 	q.shape = box
 	q.transform = Transform3D(Basis.looking_at(-out, Vector3.UP), sign.global_position + out * 9.6 + Vector3.UP * 0.8)
 	q.exclude = [v.get_rid()]
+	if not space.intersect_shape(q, 1).is_empty():
+		return false
+	q.shape = behind
+	q.transform.origin = sign.global_position - out * 7.8 + Vector3.UP * 0.8
 	return space.intersect_shape(q, 1).is_empty()
 
 

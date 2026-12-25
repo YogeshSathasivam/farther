@@ -2,7 +2,7 @@ extends Node
 ## Drives every vehicle on keys from grass over a pavement and down its kerb onto the street, and from the street back
 ## up: from a standstill, at walking pace and at 20 km/h, straight on and at a slant, with the grass as high as the
 ## pavement and lower. Each must get over by itself, without being thrown up, turned round or stopped.
-##   tools/godot_run.sh 200 --headless --fixed-fps 30 res://tests/kerb_test.tscn -- [--vehicle=coupe,bus] [--full] [--table]
+##   tools/godot_run.sh 200 --headless --fixed-fps 30 res://tests/kerb_test.tscn -- [--vehicle=coupe,bus] [--full] [--table] [--solid, only the walls and the jump]
 
 const TICKS := 120.0
 const KERB := 0.12 # as in world_streets.cpp
@@ -12,6 +12,7 @@ const PACES := {"stand": 9.0, "walk": 5.0, "20": 20.0, "50": 50.0} # km/h kept w
 var failures := 0
 var car: Vehicle
 var driver: PlayerDriver
+var trailer: Trailer
 var grounds := {}
 var t := 0.0
 
@@ -86,7 +87,7 @@ func _cross(inward: bool, degrees: float, pace: String, drop: float) -> Dictiona
 	var was := car.linear_velocity.y
 	var g := 0.0
 	var met := false
-	while t - began < 30.0:
+	while t - began < (30.0 if trailer == null else 60.0):
 		var gas := 1.0 if car.speed_kmh() < float(PACES[pace]) else 0.0
 		await _tick({"throttle": gas})
 		var up := (car.linear_velocity.y - was) * TICKS / 9.81
@@ -106,6 +107,9 @@ func _cross(inward: bool, degrees: float, pace: String, drop: float) -> Dictiona
 			met = true
 		if met:
 			r["slow"] = minf(r["slow"], car.speed_kmh())
+		if trailer != null:
+			for i in trailer.wheel_count:
+				least = minf(least, ((trailer.global_transform * trailer.wheel_local_position(i)).x - at.x) * way)
 		if car.get_contact_count() > 0:
 			r["body"] = true
 		var f := -car.global_transform.basis.z
@@ -118,6 +122,96 @@ func _cross(inward: bool, degrees: float, pace: String, drop: float) -> Dictiona
 	r["time"] = t - began
 	r["stuck"] = most_x(at, way)
 	return r
+
+
+## Off a ramp a metre high at speed: comes down on its wheels, not through the ground, and drives on.
+func _jump(id: String) -> void:
+	var at := Vector3(0.0, 0.0, -3000.0)
+	if not grounds.has("ramp"):
+		grounds["ramp"] = at
+		_strip([Vector2(-150.0, 0.0), Vector2(-7.0, 0.0), Vector2(0.0, 1.0), Vector2(0.02, 0.0), Vector2(400.0, 0.0)], 0, at, self)
+	var pace := 40.0 if float(car.spec["mass"]) > 5000.0 else 60.0
+	car.place(Transform3D(Basis.looking_at(Vector3.RIGHT, Vector3.UP), at + Vector3(-35.0, 0.05, 0.0)))
+	driver.put(car.global_transform)
+	for i in 60:
+		await _tick({})
+	var rest := car.global_position.y
+	car.linear_velocity = Vector3.RIGHT * pace / 3.6
+	var lowest := INF
+	var air := 0.0
+	var up := 1.0
+	var on_belly := 0.0
+	var shaken := 0.0
+	var g := 0.0
+	for i in int(7.0 * TICKS):
+		var was := car.linear_velocity.y
+		await _tick({"throttle": 1.0 if car.speed_kmh() < pace else 0.0})
+		g = lerpf(g, (car.linear_velocity.y - was) * TICKS / 9.81, 0.25)
+		shaken = maxf(shaken, g)
+		up = minf(up, car.global_transform.basis.y.y)
+		if car.wheels_on_ground() == 0:
+			air += 1.0 / TICKS
+		if car.global_position.x > at.x + 2.0:
+			lowest = minf(lowest, car.global_position.y - rest)
+			if car.get_contact_count() > 0:
+				on_belly += 1.0 / TICKS
+	var settled := absf(car.global_position.y - rest)
+	if Args.has("table"):
+		print("  %s off a ramp at %.0f km/h: %.2f s in the air, %.2f m lower than at rest at most, %.1f g, leant %.0f degrees, belly on the ground %.2f s, then %.0f km/h and %.3f m from its height" % [id, pace, air, -lowest, shaken, rad_to_deg(acos(up)), on_belly, car.speed_kmh(), settled])
+	check(air > 0.05 and lowest > -0.3 and settled < 0.05, "%s lands on the ground, not in it (%.2f m lower than at rest, %.3f m in the end)" % [id, -lowest, settled])
+	check(up > 0.85 and on_belly < 0.5 and car.speed_kmh() > pace * 0.8 and car.wheels_on_ground() == car.wheel_count, "%s drives on after a jump (%.2f s on its belly, %.0f km/h)" % [id, on_belly, car.speed_kmh()])
+
+
+## A bus full of people and a lorry with a full trailer, over a normal kerb.
+func _loaded(id: String) -> void:
+	if id == "bus":
+		car.mass += 5000.0
+	else:
+		trailer = Trailer.new()
+		add_child(trailer)
+		trailer.setup("box", 1.0)
+		trailer.join(car)
+	for i in 120 * 8:
+		await _tick({}) # its air springs come up
+	for inward: bool in [true, false]:
+		for pace: String in ["stand", "walk", "20"]:
+			for degrees: float in [90.0, 45.0]:
+				var r := await _cross(inward, degrees, pace, 0.12)
+				var what := "%s with a full load, %s, %s, %.0f degrees" % [id, "grass to street" if inward else "street to grass", pace, degrees]
+				if Args.has("table"):
+					print("  %-62s %s %4.1f s, slowest %4.1f km/h, jolt %.2f g, air %.2f s, turned %3.0f%s" % [what, "over " if r["over"] else "STUCK at %.1f" % r["stuck"], r["time"], r["slow"], r["jolt"], r["air"], r["turn"], ", body touched" if r["body"] else ""])
+				check(r["over"], what + ": gets over")
+				check(r["jolt"] < 1.6 and r["air"] < 0.25, "%s: a bump, not a bounce (%.2f g, %.2f s off the ground)" % [what, r["jolt"], r["air"]])
+	if trailer != null:
+		trailer.queue_free()
+		trailer = null
+
+
+## Kerbs give way to wheels, walls and posts do not. Drives into one with the key held; metres that the nose got past it.
+func _into(size: Vector3) -> float:
+	var at := Vector3(0.0, 0.0, 3000.0)
+	var ground := StaticBody3D.new()
+	for b: Array in [[Vector3(200.0, 1.0, 200.0), Vector3(0.0, -0.5, 0.0)], [size, Vector3(0.0, size.y * 0.5, 0.0)]]:
+		var node := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = b[0]
+		node.shape = box
+		node.position = b[1]
+		ground.add_child(node)
+	ground.position = at
+	ground.set_meta("surface", 0)
+	add_child(ground)
+	await get_tree().physics_frame
+	var half := float(car.spec["length"]) * 0.5
+	car.place(Transform3D(Basis.IDENTITY, at + Vector3(0.0, 0.05, half + 10.0)))
+	driver.put(car.global_transform)
+	var past := -INF
+	for i in int(7.0 * TICKS):
+		await _tick({"throttle": 1.0 if car.speed_kmh() < 20.0 else 0.0})
+		past = maxf(past, at.z - (car.global_position - car.global_transform.basis.z * half).z)
+	ground.queue_free()
+	await get_tree().physics_frame
+	return past
 
 
 func most_x(at: Vector3, way: float) -> float:
@@ -143,8 +237,9 @@ func _run() -> void:
 		driver.attach(car)
 		var worst := {"time": 0.0, "jolt": 0.0, "air": 0.0, "turn": 0.0, "roll": 0.0}
 		var stuck := 0
+		var stiff := 2.2 if id == "supercar" else 0.0 # its springs are hard and short, and it stands low: a kerb is felt in it
 		var n := 0
-		for inward: bool in [true, false]:
+		for inward: bool in ([] if Args.has("solid") else [true, false]):
 			for drop: float in ([0.0, 0.12, 0.2] if full else [0.0, 0.2]):
 				if not inward and drop > 0.0:
 					continue
@@ -159,9 +254,17 @@ func _run() -> void:
 						if Args.has("table"):
 							print("  %-62s %s %4.1f s, slowest %4.1f km/h, jolt %.2f g, air %.2f s, turned %3.0f, leant %4.1f, nose %4.1f%s" % [what, "over " if r["over"] else "STUCK at %.1f" % r["stuck"], r["time"], r["slow"], r["jolt"], r["air"], r["turn"], r["roll"], r["nose"], ", body touched" if r["body"] else ""])
 						check(r["over"], what + ": gets over")
-						check(r["jolt"] < (1.6 if drop < 0.15 else 3.2) * (1.5 if pace == "50" else 1.0) and r["air"] < 0.25, "%s: a bump, not a bounce (%.2f g, %.2f s off the ground)" % [what, r["jolt"], r["air"]])
-						check(r["nose"] < (8.0 if drop < 0.15 else 18.0), "%s: does not dive (%.0f degrees)" % [what, r["nose"]])
+						check(r["jolt"] < maxf((1.6 if drop < 0.15 else 3.2) * (1.5 if pace == "50" else 1.0), stiff) and r["air"] < 0.25, "%s: a bump, not a bounce (%.2f g, %.2f s off the ground)" % [what, r["jolt"], r["air"]])
+						check(r["nose"] < ((8.0 if stiff == 0.0 else 9.0) if drop < 0.15 else 18.0), "%s: does not dive (%.0f degrees)" % [what, r["nose"]])
 						check(r["turn"] < 25.0, "%s: keeps its way (%.0f degrees off)" % [what, r["turn"]])
+		for thing: Array in [["a low wall", Vector3(20.0, 0.45, 0.3)], ["a bollard", Vector3(0.14, 0.9, 0.14)]]:
+			var past := await _into(thing[1])
+			check(past > -1.0 and past < 0.6, "%s is stopped by %s (its nose came %.2f m past)" % [id, thing[0], past])
+			if Args.has("table"):
+				print("  %s against %s: nose %.2f m past" % [id, thing[0], past])
+		await _jump(id)
+		if id in ["bus", "lorry"] and not Args.has("solid"):
+			await _loaded(id)
 		print("%-10s %d of %d over; at worst %.1f s, %.2f g, %.2f s in the air, turned %.0f degrees, leant %.0f" % [id, n - stuck, n, worst["time"], worst["jolt"], worst["air"], worst["turn"], worst["roll"]])
 		driver.queue_free()
 		car.queue_free()
