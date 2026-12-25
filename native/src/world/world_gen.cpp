@@ -1565,7 +1565,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			}
 			double dx = x - nd.x, dz = z - nd.z;
 			double d = std::sqrt(dx * dx + dz * dz);
-			hit.verge = std::max(hit.verge, 1.0 - smoothstep(nd.core + 0.2 + widen * 0.5, nd.core + 5.0 + widen * 1.5, d));
+			hit.verge = std::max(hit.verge, 1.0 - smoothstep(nd.core + 0.2 + widen * 0.5, nd.core + (nd.district > 0 ? 1.5 : 5.0) + widen * 1.5, d));
 			double flat = nd.core + 1.5 + widen;
 			double target = nd.level(x, z) - 0.12 - widen * 0.04;
 			double blend = std::clamp(std::fabs(target - base) * 2.2, 6.0, (nd.k == 0 && nd.type == 0) || nd.outside ? 64.0 : 14.0) + widen;

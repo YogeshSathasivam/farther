@@ -163,7 +163,7 @@ struct Block {
 };
 
 // A tall strip of glass with the stairs behind it, standing a little out of the front and above the roof.
-static void stair_shaft(Site &s, const Frame &L, float u, float n0, float n1, float v0, float top, const Paint &wall_paint) {
+void stair_shaft(Site &s, const Frame &L, float u, float n0, float n1, float v0, float top, const Paint &wall_paint) {
 	const float half = 1.5f, out = 0.45f, deep = std::fmin(5.0f, n1 - n0 - 0.5f);
 	Frame w = L.moved(u - half, 0, n1 + out);
 	s.m.box(L, u - half, v0, n1 - deep, u + half, top, n1 + out, wall_paint, SIDES | TOP | BOTTOM);
@@ -414,10 +414,10 @@ static void hanging_sign(Site &s, const Frame &w, float u, float v, int number) 
 	Paint arm(PLAIN, hex(0x181818), METAL);
 	s.m.box(w, u - 0.015f, v + 0.5f, 0, u + 0.015f, v + 0.53f, 0.95f, arm, ALL);
 	s.m.box(w, u - 0.03f, v, 0.12f, u + 0.03f, v + 0.45f, 0.92f, Paint(PLAIN, hex(0x24302c), GLOSS), ALL);
-	(void)number;
-	Paint disc(PLAIN, hex(0xd8b860), GOLD);
-	Vector3 c = w.at(u, v + 0.22f, 0.52f);
-	s.m.rod(c - w.r * 0.036f, c + w.r * 0.036f, 0.14f, 0.14f, 12, disc, true);
+	// The shop's name on both sides.
+	Frame a{ w.at(u, 0, 0.14f), w.n, w.up, -w.r }, b{ w.at(u, 0, 0.9f), -w.n, w.up, w.r };
+	sign(s, a, 0, v + 0.12f, 0.76f, v + 0.33f, 0.035f, number);
+	sign(s, b, 0, v + 0.12f, 0.76f, v + 0.33f, 0.035f, number);
 }
 
 static void side_door(Site &s, const Frame &w, float u0, float u1, float height, const Facade &f, Color c) {
@@ -431,6 +431,7 @@ static void side_door(Site &s, const Frame &w, float u0, float u1, float height,
 	it.fan = 0.45f;
 	items.push_back(it);
 	storey(s, w, u0, u1, 0.0f, height, f, items);
+	by_the_door(s, w, it.at, true);
 }
 
 void build_shop(Site &s) {
@@ -473,10 +474,23 @@ void build_shop(Site &s) {
 		s.m.panel(front, u0, p.height, u1, b.ground, f.wall);
 		shopfront(s, front, u0 + pier * 0.5f, u1 - pier * 0.5f, p, f.wall);
 		shop_front_things(s, front, u0 + 0.3f, u1 - 0.3f, inside);
-		if (r.chance(0.45f)) {
+		if (r.chance(0.6f)) {
 			hanging_sign(s, front, u0 + 0.25f, b.ground + 0.3f, p.sign);
 		}
 		s.light(front.at((u0 + u1) * 0.5f, 2.6f, 1.6f), Color(1.0f, 0.84f, 0.62f), 7.0f);
+	}
+	if (s.near()) {
+		Keep keep(s, true);
+		// A hatch for deliveries to the cellar, and a pipe at the other end of the front.
+		if (r.chance(0.4f)) {
+			float u = r.f(1.2f, std::fmax(1.3f, s.w - 1.6f));
+			for (float k : { -0.5f, 0.02f }) {
+				s.m.box(front, u + k, 0.0f, 0.2f, u + k + 0.48f, 0.035f, 0.95f, Paint(SHUTTER, hex(0x4c4e4c), METAL), OPEN);
+			}
+		}
+		if (manner != 2) {
+			s.m.rod(front.at(s.w - 0.1f, 0.1f, 0.12f), front.at(s.w - 0.1f, b.ground + b.floors * b.storey, 0.12f), 0.045f, 0.045f, 6, Paint(PLAIN, hex(0x2a2c2c), GLOSS));
+		}
 	}
 	upper(s, b, f, manner, manner == 2 ? r.chance(0.4f) : s.style == 1 || s.style == 3 ? r.chance(0.7f) : r.chance(0.3f));
 	if (r.chance(0.05f) && s.near()) {
@@ -627,6 +641,12 @@ void build_office(Site &s) {
 		}
 	}
 	s.light(front.at(w * 0.5f, 3.2f, 1.6f), Color(1.0f, 0.93f, 0.82f), 9.0f);
+	if (manner == 2 && s.lod < 2) {
+		Keep keep(s, false);
+		// A roof of glass over the way in.
+		float c = w * 0.5f, half = std::fmin(3.0f, w * 0.3f), out = 1.4f;
+		s.m.box(front, c - half, 3.05f, 0, c + half, 3.2f, out, Paint(PLAIN, hex(0x30363a), METAL), ALL);
+	}
 	upper(s, b, f, manner, false);
 	float street = s.d * 0.5f;
 	if (street - b.n1 > 1.0f) {

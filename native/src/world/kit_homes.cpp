@@ -683,6 +683,10 @@ void build_terrace(Site &s) {
 			m.panel(side_of(L, u0, n0, u1, n1, 1), 0, -0.5f, hd, top, g.wall.shaded(0.92f));
 		}
 		steps(s, front, d.at, 1.3f, v0, stone);
+		by_the_door(s, front, d.at, false, v0);
+		if (setback > 1.3f && !bays && (s.old_quarter() || s.middle()) && (s.seed + h) % 3) {
+			basement(s, front, at(0.66f), std::fmin(part * 0.4f, 2.1f), 0.95f, 0.05f);
+		}
 		if (s.lod < 2 && s.style != 4) {
 			Keep keep(s, false);
 			// A stone hood over the door.
@@ -905,7 +909,17 @@ void build_flats(Site &s) {
 			items.push_back(it);
 		}
 	}
-	storey(s, front, 0, w, v0, height, f, items);
+	// The ground floor is built of something else than the floors above.
+	Facade low = f;
+	low.shutters = 0;
+	low.flowers = 0.0f;
+	if (manner == 2) {
+		low.wall = s.seed % 3 == 0 ? Paint(STONE_PANEL, hex(0x8a8c8c)) : s.seed % 3 == 1 ? Paint(BRICK_BROWN, Color(0.5f, 0.47f, 0.44f)) : Paint(PLAIN, hex(0x4a5056), METAL);
+	} else if (f.wall.layer != ASHLAR) {
+		low.wall = f.wall.layer <= BRICK_BROWN ? Paint(RENDER, hex(0xded6c4)) : Paint(ASHLAR, Color(0.42f, 0.42f, 0.42f));
+	}
+	storey(s, front, 0, w, v0, height, low, items);
+	by_the_door(s, front, w * 0.5f + 0.7f, true, v0);
 	steps(s, front, w * 0.5f, 2.8f, v0, Paint(GRANITE, hex(0xa8a6a0)));
 	m.box(front, w * 0.5f - 1.7f, v0 + 2.75f, 0, w * 0.5f + 1.7f, v0 + 2.92f, 1.5f, manner == 2 ? Paint(PLAIN, hex(0x3a3e42), METAL) : f.trim, ALL);
 	if (s.near()) {
@@ -929,6 +943,27 @@ void build_flats(Site &s) {
 			float half = manner == 2 ? 1.9f : 1.35f;
 			for (int j = 1; j < floors; j++) {
 				balcony(s, front, c - half, c + half, v0 + j * height + 0.02f, manner == 2 ? 1.45f : 0.95f, rail, manner == 2 ? Paint(CONCRETE, hex(0xc8c6c0)) : f.trim, rail_colour);
+			}
+		}
+	}
+	// Long new fronts: a stairwell of glass standing out, and a frame round every few windows, for light and shade.
+	if (manner == 2 && w > 13.0f && floors > 2) {
+		bool shaft = s.seed % 5 < 3;
+		if (shaft) {
+			stair_shaft(s, L, (u0 + u1) * 0.5f, n0, n1, v0 + height + 0.15f, top + 1.9f, s.seed % 2 ? Paint(PLAIN, hex(0x3c4248), METAL) : Paint(BRICK_BROWN, Color(0.55f, 0.5f, 0.46f)));
+		}
+		if (s.lod < 2) {
+			Keep keep(s, false);
+			int parts = std::max(2, (int)std::round(w / 7.5f));
+			Paint edge = s.seed % 3 == 0 ? Paint(PLAIN, hex(0x50565a), METAL) : f.wall.shaded(0.86f);
+			for (int k = 0; k <= parts; k++) {
+				float u = 0.15f + (w - 0.3f) * k / parts;
+				if (!shaft || std::fabs(u - w * 0.5f) > 1.9f) {
+					m.box(front, u - 0.15f, v0 + height, 0, u + 0.15f, top, 0.32f, edge, FRONT | LEFT | RIGHT | BOTTOM);
+				}
+			}
+			for (float v : { v0 + height - 0.12f, top - 0.14f }) {
+				m.box(front, 0, v, 0, w, v + 0.24f, 0.36f, edge, FRONT | TOP | BOTTOM);
 			}
 		}
 	}
@@ -983,6 +1018,15 @@ void build_flats(Site &s) {
 		hedge(s, L, -s.w * 0.5f + 0.1f, street - 0.8f, -1.9f, street - 0.15f, 0.9f);
 		hedge(s, L, 1.9f, street - 0.8f, s.w * 0.5f - 0.1f, street - 0.15f, 0.9f);
 		bicycle_stand(s, L.moved(3.6f, 0.0f, n1 + 1.2f), 4);
+		if (s.near()) {
+			Keep small(s, true);
+			// Beds along the wall.
+			for (float u = u0 + 0.9f; u < u1 - 0.6f; u += 1.15f) {
+				if (std::fabs(u - (u0 + u1) * 0.5f) > 2.2f && r.chance(0.7f)) {
+					bush(s, L.at(u, 0.02f, n1 + 0.55f), r.f(0.28f, 0.45f), r.chance(0.45f));
+				}
+			}
+		}
 		for (int k = 0; k < 2; k++) {
 			if (s.w > 18.0f) {
 				s.tree(L.at((k ? 1 : -1) * s.w * 0.33f, 0, street - 2.2f), r.f(0.3f, 0.42f), s.style == 3 ? 3 : 1);

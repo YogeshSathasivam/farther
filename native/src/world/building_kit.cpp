@@ -321,10 +321,10 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 		furnish_street(s, st);
 	}
 	Dictionary d = pack(out);
-	if (lod == 0) {
-		// The same buildings with flat walls, to throw the shadows of these: a small part of the work.
+	if (lod < 2) {
+		// The same buildings one step plainer, to throw the shadows of these: a small part of the work.
 		Out plain;
-		raise_all(plain, lots, ox, oz, 1);
+		raise_all(plain, lots, ox, oz, lod + 1);
 		d["shadow"] = shadow_mesh(plain.solid);
 	}
 	return d;

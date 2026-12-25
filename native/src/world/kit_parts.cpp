@@ -938,6 +938,35 @@ bool has_stack(const Site &s, int k) {
 	return s.style != 3 && s.style != 4 && side_luck(s, k).chance(0.38f);
 }
 
+void wall_picture(Site &s, const Frame &w, float len, float v0, float v1, int number) {
+	if (s.lod > 1) {
+		return;
+	}
+	float wide = std::fmin(len * 0.78f, (v1 - v0) * 1.8f), high = wide * 0.5f, c = len * 0.5f, v = (v0 + v1 - high) * 0.5f;
+	Paint ad(PLAIN);
+	ad.mode = ADVERT;
+	ad.a = (uint8_t)(number & 7);
+	const float out = 0.03f;
+	s.m.panel(w, c - wide * 0.5f - 0.18f, v - 0.18f, c + wide * 0.5f + 0.18f, v + high + 0.18f, Paint(PLAIN, hex(0xd8d0bc)), 0.015f);
+	s.m.quad(w.at(c - wide * 0.5f, v, out), w.at(c + wide * 0.5f, v, out), w.at(c + wide * 0.5f, v + high, out), w.at(c - wide * 0.5f, v + high, out), Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0), ad);
+}
+
+void ivy(Site &s, const Frame &w, float u0, float u1, float v1, int salt) {
+	if (s.lod > 1) {
+		return;
+	}
+	// Strips of leaves of uneven height, the middle ones the tallest.
+	Rng luck = side_luck(s, salt);
+	Paint leaves(HEDGE, Color(0.62f, 0.7f, 0.5f));
+	int n = std::max(3, (int)((u1 - u0) / 0.7f));
+	for (int k = 0; k < n; k++) {
+		float a = u0 + (u1 - u0) * k / n, b = u0 + (u1 - u0) * (k + 1) / n;
+		float t = std::fabs((k + 0.5f) / n - 0.5f) * 2.0f;
+		float top = v1 * (1.0f - 0.55f * t * t) * luck.f(0.72f, 1.0f);
+		s.m.box(w, a, 0, 0, b, top, 0.07f + 0.09f * luck.f(), leaves, s.lod ? FRONT : OPEN, 0.7f, 1.0f);
+	}
+}
+
 void open_side(Site &s, const Frame &w, float len, float v0, float first, int floors, float each, const Facade &f, int k) {
 	Rng luck = side_luck(s, k + 10);
 	bool stack = has_stack(s, k);
@@ -957,8 +986,22 @@ void open_side(Site &s, const Frame &w, float len, float v0, float first, int fl
 		it.win = -1;
 		columns.push_back(it);
 	}
+	// Some have no windows above the ground, but a picture painted there; ivy climbs up others.
+	Rng more = side_luck(s, k + 40);
+	bool town = s.middle() || s.old_quarter();
+	bool painted = floors > 1 && len > 7.0f && !stack && more.chance(town ? 0.4f : 0.0f);
+	if (painted) {
+		wall_picture(s, w, len, v0 + first + 0.2f, v0 + first + floors * each - 0.2f, more.i(8));
+	} else if (more.chance(0.2f)) {
+		float a = len * more.f(0.3f, 0.42f);
+		ivy(s, w, a, a + more.f(1.4f, 2.6f), v0 + first + floors * each * more.f(0.3f, 0.95f), k + 60);
+	}
 	for (int j = 0; j <= floors; j++) {
 		float v = j ? v0 + first + (j - 1) * each : v0;
+		if (painted && j) {
+			storey(s, w, 0, len, v, each, f, {}, 1.0f);
+			continue;
+		}
 		std::vector<Item> row;
 		for (const Item &c : columns) {
 			bool there = luck.chance(j ? 0.88f : 0.55f);
@@ -1009,10 +1052,23 @@ void service_side(Site &s, const Frame &w, float len, float height, const Paint 
 	float bay = len / n;
 	for (int i = 0; i < n; i++) {
 		float a = bay * i + 0.6f, b = bay * (i + 1) - 0.6f;
-		if (luck.chance(0.28f)) {
+		if (luck.chance(0.1f)) {
 			s.m.panel(w, a, 0.5f, b, height - 0.7f, Paint(SHUTTER, hex(0x4a5054), METAL), 0.03f, 0.8f, 1.0f);
 		} else {
-			one_window(s, w, { a, height - 1.9f, b, height - 0.7f }, -0.02f, W_TALL, F_DARK, (uint8_t)i);
+			// A window onto what goes on inside, in panes.
+			static const uint8_t rooms[] = { 14, 15, 2, 10, 14 };
+			Paint glass(PLAIN);
+			glass.mode = SHOP;
+			glass.a = rooms[luck.i(5)];
+			float wide = b - a, tall = height - 1.3f;
+			s.m.quad(w.at(a, 0.75f, 0.02f), w.at(b, 0.75f, 0.02f), w.at(b, height - 0.55f, 0.02f), w.at(a, height - 0.55f, 0.02f), Vector2(0, 0), Vector2(wide, 0), Vector2(wide, tall), Vector2(0, tall), glass, 1.0f, 1.0f, Vector2(wide, tall));
+			int parts = std::max(2, (int)std::round(wide / 1.1f));
+			for (int j = 0; j <= parts; j++) {
+				float u = a + wide * j / parts;
+				s.m.box(w, u - 0.035f, 0.75f, 0, u + 0.035f, height - 0.55f, 0.07f, Paint(PLAIN, hex(0x2c3034), METAL), FRONT | LEFT | RIGHT);
+			}
+			s.m.box(w, a, height - 0.6f, 0, b, height - 0.5f, 0.09f, Paint(PLAIN, hex(0x2c3034), METAL), FRONT | TOP | BOTTOM);
+			s.m.box(w, a - 0.06f, 0.55f, 0, b + 0.06f, 0.75f, 0.12f, wall_paint.shaded(0.8f), OPEN | BOTTOM);
 		}
 		s.m.box(w, bay * i - 0.06f, 0, 0, bay * i + 0.06f, height, 0.05f, wall_paint.shaded(0.8f), FRONT | LEFT | RIGHT);
 	}
@@ -1063,6 +1119,54 @@ void chimney(Site &s, const Frame &w, float u, float n, float v0, float v1, cons
 		Vector3 p = w.at(u + (across ? t * (hu - 0.06f) : 0.0f), v1 + 0.06f, n + (across ? 0.0f : t * (hn - 0.06f)));
 		s.m.rod(p, p + Vector3(0, 0.42f, 0), 0.12f, 0.095f, 8, Paint(PLAIN, hex(0xb5714a)), true);
 	}
+}
+
+// What gathers round a door: a step, a lamp, bells, letters, a mat, a pot.
+void by_the_door(Site &s, const Frame &w, float u, bool homes, float v) {
+	if (!s.near()) {
+		return;
+	}
+	Keep keep(s, true);
+	Rng &r = s.rng;
+	Mesher &m = s.m;
+	if (v < 0.05f) {
+		m.box(w, u - 0.62f, 0, 0, u + 0.62f, 0.07f, 0.24f, Paint(CONCRETE, hex(0xb4aea2)), OPEN);
+	}
+	Paint lamp(PLAIN, hex(0xffd8a0));
+	lamp.mode = GLOW;
+	lamp.a = 130;
+	float side = r.chance(0.5f) ? 1.0f : -1.0f;
+	m.box(w, u + side * 0.66f - 0.05f, v + 2.15f, 0, u + side * 0.66f + 0.05f, v + 2.4f, 0.13f, lamp, ALL);
+	m.box(w, u + side * 0.66f - 0.07f, v + 2.4f, 0, u + side * 0.66f + 0.07f, v + 2.45f, 0.17f, Paint(PLAIN, hex(0x1c1e20), METAL), ALL);
+	if (homes) {
+		m.box(w, u - side * 0.64f - 0.07f, v + 1.25f, 0, u - side * 0.64f + 0.07f, v + 1.58f, 0.03f, Paint(PLAIN, hex(0xa8acb0), METAL), OPEN | BOTTOM);
+	}
+	if (r.chance(0.4f)) {
+		s.prop(P_POT, w.at(u - side * 0.95f, 0.02f, 0.26f), yaw_of(w.n));
+	}
+}
+
+// Steps down to a basement before the wall, behind railings: the hole is only dark, for nobody sees to its foot from the street.
+void basement(Site &s, const Frame &w, float u, float wide, float deep, float v) {
+	if (!s.near()) {
+		return;
+	}
+	Keep keep(s, true);
+	Mesher &m = s.m;
+	float a = u - wide * 0.5f, b = u + wide * 0.5f;
+	Paint dark(CONCRETE, hex(0x1c1c1e));
+	m.box(w, a, 0.0f, 0, b, v, deep, dark, TOP);
+	for (int k = 0; k < 3; k++) {
+		float x = a + 0.05f + 0.27f * k; // the first steps are light, the next ones already in shade
+		m.box(w, x, v, 0.12f, x + 0.25f, v + 0.012f, deep - 0.12f, Paint(CONCRETE, hex(0xa09a90)).shaded(1.0f - 0.32f * k), TOP);
+	}
+	Paint kerb(CONCRETE, hex(0xb0aa9c));
+	m.box(w, a, 0, deep, b, v + 0.12f, deep + 0.14f, kerb, OPEN | BOTTOM);
+	m.box(w, b, 0, 0, b + 0.14f, v + 0.12f, deep + 0.14f, kerb, OPEN | BOTTOM);
+	Color iron = hex(0x181c1e);
+	railing(s, w, a, b + 0.1f, v + 0.12f, deep + 0.07f, 0.9f, R_BARS, iron);
+	railing(s, Frame{ w.at(b + 0.07f, 0, deep), -w.n, w.up, w.r }, 0, deep, v + 0.12f, 0, 0.9f, R_BARS, iron);
+	s.solid_box(w, a, 0, 0, b + 0.14f, v + 1.0f, deep + 0.14f);
 }
 
 void aerial(Site &s, const Vector3 &at, float h, int kind) {

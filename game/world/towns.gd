@@ -30,6 +30,7 @@ var cells := {} # cell -> [ids of its groups]
 var roof_material: ShaderMaterial # of the hangars
 var sign_meshes := {}
 var parked_count := 0
+var _streets_full := false # whether the parked cars of the start are all there
 var night := 0.0
 var _props: Array[ArrayMesh] = []
 var _timer := 0.0
@@ -100,6 +101,7 @@ func _apply_quality() -> void:
 		l.spot_angle_attenuation = 1.5 # soft at its edge, where it falls on walls
 		l.light_energy = 0.0
 		l.shadow_enabled = false
+		l.light_volumetric_fog_energy = 0.15 # at full strength the lamps turn rainy air into brown soup
 		l.visible = false
 		l.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		l.set_meta("at", Vector3.INF)
@@ -350,7 +352,7 @@ func _pieces(result: Dictionary, lod: int) -> Node3D:
 		mi.mesh = result[part[0]]
 		mi.material_override = part[1]
 		mi.set_meta("part", part[0])
-		if lod == 2 or part[0] == "glass" or (part[0] == "solid" and lod == 0) or (part[0] == "cut" and _level < 2):
+		if lod == 2 or part[0] == "glass" or part[0] == "solid" or (part[0] == "cut" and _level < 2):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 	if result.get("shadow") != null:
@@ -690,7 +692,9 @@ func _update_parked() -> void:
 	var share := float(Settings.v("traffic/parked"))
 	var x := player.global_position.x + world.origin_x
 	var z := player.global_position.z + world.origin_z
-	var room := 3 # a car is a lot to put together: a few at a time
+	var least := 30.0 if _streets_full else 9.0 # none turns up beside the player, but for those that are there at the start
+	var free: Array = [] # places waiting for a car: how far, which square, which place
+	var there: Array = []
 	for id: Vector4i in groups:
 		var group: Dictionary = groups[id]
 		if _distance(float(group["x"]), float(group["z"]), TownPlan.TILE * GROUP) > PARK_FAR + 200.0:
@@ -710,10 +714,27 @@ func _update_parked() -> void:
 					if dist > PARK_FAR:
 						_remove_parked(cars[k])
 						cars.erase(k)
-				elif room > 0 and dist < PARK_NEAR and dist > 30.0 and float(spot[4]) < share * 0.62 and parked_count < MAX_PARKED:
-					cars[k] = world.traffic.add_parked(Vector3(float(spot[0]), float(spot[1]), float(spot[2])), spot[3], float(spot[5]))
-					parked_count += 1
-					room -= 1
+					else:
+						there.append([dist, square, k])
+				elif dist < PARK_NEAR and dist > least and float(spot[4]) < share * 0.62:
+					free.append([dist, square, k])
+	# The nearest places first, or a car park two streets away would have all the cars and the street here none.
+	var by_distance := func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0])
+	free.sort_custom(by_distance)
+	there.sort_custom(by_distance)
+	for i in mini(free.size(), 3): # a car is a lot to put together: a few at a time
+		if parked_count >= MAX_PARKED:
+			# One far away makes room, if it is out of the way by a good deal.
+			if there.is_empty() or float(there[-1][0]) < float(free[i][0]) + 90.0:
+				break
+			var far: Array = there.pop_back()
+			_remove_parked(far[1]["cars"][far[2]])
+			(far[1]["cars"] as Dictionary).erase(far[2])
+		var spot: Array = free[i][1]["what"]["spots"][free[i][2]]
+		free[i][1]["cars"][free[i][2]] = world.traffic.add_parked(Vector3(float(spot[0]), float(spot[1]), float(spot[2])), spot[3], float(spot[5]))
+		parked_count += 1
+	if parked_count > 0 and (free.size() <= 3 or parked_count >= MAX_PARKED):
+		_streets_full = true
 
 
 ## Front doors within reach of a place on the map: [x, y, z, which way it faces] each, for people to use.

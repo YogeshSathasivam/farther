@@ -158,6 +158,8 @@ struct Item {
 void storey(Site &s, const Frame &w, float u0, float u1, float v0, float height, const Facade &f, const std::vector<Item> &items, float ao_low = 0.75f);
 void bay_window(Site &s, const Frame &w, float at, float v0, float width, float deep, int floors, float height, const Facade &f, const Paint &roof);
 void steps(Site &s, const Frame &w, float at, float width, float v0, const Paint &pt);
+void by_the_door(Site &s, const Frame &w, float u, bool homes, float v = 0.0f);
+void basement(Site &s, const Frame &w, float u, float wide, float deep, float v);
 
 struct Shopfront {
 	int inside = 0, sign = 0;
@@ -192,6 +194,10 @@ float mansard_roof(Site &s, const Frame &w, float u0, float n0, float u1, float 
 // The four corners of a rectangle, in order for moulding().
 // A side of a building that nothing stands against, k being which one: a few windows over one another, a pipe,
 // meters and vents. first is the height of the ground floor. The choice is the same at every distance.
+// A picture painted on a bare wall, or ivy grown up it.
+void wall_picture(Site &s, const Frame &w, float len, float v0, float v1, int number);
+void ivy(Site &s, const Frame &w, float u0, float u1, float v1, int salt);
+void stair_shaft(Site &s, const Frame &L, float u, float n0, float n1, float v0, float top, const Paint &wall_paint);
 void open_side(Site &s, const Frame &w, float len, float v0, float first, int floors, float storey, const Facade &f, int k);
 // The ground floor of a modern building's side: high windows and louvres.
 void service_side(Site &s, const Frame &w, float len, float height, const Paint &wall, int k);

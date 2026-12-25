@@ -1002,6 +1002,36 @@ void furnish_street(Site &s, const StreetSide &st) {
 				billboard(s, frame(x, st.pave + 0.6f), 5.0f, 2.5f, 1.8f, r.i(8));
 			}
 		}
+		// Small things in the middle of the gap, at the kerb too: a sign on a post, a meter, a bin, bicycles.
+		if (centre || old || homes) {
+			Rng q(mix(st.seed, (uint64_t)(k * 2 + (st.side > 0 ? 1 : 0)) + 90000));
+			float x2 = x + 3.6f, near_lamp = 99.0f;
+			for (float p : posts) {
+				near_lamp = std::fmin(near_lamp, std::fabs(x2 - p));
+			}
+			if (x2 < s1 && near_lamp > 1.4f && free_at(x2, 1.2f)) {
+				Frame e = frame(x2, 0.42f);
+				float g = q.f();
+				Paint post(PLAIN, hex(0x7c8286), METAL);
+				if (g < (homes ? 0.12f : 0.2f)) {
+					s.m.rod(e.at(0, 0, 0), e.at(0, 2.5f, 0), 0.03f, 0.03f, 6, post);
+					s.m.rod(e.at(-0.012f, 2.25f, 0), e.at(0.012f, 2.25f, 0), 0.24f, 0.24f, 14, Paint(PLAIN, q.chance(0.5f) ? hex(0x1c4a9a) : hex(0xb02a24), GLOSS), true);
+					s.solid_box(e, -0.05f, 0, -0.05f, 0.05f, 2.5f, 0.05f);
+				} else if (g < 0.34f && !homes) {
+					s.m.rod(e.at(0, 0, 0), e.at(0, 1.05f, 0), 0.03f, 0.03f, 6, post);
+					s.m.box(e, -0.11f, 1.02f, -0.07f, 0.11f, 1.42f, 0.07f, Paint(PLAIN, hex(0x3a4248), GLOSS), ALL);
+					s.solid_box(e, -0.08f, 0, -0.08f, 0.08f, 1.4f, 0.08f);
+				} else if (g < 0.46f && !homes) {
+					s.prop(P_BICYCLE, frame(x2, 0.5f).o, yaw_of(e.r));
+				} else if (g < (homes ? 0.22f : 0.56f)) {
+					s.prop(P_BIN, e.o, yaw_of(e.n));
+				} else if (g < 0.64f && centre) {
+					Frame c = frame(x2, 0.55f);
+					cabinet(s.m, c, hex(0x4a5458));
+					s.solid_box(c, -0.55f, 0, -0.2f, 0.55f, 1.25f, 0.2f);
+				}
+			}
+		}
 		// Covers in the ground.
 		if (r.chance(0.35f)) {
 			Frame c = frame(x + 1.2f, st.pave * 0.5f);

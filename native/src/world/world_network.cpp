@@ -1280,15 +1280,15 @@ void WorldGen::town_ground(double x, double z, RoadHit &hit) const {
 			case town::TERRACE:
 			case town::APARTMENTS:
 			case town::SCHOOL:
-				hit.town = centre ? 2 : 1;
+				hit.town = centre ? 3 : 1; // short grass where the building has no paving of its own
 				break;
 			default:
 				hit.town = 2;
 		}
 	} else if (centre || district == town::INDUSTRY) {
-		hit.town = by_street && hit.dist < hit.road->wide() + 9.0 ? 2 : 1;
+		hit.town = by_street && hit.dist < hit.road->wide() + 9.0 ? 3 : 1; // gaps between plots are lawns, not mud
 	}
-	if (hit.town == 2) {
+	if (hit.town >= 2) {
 		return;
 	}
 	// The rounded corners of junctions, which reach past the streets' own pavements.

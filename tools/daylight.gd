@@ -2,7 +2,7 @@ extends Node
 ## Is a sunny day bright whichever way one looks? Turns a camera round at one place at several hours and prints how
 ## bright the ground, the sky and the whole picture come out, 0 to 255.
 ##   tools/godot_run.sh 170 --windowed --resolution 960x540 res://tools/daylight.tscn -- --defaults --quit=160
-##      [--start=7] [--times=12,15,17.5] [--most=1600,470 or --least=60,150] [--at=x,z] [--label=name]
+##      [--start=7] [--times=12,15,17.5] [--most=1600,470 or --least=60,150] [--at=x,z] [--label=name] [--sky=rain] [--lamp-fog=1]
 ## most, least: the brightest and the darkest average the eye may get used to, instead of what the game sets.
 
 var session: DriveSession
@@ -25,6 +25,8 @@ func _run() -> void:
 	air.time_speed = 0.0
 	air.dynamic_weather = false
 	air.set_weather(Args.text("sky", "fair"))
+	air.state = Atmosphere.STATES[air.weather].duplicate() # at once, not over minutes
+	world.wetness = 1.0 if float(air.state[4]) > 0.3 else 0.0
 	air.night_fill = Args.number("fill-at-night", air.night_fill)
 	world.settle()
 	session.driver.active = false
@@ -34,6 +36,10 @@ func _run() -> void:
 		session.vehicle.place(world.teleport(float(at[0]), float(at[1])))
 		world.settle()
 	await get_tree().create_timer(8.0).timeout
+	if Args.has("lamp-fog"):
+		for l: Node in world.find_children("*", "Light3D", true, false):
+			if l is SpotLight3D or l is OmniLight3D:
+				(l as Light3D).light_volumetric_fog_energy = Args.number("lamp-fog", 1.0)
 	var cam := Camera3D.new()
 	cam.fov = 65.0
 	world.add_child(cam)
