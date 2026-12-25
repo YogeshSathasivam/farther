@@ -45,6 +45,9 @@ func _run() -> void:
 		if offer.is_empty():
 			print("        no job for the %s here" % id)
 			continue
+		if duty.job != null:
+			duty.cancel()
+			await _until(func() -> bool: return duty.job == null and duty.result.is_empty(), 12.0)
 		_way = "a job that wants the %s" % id
 		var before := _lifts
 		duty.begin_with(id, offer)

@@ -61,6 +61,8 @@ func _crowd(i: int) -> Array:
 	elif kind == "school":
 		on = roundi(rng.randf_range(14.0, 24.0)) if i == 0 else 0
 		off = on_board if last else (0 if i == 0 else mini(on_board, ceili(on_board / float(stops.size() - i))))
+	if i == 0:
+		on = maxi(on, 3) # nobody sends a bus for one
 	if on + off == 0 and not (kind == "school" and i > 0):
 		on = 1
 	return [mini(on, seats - on_board + off), off]

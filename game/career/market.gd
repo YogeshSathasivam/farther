@@ -695,10 +695,7 @@ func _stops_for(rng: RandomNumberGenerator, kind: String, town: Dictionary, town
 		"night_bus":
 			stops = _in_town(rng, town, 5, 420.0) if rng.randf() < 0.5 else _country(rng, town, towns)
 		"school":
-			stops = _to_lot(rng, town, LotUse.SCHOOL, 4)
-			if hour >= 11.0:
-				stops.reverse()
-				stops = _joined(stops)
+			stops = _to_lot(rng, town, LotUse.SCHOOL, 4, hour >= 11.0)
 		"match":
 			stops = _to_lot(rng, town, LotUse.STADIUM, 2)
 		"express":
@@ -818,17 +815,25 @@ func _past_villages(rng: RandomNumberGenerator, town: Dictionary, towns: Array, 
 	return out
 
 
-## Some stops of a settlement and then a building in it, such as a school.
-func _to_lot(rng: RandomNumberGenerator, town: Dictionary, use: int, most: int) -> Array:
-	var lots := link.lot_spots(float(town["x"]), float(town["z"]), 4500.0, [use])
-	if lots.is_empty():
-		return []
-	var end: Dictionary = lots[rng.randi() % mini(lots.size(), 2)].duplicate()
-	end["name"] = "School" if use == LotUse.SCHOOL else "Stadium"
-	var out := _in_town(rng, town, most, 420.0)
-	while out.size() > 1 and (_apart(out[-1], end) < 250.0 or link.road_km(out[-1], end, "bus") < 0.0):
-		out.pop_back()
-	if out.size() < 2 or link.road_km(out[-1], end, "bus") < 0.0:
-		return []
-	out.append(end)
-	return out
+## Some stops of a settlement and then a building in it, such as a school, or the other way round. A stop lies on one
+## side of its street, so not every one leads there: several are tried.
+func _to_lot(rng: RandomNumberGenerator, town: Dictionary, use: int, most: int, back: bool = false) -> Array:
+	var lots := link.lot_spots(float(town["x"]), float(town["z"]), 4500.0, [use]).slice(0, 3)
+	var turn := rng.randi()
+	for go in mini(lots.size() * 2, 5):
+		var end: Dictionary = lots[(turn + go) % lots.size()].duplicate()
+		end["name"] = "School" if use == LotUse.SCHOOL else "Stadium"
+		if back:
+			var all := link.facility_spots(float(end["x"]), float(end["z"]), 3500.0, ["bus_stop"])
+			var home := _through(all, end, String(town["name"]), most + 1, 420.0)
+			home[0] = end
+			if home.size() >= 3:
+				return home
+			continue
+		var out := _in_town(rng, town, most, 420.0)
+		while out.size() > 1 and (_apart(out[-1], end) < 250.0 or link.road_km(out[-1], end, "bus") < 0.0):
+			out.pop_back()
+		if out.size() >= 2 and link.road_km(out[-1], end, "bus") > 0.0:
+			out.append(end)
+			return out
+	return []
