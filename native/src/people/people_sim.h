@@ -53,6 +53,7 @@ public:
 	void play(int id, int clip, double fade);
 	void set_clip_time(int id, double at);
 	void overlay(int id, int slot, int over, double fade);
+	int get_overlay(int id, int slot) const;
 	void set_props(int id, int mask);
 	void set_speed(int id, double speed);
 	void look_at(int id, double yaw, double pitch);
@@ -88,10 +89,14 @@ public:
 	void set_lit(int id, double share);
 	// Somebody a job needs: when a car leaves them nowhere to go they are hidden for a moment, never taken away.
 	void set_kept(int id, bool on);
+	// With coarse, all but the nearest people throw the shadow of the coarsest shape, as far as reach.
+	void set_shadows(bool coarse, double reach);
 	// Walks on through whoever and whatever stands in the way, but never through a car.
 	void set_pushing(int id, bool on);
 	// People further off are moved only every so many frames: those of the third shape, and those of the last.
 	void set_rests(int third, int last);
+	// Metres from a place in the world to everyone, by id; -1 where there is nobody.
+	PackedFloat32Array distances(double x, double z) const;
 	PackedInt32Array drawn() const;
 	// Whether the renderer looks for somebody where they are.
 	bool in_box(int id, double origin_x, double origin_z) const;
@@ -192,6 +197,9 @@ private:
 	std::vector<Model> models;
 	std::vector<Batch> near_batches, mid_batches; // by model
 	Batch far_batches[FAR_LEVELS];
+	Batch shadow_batch; // only seen by the lights
+	bool coarse_shadows = false;
+	float shadow_reach = 90.0f;
 	Batch prop_batches[PROPS];
 	float prop_reach[PROPS] = {};
 	bool prop_set[PROPS] = {};

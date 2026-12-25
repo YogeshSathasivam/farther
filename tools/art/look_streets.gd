@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of the people in a real street, and what they cost.
-##   tools/godot_run.sh 150 --windowed --resolution 1600x900 res://tools/art/look_streets.tscn -- --quit=140 --start=7 --out=/path/prefix [--time=13] [--weather=fair|rain|snow] [--season=winter] [--views=4] [--wait=8] [--vehicle=bus --board=right|left] [--at=x,z | --centre] [--look=lights,stop,open,bench,herd,bird,seat,close,walk,feet,cost] [--seconds=20 to measure]
+##   tools/godot_run.sh 150 --windowed --resolution 1600x900 res://tools/art/look_streets.tscn -- --quit=140 --start=7 --out=/path/prefix [--time=13] [--weather=fair|rain|snow] [--season=winter] [--views=4] [--wait=8] [--vehicle=bus --board=right|left] [--at=x,z | --centre] [--look=lights,stop,open,bench,herd,bird,seat,close,walk,feet,cost,districts] [--seconds=20 to measure]
 
 func _ready() -> void:
 	_run.call_deferred()
@@ -154,7 +154,67 @@ func _board(session: DriveSession, people: People, cam: Camera3D) -> void:
 	print("boarding: %s" % p.busy)
 
 
+## Drives about the town in jumps, and counts who can be seen from the driver's seat in each kind of district.
+func _districts(session: DriveSession, people: People, cam: Camera3D) -> void:
+	var world: World = session.world
+	var from := Vector2(session.vehicle.global_position.x + world.origin_x, session.vehicle.global_position.z + world.origin_z)
+	var by := {}
+	var n := 0
+	for ring in [0, 1, 2, 3]:
+		for k in maxi(int(ring) * 6, 1):
+			var to := from + Vector2.from_angle(TAU * k / maxf(ring * 6.0, 1.0)) * float(ring) * 330.0
+			session.vehicle.place(world.teleport(to.x, to.y))
+			session.rig.snap()
+			session.rig.camera.make_current()
+			var began := Time.get_ticks_msec()
+			var first := -1
+			await get_tree().process_frame
+			while Time.get_ticks_msec() < began + 1500 or Time.get_ticks_msec() < began + 20000 and people.ready_share() < 1.0:
+				if first < 0 and Time.get_ticks_msec() > began + 100 and people.folk.size() > 3:
+					first = Time.get_ticks_msec() - began
+				await get_tree().process_frame
+			var full := Time.get_ticks_msec() - began
+			cam.global_transform = Transform3D(Basis(Vector3.UP, session.vehicle.global_rotation.y), session.visual.to_global(session.visual.spec["seat"]))
+			cam.make_current()
+			await get_tree().process_frame
+			var near: Walkways.Way = null
+			var least := 60.0
+			for w: Walkways.Way in people.walkways.ways.values():
+				var d := w.mid.distance_to(Vector2(people.eye.x + world.origin_x, people.eye.z + world.origin_z)) - w.length * 0.5
+				if d < least:
+					least = d
+					near = w
+			var what: String = LotUse.DISTRICTS[near.district] if near != null else "no pavement"
+			var seen := [0, 0]
+			for id: int in people.folk:
+				var at := (people.folk[id] as Person).place()
+				var p := world.to_local_pos(at[0], at[1] + 1.0, at[2])
+				if cam.is_position_in_frustum(p):
+					seen[0] += 1 if p.distance_to(cam.global_position) < 60.0 else 0
+					seen[1] += 1 if p.distance_to(cam.global_position) < 120.0 else 0
+			if not by.has(what):
+				by[what] = []
+			(by[what] as Array).append([seen[0], seen[1], people.folk.size(), people.wanted()])
+			print("    %.0f %.0f %s: %d seen within 60 m, %d within 120 m, %d about of %d wanted; first after %d ms, full after %d ms, %d cars" % [people.eye.x + world.origin_x, people.eye.z + world.origin_z, what, seen[0], seen[1], people.folk.size(), people.wanted(), first, full, (world.traffic as Traffic).cars.size()])
+			if (by[what] as Array).size() <= 2:
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("%s_district%d.png" % [Args.text("out", "street"), n])
+				print("    picture %d is that one" % n)
+				n += 1
+	for what: String in by:
+		var sum := [0.0, 0.0]
+		var none := 0
+		for e: Array in by[what]:
+			sum[0] += e[0]
+			sum[1] += e[1]
+			none += 1 if e[1] == 0 else 0
+		print("  %s: %d places, on average %.1f people seen within 60 m and %.1f within 120 m, nobody at %d" % [what, by[what].size(), sum[0] / by[what].size(), sum[1] / by[what].size(), none])
+
+
 func _look(what: String, session: DriveSession, people: People, cam: Camera3D) -> void:
+	if what == "districts":
+		await _districts(session, people, cam)
+		return
 	var world: World = session.world
 	var near := Vector2(world.focus_x, world.focus_z)
 	var at := Vector3.INF
@@ -372,7 +432,9 @@ func _cost(session: DriveSession, people: People, cam: Camera3D) -> void:
 	for v: Node in session.find_children("*", "SubViewport", true, false):
 		if (v as SubViewport).get_camera_3d() != null:
 			views[String(v.name)] = (v as SubViewport).get_viewport_rid()
-	print("cost: views %s" % [views.keys()])
+	print("cost: views %s, preset %s" % [views.keys(), Settings.v("graphics/preset")])
+	if Args.has("own-shadows"): # as it would be without the simple ones
+		people.crowd.sim.set_shadows(false, 0.0)
 	var at := cam.global_position
 	var ahead := session.vehicle.global_rotation.y
 	cam.fov = 60.0

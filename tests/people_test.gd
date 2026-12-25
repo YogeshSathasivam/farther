@@ -15,6 +15,15 @@ class Stand:
 	var spec: Dictionary
 	var doors: Doors
 
+	func _enter_tree() -> void:
+		(get_parent() as World).shifted.append(_shift)
+
+	func _exit_tree() -> void:
+		(get_parent() as World).shifted.erase(_shift)
+
+	func _shift(by: Vector3) -> void: # stays where it is in the world when the scene's origin moves
+		global_position += by
+
 
 ## Doors that open at once when told to; a vehicle without them has doors that are only drawn on.
 class Doors extends RefCounted:

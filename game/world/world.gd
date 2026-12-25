@@ -132,6 +132,8 @@ func _build_rest() -> void:
 	add_ready("the rest", _work_ready)
 	if traffic != null and traffic.has_method("ready_share"):
 		add_ready("traffic", traffic.ready_share)
+	if people != null and people.has_method("ready_share"):
+		add_ready("people", people.ready_share)
 	if car_probe.enabled:
 		add_ready("reflections", car_probe.ready_share)
 

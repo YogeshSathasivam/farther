@@ -16,6 +16,8 @@ var pace := 1.35
 var scale := 1.0
 var lat := 0.0 # which part of the pavement they like
 var carries := 0 # bits of PeopleCrowd.Prop
+var phone := 0 # what they do with it: read or talk, 0 without one
+var phone_away := 0.0 # when it went into the pocket, 0 in the hand
 var job := false # belongs to a taxi or bus job: never taken away by itself
 var with: Person # walks or talks with this one
 var way := 0 # Walkways way the line ends on, and which way along it

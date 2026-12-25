@@ -16,6 +16,7 @@ const REACH := { # metres to which each shape is drawn, by preset
 	"low": [3.0, 11.0, 45.0, 130.0], "medium": [5.0, 19.0, 65.0, 185.0], "high": [9.0, 32.0, 90.0, 260.0],
 	"ultra": [12.0, 42.0, 120.0, 300.0], "cinematic": [16.0, 55.0, 150.0, 340.0],
 }
+const SHADOWS := {"low": 28.0, "medium": 50.0} # metres to which people throw a shadow, and a simple one
 const RESTS := {"low": [2, 4], "medium": [2, 3], "high": [1, 2], "ultra": [1, 1], "cinematic": [1, 1]} # far people move every so many frames
 
 var world: World
@@ -30,12 +31,17 @@ var stats := {"spawned": 0, "gone": 0, "frights": 0, "leaps": 0, "vanished": 0, 
 var last_ms := 0.0 # of the latest frame, native part included
 var voices: Voices
 var _rng := RandomNumberGenerator.new()
+var _turn_of := 0
 var _think := 0.0
 var _scan := 0.0
 var _turn := 0 # whose plans are looked at next
 var _threats: Array[Node3D] = []
 var _filling := true
 var _filling_since := 0.0
+var _listed_ahead := Vector2(0.0, -1.0)
+var _short := 0 # people still missing
+var _streets_there := 0 # looks in a row that found every street in place
+var _filled := 0.0
 var _streets := PackedInt32Array() # pavements within reach
 var _lengths := PackedFloat64Array()
 var _listed := -1
@@ -68,6 +74,8 @@ func _ready() -> void:
 func set_player(v: Vehicle, _d: PlayerDriver) -> void:
 	player = v
 	_filling = true
+	_filling_since = clock
+	_streets_there = 0
 
 
 func _on_setting(key: String) -> void:
@@ -80,6 +88,8 @@ func _apply_reach() -> void:
 	crowd.sim.set_reach(r[0], r[1], r[2], r[3])
 	var rest: Array = RESTS.get(String(Settings.v("graphics/preset")), [1, 2])
 	crowd.sim.set_rests(rest[0], rest[1])
+	var preset := String(Settings.v("graphics/preset"))
+	crowd.sim.set_shadows(SHADOWS.has(preset), float(SHADOWS.get(preset, 0.0)))
 
 
 func _exit_tree() -> void:
@@ -99,10 +109,20 @@ func _process(dt: float) -> void:
 	_send_frames()
 	_think -= dt
 	if _think <= 0.0:
-		_think = 0.25
-		_mind_late()
-		walkways.update(eye.x + world.origin_x, eye.z + world.origin_z)
-		_manage(cam)
+		_think = 0.0625
+		_turn_of = (_turn_of + 1) % 4 # a quarter of the work each time, so that no frame gets all of it
+		match _turn_of:
+			0:
+				_mind_late()
+				walkways.update(eye.x + world.origin_x, eye.z + world.origin_z)
+			1:
+				_list_streets(Vector2(eye.x + world.origin_x, eye.z + world.origin_z))
+			2:
+				_manage(cam)
+			3:
+				gatherings.update(clock, Vector2(eye.x + world.origin_x, eye.z + world.origin_z), cam, _filling)
+	elif not _filling: # as many in a second, however slow the picture is
+		_fill(cam, Vector2(eye.x + world.origin_x, eye.z + world.origin_z), mini(ceili(dt * 90.0), 8))
 	walkways.search(crowd.sim, Vector2(eye.x + world.origin_x, eye.z + world.origin_z), 2500 if _filling else 150)
 	_plan()
 	_mind_doors(dt)
@@ -240,6 +260,8 @@ func _hear() -> void:
 			0:
 				_on_arrived(p)
 			2, 3:
+				if crowd.sim.alive(p.id):
+					_use_phone(p, false)
 				if p.busy == "sit": # up and away
 					crowd.sim.set_sit(p.id, -1.0, 0.0, 0.25)
 					p.busy = "about"
@@ -263,8 +285,11 @@ func wanted() -> int:
 	var share := level()
 	if share <= 0.0:
 		return 0
-	var most := MOST * minf(float(BY_PRESET.get(String(Settings.v("graphics/preset")), 1.0)), 1.0)
-	return roundi(minf(_lengths[-1] / 8.0 * share, most) * busyness()) if not _lengths.is_empty() else 0
+	return roundi(minf(_lengths[-1] / 10.0 * share, _most()) * busyness()) if not _lengths.is_empty() else 0
+
+
+func _most() -> float:
+	return MOST * minf(float(BY_PRESET.get(String(Settings.v("graphics/preset")), 1.0)), 1.0)
 
 
 ## What the settings ask for: 0 nobody, 1 as many as there should be.
@@ -286,12 +311,18 @@ func busyness() -> float:
 
 ## The pavements within reach, with their lengths added up, each as much as it is lively. Made anew after a few steps.
 func _list_streets(here: Vector2) -> void:
+	var ahead := Vector2(0.0, -1.0)
+	if player != null and is_instance_valid(player):
+		var way := -player.global_transform.basis.z
+		ahead = Vector2(way.x, way.z).normalized()
 	if here.distance_to(_listed_at) > 150.0: # a jump to another place, or the first time
 		_filling = true
 		_filling_since = clock
-	elif here.distance_to(_listed_at) < 20.0 and _listed == walkways.version:
+		_streets_there = 0
+	elif here.distance_to(_listed_at) < 20.0 and _listed == walkways.version and ahead.dot(_listed_ahead) > 0.9:
 		return
 	_listed_at = here
+	_listed_ahead = ahead
 	_listed = walkways.version
 	_streets.clear()
 	_lengths.clear()
@@ -300,40 +331,88 @@ func _list_streets(here: Vector2) -> void:
 		var w: Walkways.Way = walkways.ways[id]
 		if w.kind == Walkways.Kind.CROSSING or w.length < 4.0 or w.mid.distance_to(here) - w.length * 0.5 > FAR - 15.0:
 			continue
-		sum += w.length * w.lively
+		sum += w.length * w.lively * _worth(w.mid - here, w.length, ahead)
 		_streets.append(id)
 		_lengths.append(sum)
 
 
+## There are only so many people: most of them belong in the streets round the player and ahead, few in those left behind.
+static func _worth(to: Vector2, length: float, ahead: Vector2) -> float:
+	var d := maxf(to.length() - length * 0.5, 0.0)
+	if d < 60.0:
+		return 1.8
+	var side := to.normalized().dot(ahead)
+	return 1.8 if side > 0.55 else (1.0 if side > -0.3 else 0.3)
+
+
 func _manage(cam: Camera3D) -> void:
 	var here := Vector2(eye.x + world.origin_x, eye.z + world.origin_z)
-	_list_streets(here)
+	var far := crowd.sim.distances(here.x, here.y)
 	var aim := wanted()
 	var loose := 0
-	for id: int in folk:
+	var spare := 2 if _short < 8 and aim >= roundi(_most() * busyness()) else 0
+	for id: int in folk.keys():
 		var p: Person = folk[id]
 		if p.job:
 			continue
+		var d := far[id]
+		if _filling and d > FAR + 60.0: # the player has jumped away from them
+			_drop(p)
+			continue
 		if p.spot == null:
 			loose += 1
-		var at := crowd.sim.get_place(id)
-		var d := Vector2(at[0], at[2]).distance_to(here)
 		if d > FAR:
 			p.fading = -1.0
-		elif (loose > aim + 6 or aim == 0) and (d > SEEN or d > NEAR and not in_view(cam, world.to_local_pos(at[0], at[1] + 1.0, at[2]))):
+			continue
+		if d < NEAR or loose <= aim + 6 and aim > 0 and (spare <= 0 or d < 100.0 or p.spot != null):
+			continue
+		var at := crowd.sim.get_place(id)
+		if (loose > aim + 6 or aim == 0) and (d > SEEN or d > NEAR and not in_view(cam, world.to_local_pos(at[0], at[1] + 1.0, at[2]))):
 			p.fading = -1.0
-	var tries := 60 if _filling else 6
-	while loose < aim and tries > 0:
-		tries -= 1
-		loose += _try_spawn(cam, here)
-	gatherings.update(clock, here, cam, _filling)
-	# Full once the streets are all there, too; but not for long after a jump, or people would appear in plain sight.
-	if not walkways.ways.is_empty() and loose >= aim * 0.8 and walkways.settled() or clock > _filling_since + 10.0 and world.is_ready():
+		elif spare > 0 and d > 100.0 and p.spot == null and _worth(Vector2(at[0], at[2]) - here, 0.0, _listed_ahead) < 0.5 and not in_view(cam, world.to_local_pos(at[0], at[1] + 1.0, at[2])):
+			spare -= 1 # left behind: somebody else can be ahead instead
+			p.fading = -1.0
+	_short = aim - loose
+	if _filling:
+		_fill(cam, here, 60)
+		loose = aim - _short
+	if not _filling:
+		return
+	# Full once the streets are all there, too; but not for long after that, or people would appear in plain sight.
+	var there := world.roads.ready_share() >= 1.0 and walkways.settled()
+	_streets_there = _streets_there + 1 if there else 0
+	_filled = minf(loose / maxf(aim, 1.0), 0.99)
+	if _streets_there > 2 and (loose >= aim * 0.95 or _streets_there > 24) or clock > _filling_since + 30.0:
 		_filling = false
+
+
+## How much of the crowd is out in the streets, 0 to 1: the loading screen stays until everyone is there.
+func ready_share() -> float:
+	return _filled if _filling else 1.0
+
+
+## Lets people into the streets, so many tries at most.
+func _fill(cam: Camera3D, here: Vector2, tries: int) -> void:
+	while _short > 0 and tries > 0:
+		tries -= 1
+		_short -= _try_spawn(cam, here)
 
 
 func in_view(cam: Camera3D, p: Vector3) -> bool:
 	return cam.is_position_in_frustum(p) or cam.is_position_in_frustum(p + Vector3.UP * 0.9)
+
+
+## Whether somebody there would be seen: in view, and not behind a house. A lamp post hides nobody.
+func _seen(cam: Camera3D, p: Vector3) -> bool:
+	if not in_view(cam, p):
+		return false
+	var from := cam.global_position
+	var side := (p - from).cross(Vector3.UP).normalized() * 0.7
+	var space := get_world_3d().direct_space_state
+	for k: float in [-1.0, 1.0]:
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(from, p + side * k + Vector3.UP * 0.7, 1)).is_empty():
+			return true
+	return false
 
 
 func _try_spawn(cam: Camera3D, here: Vector2) -> int:
@@ -347,8 +426,10 @@ func _try_spawn(cam: Camera3D, here: Vector2) -> int:
 	var d := Vector2(s[0], s[2]).distance_to(here)
 	if d > FAR - 15.0:
 		return 0
-	var seen := in_view(cam, world.to_local_pos(s[0], s[1] + 1.0, s[2]))
-	if not _filling and (d < NEAR or seen and d < SEEN):
+	if not _filling and d < NEAR:
+		return 0
+	var seen := not _filling and _seen(cam, world.to_local_pos(s[0], s[1] + 1.0, s[2]))
+	if seen and d < SEEN:
 		return 0
 	if not crowd.sim.near_line(PackedFloat64Array([s[0], s[2], s[0] + s[3], s[2] + s[4]]), 0.9).is_empty():
 		return 0
@@ -553,6 +634,8 @@ func _dress_up(p: Person, alone: bool, dry: bool = false) -> void:
 		props |= 1 << PeopleCrowd.Prop.PHONE
 		right = PeopleCrowd.Over.PHONE_READ if _rng.randf() < 0.6 else PeopleCrowd.Over.PHONE_EAR
 		sim.set_talking(p.id, right == PeopleCrowd.Over.PHONE_EAR)
+		p.phone = right
+		p.phone_away = 0.0
 	var r := _rng.randf()
 	if p.style != 3:
 		if tags.has("business") and r < 0.45:
@@ -570,6 +653,16 @@ func _dress_up(p: Person, alone: bool, dry: bool = false) -> void:
 	sim.set_props(p.id, props)
 	sim.overlay(p.id, 0, right, 0.0)
 	sim.overlay(p.id, 1, left, 0.0)
+
+
+## Puts the phone away before the kerb and when a car frightens them, and takes it out again later.
+func _use_phone(p: Person, on: bool) -> void:
+	if p.phone == 0 or on == (p.phone_away == 0.0):
+		return
+	p.phone_away = 0.0 if on else clock
+	crowd.sim.set_props(p.id, p.carries if on else p.carries & ~(1 << PeopleCrowd.Prop.PHONE))
+	crowd.sim.overlay(p.id, 0, p.phone if on else PeopleCrowd.Over.NONE, 0.5)
+	crowd.sim.set_talking(p.id, on and p.phone == PeopleCrowd.Over.PHONE_EAR)
 
 
 # --- Where they go ---
@@ -768,6 +861,10 @@ func _mind_walk(p: Person) -> void:
 	if doing >= 4: # getting clear of a car
 		return
 	var done := sim.path_done(p.id)
+	if p.phone != 0:
+		var kerb := p.on_crossing != 0 or not p.gates.is_empty() and done > float(p.gates[0][0]) - 5.0
+		if kerb or clock > p.phone_away + 8.0:
+			_use_phone(p, not kerb)
 	if p.on_crossing != 0 and done > p.crossing_end - 0.8:
 		p.on_crossing = 0
 	if not p.gates.is_empty():

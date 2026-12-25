@@ -51,6 +51,7 @@ void PeopleSim::free_all() {
 	for (Batch &b : far_batches) {
 		drop(b);
 	}
+	drop(shadow_batch);
 	for (Batch &b : prop_batches) {
 		drop(b);
 	}
@@ -103,7 +104,26 @@ void PeopleSim::set_model_mesh(int model, int level, const RID &mesh) {
 
 void PeopleSim::set_far_mesh(int level, const RID &mesh) {
 	ERR_FAIL_INDEX(level, FAR_LEVELS);
-	far_batches[level] = make_batch(mesh, level == 0);
+	far_batches[level] = make_batch(mesh, level == 0 && !coarse_shadows);
+	if (level == FAR_LEVELS - 1) {
+		shadow_batch = make_batch(mesh, true);
+		RenderingServer::get_singleton()->instance_geometry_set_cast_shadows_setting(shadow_batch.inst, RenderingServer::SHADOW_CASTING_SETTING_SHADOWS_ONLY);
+	}
+}
+
+void PeopleSim::set_shadows(bool coarse, double reach) {
+	coarse_shadows = coarse;
+	shadow_reach = (float)reach;
+	RenderingServer *rs = RenderingServer::get_singleton();
+	const RenderingServer::ShadowCastingSetting own = coarse ? RenderingServer::SHADOW_CASTING_SETTING_OFF : RenderingServer::SHADOW_CASTING_SETTING_ON;
+	for (const Batch &b : mid_batches) {
+		if (b.inst.is_valid()) {
+			rs->instance_geometry_set_cast_shadows_setting(b.inst, own);
+		}
+	}
+	if (far_batches[0].inst.is_valid()) {
+		rs->instance_geometry_set_cast_shadows_setting(far_batches[0].inst, own);
+	}
 }
 
 void PeopleSim::set_prop_mesh(int prop, const RID &mesh, double reach) {
@@ -220,6 +240,12 @@ void PeopleSim::overlay(int id, int slot, int o, double fade) {
 	f.over[slot] = o;
 	f.over_mix[slot] = fade > 0.0 ? 0.0f : 1.0f;
 	f.over_rate[slot] = fade > 0.0 ? (float)(1.0 / fade) : 0.0f;
+}
+
+int PeopleSim::get_overlay(int id, int slot) const {
+	ERR_FAIL_COND_V(!alive(id), 0);
+	ERR_FAIL_INDEX_V(slot, 2, 0);
+	return folk[id].over[slot];
 }
 
 void PeopleSim::set_props(int id, int mask) {
@@ -512,6 +538,9 @@ void PeopleSim::draw(double p_dt, const Vector3 &eye, double origin_x, double or
 		};
 		Batch &b = f.level == 0 ? near_batches[f.model] : (f.level == 1 ? mid_batches[f.model] : far_batches[f.level - 2]);
 		b.data.insert(b.data.end(), row, row + STRIDE);
+		if (coarse_shadows && f.level > 0 && d < shadow_reach) {
+			shadow_batch.data.insert(shadow_batch.data.end(), row, row + STRIDE);
+		}
 		for (int k = 0; f.props >> k; k++) {
 			if ((f.props >> k & 1) && k < PROPS && prop_set[k] && d < prop_reach[k]) {
 				prop_batches[k].data.insert(prop_batches[k].data.end(), row, row + STRIDE);
@@ -534,6 +563,7 @@ void PeopleSim::draw(double p_dt, const Vector3 &eye, double origin_x, double or
 	for (Batch &b : far_batches) {
 		fill(b);
 	}
+	fill(shadow_batch);
 	for (Batch &b : prop_batches) {
 		fill(b);
 	}
@@ -575,6 +605,17 @@ bool PeopleSim::in_box(int id, double origin_x, double origin_z) const {
 	return b.box.grow(-1.0f).has_point(Vector3((float)(f.x - origin_x), f.y, (float)(f.z - origin_z)));
 }
 
+PackedFloat32Array PeopleSim::distances(double x, double z) const {
+	PackedFloat32Array a;
+	a.resize(MOST);
+	float *w = a.ptrw();
+	for (int i = 0; i < MOST; i++) {
+		const Folk &f = folk[i];
+		w[i] = f.used ? (float)std::sqrt((f.x - x) * (f.x - x) + (f.z - z) * (f.z - z)) : -1.0f;
+	}
+	return a;
+}
+
 PackedInt32Array PeopleSim::drawn() const {
 	PackedInt32Array a;
 	a.resize(5);
@@ -606,6 +647,7 @@ void PeopleSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("place", "id", "x", "y", "z", "yaw"), &PeopleSim::place);
 	ClassDB::bind_method(D_METHOD("play", "id", "clip", "fade"), &PeopleSim::play);
 	ClassDB::bind_method(D_METHOD("set_clip_time", "id", "at"), &PeopleSim::set_clip_time);
+	ClassDB::bind_method(D_METHOD("get_overlay", "id", "slot"), &PeopleSim::get_overlay);
 	ClassDB::bind_method(D_METHOD("overlay", "id", "slot", "over", "fade"), &PeopleSim::overlay);
 	ClassDB::bind_method(D_METHOD("set_props", "id", "mask"), &PeopleSim::set_props);
 	ClassDB::bind_method(D_METHOD("set_speed", "id", "speed"), &PeopleSim::set_speed);
@@ -635,6 +677,8 @@ void PeopleSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("draw", "dt", "eye", "origin_x", "origin_z"), &PeopleSim::draw);
 	ClassDB::bind_method(D_METHOD("set_wet", "wet"), &PeopleSim::set_wet);
 	ClassDB::bind_method(D_METHOD("set_lit", "id", "share"), &PeopleSim::set_lit);
+	ClassDB::bind_method(D_METHOD("set_shadows", "coarse", "reach"), &PeopleSim::set_shadows);
+	ClassDB::bind_method(D_METHOD("distances", "x", "z"), &PeopleSim::distances);
 	ClassDB::bind_method(D_METHOD("set_kept", "id", "on"), &PeopleSim::set_kept);
 	ClassDB::bind_method(D_METHOD("set_pushing", "id", "on"), &PeopleSim::set_pushing);
 	ClassDB::bind_method(D_METHOD("set_rests", "third", "last"), &PeopleSim::set_rests);
