@@ -137,8 +137,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 	std::vector<float> rw((size_t)R * R);
 	std::vector<Fields> fg((size_t)R * R);
 	std::vector<float> above((size_t)R * R); // metres over the nearest water
-	std::vector<uint8_t> portal((size_t)R * R, 0); // see RoadHit
-	std::vector<uint8_t> inner((size_t)R * R, 0); // within the opening's width
+	std::vector<Opening> mouths((size_t)R * R);
 	std::vector<uint8_t> ground((size_t)R * R, 0); // 1 grass kept short on a site, 2 dug out, 3 trodden beside paving
 	for (int j = 0; j < R; j++) {
 		for (int i = 0; i < R; i++) {
@@ -173,14 +172,13 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			road_query(x, z, base, widen, hit);
 			hg[(size_t)j * R + i] = (float)(hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base);
 			rw[(size_t)j * R + i] = (float)hit.verge;
-			portal[(size_t)j * R + i] = hit.portal;
+			mouths[(size_t)j * R + i] = Opening(hit);
 			if (hit.site && hit.site_out < (hit.site->kind == 2 ? 45.0 : 3.0)) {
 				ground[(size_t)j * R + i] = hit.site->kind == 2 ? (hit.site_out < 0.5 || hit.target < base - 1.0 ? 2 : 0) : (hit.paved_out < 1.0 ? 3 : 1);
 			}
 			else if (hit.town) {
 				ground[(size_t)j * R + i] = hit.town == 2 ? 3 : 4;
 			}
-			inner[(size_t)j * R + i] = hit.road && hit.dist < hit.road->firm() + TUNNEL_SIDE + 0.4;
 		}
 	}
 
@@ -250,12 +248,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			return false;
 		}
 		size_t g = (size_t)(j + 1) * R + (i + 1);
-		int roof = 0, near = 0;
-		for (size_t c : { g, g + 1, g + R, g + R + 1 }) {
-			roof += portal[c] == 2;
-			near += inner[c];
-		}
-		return roof > 0 && roof < 4 && near > 0;
+		return left_open(mouths[g], mouths[g + 1], mouths[g + R], mouths[g + R + 1]);
 	};
 	inds.resize((int64_t)N * N * 6 + (int64_t)N * 4 * 6);
 	int32_t *iw = inds.ptrw();
@@ -297,7 +290,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			int j = side == 0 ? 0 : (side == 1 ? k : (side == 2 ? N : k));
 			int32_t src = j * V + i;
 			int32_t dst = sbase + side * V + k;
-			const bool roof = lod <= 1 && portal[(size_t)(j + 1) * R + (i + 1)] == 2;
+			const bool roof = lod <= 1 && mouths[(size_t)(j + 1) * R + (i + 1)].portal == 2;
 			vw[dst] = vw[src] - Vector3(0.0f, roof ? std::min(skirt, 1.0f) : skirt, 0.0f);
 			nw[dst] = nw[src];
 			uw[dst] = uw[src];
@@ -313,7 +306,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			int32_t a = j0 * V + i0, b = j1 * V + i1;
 			int32_t c = sbase + side * V + k, d = c + 1;
 			bool flip = side == 0 || side == 1;
-			const bool roof0 = portal[(size_t)(j0 + 1) * R + (i0 + 1)] == 2, roof1 = portal[(size_t)(j1 + 1) * R + (i1 + 1)] == 2;
+			const bool roof0 = mouths[(size_t)(j0 + 1) * R + (i0 + 1)].portal == 2, roof1 = mouths[(size_t)(j1 + 1) * R + (i1 + 1)].portal == 2;
 			if (roof0 != roof1 && open_quad(std::min(i0, N - 1), std::min(j0, N - 1))) {
 				for (int n = 0; n < 6; n++) {
 					iw[ii++] = a;
@@ -509,7 +502,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 				}
 				for (int c = 0; c < 4; c++) {
 					int ci = i + (c & 1), cj = j + (c >> 1);
-					if (portal[(size_t)(cj + 1) * R + (ci + 1)] == 2) {
+					if (mouths[(size_t)(cj + 1) * R + (ci + 1)].portal == 2) {
 						hw[cj * V + ci] = NAN; // the physics engine leaves a hole there
 					}
 				}
@@ -520,9 +513,31 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 	return out;
 }
 
+WorldGen::Opening::Opening(const RoadHit &hit) :
+		road(hit.road), along((float)hit.along), portal(hit.portal), inner(hit.road && hit.dist < hit.road->half_width + TUNNEL_SIDE + 0.4) {
+}
+
+// Between the road before a mouth and the roof behind it. Not along the sides of the roof, nor beside another
+// road that passes over it.
+bool WorldGen::left_open(const Opening &a, const Opening &b, const Opening &c, const Opening &d) {
+	const Opening *corner[4] = { &a, &b, &c, &d };
+	if (!(a.inner || b.inner || c.inner || d.inner)) {
+		return false;
+	}
+	for (const Opening *roof : corner) {
+		for (const Opening *before : corner) {
+			if (roof->portal == 2 && before->portal == 1 && roof->road == before->road && std::fabs(roof->along - before->along) < 4.0f) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 WorldGen::DrawnGround::DrawnGround(const WorldGen &g, double ox, double oz, double size) :
 		gen(g), i0(ifloor(ox / 2.0)), j0(ifloor(oz / 2.0)), across((int)std::ceil(size / 2.0) + 2) {
 	heights.assign((size_t)across * across, NAN);
+	mouths.resize((size_t)across * across);
 }
 
 // The finished height at one corner, worked out when it is first asked for.
@@ -537,6 +552,7 @@ double WorldGen::DrawnGround::point(int64_t i, int64_t j) {
 		RoadHit hit;
 		gen.road_query(x, z, base, 0.0, hit);
 		h = (float)(hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base);
+		mouths[(size_t)(b * across + a)] = Opening(hit);
 	}
 	return h;
 }
@@ -559,6 +575,11 @@ double WorldGen::DrawnGround::at(double x, double z, double &ny) {
 		h = a + du * u + dv * v;
 	}
 	ny = 2.0 / std::sqrt(du * du + dv * dv + 4.0);
+	const int64_t p = std::clamp<int64_t>(i - i0, 0, across - 2), q = std::clamp<int64_t>(j - j0, 0, across - 2);
+	const size_t m = (size_t)(q * across + p);
+	if (left_open(mouths[m], mouths[m + 1], mouths[m + across], mouths[m + across + 1])) {
+		ny = 0.0;
+	}
 	return h;
 }
 
@@ -603,6 +624,9 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 			}
 			double ny;
 			double h = drawn.at(x, z, ny);
+			if (ny <= 0.0) {
+				continue; // the mouth of a tunnel
+			}
 			if (hit.weight <= 0.0) {
 				double nx = base - base_height(x + 1.0, z), nz = base - base_height(x, z + 1.0);
 				ny = std::min(ny, 1.0 / std::sqrt(nx * nx + nz * nz + 1.0));

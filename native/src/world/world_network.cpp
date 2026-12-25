@@ -248,6 +248,22 @@ void WorldGen::keep_unmoved(Road &r, const Road &raw, const Ease &ease) {
 	}
 }
 
+// A roundabout beside a motorway stands on made ground. A deck running up to it would bring its walls into the
+// ring, across the mouths of the other roads.
+void WorldGen::clear_rings(Road &r, bool at_a, bool at_b) {
+	const size_t n = r.x.size();
+	for (int e = 0; e < 2; e++) {
+		const NodeInfo &node = e == 0 ? r.a : r.b;
+		for (size_t i = 0; i < n && (e == 0 ? at_a : at_b); i++) {
+			const size_t k = e == 0 ? i : n - 1 - i;
+			if (std::hypot(r.x[k] - node.x, r.z[k] - node.z) > node.core + 10.0) {
+				break;
+			}
+			r.bridge[k] = 0;
+		}
+	}
+}
+
 // The road as it is built between its two places: the raw one, but for a corner nobody could drive round. Only
 // for such a one the road is laid out once more. The places at its ends and on its way, planned with the raw
 // road, keep it as it was as far as their streets and lots go.
@@ -1044,6 +1060,7 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 				keep.push_back({ at - 340.0, at + 340.0 });
 			}
 			leave_land(*r, keep);
+			clear_rings(*r, q.first > 1, q.last > 1);
 			r->town_a = q.first < 2 ? houses_along(*r, q.first == 1 ? hamlet : (*out.places)[0].get(), true) : 0.0;
 			r->town_b = q.last < 2 ? houses_along(*r, q.last == 1 ? hamlet : (*there)[0].get(), false) : 0.0;
 			if (r->length < r->town_a + r->town_b + 90.0) {

@@ -374,6 +374,7 @@ private:
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Road>> raw_cache[4]; // by direction
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Eased>> eased_cache[4]; // eased_road() by direction
+	static void clear_rings(Road &r, bool at_a, bool at_b);
 	static void keep_unmoved(Road &r, const Road &raw, const Ease &ease);
 	mutable std::unordered_map<uint64_t, double> toil_cache; // edge_toil() by road
 	mutable std::unordered_map<uint64_t, bool> built_cache[4]; // edge_exists() by direction
@@ -483,14 +484,25 @@ private:
 	double height_nolock(double x, double z, double widen, RoadHit *out_hit = nullptr) const;
 	// The ground as it is drawn close by: flat triangles, 2 m wide, between exact heights. On a steep
 	// bank the exact height can be a metre off them, and small plants would hang in the air.
+	// What decides at each corner of the ground whether it is left open for the mouth of a tunnel.
+	struct Opening {
+		const Road *road = nullptr;
+		float along = 0.0f; // samples along that road
+		uint8_t portal = 0; // see RoadHit
+		bool inner = false; // within the opening's width
+		Opening() {}
+		explicit Opening(const RoadHit &hit);
+	};
+	static bool left_open(const Opening &a, const Opening &b, const Opening &c, const Opening &d);
 	struct DrawnGround {
 		const WorldGen &gen;
 		int64_t i0, j0; // in squares of 2 m
 		int across; // points in a row
 		std::vector<float> heights;
+		std::vector<Opening> mouths;
 		DrawnGround(const WorldGen &g, double ox, double oz, double size);
 		double point(int64_t i, int64_t j);
-		double at(double x, double z, double &ny);
+		double at(double x, double z, double &ny); // ny is 0 where the ground is left open
 	};
 	bool plant_room(double x, double z, double base, double room, bool tree, bool stone, double &h) const;
 	void rows_in(double ox, double oz, double along, double across, int crop, std::vector<Plant> &out) const;

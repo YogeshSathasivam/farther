@@ -77,7 +77,7 @@ func _world(s: int, reach: int) -> void:
 		var hw := float(d["half_width"])
 		var bridge: PackedByteArray = d["bridge"]
 		var n := bridge.size()
-		if not bool(d["in_town"]):
+		if not bool(d["in_town"]) and int(d["kind"]) < 2: # motorway_test measures those
 			_bends(sharp, road[0], d)
 		var wide := maxf(hw + 1.0, LORRY * 0.5)
 		box.size = Vector3(wide * 2.0, HIGH - LOW, STEP * 1.1)
@@ -100,7 +100,7 @@ func _world(s: int, reach: int) -> void:
 					if o.y - gen.base_height(out.x, out.z) < DROP or _on_road(d, out, f):
 						continue
 					# An opening counts from 1.2 m: no vehicle is so narrow, and none has to be found twice.
-					if _free(space, d, f, side) and ((_free(space, d, f + 0.1, side) and _free(space, d, f + 0.2, side)) or (_free(space, d, f - 0.1, side) and _free(space, d, f - 0.2, side))):
+					if _free(space, d, f, side) and ((_free(space, d, f + 0.1, side) and _free(space, d, f + 0.2, side)) or (f >= 0.2 and _free(space, d, f - 0.1, side) and _free(space, d, f - 0.2, side))):
 						_note(open, road[0], o, f)
 			f += STEP / 6.0
 	for body in bodies:
@@ -144,7 +144,7 @@ func _on_road(d: Dictionary, p: Vector3, f: float) -> bool:
 	for j in range(maxi(int(f) - 40, 0), mini(int(f) + 40, ys.size() - 1)):
 		var a := Vector2(pts[j * 2], pts[j * 2 + 1])
 		var b := Vector2(pts[j * 2 + 2], pts[j * 2 + 3])
-		if absf(ys[j] - p.y) < DROP and Geometry2D.get_closest_point_to_segment(Vector2(p.x, p.z), a, b).distance_to(Vector2(p.x, p.z)) < float(d["half_width"]) + 1.6:
+		if absf(ys[j] - p.y) < 2.0 and Geometry2D.get_closest_point_to_segment(Vector2(p.x, p.z), a, b).distance_to(Vector2(p.x, p.z)) < float(d["half_width"]) + 2.0: # up to the wall
 			return true
 	return false
 

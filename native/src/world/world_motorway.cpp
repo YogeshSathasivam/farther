@@ -1101,6 +1101,7 @@ void WorldGen::finish_road(Road &made, const Motorway &m, int number, MotorwayPl
 	}
 	r->built.assign(n, 0);
 	r->extra.assign(n, 0.0f);
+	clear_rings(*r, r->a.control == town::ROUNDABOUT, r->b.control == town::ROUNDABOUT);
 	if (r->tunnel.size() != n) {
 		r->tunnel.assign(n, 0);
 		r->inside.assign(n, 0.0f);

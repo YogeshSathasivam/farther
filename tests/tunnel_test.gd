@@ -1,7 +1,8 @@
 extends Node
 ## Drives through a tunnel unattended and checks the way is open, the floor is
 ## whole, and the world knows the car is inside. And in a few worlds, that no
-## ground hangs in the mouth of any tunnel, neither drawn nor solid.
+## ground hangs in the mouth of any tunnel, neither drawn nor solid, that no plant grows
+## in it, and that the hill over it is whole: the ground is open at the mouths and nowhere else.
 ##   godot --headless --fixed-fps 30 --path . res://tests/tunnel_test.tscn [-- --seeds=1,2]
 
 const SEEDS := "1,2,3,7,11,42"
@@ -113,42 +114,105 @@ func _through(session: DriveSession, world: World, v: Vehicle, found: Array, way
 	check(slowest > 12.0, "nothing stood in the way (slowest %.0f km/h, at %.1f, %.1f, %.1f)" % [slowest * 3.6, slow_at.x, slow_at.y, slow_at.z])
 
 
-## Looks at the ground round every mouth near the middle of a world.
+## Looks at the ground round every mouth near the middle of a world, of country roads and of motorways.
 func _mouths(s: int) -> void:
 	var gen := WorldGen.new()
 	gen.seed = s
 	var mouths := 0
-	var bad := {"drawn": 0, "drawn from afar": 0, "solid": 0}
+	var wide := 0
+	var bad := {"drawn": 0, "drawn from afar": 0, "solid": 0, "planted": 0}
+	var torn := 0
 	for cj in range(-4, 5):
 		for ci in range(-4, 5):
-			for dir in 8:
-				if not gen.has_road(ci, cj, dir):
-					continue
+			for dir: int in gen.get_cell(ci, cj)["roads"]:
 				var d := gen.get_road(ci, cj, dir)
+				var last := (d["tunnel"] as PackedByteArray).size() - 1
 				for run: Array in Tunnels.runs(d):
+					var hole := _torn(gen, d, run)
+					if hole != Vector3.INF:
+						torn += 1
+						if torn <= 3:
+							print("    seed %d road %d,%d,%d: a hole in the hill over it at %s" % [s, ci, cj, dir, hole])
 					for way: int in [1, -1]:
-						mouths += 1
 						var at: int = run[0] if way == 1 else run[1]
+						if int(d["kind"]) == 2 and (at == 0 or at == last):
+							continue # it goes on in the next length of motorway
+						mouths += 1
+						wide += int(int(d["kind"]) == 2)
 						var in_it := _in_mouth(gen, d, at, way, int(run[1]) - int(run[0]))
 						for kind: String in in_it:
 							bad[kind] += 1
 							if int(bad[kind]) <= 3:
 								print("    seed %d road %d,%d,%d sample %d: ground %s in the opening at %s" % [s, ci, cj, dir, at, kind, in_it[kind]])
-	check(mouths > 0, "seed %d has tunnels to look at (%d mouths)" % [s, mouths])
+	check(mouths > 0, "seed %d has tunnels to look at (%d mouths, %d of them of motorways)" % [s, mouths, wide])
 	for kind: String in bad:
 		check(bad[kind] == 0, "seed %d: no ground %s in the opening of a tunnel (%d mouths)" % [s, kind, bad[kind]])
+	check(torn == 0, "seed %d: the ground over every tunnel is whole (%d are not)" % [s, torn])
 
 
-## The kinds of ground found inside the tube behind one mouth, each with a place where it is.
+## A place over a tunnel, away from its mouths, where the ground is left open; or INF. Drawn and solid alike.
+func _torn(gen: WorldGen, d: Dictionary, run: Array) -> Vector3:
+	var pts: PackedFloat64Array = d["points"]
+	var room := float(d["half_width"]) + 12.0
+	for lod in 2:
+		var size := 128.0 * (1 << lod)
+		var chunks: Dictionary = {}
+		for i in range(int(run[0]), int(run[1]) + 1, 2):
+			for c in 4:
+				chunks[Vector2i(floori((pts[i * 2] + (c % 2 - 0.5) * room * 2.0) / size), floori((pts[i * 2 + 1] + (c / 2 - 0.5) * room * 2.0) / size))] = true
+		for c: Vector2i in chunks:
+			var got := gen.build_chunk(lod, c.x, c.y, lod == 0)
+			var verts: PackedVector3Array = got["vertices"]
+			var faces: PackedInt32Array = got["indices"]
+			var side := 65
+			while side > 2 and (verts[side - 1].x < size - 0.01 or verts[side - 1].z > 0.01):
+				side -= 1
+			var step := size / (side - 1)
+			var holes := PackedInt32Array()
+			for f in range(0, mini(faces.size(), (side - 1) * (side - 1) * 6), 6):
+				if faces[f] == faces[f + 1]:
+					holes.append(faces[f])
+			if lod == 0:
+				var heights: PackedFloat32Array = got["heights"]
+				for i in heights.size():
+					if is_nan(heights[i]):
+						holes.append(i)
+			for h in holes:
+				var p := Vector2(c.x * size + verts[h].x, c.y * size + verts[h].z)
+				var best := INF
+				var at := 0
+				for i in range(int(run[0]), int(run[1]) + 1):
+					var far := p.distance_squared_to(Vector2(pts[i * 2], pts[i * 2 + 1]))
+					if far < best:
+						best = far
+						at = i
+				if best < room * room and mini(at - int(run[0]), int(run[1]) - at) * 6.0 > step * 1.5 + 3.0:
+					return Vector3(p.x, verts[h].y, p.y)
+	return Vector3.INF
+
+
+## The kinds of ground found inside the tubes behind one mouth, each with a place where it is.
 func _in_mouth(gen: WorldGen, d: Dictionary, mouth: int, way: int, length: int) -> Dictionary:
+	var out: Dictionary = {}
+	for pipe: Array in Tunnels.tubes(d):
+		out.merge(_in_tube(gen, d, mouth, way, length, pipe))
+	return out
+
+
+func _in_tube(gen: WorldGen, d: Dictionary, mouth: int, way: int, length: int, pipe: Array) -> Dictionary:
 	var out: Dictionary = {}
 	var pts: PackedFloat64Array = d["points"]
 	var tube: Array[Vector3] = []
 	var from := Vector2(pts[mouth * 2], pts[mouth * 2 + 1])
 	for k in mini(DEEP, length) + 1:
 		var n := mouth + k * way
-		tube.append(Vector3(pts[n * 2] - pts[mouth * 2], float(TownBuilder.road_at(d, float(n))["y"]), pts[n * 2 + 1] - pts[mouth * 2 + 1]))
-	var wide := float(d["half_width"]) + 1.9
+		var at := TownBuilder.road_at(d, float(n))
+		var aside := float(pipe[0])
+		tube.append(Vector3(pts[n * 2] - pts[mouth * 2] - float(at["tz"]) * aside, float(at["y"]) + float(at["bank"]) * aside, pts[n * 2 + 1] - pts[mouth * 2 + 1] + float(at["tx"]) * aside))
+	var wide := float(pipe[1]) + 1.9
+	var grown := _grown(gen, from, tube, wide)
+	if grown != Vector3.INF:
+		out["planted"] = grown
 	for lod in 2:
 		var size := 128.0 * (1 << lod)
 		var chunks: Dictionary = {}
@@ -176,6 +240,32 @@ func _in_mouth(gen: WorldGen, d: Dictionary, mouth: int, way: int, length: int) 
 				if hit != Vector3.INF:
 					out["solid"] = Vector3(hit.x + from.x, hit.y, hit.z + from.y)
 	return out
+
+
+## Where grass or a plant has its root inside the tube, or INF.
+func _grown(gen: WorldGen, from: Vector2, tube: Array[Vector3], wide: float) -> Vector3:
+	var box := Rect2(tube[0].x, tube[0].z, 0.0, 0.0)
+	for t in tube:
+		box = box.expand(Vector2(t.x, t.z))
+	box = box.grow(wide)
+	box.position += from
+	for gz in range(floori(box.position.y / 16.0), floori(box.end.y / 16.0) + 1):
+		for gx in range(floori(box.position.x / 16.0), floori(box.end.x / 16.0) + 1):
+			var rows := gen.build_grass(gx, gz, 16.0, 0.5)
+			for i in range(0, rows.size(), 16):
+				var p := Vector3(gx * 16.0 + rows[i + 3] - from.x, rows[i + 7], gz * 16.0 + rows[i + 11] - from.y)
+				if _inside(p + Vector3.UP * 0.6, tube, wide): # it is as bad on the road as in the air
+					return Vector3(p.x + from.x, p.y, p.z + from.y)
+	for iz in range(floori(box.position.y / 128.0), floori(box.end.y / 128.0) + 1):
+		for ix in range(floori(box.position.x / 128.0), floori(box.end.x / 128.0) + 1):
+			for one: Array in gen.build_plants(0, ix, iz)["near"]:
+				var rows: PackedFloat32Array = one[4]
+				var middle := Vector2(ix * 128.0 + (int(one[2]) + 0.5) * 64.0, iz * 128.0 + (int(one[3]) + 0.5) * 64.0) - from
+				for i in range(0, rows.size(), 16):
+					var p := Vector3(middle.x + rows[i + 3], rows[i + 7], middle.y + rows[i + 11])
+					if _inside(p + Vector3.UP * 0.6, tube, wide):
+						return Vector3(p.x + from.x, p.y, p.z + from.y)
+	return Vector3.INF
 
 
 ## The first point of these triangles that lies inside the tube, or INF.
