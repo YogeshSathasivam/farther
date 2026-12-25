@@ -422,7 +422,7 @@ Dictionary WorldGen::build_scatter(int64_t lod, int64_t ix, int64_t iz) {
 			if (hit.site && (hit.site_out < (type <= 3 ? 9.0 : 4.0) || (hit.site->kind == 2 && type != 5 && hit.target < base - 1.0))) {
 				continue;
 			}
-			if (hit.town == 2 || (hit.town && (type <= 3 || type == 5))) {
+			if (hit.town >= 2 || (hit.town && (type <= 3 || type == 5))) {
 				continue; // in a settlement trees are planted (town_builder.gd)
 			}
 			const bool above = hit.inside > 26.0; // high over a tunnel, where the road does not matter
@@ -482,7 +482,7 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 			if (hit.road && hit.extra > 0.5 && hit.built >= 2 && hit.built <= 3 && hit.dist < hit.road->half_width + 1.6 + hit.extra + 1.0) {
 				continue; // paved and trodden ground in towns
 			}
-			if (hit.town == 2) {
+			if (hit.town >= 2) {
 				continue;
 			}
 			const bool on_site = (hit.site && hit.site_out < 3.0) || hit.town;

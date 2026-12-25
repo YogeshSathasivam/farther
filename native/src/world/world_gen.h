@@ -174,7 +174,7 @@ public:
 		const Settlement *place = nullptr; // the settlement this ground was shaped for
 		double share = 0.0; // how much say it has, 0 to 1
 		const town::Lot *lot = nullptr; // the lot this is on
-		int town = 0; // ground in a settlement: 1 lawns and gardens, 2 paved or trodden, where nothing grows
+		int town = 0; // ground in a settlement: 1 lawns and gardens, 2 paved or trodden, where nothing grows, 3 lawn beside a corner, kept short
 		const Site *site = nullptr; // a site this ground belongs to or borders on
 		double site_out = 1e9; // metres outside its level ground, negative within
 		double paved_out = 1e9; // metres from its paving, negative on it

@@ -869,7 +869,7 @@ void WorldGen::town_ground(double x, double z, RoadHit &hit) const {
 	if (it != node_buckets.end()) {
 		for (const NodeInfo *n : it->second) {
 			if (n->district > 0 && (x - n->x) * (x - n->x) + (z - n->z) * (z - n->z) < (std::max((double)n->radius, (double)n->core) + 1.5) * (std::max((double)n->radius, (double)n->core) + 1.5)) {
-				hit.town = 2;
+				hit.town = 3;
 				return;
 			}
 		}
