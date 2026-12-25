@@ -406,6 +406,8 @@ bool inside(const std::vector<Corner> &o, Pt p) {
 
 // ---------------------------------------------------------------------------
 
+constexpr double SMALL_GROUND_W = 104.0, SMALL_GROUND_D = 88.0; // the least room for a stadium
+
 struct Wish { // something the settlement has to have, and the block it wants
 	int use;
 	double w, d; // wanted
@@ -1216,10 +1218,14 @@ struct Planner {
 		}
 		// On hilly or wet ground there may be no block left for a stadium: then it takes the place of a park.
 		for (Wish &w : wishes) {
-			if (w.face >= 0 || w.use != STADIUM) {
+			if (w.use != STADIUM) {
 				continue;
 			}
-			for (Wish &p : wishes) {
+			// A full one if any park is big enough, a small ground otherwise.
+			for (size_t k = 0; k < wishes.size() * 2 && w.face < 0; k++) {
+				Wish &p = wishes[k % wishes.size()];
+				bool small = k >= wishes.size();
+				double least_w = small ? SMALL_GROUND_W : w.least_w, least_d = small ? SMALL_GROUND_D : w.least_d;
 				if (p.use != PARK || p.face < 0) {
 					continue;
 				}
@@ -1233,11 +1239,12 @@ struct Planner {
 						box = b;
 					}
 				}
-				if (box.l >= std::max(w.least_w, w.least_d) + 26.0 && box.w >= std::min(w.least_w, w.least_d) + 26.0) {
+				if (box.l >= std::max(least_w, least_d) + 26.0 && box.w >= std::min(least_w, least_d) + 26.0) {
+					w.least_w = least_w;
+					w.least_d = least_d;
 					w.face = p.face;
 					map.faces[p.face].wish = (int)(&w - &wishes[0]);
 					p.face = -1;
-					break;
 				}
 			}
 		}
@@ -2299,8 +2306,8 @@ void Planner::make_lots() {
 	for (Wish &w : wishes) {
 		for (int pass = 0; pass < (w.use == STADIUM ? 3 : 2) && !w.met; pass++) {
 			if (pass == 2) { // a small ground, rather than none
-				w.least_w = 104.0;
-				w.least_d = 88.0;
+				w.least_w = SMALL_GROUND_W;
+				w.least_d = SMALL_GROUND_D;
 			}
 			// What one drives onto looks through all the blocks for level ground, then for ground a little less level.
 			const size_t first = driven_onto(w.use) ? 0 : order.size() * 3;
