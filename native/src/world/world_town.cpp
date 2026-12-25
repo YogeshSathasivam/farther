@@ -2038,7 +2038,6 @@ bool Planner::grant(Site &site, Wish &w, int index, int step) {
 		}
 		sides.push_back({ h, e.rank * 100.0 - std::min(e.length, 200.0) });
 	}
-	static const double SIZES[] = { 1.0, 0.86, 0.72, 0.6, 0.0 };
 	std::sort(sides.begin(), sides.end(), [](const Try &a, const Try &b) { return a.score < b.score || (a.score == b.score && a.half < b.half); });
 	static const double CLIMB[] = { 0.4, 0.7, 1.2, 1.8 }, REST[] = { 0.8, 1.6, 2.6, 3.4 };
 	const bool level_only = driven_onto(w.use); // rather none than one behind a wall of earth
