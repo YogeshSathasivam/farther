@@ -5,6 +5,7 @@ extends RefCounted
 const EASY := 1.5 # m/s2 on the brakes
 const BEND := 1.9 # m/s2 sideways
 
+const YardDriver := preload("res://tests/yard_driver.gd")
 const THINK := 0.1 # seconds between one decision and the next, with keys
 const LATE := 0.12 # seconds between seeing and pressing
 
@@ -33,6 +34,10 @@ var _now := {"throttle": 0.0, "brake": 0.0, "steer": 0.0} # the keys that are do
 var _next: Array[Dictionary] = [] # decided, but the fingers are not there yet
 var _clock := 0.0
 var _think := 0.0
+var in_yard: YardDriver
+var gave_up := false # it could not get into the bay: the game's helper has to
+var tries := 0
+var _after := 0.0
 var _line_p := PackedVector2Array()
 var _line_way := PackedFloat64Array()
 
@@ -56,6 +61,9 @@ func step(dt: float) -> void:
 		return
 	if job.at != _step:
 		_step = job.at
+		in_yard = null
+		gave_up = false
+		tries = 0
 		_opened = false
 		path.clear()
 		_route = []
@@ -66,6 +74,9 @@ func step(dt: float) -> void:
 	if session.moving:
 		_hold()
 		return
+	if job.step().get("do", "") in ["dock", "hitch"] and not gave_up:
+		_dock(dt, duty, v)
+		return
 	if _turning >= 0 and path.size() >= 4:
 		_turn_round(v)
 		return
@@ -73,6 +84,30 @@ func step(dt: float) -> void:
 		_hold()
 		return
 	_drive(dt, v, job)
+
+
+## Into a bay tail first, or back under a trailer.
+func _dock(dt: float, duty: Duty, v: Vehicle) -> void:
+	if in_yard == null:
+		_hold()
+		if duty.docking.is_empty() or absf(v.speed) > 0.1:
+			return
+		var began := Time.get_ticks_msec()
+		var p := duty.where()
+		in_yard = YardDriver.new(session)
+		_after = 0.0
+		tries += 1
+		var found := in_yard.plan(duty.docking["goal"], duty.link.yard_at(p.x, p.y, 6.0), duty.waiting_trailer as Trailer if v.trailer == null else null)
+		print("        by hand into the bay: %s (%d ms)" % [in_yard.said, Time.get_ticks_msec() - began])
+		if not found:
+			gave_up = true
+		return
+	if in_yard.step(dt):
+		_after += dt
+		if _after > 2.5: # it stands, but not well enough
+			print("        by hand: not quite in place, %s" % duty.docking.get("c", {}))
+			in_yard = null
+			gave_up = tries >= 4
 
 
 ## Where it is on its way, for the log.

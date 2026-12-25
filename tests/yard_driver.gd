@@ -1,0 +1,393 @@
+extends RefCounted
+## Somebody who can manoeuvre, for tests: finds out how to get from where the vehicle stands into a bay, tail first,
+## with a trailer or without, and does it with the wheel and the pedals. It thinks backwards, from the bay to where it
+## is now, because pulling a trailer out of a place is easy; then it drives the same line the other way.
+
+const GRID := 1.0 # metres between the points of the yard that are looked at
+const MOVE := 1.25 # metres of one move
+const TURNS := 30 # directions that count as different
+const MOST := 60000 # moves looked at before it gives up
+
+var said := ""
+var path: Array = [] # what to drive: [rear axle x, z, heading, trailer's heading, 1 ahead or -1 back]
+var done := false
+var touching := "" # what stood in the way when no line was found
+
+var session: DriveSession
+var _wb := 3.0
+var _rear := 1.5 # from the middle of the vehicle back to its rear axle
+var _hitch := 0.0 # from the rear axle ahead to where the trailer is held
+var _axle := 8.0 # from there back to the trailer's wheels
+var _tight := 0.1 # the sharpest bend, one over metres
+var _lock := 0.7
+var _with: Trailer
+var _hull: PackedVector2Array # points round the outside: ahead of the rear axle, to the right
+var _box: PackedVector2Array # the same for the trailer, from its wheels
+var _blocked := {}
+var _under := {} # below the front of a trailer that waits: only straight in
+var _straight := 0.0
+var _from := Vector2.ZERO
+var _to := Vector2.ZERO
+
+var _seg := 0 # where the part begins that is driven now
+var _seg_end := 0
+var _near := 0
+var _pedal := 0.0
+var _speed := 0.0
+var _pull := 0.0
+var _rest := 0.0
+var _time := 0.0
+
+
+func _init(s: DriveSession) -> void:
+	session = s
+
+
+static func ahead(h: float) -> Vector2:
+	return Vector2(sin(h), -cos(h))
+
+
+static func right(h: float) -> Vector2:
+	return Vector2(cos(h), sin(h))
+
+
+static func _heading(b: Basis) -> float:
+	return atan2(-b.z.x, b.z.z)
+
+
+## Works out how to stand in a place. goal: where the middle of the vehicle, or of its trailer, has to be. yard: the
+## lot it may use, as places give it.
+func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null) -> bool:
+	var v := session.vehicle
+	path.clear()
+	done = false
+	_with = v.trailer
+	_wb = float(v.spec["wheelbase"])
+	_rear = _wb * 0.5
+	if v.spec.has("axles"):
+		_rear = 0.0
+		var n := 0
+		for a: Dictionary in v.spec["axles"]:
+			if not a.has("steer"):
+				_rear += float(a["z"])
+				n += 1
+		_rear /= n
+		_wb = _rear - float((v.spec["axles"] as Array)[0]["z"])
+	_hitch = _rear - (v.spec["hitch"] as Vector3).z if v.spec.has("hitch") else 0.0
+	_lock = deg_to_rad(float(v.spec["max_steer_deg"]))
+	_tight = tan(_lock) / _wb * 0.8
+	_hull = _outline(float(v.spec["length"]) * 0.5 + _rear, float(v.spec["length"]) * 0.5 - _rear, float(v.spec["width"]) * 0.5)
+	if _with != null:
+		_axle = _with.reach()
+		_box = _outline(float(_with.spec["length"]) * 0.5 + _with._bogie, float(_with.spec["length"]) * 0.5 - _with._bogie, float(_with.spec["width"]) * 0.5)
+		_tight *= 0.92
+	_look_round(yard, waiting)
+	_straight = _heading(goal.basis)
+	# The end first: the vehicle straight in the place.
+	var h := _heading(goal.basis)
+	var mid := Vector2(goal.origin.x + session.world.origin_x, goal.origin.z + session.world.origin_z)
+	var last := []
+	if _with != null:
+		var wheels := mid - ahead(h) * _with._bogie
+		var pin := wheels + ahead(h) * _axle
+		last = [pin.x - ahead(h).x * _hitch, pin.y - ahead(h).y * _hitch, h, h]
+	else:
+		var axle := mid - ahead(h) * _rear
+		last = [axle.x, axle.y, h, h]
+	var now := _now()
+	var line := _search(last, now)
+	if line.is_empty():
+		return false
+	line.reverse()
+	for i in line.size():
+		# A move that led away from the bay forwards is driven backwards.
+		path.append([line[i][0], line[i][1], line[i][2], line[i][3], -int(line[i - 1][4]) if i > 0 else 0])
+	path[0][4] = path[mini(1, path.size() - 1)][4]
+	_begin_part(0)
+	_time = 0.0
+	var backs := 0
+	var metres := 0.0
+	for i in range(1, path.size()):
+		metres += MOVE
+		if path[i][4] != path[i - 1][4]:
+			backs += 1
+	said = "%.0f m with %d changes between ahead and back" % [metres, backs]
+	return true
+
+
+func _outline(front: float, back: float, half: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	half += 0.25
+	var long := front + back + 0.5
+	var n := int(ceil(long / 1.1))
+	for i in n + 1:
+		var a := front + 0.25 - long * i / n
+		out.append(Vector2(a, half))
+		out.append(Vector2(a, -half))
+	out.append(Vector2(front + 0.25, 0.0))
+	out.append(Vector2(-back - 0.25, 0.0))
+	return out
+
+
+## Everything that stands in the yard, on a grid.
+func _look_round(yard: Dictionary, waiting: Trailer) -> void:
+	_blocked.clear()
+	_under.clear()
+	var c := Vector2(float(yard["x"]), float(yard["z"]))
+	var out := Vector2(sin(float(yard["yaw"])), cos(float(yard["yaw"])))
+	var along := Vector2(-out.y, out.x)
+	var space := session.world.get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(GRID, 1.5, GRID)
+	q.shape = box
+	var skip: Array[RID] = [session.vehicle.get_rid()]
+	if _with != null:
+		skip.append(_with.get_rid())
+	if waiting != null:
+		skip.append(waiting.get_rid())
+		var half := float(waiting.spec["length"]) * 0.5
+		var wide := float(waiting.spec["width"]) * 0.5 + 0.3
+		var a := -half - 0.3
+		while a < half + 0.3:
+			for u: float in [-wide, -wide * 0.5, 0.0, wide * 0.5, wide]:
+				var p := waiting.global_transform * Vector3(u, 0.0, a)
+				(_under if a < waiting._pin.z + 2.8 else _blocked)[Vector2i(int(floor(p.x + session.world.origin_x)), int(floor(p.z + session.world.origin_z)))] = true
+			a += 0.7
+	q.exclude = skip
+	var hw := float(yard["w"]) * 0.5
+	var hd := float(yard["d"]) * 0.5
+	var reach := int(ceil(Vector2(hw, hd).length()))
+	var mid := Vector2i(int(floor(c.x)), int(floor(c.y)))
+	var names := {}
+	for j in range(-reach, reach + 1):
+		for i in range(-reach, reach + 1):
+			var cell := mid + Vector2i(i, j)
+			var p := Vector2(cell) + Vector2(0.5, 0.5) * GRID
+			var rel := p - c
+			# Outside there are the street and other people's gardens.
+			if absf(rel.dot(along)) > hw - 0.3 or absf(rel.dot(out)) > hd + 1.0:
+				_blocked[cell] = true
+				continue
+			q.transform = Transform3D(Basis.IDENTITY, Vector3(p.x - session.world.origin_x, float(yard["y"]) + 1.15, p.y - session.world.origin_z))
+			var hit := space.intersect_shape(q, 1)
+			if not hit.is_empty():
+				_blocked[cell] = true
+				names[(hit[0]["collider"] as Node).name] = true
+	touching = ", ".join(names.keys())
+
+
+func _free(x: float, z: float, h: float, t: float) -> bool:
+	var f := ahead(h)
+	var r := right(h)
+	for p in _hull:
+		var cell := Vector2i(int(floor(x + f.x * p.x + r.x * p.y)), int(floor(z + f.y * p.x + r.y * p.y)))
+		if _blocked.has(cell) or _under.has(cell) and absf(angle_difference(h, _straight)) > 0.12:
+			return false
+	if _with != null:
+		var g := ahead(t)
+		var s := right(t)
+		var wx := x + f.x * _hitch - g.x * _axle
+		var wz := z + f.y * _hitch - g.y * _axle
+		for p in _box:
+			if _blocked.has(Vector2i(int(floor(wx + g.x * p.x + s.x * p.y)), int(floor(wz + g.y * p.x + s.y * p.y)))):
+				return false
+	return true
+
+
+func _now() -> Array:
+	var v := session.vehicle
+	var b := v.global_transform.basis
+	var h := _heading(b)
+	var axle := Vector2(v.global_position.x + session.world.origin_x, v.global_position.z + session.world.origin_z) - ahead(h) * _rear
+	return [axle.x, axle.y, h, _heading(_with.global_transform.basis) if _with != null else h]
+
+
+# --- Looking for a line ---
+
+func _search(start: Array, goal: Array) -> Array:
+	var open: Array = [] # a heap of [estimate, number]
+	var all: Array = [[start[0], start[1], wrapf(start[2], -PI, PI), wrapf(start[3], -PI, PI), 0, 0.0, 0.0, -1]] # x, z, heading, trailer, way, bend, cost, before
+	var shut := {}
+	var bends: Array[float] = [0.0, -_tight, _tight, -_tight * 0.5, _tight * 0.5]
+	_push(open, [0.0, 0])
+	var looked := 0
+	while not open.is_empty() and looked < MOST:
+		var n: int = _pop(open)[1]
+		var s: Array = all[n]
+		var key := _key(s)
+		if shut.has(key):
+			continue
+		shut[key] = true
+		looked += 1
+		if Vector2(float(s[0]) - float(goal[0]), float(s[1]) - float(goal[1])).length() < 1.5 and absf(angle_difference(s[2], goal[2])) < 0.2 and (_with == null or absf(angle_difference(s[3], goal[3])) < 0.3):
+			var line: Array = []
+			while n >= 0:
+				line.append(all[n])
+				n = all[n][7]
+			line.reverse()
+			return line
+		for way: int in [1, -1]:
+			for bend in bends:
+				var h: float = s[2]
+				var t: float = s[3]
+				var x: float = s[0]
+				var z: float = s[1]
+				var ok := true
+				for half in 2:
+					var ds := MOVE * 0.5 * way
+					var m := h + bend * ds * 0.5
+					if _with != null:
+						var pull := ahead(m) + right(m) * bend * _hitch
+						t += pull.dot(right(t)) / _axle * ds
+					x += sin(m) * ds
+					z -= cos(m) * ds
+					h += bend * ds
+				if _with != null and absf(angle_difference(t, h)) > 0.85:
+					ok = false
+				if not ok or not _free(x, z, h, t):
+					continue
+				var cost: float = s[6] + MOVE
+				if bend != 0.0:
+					cost += 0.25 if _with == null or way < 0 else 0.9 # going back round a bend with a trailer is the hard part
+				if bend != s[5]:
+					cost += 0.4
+				if int(s[4]) != 0 and way != int(s[4]):
+					cost += 7.0
+				if way > 0:
+					cost += 0.5 # as little as possible of it backwards
+				var next := [x, z, wrapf(h, -PI, PI), wrapf(t, -PI, PI), way, bend, cost, n]
+				if shut.has(_key(next)):
+					continue
+				all.append(next)
+				var far := Vector2(x - float(goal[0]), z - float(goal[1])).length()
+				_push(open, [cost + maxf(far, absf(angle_difference(h, goal[2])) / _tight) * 1.15, all.size() - 1])
+	said = "no line found after %d moves; in the yard: %s" % [looked, touching]
+	return []
+
+
+func _key(s: Array) -> int:
+	var a := int(floor(float(s[0]) / 1.1)) & 0xffff
+	var b := int(floor(float(s[1]) / 1.1)) & 0xffff
+	var h := int(floor(fposmod(s[2], TAU) / TAU * TURNS)) % TURNS
+	var t := int(floor(fposmod(s[3], TAU) / TAU * TURNS)) % TURNS if _with != null else 0
+	return a | (b << 16) | (h << 32) | (t << 40) | ((1 if int(s[4]) > 0 else 0) << 48)
+
+
+static func _push(heap: Array, one: Array) -> void:
+	heap.append(one)
+	var i := heap.size() - 1
+	while i > 0:
+		var up := (i - 1) / 2
+		if heap[up][0] <= one[0]:
+			break
+		heap[i] = heap[up]
+		i = up
+	heap[i] = one
+
+
+static func _pop(heap: Array) -> Array:
+	var top: Array = heap[0]
+	var one: Array = heap.pop_back()
+	var n := heap.size()
+	if n == 0:
+		return top
+	var i := 0
+	while true:
+		var low := i * 2 + 1
+		if low >= n:
+			break
+		if low + 1 < n and heap[low + 1][0] < heap[low][0]:
+			low += 1
+		if heap[low][0] >= one[0]:
+			break
+		heap[i] = heap[low]
+		i = low
+	heap[i] = one
+	return top
+
+
+# --- Driving it ---
+
+func _begin_part(from: int) -> void:
+	_seg = from
+	_near = from
+	_seg_end = from + 1
+	while _seg_end < path.size() - 1 and path[_seg_end + 1][4] == path[mini(from + 1, path.size() - 1)][4]:
+		_seg_end += 1
+	_seg_end = mini(_seg_end, path.size() - 1)
+	_rest = 0.0
+
+
+## The point that is led along the line: the rear axle, or the trailer's wheels when a trailer is pushed.
+func _led(s: Array, pushed: bool) -> Vector2:
+	var p := Vector2(s[0], s[1])
+	return p + ahead(s[2]) * _hitch - ahead(s[3]) * _axle if pushed else p
+
+
+## One tick. Returns true when it stands where it should.
+func step(dt: float) -> bool:
+	var v := session.vehicle
+	_time += dt
+	if done or path.size() < 2 or _time > 240.0:
+		_hold()
+		return true
+	var way := int(path[_seg_end][4])
+	var pushed := _with != null and way < 0
+	var now := _now()
+	var me := _led(now, pushed)
+	var facing: float = now[3] if pushed else now[2]
+	var best := INF
+	for i in range(maxi(_near - 2, _seg), mini(_near + 6, _seg_end) + 1):
+		var d := _led(path[i], pushed).distance_squared_to(me)
+		if d < best:
+			best = d
+			_near = i
+	var end: Array = path[_seg_end]
+	var end_at := _led(end, pushed)
+	var end_way := ahead(end[3] if pushed else end[2]) * way
+	var left := (end_at - me).dot(end_way) if _seg_end - _near < 4 else (_seg_end - _near) * MOVE
+	if left < 0.06 or (_rest > 0.0 and left < 0.3):
+		_rest += dt
+		_hold()
+		if _rest > 0.7:
+			if _seg_end >= path.size() - 1:
+				done = true
+				return true
+			_begin_part(_seg_end)
+		return false
+	# Where to steer: at a point of the line some way on.
+	var look := (4.5 if pushed else 3.2) + absf(v.speed) * 0.5
+	var aim := end_at + end_way * maxf(look - left, 0.0)
+	if left > look:
+		var i := _near
+		var gone := 0.0
+		while i < _seg_end and gone < look:
+			i += 1
+			gone += MOVE
+		aim = _led(path[i], pushed)
+	var rel := aim - me
+	var bend := 2.0 * rel.dot(right(facing)) / maxf(rel.length_squared(), 1.0)
+	if pushed:
+		var lean := angle_difference(now[3], now[2]) # how far the lorry points to the right of its trailer
+		var want := clampf(atan(bend * _axle), -0.6, 0.6)
+		bend = sin(lean) / _axle - 0.45 * (want - lean)
+	var steer := atan(bend * _wb) / _lock / maxf(session.driver._useful_lock(absf(v.speed)), 0.02)
+	_drive(dt, v, way * minf(1.9 if way > 0 else 1.1, sqrt(2.0 * 0.35 * maxf(left - 0.02, 0.0)) + 0.12), clampf(steer, -1.0, 1.0))
+	return false
+
+
+func _drive(dt: float, v: Vehicle, want: float, steer: float) -> void:
+	_pull = lerpf(_pull, (v.speed - _speed) / dt, clampf(dt / 0.12, 0.0, 1.0))
+	_speed = v.speed
+	var pull := clampf((want - v.speed) * 1.1, -0.9, 0.9)
+	_pedal = clampf(_pedal + (pull - _pull) * dt * 0.8, -0.6, 0.6)
+	if absf(v.speed) < 0.15 and absf(want) > 0.1:
+		_pedal = maxf(absf(_pedal), 0.12) * signf(want)
+	# Ahead is the accelerator, back is the brake held at a standstill, as with the keys.
+	Controls.script_input = {"throttle": maxf(_pedal, 0.0), "brake": maxf(-_pedal, 0.0), "steer": steer, "handbrake": 0.0}
+
+
+func _hold() -> void:
+	_pedal = 0.0
+	Controls.script_input = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": 1.0}

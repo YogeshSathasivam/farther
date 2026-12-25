@@ -442,7 +442,7 @@ func _regular(x: float, z: float) -> Dictionary:
 			var at := lives(n, go / 3)
 			if at.is_empty() or Vector2(float(at["x"]) - x, float(at["z"]) - z).length() > 5500.0:
 				continue
-			for i in go % 3:
+			for skip in go % 3:
 				rng.randi()
 			o = trip(rng, r["to"], float(at["x"]), float(at["z"]), 0.0, 0.0, at)
 			if not o.is_empty():

@@ -221,8 +221,8 @@ func _job(trade: String) -> void:
 			if not cards.has(card.get("line", "")):
 				cards[card.get("line", "")] = true
 				print("    t=%d  %s%s" % [int(t), card["line"], "   [%s]" % str(card["time_left"]) if card.has("time_left") else ""])
-			# Bays are for the helper here; steering a truck backwards is not what autodrive does.
-			if duty.help.get("id", "") == "park" and absf(duty.vehicle.speed) < 0.5 and helped_at != duty.job.at and not session.moving:
+			# On autodrive bays are for the helper; steering a truck backwards is not what autodrive does.
+			if duty.help.get("id", "") == "park" and (hand == null or hand.gave_up) and absf(duty.vehicle.speed) < 0.5 and helped_at != duty.job.at and not session.moving:
 				helped_at = duty.job.at # once for each bay
 				duty.use_long()
 			elif duty.help.get("id", "") in ["hitch", "unhitch"]:

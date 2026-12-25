@@ -207,7 +207,9 @@ func _yard(s: DriveSession, at: String) -> void:
 	var p := at.split("/")
 	var link := s.acts.duty.link
 	var best := {}
-	for f: Dictionary in link.places.facilities_near(p[0].to_float(), p[1].to_float(), 200.0):
+	var kinds: Array = [] if p.size() > 1 else [at] # a place, or the nearest of a kind
+	var from := Vector2(p[0].to_float(), p[1].to_float()) if kinds.is_empty() else s.acts.duty.where()
+	for f: Dictionary in link.places.facilities_near(from.x, from.y, 200.0 if kinds.is_empty() else 25000.0, kinds):
 		if not String(f["kind"]) in ["bus_stop", "taxi_rank", "cafe"] and (best.is_empty() or float(f["dist"]) < float(best["dist"])):
 			best = f
 	if best.is_empty():
