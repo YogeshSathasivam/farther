@@ -34,10 +34,12 @@ func _run() -> void:
 	get_tree().quit(0 if failures == 0 else 1)
 
 
+## Of all that is seen: what only throws a shadow is not counted.
 static func triangles(n: Node) -> int:
 	var sum := 0
 	for c: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
-		sum += tris(c.mesh)
+		if c.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			sum += tris(c.mesh)
 	return sum
 
 
@@ -126,6 +128,9 @@ func _vehicle(id: String) -> void:
 	glow.free()
 	var wheel := tris((((light["wheels"] as Array)[0] as Node3D).get_child(0) as MeshInstance3D).mesh)
 	check(wheel > 300 and wheel < 1300, "%s: a wheel in traffic is round but light (%d triangles)" % [id, wheel])
+	var shades := root.find_children("*", "MeshInstance3D", true, false).filter(func(c: MeshInstance3D) -> bool: return c.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+	var alone: bool = shades.size() == (light["parts"] as Array).size() and shades.all(func(c: MeshInstance3D) -> bool: return c.mesh.get_surface_count() == 1 and tris(c.mesh) > 200)
+	check(alone, "%s: in traffic one plain piece for each body throws the shadow (%d)" % [id, shades.size()])
 	var far := triangles(root)
 	check(far > 300 and far < 30000, "%s: the copy for traffic is light (%d triangles)" % [id, far])
 	print("%-10s %7d triangles, %5d in traffic, %4d a wheel" % [id, full, far, wheel])
