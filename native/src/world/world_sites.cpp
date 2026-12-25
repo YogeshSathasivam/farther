@@ -2,6 +2,7 @@
 // levelled or dug out for them.
 
 #include "world_gen.h"
+#include "world_rivers.h"
 
 #include "../util/noise.h"
 
@@ -219,7 +220,8 @@ void WorldGen::place_site(Road &road) const {
 						if (b == 2) {
 							back = std::max(back, h);
 						}
-						fits = h > 4.0 && (kind == 2 ? h > s.road_y - 9.0 : hi - lo < 15.0);
+						const WetPoint wet = wet_point(*land, s.x + s.ux * u + s.vx * v, s.z + s.uz * u + s.vz * v, h);
+						fits = h > 4.0 && wet.gap > 70.0f && !wet.lake && (kind == 2 ? h > s.road_y - 9.0 : hi - lo < 15.0);
 					}
 				}
 				if (!fits || (kind == 2 && (back < s.road_y + 17.0 || hi > s.road_y + 75.0))) {

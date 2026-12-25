@@ -1,4 +1,5 @@
 #include "world_gen.h"
+#include "world_rivers.h"
 #include "world_terrain.h"
 
 #include "../util/noise.h"
@@ -88,7 +89,7 @@ WorldGen::NodeInfo WorldGen::node_at(int64_t ci, int64_t cj) const {
 		double px = ((double)ci + 0.2 + 0.6 * hash01(seed, ci, cj, 100 + k * 2)) * CELL;
 		double pz = ((double)cj + 0.2 + 0.6 * hash01(seed, ci, cj, 101 + k * 2)) * CELL;
 		double h = base_height(px, pz);
-		if (h < 3.5 || h > 1150.0) {
+		if (h < 3.5 || h > 1150.0 || too_wet(*land, px, pz, h)) {
 			continue;
 		}
 		double hx = base_height(px + 40.0, pz), hz = base_height(px, pz + 40.0);
@@ -194,6 +195,16 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			v = (float)base_height((double)(gx0 + gx) * G, (double)(gz0 + gz) * G);
 		}
 		return v;
+	};
+	std::vector<WetPoint> wet((size_t)W * H); // rivers and lakes, by the same grid
+	std::vector<uint8_t> wet_known((size_t)W * H, 0);
+	auto wget = [&](int gx, int gz) -> const WetPoint & {
+		size_t q = (size_t)gz * W + gx;
+		if (!wet_known[q]) {
+			wet_known[q] = 1;
+			wet[q] = wet_point(*land, (double)(gx0 + gx) * G, (double)(gz0 + gz) * G, hget(gx, gz));
+		}
+		return wet[q];
 	};
 	// Each road leaves its junction straight along its own compass direction
 	// for a while, and no road may pass close to a junction outside its own
@@ -323,6 +334,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			if (hn < 1.2) {
 				cost += dist * 9.0; // water: possible, as a bridge, but expensive
 			}
+			cost += wet_cost(wget(nx, nz), NB[n][0] * G, NB[n][1] * G);
 			if (hn > 1250.0) {
 				cost += dist * 3.0;
 			}
@@ -334,11 +346,15 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			double da = std::sqrt(wx * wx + wz * wz);
 			if (da < keep_a && (wx * ux + wz * uz) < da * (da < stub * 1.3 ? 0.93 : 0.9)) {
 				cost += dist * 12.0;
+			} else if (da < 1100.0 && (wx * ux + wz * uz) < da * 0.92) {
+				cost += dist * 8.0; // further out too, two roads should not end up in one place
 			}
 			double bxo = (double)(gx0 + nx) * G - b.x, bzo = (double)(gz0 + nz) * G - b.z;
 			double db = std::sqrt(bxo * bxo + bzo * bzo);
 			if (db < keep_b && -(bxo * vx + bzo * vz) < db * (db < stub * 1.3 ? 0.93 : 0.9)) {
 				cost += dist * 12.0;
+			} else if (db < 1100.0 && -(bxo * ux + bzo * uz) < db * 0.92) {
+				cost += dist * 8.0;
 			}
 			for (const auto &o : others) {
 				double ox = (double)(gx0 + nx) * G - o[0], oz = (double)(gz0 + nz) * G - o[1];
@@ -554,6 +570,9 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		yv[i] = lerp((double)b.y, yv[i], smoothstep(b.radius + 3.0, b.radius + 60.0, road->length - s[i]));
 	}
 
+	std::vector<uint8_t> over_water, by_water;
+	cross_water(*land, road->x, road->z, s, ground, road->half_width, yv, over_water, by_water);
+
 	// --- Banking from curvature, bridges, and how far the ground drops at each side.
 	double v = road->speed_limit / 3.6;
 	std::vector<double> curv(n, 0.0);
@@ -589,7 +608,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		double off = road->half_width + 7.0;
 		road->drop_r[i] = (float)(base_height(pts[i].x + rx * off, pts[i].z + rz * off) - yv[i]);
 		road->drop_l[i] = (float)(base_height(pts[i].x - rx * off, pts[i].z - rz * off) - yv[i]);
-		road->bridge[i] = (ground[i] < 0.6 && yv[i] - ground[i] > 1.6) ? 1 : 0;
+		road->bridge[i] = (over_water[i] || (ground[i] < 0.6 && yv[i] - ground[i] > 1.6)) ? 1 : 0;
 	}
 	// Tunnels: wherever the bored stretch has enough ground over it, all across.
 	road->tunnel.assign(n, 0);
@@ -663,7 +682,7 @@ void WorldGen::add_farms(Road &r) const {
 		}
 		bool clear = true;
 		for (size_t i = c - 8; i <= c + 8; i++) {
-			if (road->bridge[i] || road->built[i] != 0 || road->extra[i] > 0.0f) {
+			if (road->bridge[i] || by_water[i] || road->built[i] != 0 || road->extra[i] > 0.0f) {
 				clear = false;
 			}
 		}
@@ -775,8 +794,8 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 				}
 			}
 			bool bored = r->tunnel[i] && r->tunnel[i + 1];
-			if (bridge) {
-				continue; // bridges leave the ground alone
+			if (bridge && yr + bank * lat - 1.0 >= base) {
+				continue; // bridges leave the ground alone, unless it stands higher than they are
 			}
 			if (!bored) {
 				hit.verge = std::max(hit.verge, 1.0 - smoothstep(r->wide() + 0.2 + widen * 0.5, r->wide() + (r->in_town ? 1.5 : 5.0) + widen * 1.5, d));
@@ -856,9 +875,20 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		double w2 = road_share(rq[q]);
 		if (owner >= 0) {
 			w2 = q == owner ? 1.0 : 0.0;
+		} else {
+			// Beside one road the others come in gradually, or its edge would be a ledge.
+			for (int p = 0; p < nr; p++) {
+				if (p != q) {
+					w2 *= std::max(smoothstep(0.0, 10.0, rd[p] - rds[p]->half_width - 1.6 - widen), 1e-6);
+				}
+			}
 		}
 		wsum += w2;
 		tsum += w2 * rt[q];
+	}
+	double beside = 1.0; // how far from any road's edge: a junction near by comes in gradually too
+	for (int p = 0; p < nr; p++) {
+		beside *= smoothstep(0.0, 10.0, rd[p] - rds[p]->half_width - 1.6 - widen);
 	}
 	auto nit = node_buckets.find(bk);
 	if (nit != node_buckets.end()) {
@@ -885,7 +915,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 				owner = MAXR;
 			} else if (w > 0.0 && owner < 0) {
 				wmax = std::max(wmax, w);
-				double w2 = road_share(w) * 4.0;
+				double w2 = road_share(w) * 4.0 * std::max(beside, smoothstep(0.85, 1.0, w));
 				wsum += w2;
 				tsum += w2 * target;
 			} else if (w > 0.0) {
@@ -896,6 +926,9 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 	if (wsum > 0.0) {
 		hit.weight = wmax;
 		hit.target = tsum / wsum;
+		if (hit.weight > 0.0 && owner != MAXR) {
+			hit.weight *= dry_weight(*land, x, z, hit.dist - (hit.road ? hit.road->half_width : 0.0) - 2.0 - widen);
+		}
 	}
 	if (base != natural) {
 		// Put as one height and one weight against the natural ground.
@@ -1447,6 +1480,7 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_street_tiles", "ci", "cj"), &WorldGen::get_street_tiles);
 	ClassDB::bind_method(D_METHOD("build_street_tile", "ci", "cj", "tx", "tz", "lod", "drive_side"), &WorldGen::build_street_tile);
 	ClassDB::bind_method(D_METHOD("build_chunk", "lod", "ix", "iz", "with_collision"), &WorldGen::build_chunk);
+	ClassDB::bind_method(D_METHOD("build_water", "ix", "iz", "near"), &WorldGen::build_water);
 	ClassDB::bind_method(D_METHOD("build_scatter", "lod", "ix", "iz"), &WorldGen::build_scatter);
 	ClassDB::bind_method(D_METHOD("build_grass", "gx", "gz", "cell_size", "spacing"), &WorldGen::build_grass);
 	ClassDB::bind_method(D_METHOD("get_site", "ci", "cj", "dir"), &WorldGen::get_site);
