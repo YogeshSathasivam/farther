@@ -34,6 +34,7 @@ var lead_gap := INF
 var lead_speed := 0.0
 var stop_gap := INF
 var waiting := false
+var refused := "" # why the junction ahead is not its to enter, while it waits
 var hold_lane := false # someone is alongside in the lane it wants to move into
 var works_wait := false # held at the line at roadworks while the other direction comes through
 var stopped_for := 0.0

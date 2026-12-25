@@ -56,15 +56,24 @@ func half_width() -> float:
 
 
 func speed_limit() -> float:
-	var limit := float(data()["speed_limit"])
-	return minf(limit, TOWN_LIMIT) if built_up() else limit
+	return limit_at(data(), idx, along(), length())
 
 
-## Whether this point is in a village, a town or a city.
+## Whether this point is in a village, a town or a city, or on the road out of one while houses still stand along it.
 func built_up() -> bool:
-	var b: PackedByteArray = data()["built"]
-	var kind := b[clampi(int(idx + 0.5), 0, b.size() - 1)]
-	return kind >= 1 and kind <= 3
+	return place_at(data(), idx, along(), length())
+
+
+## The limit at a point of a road, whoever asks: display, signs, traffic and autodrive all go by this.
+static func limit_at(d: Dictionary, at: float, metres: float, long: float) -> float:
+	var limit := float(d["speed_limit"])
+	return minf(limit, TOWN_LIMIT) if place_at(d, at, metres, long) else limit
+
+
+static func place_at(d: Dictionary, at: float, metres: float, long: float) -> bool:
+	var b: PackedByteArray = d["built"]
+	var place := b[clampi(int(at + 0.5), 0, b.size() - 1)]
+	return place >= 1 and place <= 3 or metres < float(d["town_a"]) or long - metres < float(d["town_b"])
 
 
 func kind() -> int:

@@ -736,6 +736,45 @@ void WorldGen::leave_land(Road &r, const std::vector<std::array<double, 2>> &kee
 	}
 }
 
+// How far from one of its ends an open road is still lined by the houses of the place it comes out of.
+double WorldGen::houses_along(const Road &r, const Settlement *s, bool start) {
+	if (!s) {
+		return 0.0;
+	}
+	const size_t n = r.x.size();
+	const double step = r.length / (double)(n - 1), most = std::min(r.length, 700.0);
+	const size_t reach = std::min(n - 1, (size_t)(most / step));
+	const size_t e = start ? 0 : n - 1;
+	std::vector<double> at;
+	for (const town::Lot &l : s->plan.lots) {
+		if (std::hypot(l.x - r.x[e], l.z - r.z[e]) > most + 60.0) {
+			continue;
+		}
+		double least = 1e18;
+		size_t where = 0;
+		for (size_t i = 0; i <= reach; i += 2) {
+			const size_t k = start ? i : n - 1 - i;
+			const double dx = l.x - r.x[k], dz = l.z - r.z[k], far = dx * dx + dz * dz;
+			if (far < least) {
+				least = far;
+				where = i;
+			}
+		}
+		if (std::sqrt(least) < r.half_width + l.d * 0.5 + 16.0) {
+			at.push_back((double)where * step + l.w * 0.5);
+		}
+	}
+	std::sort(at.begin(), at.end());
+	double to = std::max(40.0, mouth_at(r, start) + 22.0);
+	for (double a : at) {
+		if (a > to + 110.0) {
+			break;
+		}
+		to = std::max(to, a + 14.0);
+	}
+	return std::min(to, r.length);
+}
+
 void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 	out.places = settlements(ci, cj);
 	auto dress = [](Road &r, const town::Section &sec, int type) {
@@ -745,7 +784,7 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 		r.park = sec.park;
 		r.pave = sec.pave;
 		r.half_width = sec.half();
-		r.speed_limit = (float)sec.limit;
+		r.speed_limit = (float)std::min(sec.limit, 50.0); // as the sign at the edge says
 		r.in_town = true;
 		std::fill(r.built.begin(), r.built.end(), (uint8_t)type);
 	};
@@ -879,6 +918,11 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 				keep.push_back({ c.along - s0 - 340.0, c.along - s0 + 340.0 });
 			}
 			leave_land(*r, keep);
+			r->town_a = q.first < 2 ? houses_along(*r, q.first == 1 ? hamlet : (*out.places)[0].get(), true) : 0.0;
+			r->town_b = q.last < 2 ? houses_along(*r, q.last == 1 ? hamlet : (*there)[0].get(), false) : 0.0;
+			if (r->length < r->town_a + r->town_b + 90.0) {
+				r->town_a = r->town_a + r->town_b > 0.0 ? r->length : 0.0; // no use in letting everyone go for so short a way
+			}
 			if (q.first != 2 || q.last != 3) {
 				add_farms(*r);
 				place_site(*r);

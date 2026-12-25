@@ -124,6 +124,7 @@ public:
 		int cls = 1; // 0 main, 1 secondary, 2 gravel track
 		double half_width = 3.5;
 		float speed_limit = 80.0f;
+		double town_a = 0.0, town_b = 0.0; // open roads: how far from each end the houses of a place still line it, and its limit holds
 		std::vector<double> x, z;
 		std::vector<float> y, bank, drop_l, drop_r;
 		std::vector<uint8_t> bridge;
@@ -401,6 +402,7 @@ private:
 	void leave_land(Road &r, const std::vector<std::array<double, 2>> &keep = {}) const;
 	void add_farms(Road &r) const;
 	void make_cell(int64_t ci, int64_t cj, Cell &out) const;
+	static double houses_along(const Road &r, const Settlement *s, bool start);
 	void town_ground(double x, double z, RoadHit &hit) const;
 	void place_query(double x, double z, double base, double widen, RoadHit &hit, double &land) const;
 	bool tarmac_here(double x, double z, double margin, Vector3i own, const Vector2i *home) const;

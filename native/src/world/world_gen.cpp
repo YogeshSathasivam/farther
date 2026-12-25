@@ -1754,6 +1754,8 @@ Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 	d["cls"] = r->cls;
 	d["half_width"] = r->half_width;
 	d["speed_limit"] = r->speed_limit;
+	d["town_a"] = r->town_a;
+	d["town_b"] = r->town_b;
 	d["length"] = r->length;
 	d["points"] = pts;
 	d["y"] = ys;

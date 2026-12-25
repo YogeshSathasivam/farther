@@ -384,10 +384,9 @@ static func _town_signs(gen: WorldGen, tiles: Dictionary, d: Dictionary, drive_s
 	var n: int = (d["y"] as PackedFloat32Array).size()
 	var per := (n - 1) / float(d["length"])
 	for start: bool in [true, false]:
-		var type := int(d["a_type"] if start else d["b_type"])
-		if type < 1 or type > 3 or float(d["length"]) < 120.0:
+		var s := float(d["town_a"] if start else d["town_b"]) * per
+		if s <= 0.0 or float(d["town_a"]) >= float(d["length"]):
 			continue
-		var s := (float(d["a_radius"]) + 24.0) * per
 		var r := road_at(d, s if start else n - 1.0 - s)
 		var inbound := Vector2(float(r["tx"]), float(r["tz"])) * (-1.0 if start else 1.0)
 		for which in 2:

@@ -923,13 +923,17 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 		holders.clear()
 	var sig := signal_state(node_id, car.cursor.key)
 	if sig == SIG_RED and (car.lawful or not _just_turned_red(node_id, car.cursor.key)):
+		car.refused = "red"
 		return false
 	if sig == SIG_AMBER and line > car.speed * car.speed / 6.0:
+		car.refused = "amber"
 		return false
 	if _player_claims(node_id, car, line):
+		car.refused = "player"
 		return false
 	if not _way_out_free(_next_road(car.cursor), node_id, car.length + car.tail, car):
 		# Never into a junction that cannot be left. After a fair wait, another way will do.
+		car.refused = "way out"
 		if car.stopped_for > 20.0 and car.cursor.plan.is_empty():
 			for o: Array in world.roads.roads_at(node_id):
 				if o[0] != car.cursor.key and _may_enter(o) and _way_out_free(o, node_id, car.length + car.tail, car):
@@ -937,7 +941,9 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 					break
 		return false
 	if _others_first(car, node_id):
+		car.refused = "others first"
 		return false
+	car.refused = "taken"
 	if sig >= 0:
 		# On a green, everyone from this road goes, once the last road's stragglers are clear.
 		return holders.is_empty() or j["from"] == car.cursor.key
@@ -945,6 +951,7 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 		# Others from the same road may follow the first across, but not for ever.
 		return j["from"] == car.cursor.key and clock - float(j["first"]) < 8.0
 	if sig < 0 and _must_yield(car, node_id):
+		car.refused = "yields"
 		return false
 	return true
 
