@@ -8,6 +8,9 @@ const MOVE := 1.25 # metres of one move
 const TURNS := 30 # directions that count as different
 const MOST := 110000 # moves looked at before it gives up
 
+## How far the trailer folds with a key held down, in PlayerDriver._steer_trailer.
+const FOLD := 0.62
+
 var said := ""
 var path: Array = [] # what to drive: [rear axle x, z, heading, trailer's heading, 1 ahead or -1 back]
 var done := false
@@ -591,11 +594,14 @@ func step(dt: float) -> bool:
 		aim = _led(path[i], pushed)
 	var rel := aim - me
 	var bend := 2.0 * rel.dot(right(facing)) / maxf(rel.length_squared(), 1.0)
+	var helped := NAN
 	if pushed:
 		var lean := angle_difference(now[3], now[2]) # how far the lorry points to the right of its trailer
 		var want := clampf(atan(bend * _axle), -0.6, 0.6)
 		bend = sin(lean) / _axle - 0.45 * (want - lean)
-	var steer := atan(bend * _wb) / _lock / maxf(session.driver._useful_lock(absf(v.speed)), 0.02)
+		if Settings.v("drive/trailer_help"):
+			helped = want / FOLD # the keys say where the trailer's rear should go, and the game winds the wheel
+	var steer := helped if not is_nan(helped) else atan(bend * _wb) / _lock / maxf(session.driver._useful_lock(absf(v.speed)), 0.02)
 	_drive(dt, v, way * minf(1.9 if way > 0 else 1.1, sqrt(2.0 * 0.35 * maxf(left - 0.02, 0.0)) + 0.12), clampf(steer, -1.0, 1.0))
 	return false
 
@@ -606,7 +612,7 @@ func where() -> String:
 	var p: Array = path[_near]
 	var hits: PackedStringArray = []
 	for one: RigidBody3D in [session.vehicle, _with]:
-		if one != null:
+		if one != null and one.contact_monitor:
 			for b in one.get_colliding_bodies():
 				if b != session.vehicle and b != _with:
 					hits.append("%s in %s" % [b.name, b.get_parent().name])
