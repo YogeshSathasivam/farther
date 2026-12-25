@@ -89,7 +89,7 @@ func _take(out: Array[Dictionary], o: Dictionary, trade: String, here: Dictionar
 		o["away"] = Vector2(float(o["x"]), float(o["z"])).distance_to(on_foot) * 1.4
 	else:
 		# Whatever has no way to it from here is not offered here.
-		var way := link.road_km(here, start, PROFILES[trade], true, false)
+		var way := link.road_km(here, start, PROFILES[trade], true, trade in ["bus", "truck"])
 		if way < 0.0:
 			return
 		o["away"] = way * 1000.0

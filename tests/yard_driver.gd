@@ -439,7 +439,7 @@ func _forward(start: Array, ends: Array[Vector2], good: Callable) -> Array:
 	var bends: Array[float] = [0.0, -_tight, _tight, -_tight * 0.5, _tight * 0.5]
 	_push(open, [0.0, 0])
 	var looked := 0
-	while not open.is_empty() and looked < MOST:
+	while not open.is_empty() and looked < MOST * 2:
 		var n: int = _pop(open)[1]
 		var s: Array = all[n]
 		var key := Vector4i(int(floor(float(s[0]) / 1.5)), int(floor(float(s[1]) / 1.5)), int(floor(float(s[2]) / TAU * 40.0)), int(floor(float(s[3]) / TAU * 30.0)))
@@ -462,7 +462,7 @@ func _forward(start: Array, ends: Array[Vector2], good: Callable) -> Array:
 			if far == INF or float(next[6]) > 160.0:
 				continue
 			all.append(next)
-			_push(open, [float(next[6]) + (0.3 if bend != s[5] else 0.0) + far * 1.3, all.size() - 1])
+			_push(open, [float(next[6]) + (0.3 if bend != s[5] else 0.0) + far * 2.0, all.size() - 1])
 	said = "%d places looked at" % looked
 	return []
 
@@ -598,6 +598,21 @@ func step(dt: float) -> bool:
 	var steer := atan(bend * _wb) / _lock / maxf(session.driver._useful_lock(absf(v.speed)), 0.02)
 	_drive(dt, v, way * minf(1.9 if way > 0 else 1.1, sqrt(2.0 * 0.35 * maxf(left - 0.02, 0.0)) + 0.12), clampf(steer, -1.0, 1.0))
 	return false
+
+
+## Where it is on its line, for the log.
+func where() -> String:
+	var now := _now()
+	var p: Array = path[_near]
+	var hits: PackedStringArray = []
+	for one: RigidBody3D in [session.vehicle, _with]:
+		if one != null:
+			for b in one.get_colliding_bodies():
+				if b != session.vehicle and b != _with:
+					hits.append("%s in %s" % [b.name, b.get_parent().name])
+	return "point %d of %d, this part from %d to %d %s, %.1f m beside it, heading %.0f off, folded %.0f instead of %.0f, %.1f km/h, throttle %.2f brake %.2f steer %.2f, touches %s" % [_near, path.size(), _seg, _seg_end, "ahead" if int(path[_seg_end][4]) > 0 else "back",
+		Vector2(float(now[0]) - float(p[0]), float(now[1]) - float(p[1])).length(), rad_to_deg(angle_difference(p[2], now[2])), rad_to_deg(angle_difference(now[3], now[2])), rad_to_deg(angle_difference(p[3], p[2])), session.vehicle.speed * 3.6,
+		Controls.script_input["throttle"], Controls.script_input["brake"], Controls.script_input["steer"], hits]
 
 
 func _drive(dt: float, v: Vehicle, want: float, steer: float) -> void:

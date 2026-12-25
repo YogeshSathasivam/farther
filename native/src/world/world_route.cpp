@@ -307,7 +307,10 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 				if (n->arms.size() > 1 && n->control != town::ROUNDABOUT) {
 					continue;
 				}
-				wait = profile > 0 && !n->dead_end && n->control != town::ROUNDABOUT ? 90.0 : 12.0;
+				wait = 12.0;
+				if (profile > 0 && n->control != town::ROUNDABOUT) {
+					wait = n->dead_end ? 600.0 : 90.0; // the end of a street is too small for a bus or a lorry to turn in
+				}
 			} else if (n->arms.size() > 2) {
 				const double ox = arm.starts ? e->ax : e->bx, oz = arm.starts ? e->az : e->bz;
 				const double angle = std::atan2(ix * oz - iz * ox, ix * ox + iz * oz); // positive to the right
