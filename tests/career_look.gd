@@ -5,6 +5,15 @@ extends Node
 
 var out := ""
 var main: Node
+var _last := 0
+var _longest := 0
+var _drawn := 0
+
+
+func _process(_dt: float) -> void:
+	var now := Time.get_ticks_msec()
+	_longest = maxi(_longest, now - _last)
+	_last = now
 
 
 func _ready() -> void:
@@ -16,9 +25,14 @@ func _wait(seconds: float) -> void:
 
 
 func shot(name: String) -> void:
+	for c: Node in main.ui.get_children():
+		if c is CanvasItem:
+			(c as CanvasItem).queue_redraw() # the menus draw only when something changes
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_jpg(out.path_join(name + ".jpg"), 0.9)
-	print("picture ", name)
+	print("picture %s, %d frames, longest %d ms, waiting %s, posing %s" % [name, Engine.get_frames_drawn() - _drawn, _longest, UiPictures._queue, UiPictures._worker._posing])
+	_longest = 0
+	_drawn = Engine.get_frames_drawn()
 
 
 func _dress(c: Career) -> void:
@@ -61,15 +75,17 @@ func _run() -> void:
 		await shot("menu")
 		main.open_career()
 		var m: CareerMenu = main.overlay
-		while m._looking:
+		var since := Time.get_ticks_msec()
+		while m._looking and Time.get_ticks_msec() - since < 60000:
 			await get_tree().process_frame
+		print("picture facts: work after %d ms, looking %s, task %d, runs %s, found %s" % [Time.get_ticks_msec() - since, m._looking, m._task, m.can_process(), m._found.keys()])
 		for i in m.pages.size():
 			m.show_page(i)
-			await _wait(0.7)
+			await _wait(2.0)
 			if String(m.pages[i]) in ["Jobs", "Dealer", "Vehicles"]:
 				UiNav.press("ui_down")
 				UiNav.press("ui_down")
-				await _wait(0.4)
+				await _wait(1.8)
 			await shot("page_%s" % String(m.pages[i]).to_lower())
 			if String(m.pages[i]) == "Vehicles":
 				m._open = "coupe"
@@ -77,6 +93,23 @@ func _run() -> void:
 				await _wait(0.6)
 				await shot("page_vehicle")
 				m._open = ""
+		m.show_page(m.pages.find("Dealer"))
+		await _wait(0.3)
+		for id: String in ["bus", "supercar", "classic"]:
+			for r: UiRow in m._vehicles:
+				if m._vehicles[r] == id:
+					r.grab_focus()
+			await _wait(2.0)
+			await shot("dealer_%s" % id)
+		var moment := Reward.give(m, "YOURS", VehicleSpecs.get_spec("coupe")["name"], "It stands ready under Vehicles, and all of its pay is yours.", "coupe")
+		await _wait(2.2)
+		await shot("moment_bought")
+		moment.leave()
+		await _wait(0.5)
+		moment = Reward.give(m, "LEVEL REACHED", "LEVEL 6", "31 jobs done.")
+		await _wait(1.2)
+		await shot("moment_level")
+		moment.leave()
 		m.close()
 		await _wait(0.5)
 	if not (only.contains("park") or only.contains("ask") or only.contains("dock") or only.contains("fill") or only.contains("stop") or only.contains("yards")):

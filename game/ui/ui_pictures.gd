@@ -25,12 +25,23 @@ static var _loaded := {}
 static var _small := {}
 static var _coming: PackedStringArray = [] # being read on a thread
 static var _side_views := {} # "id:look" -> Texture2D
-static var _queue: Array = [] # [id, key]
+static var _queue: Array = [] # [id, key], and true for a large one
+static var _asked_at := 0 # when the last large one was asked for
+static var _large := {} # "id:look" -> Texture2D, the last few
 static var _worker: UiPictures
+
+const LARGE_KEPT := 5
+const SMALL_SIZE := Vector2i(560, 240)
+const LARGE_SIZE := Vector2i(1600, 760)
+const SETTLE := 160 # ms: so running along a list does not build every vehicle on the way
+const FINE := 2 # taken this much larger and then made small, so that thin edges in the paint do not glitter
 
 var _view: SubViewport
 var _cam: Camera3D
+var _film: Image # the picture just taken, while a thread makes it fine
+var _print := -1 # that task
 var _car: Vehicle
+var _floor := MeshInstance3D.new() # the soft dark under a large one
 var _now: Array = []
 var _wait := 0
 var _posing := false # a vehicle is being put in front of the camera
@@ -116,12 +127,34 @@ static func vehicle(id: String) -> Texture2D:
 	return _side_views.get(id) # the last one taken, in whatever paint
 
 
+## The same vehicle large, from the front corner, for a page that is about it. Null while it is being taken; then
+## everything in the group "vehicle_pictures" is drawn again. Only the last one asked for is waited for.
+static func portrait(id: String) -> Texture2D:
+	var key := "%s:%s" % [id, VehicleSpecs.paint_colour(id).to_html(false)]
+	if _large.has(key):
+		var t: Texture2D = _large[key]
+		_large.erase(key) # the ones looked at last stay longest
+		_large[key] = t
+		return t
+	if is_instance_valid(_worker) and (_worker._posing or _worker._wait > 0 or _worker._print >= 0) and _worker._now.size() > 2 and _worker._now[1] == key:
+		return null
+	if _queue.any(func(q: Array) -> bool: return q.size() > 2 and q[1] == key):
+		return null
+	_queue = _queue.filter(func(q: Array) -> bool: return q.size() < 3)
+	_queue.push_front([id, key, true])
+	_asked_at = Time.get_ticks_msec()
+	var path := "res://assets/vehicles/%s.glb" % id
+	if ResourceLoader.exists(path):
+		ResourceLoader.load_threaded_request(path)
+	return null
+
+
 ## Starts the photographer. Belongs under the menus; goes with them.
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_worker = self
 	_view = SubViewport.new()
-	_view.size = Vector2i(560, 240)
+	_view.size = SMALL_SIZE
 	_view.transparent_bg = true
 	_view.own_world_3d = true
 	_view.msaa_3d = Viewport.MSAA_4X
@@ -144,6 +177,23 @@ func _ready() -> void:
 	_cam.environment = env
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_view.add_child(_cam)
+	var plane := PlaneMesh.new()
+	var dark := StandardMaterial3D.new()
+	dark.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	dark.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var fall := Gradient.new()
+	fall.offsets = PackedFloat32Array([0.0, 0.45, 1.0])
+	fall.colors = PackedColorArray([Color(0, 0, 0, 0.92), Color(0, 0, 0, 0.72), Color(0, 0, 0, 0.0)])
+	var round_one := GradientTexture2D.new()
+	round_one.gradient = fall
+	round_one.fill = GradientTexture2D.FILL_RADIAL
+	round_one.fill_from = Vector2(0.5, 0.5)
+	round_one.fill_to = Vector2(1.0, 0.5)
+	dark.albedo_texture = round_one
+	plane.material = dark
+	_floor.mesh = plane
+	_floor.visible = false
+	_view.add_child(_floor)
 	for a: Vector3 in [Vector3(-50, 60, 0), Vector3(-20, 130, 0)]:
 		var l := DirectionalLight3D.new()
 		l.rotation_degrees = a
@@ -160,16 +210,21 @@ func _process(_dt: float) -> void:
 		if _wait == 0:
 			if not DisplayServer.window_can_draw():
 				RenderingServer.force_draw(false) # a covered window draws nothing: this would be the last vehicle again
-			var img := _view.get_texture().get_image()
-			var t := ImageTexture.create_from_image(img)
-			_side_views[_now[1]] = t
-			_side_views[_now[0]] = t
+			_film = _view.get_texture().get_image()
 			_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			_view.size = Vector2i(2, 2) # gives its memory back
 			_car.queue_free()
 			_car = null
-			get_tree().call_group("vehicle_pictures", "queue_redraw")
+			if _film != null and not _film.is_empty():
+				_print = WorkerThreadPool.add_task(_make_fine.bind(_film, _now.size() > 2), false, "vehicle picture")
+		return
+	if _print >= 0:
+		if WorkerThreadPool.is_task_completed(_print):
+			_hang_up()
 		return
 	if _posing or _queue.is_empty():
+		return
+	if _queue[0].size() > 2 and Time.get_ticks_msec() - _asked_at < SETTLE:
 		return
 	var id: String = _queue[0][0]
 	var path := "res://assets/vehicles/%s.glb" % id
@@ -183,9 +238,41 @@ func _process(_dt: float) -> void:
 	_wait = 5
 
 
+func _exit_tree() -> void:
+	if _print >= 0:
+		WorkerThreadPool.wait_for_task_completion(_print)
+		_print = -1
+
+
 ## Nothing is being photographed at the moment. The first vehicle takes long, so the opening screen waits for it.
 static func resting() -> bool:
-	return _worker == null or (_queue.is_empty() and not _worker._posing and _worker._wait == 0)
+	return _worker == null or (_queue.is_empty() and not _worker._posing and _worker._wait == 0 and _worker._print < 0)
+
+
+## Half the size, and a large one without the empty rim. On a thread.
+static func _make_fine(img: Image, cut: bool) -> void:
+	img.convert(Image.FORMAT_RGBA8)
+	img.fix_alpha_edges() # what is clear has no colour, and would darken the outline
+	img.shrink_x2()
+	if cut:
+		var full := img.get_used_rect()
+		if full.has_area():
+			img.copy_from(img.get_region(full))
+
+
+func _hang_up() -> void:
+	WorkerThreadPool.wait_for_task_completion(_print)
+	_print = -1
+	var t := ImageTexture.create_from_image(_film)
+	_film = null
+	if _now.size() > 2:
+		_large[_now[1]] = t
+		while _large.size() > LARGE_KEPT:
+			_large.erase(_large.keys()[0])
+	else:
+		_side_views[_now[1]] = t
+		_side_views[_now[0]] = t
+	get_tree().call_group("vehicle_pictures", "queue_redraw")
 
 
 func _bring(id: String) -> void:
@@ -204,6 +291,13 @@ func _dress(id: String) -> void:
 
 
 func _aim() -> void:
+	if _now.size() > 2:
+		_aim_large()
+		return
+	_view.size = SMALL_SIZE * FINE
+	_view.msaa_3d = Viewport.MSAA_4X
+	_floor.visible = false
+	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	var h := float(_car.spec["height"])
 	var l := float(_car.spec["length"])
 	# Every vehicle at the same scale, so a truck looks like a truck; only the tallest is shrunk to fit.
@@ -211,4 +305,29 @@ func _aim() -> void:
 	_cam.position = Vector3(12.0, _cam.size * 0.5 - 0.12, VehicleSpecs.body_middle(_car.spec))
 	_cam.rotation_degrees = Vector3(0, 90, 0)
 	_cam.far = 40.0
+	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+
+
+## From the front corner, a little above the bonnet, as near as the whole vehicle allows.
+func _aim_large() -> void:
+	_view.size = LARGE_SIZE * FINE
+	_view.msaa_3d = Viewport.MSAA_2X
+	var half := Vector3(float(_car.spec["width"]) * 0.5 + 0.08, float(_car.spec["height"]) * 0.5, float(_car.spec["length"]) * 0.5)
+	var middle := Vector3(0.0, half.y, VehicleSpecs.body_middle(_car.spec))
+	(_floor.mesh as PlaneMesh).size = Vector2(half.x * 2.9, half.z * 2.5)
+	_floor.position = Vector3(0.0, 0.01, middle.z)
+	_floor.visible = true
+	_cam.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_cam.fov = 20.0
+	_cam.far = 120.0
+	var way := Vector3(-0.78, 0.17, -0.62).normalized() # where the camera stands, seen from the vehicle
+	var basis := Basis.looking_at(-way, Vector3.UP)
+	var ty := tan(deg_to_rad(_cam.fov * 0.5)) * 0.94
+	var tx := ty * LARGE_SIZE.x / LARGE_SIZE.y
+	var far := 0.0
+	for i in 8:
+		var corner := Vector3(half.x * (1.0 if i & 1 else -1.0), half.y * (1.0 if i & 2 else -1.0), half.z * (1.0 if i & 4 else -1.0))
+		var p := corner * basis # as the camera sees it
+		far = maxf(far, maxf(absf(p.x) / tx, absf(p.y) / ty) + p.z)
+	_cam.transform = Transform3D(basis, middle + way * far)
 	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS

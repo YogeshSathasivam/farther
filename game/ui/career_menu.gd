@@ -5,12 +5,16 @@ extends UiPages
 
 signal start(opts: Dictionary)
 
+## Pages with a vehicle on them: a list on the left, and the large half on the right.
+const STAGED := {"Home": "goals", "Vehicles": "own", "Dealer": "compare"}
 const TRADE_ORDER := ["delivery", "taxi", "truck", "bus"]
 
 var duty: Duty # when it is opened over a drive
 var free := false # over a free drive: work and parking for the fun of it, with nothing kept
 var career: Career
 var _status := Control.new()
+var _stage := CareerStage.new()
+var _reward: Reward
 var _board := {}
 var _looking := true
 var _offers := {} # row -> offer
@@ -18,6 +22,8 @@ var _vehicles := {} # row -> vehicle id
 var _open := "" # the vehicle whose parts are shown
 var _sure := "" # what the next press will really do
 var _task := -1
+var _again := false # a search is to begin as soon as the one before has ended
+var _asked := false # the drive is searching for these pages
 var _found := {}
 var _parking: Array = []
 var _parked_looking := true
@@ -48,8 +54,12 @@ func _build() -> void:
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status.draw.connect(_draw_status)
 	content.add_child(_status)
+	_stage.career = career
+	content.add_child(_stage)
+	_side.add_to_group("vehicle_pictures")
 	_find_work()
 	super()
+	_level_reached()
 
 
 func _place() -> void:
@@ -57,6 +67,49 @@ func _place() -> void:
 	_status.position = Vector2(content.size.x * 0.4, 0.0)
 	_status.size = Vector2(content.size.x * 0.6, UiKit.px(56.0))
 	_status.queue_redraw()
+	var staged := STAGED.has(String(pages[page]))
+	_stage.visible = staged
+	if staged and _list != null:
+		var w := content.size.x
+		var words := UiKit.px(104.0) # under the list: what the chosen line is about
+		var list_w := clampf(w * 0.40, 360.0, 640.0)
+		var tall := _scroll.size.y
+		_stage.position = Vector2(list_w + 48.0, _scroll.position.y + 6.0)
+		_stage.size = Vector2(w - list_w - 48.0, tall - 6.0)
+		_side.position = Vector2(0.0, _scroll.position.y + tall - words)
+		_side.size = Vector2(list_w, words)
+		_scroll.size = Vector2(list_w, tall - words - 12.0)
+
+
+## A level reached since these pages were last open is told once.
+func _level_reached() -> void:
+	if free:
+		return
+	var l := career.level()
+	var told := int(career.stat("level_told"))
+	if career.most("level_told", l) and told > 0:
+		_reward = Reward.give(self, "LEVEL REACHED", "LEVEL %d" % l, "%d job%s done%s" % [career.jobs_done(), "" if career.jobs_done() == 1 else "s", _stage._opens(l)])
+
+
+func _button(event: InputEvent) -> bool:
+	if is_instance_valid(_reward) and _reward.press(event):
+		return true
+	return super(event)
+
+
+## The vehicle on the stage goes with the chosen line.
+func _put_on_stage() -> void:
+	var name := String(pages[page])
+	if not STAGED.has(name):
+		return
+	_stage.mode = STAGED[name]
+	var id := career.active
+	if _row != null and is_instance_valid(_row):
+		if _vehicles.has(_row):
+			id = _vehicles[_row]
+		elif _offers.has(_row):
+			id = vehicle_for(_offers[_row])
+	_stage.put(id, not career.owns(id) and name == "Home")
 
 
 func _exit_tree() -> void:
@@ -65,19 +118,21 @@ func _exit_tree() -> void:
 		_task = -1
 
 
+## Everything is asked once more: a new licence opens work that was left out before.
+func _look_again() -> void:
+	_board = {}
+	_looking = true
+	_asked = false
+	_again = true
+
+
 ## The work near where the last drive ended. In a drive it is what the drive has found already.
 func _find_work() -> void:
 	if duty != null:
 		_board = duty.board
 		_looking = duty.board.is_empty()
 		_find_parking()
-		if _looking:
-			duty.look_for_work()
-			duty.changed.connect(func() -> void:
-				if not leaving and not duty.board.is_empty():
-					_board = duty.board
-					_looking = false
-					_work_found(), CONNECT_ONE_SHOT)
+		_again = _looking
 		return
 	if career.home_seed == 0:
 		career.home_seed = _seed()
@@ -98,7 +153,8 @@ func _find_at_home() -> void:
 	var placed := career.at.has("x")
 	var hours := career.clock
 	var sky := String(Settings.v("world/weather"))
-	var out := _found
+	var out := {} # each search has its own, for the thread writes into it
+	_found = out
 	_task = WorkerThreadPool.add_task(func() -> void:
 		var gen := WorldGen.new()
 		gen.set_seed(world_number)
@@ -113,6 +169,20 @@ func _find_at_home() -> void:
 
 
 func _process(_dt: float) -> void:
+	if duty != null and duty.searching and get_tree().paused:
+		duty.world.jobs.pump(2.0) # the world stands still behind these pages, and so would the search
+	if duty != null and _asked and not duty.searching:
+		_asked = false
+		_board = duty.board
+		_looking = false
+		_work_found()
+	if _again and _task < 0 and (duty == null or not duty.searching):
+		_again = false
+		if duty != null:
+			duty.look_for_work()
+			_asked = true
+		else:
+			_find_at_home()
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -125,6 +195,8 @@ func _process(_dt: float) -> void:
 		if not (_found.get("at", {}) as Dictionary).is_empty():
 			career.at = _found["at"]
 		_found.erase("at")
+		if _again:
+			return # it was asked before the new licence
 		_board = _found
 		_looking = false
 		_work_found()
@@ -227,6 +299,8 @@ func show_page(i: int) -> void:
 	_open = ""
 	_sure = ""
 	super(i)
+	_place()
+	_put_on_stage()
 
 
 # --- The pages ---
@@ -255,7 +329,7 @@ func _page(name: String) -> void:
 
 func _home() -> void:
 	if career.trouble != "":
-		_note = career.trouble
+		_said = career.trouble
 	_heading("DAY %d" % career.day)
 	var held := HeldJob.about(career.held) if duty == null else {}
 	if not held.is_empty() and VehicleSpecs.ORDER.has(held["vehicle"]):
@@ -263,14 +337,17 @@ func _home() -> void:
 			close()
 			start.emit(_options(held["vehicle"]))))
 		_vehicles[r] = held["vehicle"]
+		_make_big(r, String(held["title"]))
 	if duty == null:
 		var id := career.active
 		var r := _add(UiRow.action("Go to work" if not career.fresh else "Start your first day", "Drive your %s. Work comes to you on the way, and the job board is one button away." % VehicleSpecs.get_spec(id)["model"], "Drive", func() -> void:
 			close()
 			start.emit(_options(id))))
 		_vehicles[r] = id
+		if held.is_empty():
+			_make_big(r, "Work comes to you on the way")
 	else:
-		_add(UiRow.action("Drive on", "Back to the road.", "Drive", close))
+		_make_big(_add(UiRow.action("Drive on", "Back to the road.", "Drive", close)), "Back to the road")
 		if duty.job != null:
 			_add(UiRow.action("Call off the job", "%s. It costs a little of your rating, no money." % duty.job.title, "Call off", func() -> void:
 				if _certain("call off", "Press again to call it off."):
@@ -284,12 +361,16 @@ func _home() -> void:
 	elif _looking:
 		_add(UiRow.action("Best work nearby", "Asking around.", "...", func() -> void: pass))
 	var next := _next_goal()
+	_stage.goal = []
 	if not next.is_empty():
-		_add(UiRow.action(next[0], next[1], next[2], next[3]))
+		_add(UiRow.action(next[0], next[1], next[2], next[3])).value_from = 0.6
+		_stage.goal = [String(next[0]).trim_prefix("Next: ").trim_prefix("the ").trim_prefix("your own ").capitalize() if String(next[0]).contains("licence") else String(next[0]).trim_prefix("Next: your own "), next[4], next[5]]
 	_heading("LICENCES")
 	for l: String in Economy.LICENCES:
 		var d: Dictionary = Economy.LICENCES[l]
 		var have := career.has_licence(l)
+		if Economy.closed(l) and not have:
+			continue # nothing is shown that this version does not have
 		var words := "Yours" if have else ("From level %d" % int(d["level"]) if career.level() < int(d["level"]) else Economy.money(int(d["price"])))
 		var r := _add(UiRow.action(String(d["name"]), String(d["about"]) + ("" if have else "  A vehicle for it is lent to you until you have your own."), words, func() -> void:
 			if have:
@@ -299,35 +380,57 @@ func _home() -> void:
 				_tell(wait)
 				return
 			career.buy_licence(l)
-			UiKit.sound("select")
+			_look_again()
 			_refresh()
+			_reward = Reward.give(self, "LICENCE PASSED", String(d["name"]).to_upper(), "There is work for it on the Jobs page, and a vehicle is lent to you for it.", _for_licence(l))
 			_tell("You have the %s licence. There is work for it on the Jobs page." % String(d["name"]).to_lower())))
 		r.plain = not have
-	if duty == null:
-		_heading("THIS CAREER")
-		_add(UiRow.action("Start again", "A new career from the first day, with the old hatchback and %s. Money, vehicles, licences and the record are gone for good." % Economy.money(Economy.START_MONEY), "Start again", func() -> void:
-			if _certain("again", "This cannot be undone. Press again to start a new career."):
-				career.start_again()
-				_find_work()
-				_refresh()
-				_tell("A new start. Good luck!")))
+		_vehicles[r] = _for_licence(l)
 
 
-## What there is to work towards: [title, about, words, press].
+## The one thing a page is about.
+func _make_big(r: UiRow, words: String) -> void:
+	r.big = words
+	r.custom_minimum_size.y = UiKit.px(88.0)
+
+
+## What is driven with a licence: one's own if there is one, or what is lent.
+func _for_licence(l: String) -> String:
+	for id: String in career.vehicles:
+		if Economy.licence_of(id) == l:
+			return id
+	for t: String in Economy.TRADES:
+		if Economy.TRADES[t]["licence"] == l:
+			return Economy.TRADES[t]["lend"]
+	for id: String in VehicleSpecs.ORDER:
+		if Economy.licence_of(id) == l:
+			return id
+	return career.active
+
+
+## What there is to work towards: [title, about, words, press, what is missing, share of the way there].
 func _next_goal() -> Array:
 	for l: String in ["taxi", "truck", "bus", "lorry"]:
-		if not career.has_licence(l):
+		if not career.has_licence(l) and not Economy.closed(l):
 			var d: Dictionary = Economy.LICENCES[l]
 			var wait := career.licence_wait(l)
-			return ["Next: the %s licence" % String(d["name"]).to_lower(), String(d["about"]), wait if wait != "" else "Ready", func() -> void: _tell("Choose it below, under Licences.")]
+			return ["Next: the %s licence" % String(d["name"]).to_lower(), String(d["about"]), wait if wait != "" else "Ready", func() -> void: _tell("Choose it below, under Licences."), _missing(int(d["price"]), int(d["level"])), minf(float(career.money) / maxf(float(d["price"]), 1.0), 1.0) if career.level() >= int(d["level"]) else float(career.xp) / maxf(Economy.xp_for(int(d["level"])), 1.0)]
 	var best := ""
 	for id: String in VehicleSpecs.ORDER:
-		if not career.owns(id) and career.has_licence(Economy.licence_of(id)) and Economy.TRADES.keys().any(func(t: String) -> bool: return t != "delivery" and Economy.suits(id, t)):
+		if not career.owns(id) and not Economy.closed(Economy.licence_of(id)) and career.has_licence(Economy.licence_of(id)) and Economy.TRADES.keys().any(func(t: String) -> bool: return t != "delivery" and Economy.suits(id, t)):
 			if best == "" or Economy.vehicle_price(id) < Economy.vehicle_price(best):
 				best = id
 	if best == "":
 		return []
-	return ["Next: your own %s" % VehicleSpecs.get_spec(best)["model"], "With a vehicle of your own you keep all of the pay, not %d%% of it." % roundi(Economy.LENT_SHARE * 100.0), career.buy_wait(best) if career.buy_wait(best) != "" else "Ready", func() -> void: show_page(pages.find("Dealer"))]
+	return ["Next: your own %s" % VehicleSpecs.get_spec(best)["model"], "With a vehicle of your own you keep all of the pay, not %d%% of it." % roundi(Economy.LENT_SHARE * 100.0), career.buy_wait(best) if career.buy_wait(best) != "" else "Ready", func() -> void: show_page(pages.find("Dealer")), _missing(Economy.vehicle_price(best), 1), float(career.money) / maxf(Economy.vehicle_price(best), 1.0)]
+
+
+func _missing(price: int, from_level: int) -> String:
+	if career.level() < from_level:
+		return "From level %d, for %s." % [from_level, Economy.money(price)]
+	if career.money < price:
+		return "%s of %s." % [Economy.money(career.money), Economy.money(price)]
+	return "You can have it now, for %s." % Economy.money(price)
 
 
 func _pay(offer: Dictionary) -> int:
@@ -369,11 +472,16 @@ func _about(o: Dictionary) -> String:
 	return out
 
 
+## The trades this version has.
+func _trades() -> Array:
+	return TRADE_ORDER.filter(func(t: String) -> bool: return not Economy.closed(t))
+
+
 func _jobs() -> void:
 	if _looking:
 		_heading("LOOKING FOR WORK")
 		return
-	for trade: String in TRADE_ORDER:
+	for trade: String in _trades():
 		var t: Dictionary = Economy.TRADES[trade]
 		var list: Array = _board.get(trade, [])
 		_heading("%s     RATING %.1f     %s" % [String(t["name"]).to_upper(), career.rating(trade), String(Economy.STANDING[career.standing(trade)]).to_upper()] if career.jobs_done(trade) > 0 else String(t["name"]).to_upper())
@@ -506,14 +614,14 @@ func _one_vehicle(id: String) -> void:
 
 func _dealer() -> void:
 	for group: Array in [["CARS AND VANS", ["car", "van"]], ["TAXIS", ["taxi"]], ["TRUCKS", ["truck"]], ["BUSES", ["bus"]]]:
-		var ids := VehicleSpecs.ORDER.filter(func(id: String) -> bool: return (group[1] as Array).has(Economy.category_of(id)) and not career.owns(id))
+		var ids := VehicleSpecs.ORDER.filter(func(id: String) -> bool: return (group[1] as Array).has(Economy.category_of(id)) and not career.owns(id) and not Economy.closed(Economy.licence_of(id)))
 		ids.sort_custom(func(a: String, b: String) -> bool: return Economy.vehicle_price(a) < Economy.vehicle_price(b))
 		if ids.is_empty():
 			continue
 		_heading(group[0])
 		for id: String in ids:
 			var spec := VehicleSpecs.get_spec(id)
-			var row := _add(UiRow.action(String(spec["name"]), _what_for(id), Economy.money(Economy.vehicle_price(id)), func() -> void:
+			var row := _add(UiRow.action(String(spec["name"]), String(spec["blurb"]), Economy.money(Economy.vehicle_price(id)), func() -> void:
 				var why := career.buy_wait(id)
 				if why != "":
 					_tell(why)
@@ -523,31 +631,11 @@ func _dealer() -> void:
 					career.buy(id)
 					if duty != null:
 						career.active = before
-					UiKit.sound("select")
 					_refresh()
+					_reward = Reward.give(self, "YOURS", String(spec["name"]), "It stands ready under Vehicles, and all of its pay is yours.", id)
 					_tell("It is yours! You find it under Vehicles.")))
 			row.plain = true
 			_vehicles[row] = id
-
-
-func _what_for(id: String) -> String:
-	var jobs: Array[String] = []
-	for t: String in TRADE_ORDER:
-		if Economy.suits(id, t):
-			jobs.append(String(Economy.TRADES[t]["name"]).to_lower())
-	var out := "Good for: %s." % ", ".join(jobs) if not jobs.is_empty() else "For the joy of it."
-	if VehicleSpecs.get_spec(id).has("hitch"):
-		out = "Pulls trailers: heavy loads and long roads."
-	var why := career.buy_wait(id)
-	var m: Dictionary = VehicleSpecs.get_spec(id).get("measured", {})
-	if not m.is_empty():
-		var mph: bool = Settings.v("drive/units") == "mph"
-		var top := "%d mph" % roundi(float(m["top"]) * 0.6214) if mph else "%d km/h" % roundi(float(m["top"]))
-		out += "\nUp to %s" % top
-		if float(m.get("t100", 0.0)) > 0.0:
-			out += ", and %s in %.1f s" % ["62 mph" if mph else "100 km/h", float(m["t100"])]
-		out += ". It weighs %.1f t." % (float(VehicleSpecs.get_spec(id)["mass"]) / 1000.0)
-	return out + ("  " + why + "." if why != "" else "")
 
 
 func _record() -> void:
@@ -558,7 +646,7 @@ func _record() -> void:
 		var n := career.stat(line[1])
 		_add(UiRow.action(line[0], line[2], Activities.distance_text(n * 1000.0) if line[1] == "km" else Economy.money(n), nothing)).plain = true
 	_heading("RATINGS")
-	for t: String in TRADE_ORDER:
+	for t: String in _trades():
 		var n := career.jobs_done(t)
 		_add(UiRow.action(String(Economy.TRADES[t]["name"]), "A better rating brings better pay.", "%.1f   %d job%s" % [career.rating(t), n, "" if n == 1 else "s"] if n > 0 else "Not tried yet", nothing)).plain = true
 	if not career.days.is_empty():
@@ -572,6 +660,14 @@ func _record() -> void:
 		for i in range(career.log.size() - 1, maxi(career.log.size() - 13, -1), -1):
 			var e: Dictionary = career.log[i]
 			_add(UiRow.action(String(e["text"]), "Day %d, %s" % [int(e["day"]), UiKit.clock_text(float(e["clock"]))], ("+" if int(e["amount"]) > 0 else "") + Economy.money(int(e["amount"])), nothing)).plain = true
+	if duty == null:
+		_heading("THIS CAREER")
+		_add(UiRow.action("Start again", "A new career from the first day, with the old hatchback and %s. Money, vehicles, licences and the record are gone for good." % Economy.money(Economy.START_MONEY), "Start again", func() -> void:
+			if _certain("again", "This cannot be undone. Press again to start a new career."):
+				career.start_again()
+				_find_work()
+				_refresh()
+				_tell("A new start. Good luck!")))
 
 
 # --- Drawing ---
@@ -592,24 +688,54 @@ func _draw_status() -> void:
 
 
 func _draw_side() -> void:
-	super()
-	if _row == null or not is_instance_valid(_row):
+	_put_on_stage()
+	if STAGED.has(String(pages[page])):
+		_draw_words()
 		return
+	if _row != null and is_instance_valid(_row) and _offers.has(_row):
+		_draw_offer(_offers[_row])
+		return
+	super()
+	if String(pages[page]) == "Record":
+		_draw_days(Rect2(0, _side.size.y - UiKit.px(170.0), _side.size.x, UiKit.px(150.0)))
+
+
+## Under the list: what the chosen line is about, or the answer to what was pressed.
+func _draw_words() -> void:
+	_side.draw_rect(Rect2(0.0, 0.0, _side.size.x, 1.0), Color(1, 1, 1, 0.2))
+	var words := _said if _said != "" else (_row.about if _row != null and is_instance_valid(_row) and _row.about != "" else _note)
+	var f := UiKit.font("body")
+	var fsize := UiKit.fs(15)
+	_side.draw_multiline_string(f, Vector2(14.0 if _said != "" else 0.0, 14.0 + f.get_ascent(fsize)), words, HORIZONTAL_ALIGNMENT_LEFT, _side.size.x - 14.0, fsize, 4, UiKit.ACCENT_HI if _said != "" else UiKit.TEXT)
+	if _said != "":
+		_side.draw_rect(Rect2(0.0, 14.0, 3.0, UiKit.px(22.0)), UiKit.ACCENT)
+
+
+## A job: what it pays first, then what it is, and what it is done with.
+func _draw_offer(o: Dictionary) -> void:
 	var w := _side.size.x
-	if _vehicles.has(_row):
-		var t := UiPictures.vehicle(_vehicles[_row])
-		if t != null:
-			var s := t.get_size()
-			var k := minf(w / s.x, UiKit.px(190.0) / s.y)
-			_side.draw_texture_rect(t, Rect2(Vector2((w - s.x * k) * 0.5, _side.size.y - s.y * k - 10.0), s * k), false)
-	elif _offers.has(_row):
-		var o: Dictionary = _offers[_row]
-		if career.jobs_done(o["trade"]) > 0:
-			var next := Economy.standing_next(career.jobs_done(o["trade"]), career.rating(o["trade"]))
-			UiKit.write_mid(_side, "strong", 0.0, _side.size.y - 62.0, "Your rating" + ("" if next == "" else ".  %s" % next), UiKit.fs(14), UiKit.DIM)
-			JobPanel.draw_stars(_side, Vector2(0, _side.size.y - 40.0), 22.0, career.rating(o["trade"]))
-	elif String(pages[page]) == "Record":
-		_draw_days(Rect2(0, _side.size.y - UiKit.px(170.0), w, UiKit.px(150.0)))
+	UiIcons.draw(_side, String(Economy.TRADES[o["trade"]]["icon"]) if Economy.TRADES.has(o["trade"]) else "route", Vector2(UiKit.px(16.0), UiKit.px(24.0)), UiKit.px(32.0), UiKit.ACCENT)
+	UiKit.write_mid(_side, "num", UiKit.px(44.0), UiKit.px(24.0), _worth(o), CareerStage._fit("num", _worth(o), 44, w - UiKit.px(44.0)), UiKit.TEXT)
+	var f := UiKit.font("wide")
+	var y := UiKit.px(56.0)
+	_side.draw_multiline_string(f, Vector2(0, y + f.get_ascent(UiKit.fs(19))), String(o["line"]), HORIZONTAL_ALIGNMENT_LEFT, w, UiKit.fs(19), 2, UiKit.TEXT)
+	y += minf(f.get_multiline_string_size(String(o["line"]), HORIZONTAL_ALIGNMENT_LEFT, w, UiKit.fs(19)).y, f.get_height(UiKit.fs(19)) * 2.0) + 12.0
+	y = _paragraph(_about(o), y, UiKit.fs(16), UiKit.TEXT, w)
+	if _said != "":
+		_side.draw_rect(Rect2(0, y + 6.0, 3.0, UiKit.px(24.0)), UiKit.ACCENT)
+		y = _paragraph(_said, y + 4.0, UiKit.fs(15), UiKit.ACCENT_HI, w, 14.0)
+	var foot := _side.size.y
+	if career.jobs_done(o["trade"]) > 0:
+		var next := Economy.standing_next(career.jobs_done(o["trade"]), career.rating(o["trade"]))
+		UiKit.write_mid(_side, "strong", 0.0, foot - 44.0, "Your rating" + ("" if next == "" else ".  %s" % next), UiKit.fs(14), UiKit.DIM)
+		JobPanel.draw_stars(_side, Vector2(0, foot - 20.0), 22.0, career.rating(o["trade"]))
+		foot -= 64.0
+	var id := vehicle_for(o)
+	var t := UiPictures.vehicle(id) if id != "" else null
+	if t != null and foot - y > 60.0:
+		var s := t.get_size()
+		var k := minf(w / s.x, minf(foot - y - 10.0, UiKit.px(230.0)) / s.y)
+		_side.draw_texture_rect(t, Rect2(Vector2(0.0, foot - s.y * k - 6.0), s * k), false)
 
 
 ## What was earned on each of the last days.

@@ -93,6 +93,23 @@ func _offers_on_the_map(duty: Duty) -> void:
 	check(main.overlay == null and duty.job == null, "looking takes nothing")
 
 
+## The large half beside the dealer's list: the chosen vehicle, against the one in use.
+func _comparison(c: Career, want: String) -> void:
+	var stage := menu()._stage
+	check(stage.visible and stage.id == want and stage.mode == "compare", "it is shown large, beside the list")
+	check(stage.size.x > menu().content.size.x * 0.5, "on more than half of the width")
+	var facts := CareerStage.compare(want, c.active, c)
+	check(facts.size() == CareerStage.FACTS, "%d figures are compared" % facts.size())
+	var mine: Dictionary = c.spec_of(c.active)["measured"]
+	var other: Dictionary = c.spec_of(want)["measured"]
+	for f: Dictionary in facts:
+		if f["name"] == "Top speed":
+			check(int(f["better"]) == int(signf(float(other["top"]) - float(mine["top"]))), "faster is better: %s and %s" % [f["a"], f["b"]])
+		elif f["name"] == "Price when new":
+			check(int(f["better"]) == int(signf(float(Economy.vehicle_price(c.active) - Economy.vehicle_price(want)))), "cheaper is better: %s and %s" % [f["a"], f["b"]])
+	check(CareerStage.compare(want, want, c).all(func(f: Dictionary) -> bool: return f["better"] == 0), "a vehicle is no better than itself")
+
+
 func _run() -> void:
 	Traffic.apply_preset("empty")
 	var c := Career.me()
@@ -120,15 +137,32 @@ func _run() -> void:
 		check(false, "the taxi licence is on the list")
 	await press("ui_accept")
 	check(c.has_licence("taxi"), "a licence is bought with one press")
+	check(menu()._looking and menu()._board.is_empty(), "and the work is asked for again")
+	check(is_instance_valid(menu()._reward), "and there is a moment for it")
+	var money := c.money
+	await press("ui_accept", 40)
+	check(not is_instance_valid(menu()._reward) and menu() != null and c.money == money, "which any button ends, and does nothing else")
+	c.money += int(Economy.LICENCES["lorry"]["price"])
+	await to_page("Home")
+	await go_to(String(Economy.LICENCES["lorry"]["name"]))
+	await press("ui_accept")
+	check(c.has_licence("lorry"), "the lorry licence is bought while the search is still going on")
+	since = Time.get_ticks_msec()
+	while menu()._looking and Time.get_ticks_msec() - since < 90000:
+		await get_tree().process_frame
+	check((menu()._board.get("truck", []) as Array).any(func(o: Dictionary) -> bool: return String(o.get("trailer", "")) != ""), "and there are trailers to pull at once")
 	await to_page("Dealer")
 	var want := "coupe"
 	var before := c.money
 	check(await go_to(VehicleSpecs.get_spec(want)["name"]), "the dealer has the %s" % want)
+	_comparison(c, want)
 	await press("ui_accept")
 	check(not c.owns(want), "the first press only asks")
 	await press("ui_accept")
 	check(c.owns(want) and c.money == before - Economy.vehicle_price(want), "the second buys it for %s" % Economy.money(Economy.vehicle_price(want)))
 	await to_page("Vehicles")
+	await wait(30)
+	check(not is_instance_valid(menu()._reward), "changing the page ends the moment as well")
 	await go_to(VehicleSpecs.get_spec(want)["name"])
 	await press("ui_accept", 12)
 	check(menu()._open == want, "its own page opens")
@@ -153,7 +187,6 @@ func _run() -> void:
 	check(c.owns(want), "the last vehicle cannot be sold")
 	await press("ui_cancel", 12)
 	await to_page("Record")
-	await to_page("Home")
 	check(await go_to("Start again"), "starting again is offered")
 	await press("ui_accept")
 	check(c.owns(want), "and asks first")
