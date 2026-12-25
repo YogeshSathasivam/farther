@@ -561,7 +561,9 @@ func _update(dt: float) -> void:
 	env.ambient_light_sky_contribution = lerpf(1.0, 0.72, daylight)
 	env.ambient_light_color = Color(0.5, 0.46, 0.4) * (daylight * lerpf(1.0, 0.45, dark))
 	attributes.exposure_multiplier = lerpf(0.75, 1.0, daylight)
-	attributes.auto_exposure_max_sensitivity = lerpf(420.0, 1600.0, daylight)
+	# The brightest a point may count for: a glint of the sun on the car must not turn a sunny street dark. Snow is that bright.
+	var snowed: float = clampf(world.snow_cover, 0.0, 1.0) if world != null and "snow_cover" in world else 0.0
+	attributes.auto_exposure_max_sensitivity = lerpf(420.0, 470.0 + 300.0 * snowed, daylight)
 
 	# Ground state: rain soaks the road, then it dries; snow settles and melts.
 	if world != null and dt > 0.0:
