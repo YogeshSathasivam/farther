@@ -62,11 +62,13 @@ func way_out(x: float, z: float, v: Vehicle = null) -> PackedVector2Array:
 		_way = PackedVector2Array()
 		var f := yard_at(x, z)
 		return gate(f) if not f.is_empty() else _way
-	if _way.is_empty():
+	# The way through the town may be known only a moment later: then the turn may have to go to the other side.
+	if _way.is_empty() or (_way_at < 18 and nav != null and nav.has_route and not is_same(nav.route, _way_route)):
 		var f := yard_at(x, z)
 		if f.is_empty():
 			return _way
 		_way = _way_with_trailer(f)
+		_way_route = nav.route if nav != null else []
 		_way_at = 0
 	var near := INF
 	for i in range(_way_at, mini(_way_at + 60, _way.size())):
@@ -87,6 +89,7 @@ func way_out(x: float, z: float, v: Vehicle = null) -> PackedVector2Array:
 
 var _way := PackedVector2Array() # a point for every metre
 var _way_at := 0
+var _way_route: Array = [] # the route it was made for
 
 const SWING := 9.0 # metres: the turn of a lorry's front out of a gate
 
