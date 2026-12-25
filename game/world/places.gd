@@ -149,6 +149,17 @@ func _around(x: float, z: float, reach: float) -> Array[Dictionary]:
 	return out
 
 
+## Whether all cells within reach are known already, so that asking for them costs nothing.
+func ready_around(x: float, z: float, reach: float) -> bool:
+	_lock.lock()
+	var all := true
+	for j in range(int(floor((z - reach) / CELL)), int(floor((z + reach) / CELL)) + 1):
+		for i in range(int(floor((x - reach) / CELL)), int(floor((x + reach) / CELL)) + 1):
+			all = all and _cells.has(Vector2i(i, j))
+	_lock.unlock()
+	return all
+
+
 ## Facilities within reach, nearest first, each with "dist". kinds: names such as "fuel"; none means all.
 func facilities_near(x: float, z: float, reach: float, kinds: Array = []) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []

@@ -231,7 +231,8 @@ struct Tile {
 			row[3] = put(KERB_WIDE, kerb, lean, KERBSTONE);
 			row[4] = put(KERB_WIDE, kerb, lean, SLABS);
 			row[5] = put(std::max(r.pave, KERB_WIDE + 0.02), kerb, lean, SLABS);
-			row[6] = put(std::max(r.pave, KERB_WIDE + 0.02) + 0.14, kerb - 0.4, lean, EARTH);
+			// Where the ground behind lies lower, a bank of earth that a wheel can roll up again.
+			row[6] = put(std::max(r.pave, KERB_WIDE + 0.02) + 1.2, kerb - 0.45, lean, EARTH);
 			rows.push_back(row);
 			// Without a pavement the edge falls away to the ground, as beside an open road.
 			auto edge = [&](double d, double dy) {

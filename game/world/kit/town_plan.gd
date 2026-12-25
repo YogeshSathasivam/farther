@@ -85,7 +85,48 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 		else:
 			_town_signs(gen, tiles, d, drive_side)
 			_farms(gen, tiles, d, cell)
+	# No sign in the way into a yard. The name of a street has another one at its other end, a limit moves a little.
+	var gates := gates_of(cell)
+	for t: Dictionary in tiles.values():
+		for s: Array in t["signs"]:
+			if String(s[4]).is_valid_int() and in_gate(gates, s[0], s[2]):
+				for step: float in [5.0, -5.0, 9.0, -9.0, 14.0, -14.0, 20.0, -20.0, 28.0, -28.0, 38.0, -38.0]:
+					var to: Vector3 = Vector3(s[0], 0.0, s[2]) + (s[3] as Vector3) * step
+					if not in_gate(gates, to.x, to.z):
+						s[0] = to.x
+						s[1] = gen.surface_at(to.x, to.z)[6]
+						s[2] = to.z
+						break
+		t["signs"] = (t["signs"] as Array).filter(func(s: Array) -> bool: return String(s[4]).is_valid_int() or not in_gate(gates, s[0], s[2]))
 	return tiles
+
+
+## The ways in of all yards of a cell, each [middle, the way out, half its width]. Posts may stand a little into what is
+## kept free for them, see furnish_street.
+static func gates_of(cell: Dictionary) -> Array:
+	var out: Array = []
+	for group: String in ["lots", "facilities"]:
+		for l: Dictionary in cell.get(group, []):
+			var use := int(l["use"])
+			if use < 0 or use >= NAMES.size():
+				continue
+			var name: String = "parking" if NAMES[use] == "car_park" and l.has("spaces") else NAMES[use]
+			if name not in GATES:
+				continue
+			var way := Vector2(sin(float(l["yaw"])), cos(float(l["yaw"])))
+			var u := float(l["w"]) * 0.5 - float(END_GATES[name]) if name in END_GATES else 0.0
+			out.append([Vector2(float(l["x"]), float(l["z"])) + way * float(l["d"]) * 0.5 + Vector2(-way.y, way.x) * u, way, maxf(minf(float(GATES[name]), float(l["w"]) * 0.5) - 4.0, 3.5)])
+	return out
+
+
+## Whether something would stand in a way in, or between it and the road.
+static func in_gate(gates: Array, x: float, z: float) -> bool:
+	for g: Array in gates:
+		var rel := Vector2(x, z) - (g[0] as Vector2)
+		var out: Vector2 = g[1]
+		if absf(rel.dot(Vector2(-out.y, out.x))) < float(g[2]) and rel.dot(out) > -4.0 and rel.dot(out) < 6.0:
+			return true
+	return false
 
 
 ## The way of building of the settlement nearest to a point.
