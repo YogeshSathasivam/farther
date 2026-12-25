@@ -161,6 +161,11 @@ func _rivers(ci: int, cj: int) -> Array:
 				line = PackedFloat64Array()
 			if not inside:
 				continue
+			if _in_lake(p, i):
+				if not line.is_empty():
+					out.append({"points": line, "half_width": half * 0.92})
+					line = PackedFloat64Array()
+				continue
 			if line.is_empty():
 				half = wide
 				line.append_array(PackedFloat64Array([p[i - 4], p[i - 2]]))
@@ -168,6 +173,16 @@ func _rivers(ci: int, cj: int) -> Array:
 		if not line.is_empty():
 			out.append({"points": line, "half_width": half * 0.92})
 	return out
+
+
+## Whether a river is under a lake or the sea at a point of its line: there is water well beyond both of its banks.
+func _in_lake(p: PackedFloat64Array, i: int) -> bool:
+	var at := Vector2(p[i], p[i + 2])
+	var across := (at - Vector2(p[i - 4], p[i - 2])).normalized().orthogonal() * (p[i + 3] * 2.0 + 15.0)
+	for q: Vector2 in [at + across, at - across]:
+		if float(gen.water_level_at(q.x, q.y)) < float(gen.base_height(q.x, q.y)) + 0.3:
+			return false
+	return true
 
 
 ## Lighthouses, castles, views and the other small places beside the roads of a cell.

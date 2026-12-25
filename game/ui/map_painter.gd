@@ -17,7 +17,7 @@ const LINES := [
 	[["f4f1ea", "d6d1c5"], ["323b45", "151b22"]], # yard
 	[["dcc49b", "ab9068"], ["5b5142", "191a1a"]], # track
 	[["f7f6f2", "8a8780"], ["2a313a", "6d7580"]], # rail: light dashes on a dark line
-	[["a9d3e6", "a9d3e6"], ["10243a", "10243a"]], # river
+	[["a9d3e6", "a9d3e6"], ["10243a", "24476a"]], # river; at night with a shore, or streams would be lost
 	[["56729e", "56729e"], ["2c3f63", "2c3f63"]], # middle of a motorway
 	[["c9c4b6", "c9c4b6"], ["77828e", "77828e"]], # paint down the middle
 	[["e4e0d6", "e4e0d6"], ["252d36", "252d36"]], # pavement
@@ -32,7 +32,7 @@ const GROUNDS := [
 const HOUSES := [["d9d0c1", "333c46"], ["e2cfb4", "40403e"], ["c9ccd3", "3b4655"], ["d9bfae", "463e3c"], ["cfcfd2", "363d47"], ["e6b98a", "54432c"]]
 const LAND := {
 	"grass": ["e6ebd6", "1a2126"], "forest": ["bcd8a8", "15251e"], "field_a": ["efe8c9", "1f2424"], "field_b": ["dfe7bd", "1c2621"], "sand": ["f3e5c0", "2a2822"],
-	"rock": ["d3cdc3", "262a2f"], "snow": ["eff3f8", "3a434e"], "water": ["a9d3e6", "10243a"], "deep": ["7fb8d8", "0a182a"], "shore": ["7aaecb", "24476a"], "line_colour": ["a58a5c", "5a6470"]}
+	"rock": ["d3cdc3", "262a2f"], "snow": ["eff3f8", "3a434e"], "water": ["a9d3e6", "10243a"], "deep": ["7fb8d8", "0a182a"], "shore": ["7aaecb", "24476a"], "line_colour": ["a58a5c", "48505a"]}
 
 ## Half width in interface points below which each line does not shrink, at chosen metres per point.
 const ZOOMS: Array[float] = [0.3, 1.0, 2.5, 6.0, 14.0, 30.0, 70.0]
