@@ -325,6 +325,8 @@ func go(s: Dictionary, profile: String = "car") -> void:
 	nav.failed = ""
 	var to := s.duplicate()
 	to["profile"] = profile
+	if profile == "bus":
+		to["reach"] = 6.0 # going past the stop on the other side of the street is not being there
 	nav.yard = {}
 	var p := nav.vehicle.global_position
 	var f := yard_at(p.x + world.origin_x, p.z + world.origin_z)

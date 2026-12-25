@@ -338,6 +338,9 @@ func _via(s: Dictionary, dt: float) -> void:
 ## Which way along the road of a spot the vehicle comes.
 func _coming(spot: Dictionary) -> int:
 	var nav := duty.nav
+	if profile == "bus":
+		# Its stop is on one side of the street, even if the way there first leads past it on the other.
+		return 1 if int(spot["side"]) * RoadCursor.side > 0.0 else 0
 	if nav.on_road and nav.cursor.key == spot["road"]:
 		return 1 if nav.cursor.forward else 0
 	if nav.has_route and not nav.route.is_empty() and nav.route[-1]["key"] == spot["road"]:
@@ -393,7 +396,7 @@ func _stop(s: Dictionary, dt: float) -> void:
 		var fwd: Vector3 = _kerb["fwd"]
 		var at_kerb: Vector3 = _kerb["at"]
 		# And room to pull out again, which takes a bus more than a taxi.
-		duty.link.clear_parked(at_kerb - fwd * (half + 12.0), at_kerb + fwd * (half + maxf(3.0, float(v.spec["length"]) - 2.0)), float(v.spec["width"]) * 0.5 + 1.4)
+		duty.link.clear_parked(at_kerb - fwd * (half + 12.0), at_kerb + fwd * (half + maxf(3.0, float(v.spec["length"]) - 2.0)), float(v.spec["width"]) * 0.5 + 2.1)
 	var c := ParkingJudge.compare(v.global_transform, _standing(_kerb), true)
 	var long := float(s.get("room", 5.0)) * 0.5 + 3.0
 	var there := absf(float(c["ahead"])) < long and absf(float(c["side"])) < 2.4 and absf(float(c["angle"])) < 40.0
