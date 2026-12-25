@@ -92,6 +92,22 @@ eye_pos={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+car_row_x={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+car_row_y={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+car_row_z={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+car_half={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 tree_swap={
 "type": "float",
 "value": 90.0

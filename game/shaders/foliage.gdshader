@@ -4,6 +4,7 @@ shader_type spatial;
 // Sways in the wind; sunlight shines through the leaves. A second picture says
 // which way each leaf tilts and how much light gets in to it.
 render_mode cull_disabled, depth_draw_opaque;
+#include "res://game/shaders/car_box.gdshaderinc"
 global uniform vec3 wind_vector;
 global uniform vec3 season_tint;
 global uniform float season_now; // 0 spring, 1 summer, 2 autumn, 3 winter
@@ -26,6 +27,7 @@ uniform float sway_scale = 1.0;
 uniform float small_until = 0.0; // undergrowth shrinks away towards this distance
 
 varying float shade;
+varying vec3 car_at;
 varying vec3 world_n;
 varying vec3 vary; // brightness, warmth, dryness of this one tree
 varying flat float fade;
@@ -49,6 +51,7 @@ void vertex() {
 	fade = 0.0;
 	float dist = distance(origin, eye_pos);
 	bool gone = false;
+	car_at = vec3(1e4);
 	if (bake == 0) {
 		if (swaps) {
 			// Shadows change over sooner: the picture of a tree throws nearly the same one.
@@ -97,11 +100,20 @@ void vertex() {
 		}
 		// Back into the tree's own frame (it is only turned and scaled).
 		VERTEX += offs * mat3(MODEL_MATRIX) / dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz);
+		car_at = in_car((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
+		if (small_until > 0.0) {
+			float down = under_floor(car_at, car_half.xyz);
+			VERTEX.y -= down / max(MODEL_MATRIX[1].y, 0.01);
+			car_at.y -= down;
+		}
 	}
 	world_n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
 void fragment() {
+	if (bake == 0 && inside_car(car_at)) {
+		discard;
+	}
 	bool bark = bark_layer > -0.5;
 	vec4 tex;
 	if (bark) {
@@ -155,7 +167,7 @@ void fragment() {
 		if (away < 0.2) {
 			n = normalize(n + VIEW * (0.2 - away));
 		}
-		ROUGHNESS = mix(0.66, 0.4, wetness);
+		ROUGHNESS = mix(0.66, 0.52, wetness);
 		SPECULAR = 0.22 * lit;
 		BACKLIGHT = col * vec3(1.1, 1.2, 0.5) * lit;
 		snow = snow_cover * smoothstep(-0.1, 0.6, world_n.y) * (evergreen ? 0.8 : 0.45) * smoothstep(0.35, 0.8, lit);

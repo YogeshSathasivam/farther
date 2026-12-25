@@ -35,6 +35,8 @@ var _trunk_shapes: Dictionary = {}
 var _grass_timer := 0.0
 var _track_end: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var _press_reach := -1.0
+var _near_cars: Array[Node3D] = [] # standing or driving where grass may grow
+var _near_timer := 0.0
 var _last_grass_cell := Vector2i(1 << 30, 0)
 
 
@@ -329,7 +331,55 @@ func _press_grass(dt: float) -> void:
 		grass_material.set_shader_parameter("push_reach", reach)
 
 
+## Tells plants where the player's vehicle is drawn, so that none shows inside it, and the grass where
+## its trailer and the nearest cars of the traffic are.
+func _clear_cars(dt: float) -> void:
+	var here := player != null and is_instance_valid(player) and player.is_inside_tree()
+	if not here:
+		RenderingServer.global_shader_parameter_set("car_half", Vector4.ZERO)
+		grass_material.set_shader_parameter("other_count", 0)
+		return
+	var xf := player.get_global_transform_interpolated()
+	var b := xf.basis.orthonormalized()
+	var o := xf * Vector3(0.0, 0.0, VehicleSpecs.body_middle(player.spec))
+	RenderingServer.global_shader_parameter_set("car_row_x", Vector4(b.x.x, b.x.y, b.x.z, -b.x.dot(o)))
+	RenderingServer.global_shader_parameter_set("car_row_y", Vector4(b.y.x, b.y.y, b.y.z, -b.y.dot(o)))
+	RenderingServer.global_shader_parameter_set("car_row_z", Vector4(b.z.x, b.z.y, b.z.z, -b.z.dot(o)))
+	RenderingServer.global_shader_parameter_set("car_half", Vector4(float(player.spec["width"]) * 0.5, player.spec["clearance"], float(player.spec["length"]) * 0.5, player.spec["height"]))
+	if grass_radius <= 0.0:
+		return
+	_near_timer -= dt
+	if _near_timer <= 0.0:
+		_near_timer = 0.4
+		_near_cars.clear()
+		if player.trailer != null:
+			_near_cars.append(player.trailer)
+		if world.traffic != null:
+			var found := []
+			for car: TrafficCar in world.traffic.get("cars"):
+				var far := car.global_position.distance_squared_to(o)
+				if far < 1600.0:
+					found.append([far, car])
+			found.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
+			for f: Array in found.slice(0, 4 - _near_cars.size()):
+				_near_cars.append(f[1])
+	var list := PackedVector4Array()
+	for car in _near_cars:
+		if not is_instance_valid(car) or not car.is_inside_tree():
+			continue
+		var spec: Dictionary = car.get("spec")
+		var at := car.get_global_transform_interpolated()
+		var mid := at * Vector3(0.0, 0.0, 0.0 if car is Trailer else VehicleSpecs.body_middle(spec))
+		var along := Vector2(at.basis.z.x, at.basis.z.z).normalized()
+		list.append(Vector4(mid.x, mid.y, mid.z, float(spec["width"]) * 0.5))
+		list.append(Vector4(along.x, along.y, float(spec["length"]) * 0.5, spec["clearance"]))
+	grass_material.set_shader_parameter("other_count", list.size() >> 1)
+	if not list.is_empty():
+		grass_material.set_shader_parameter("others", list)
+
+
 func _process(dt: float) -> void:
+	_clear_cars(dt)
 	_press_grass(dt)
 	_grass_timer -= dt
 	if _grass_timer > 0.0 or grass_radius <= 0.0:

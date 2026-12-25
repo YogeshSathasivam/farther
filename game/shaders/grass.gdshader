@@ -4,6 +4,7 @@ shader_type spatial;
 // thin out with distance.
 render_mode cull_disabled;
 #include "res://game/shaders/turf.gdshaderinc"
+#include "res://game/shaders/car_box.gdshaderinc"
 global uniform vec3 world_origin;
 global uniform vec3 wind_vector;
 global uniform vec3 season_tint;
@@ -16,6 +17,10 @@ uniform float fade_end = 75.0;
 uniform sampler2D cards : filter_linear_mipmap, repeat_disable;
 // Where wheels stand and where they were a moment ago, in pairs (x, y, z, strength).
 uniform vec4 pushers[8];
+// Other vehicles close by, two values each: place and half the width; heading (x, z), half the length, floor.
+uniform vec4 others[8];
+uniform int other_count = 0;
+varying vec3 car_at;
 uniform float push_reach = 0.0; // 0 when no wheel is near the grass
 
 varying vec3 tint;
@@ -111,6 +116,20 @@ void vertex() {
 	offs.y = -lean * 0.3;
 	offs = mix(offs, vec3(pressed.x, 0.0, pressed.z) * height_t * 0.35, pressed.y);
 	VERTEX += offs * keep * mat3(MODEL_MATRIX) / vec3(dot(MODEL_MATRIX[0].xyz, MODEL_MATRIX[0].xyz), dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz), dot(MODEL_MATRIX[2].xyz, MODEL_MATRIX[2].xyz));
+	// Nothing stands up through a vehicle: it lies flat under the floor and comes up again behind.
+	vec3 tip = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	car_at = in_car(tip);
+	float down = under_floor(car_at, car_half.xyz);
+	for (int i = 0; i < other_count; i++) {
+		vec4 a = others[i * 2];
+		vec4 b = others[i * 2 + 1];
+		vec3 d = tip - a.xyz;
+		down = max(down, under_floor(vec3(d.x * b.y - d.z * b.x, d.y, d.x * b.x + d.z * b.y), vec3(a.w, b.w, b.z)));
+	}
+	if (down > 0.0) {
+		VERTEX.y -= down / max(MODEL_MATRIX[1].y, 0.01);
+		car_at = in_car((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	}
 
 	// Same colours as the ground under it, so the two read as one.
 	float n_big = noise(wo.xz * 0.012) * 0.5 + noise(wo.xz * 0.0244 + 17.0) * 0.3 + noise(wo.xz * 0.0492 + 41.0) * 0.2;
@@ -137,6 +156,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (inside_car(car_at)) {
+		discard;
+	}
 	vec4 t = texture(cards, UV);
 	// A card seen along its edge, or from high above, gives itself away as flat: let it dissolve.
 	float square_on = abs(dot(normalize(card_n), VIEW));
@@ -151,8 +173,9 @@ void fragment() {
 	}
 	col = mix(col, petal * t.r * 1.25, t.g * (1.0 - snow_cover));
 	ALBEDO = col;
-	ROUGHNESS = mix(0.85, 0.55, wetness);
-	SPECULAR = 0.12 + 0.2 * wetness;
+	// Blades stand up: hardly any of the sky is mirrored towards the eye, even when they are wet.
+	ROUGHNESS = mix(0.85, 0.7, wetness);
+	SPECULAR = 0.1;
 	BACKLIGHT = col * vec3(1.0, 1.0, 0.5) * 0.7 * height_t;
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;

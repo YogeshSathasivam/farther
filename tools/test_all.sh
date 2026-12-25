@@ -31,6 +31,7 @@ run "streets, lots and junctions fit together" godot res://tests/network_test.ts
 run "every place can be reached by road" godot res://tests/route_test.tscn
 run "land without steps, rivers running downhill" godot -s tests/land_test.gd
 run "bridges wherever a road meets water" godot -s tests/bridge_test.gd
+run "no road under the ground" godot -s tests/buried_test.gd
 run "smooth roads, no gaps between pieces" godot res://tests/surface_test.tscn
 run "building kit: every use, style and distance" godot res://tests/kit_test.tscn
 run "smooth streets, junctions and roundabouts" godot res://tests/streets_test.tscn
@@ -48,6 +49,8 @@ run "new versions: looking, getting, the window" godot --fixed-fps 60 res://test
 run "replacing the app on a Mac" godot -s tests/update_mac_test.gd
 run "every menu screen" godot --fixed-fps 60 res://tests/ui_test.tscn
 run "picture suited to the computer" godot --fixed-fps 60 res://tests/graphics_test.tscn
+# This one looks at pictures, so it needs a screen.
+[ -n "$CI" ] || run "no grass inside the car" tools/godot_run.sh 500 --windowed --resolution 960x540 res://tests/meadow_test.tscn -- --quit=490
 run "loading a drive without a hitch" godot res://tests/load_test.tscn -- --slowly
 run "jumps end in a lane, clear of junctions" godot res://tests/lane_test.tscn
 run "the dark lifts only over finished ground" godot res://tests/ground_test.tscn -- --slowly --short
