@@ -387,7 +387,9 @@ func _orbit(xf: Transform3D) -> float:
 	if vehicle.trailer != null:
 		focus = focus.lerp(vehicle.trailer.get_global_transform_interpolated().origin + Vector3.UP * 2.0, 0.5)
 	var dir := Vector3(sin(orbit_angle) * cos(orbit_pitch), sin(orbit_pitch), cos(orbit_angle) * cos(orbit_pitch))
-	var place := focus + dir * orbit_distance
+	# The same turn of the mouse wheel frames a small car and a lorry with its trailer.
+	var reach := float(vehicle.spec["length"]) + (float(vehicle.trailer.spec["length"]) if vehicle.trailer != null else 0.0)
+	var place := focus + dir * minf(orbit_distance * maxf(reach / 5.0, 1.0), 120.0)
 	place.y = maxf(place.y, _ground_height(place) + 0.25)
 	camera.global_position = place
 	camera.look_at(focus, Vector3.UP)

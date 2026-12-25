@@ -80,6 +80,7 @@ func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) 
 	wheel_nodes.clear()
 	spin_nodes.clear()
 	headlights.clear()
+	cabin_lamps.clear()
 	wipers.clear()
 	glass.clear()
 	doors.setup(spec)
@@ -99,6 +100,7 @@ func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) 
 	if is_player:
 		_build_glow()
 		_build_rear_glow()
+		_build_cabin_lamps()
 	_plates()
 	_roof_words()
 	set_route(route[0], route[1])
@@ -174,6 +176,22 @@ func _build_rear_glow() -> void:
 		l.visible = false
 		add_child(l)
 		rear_glow.append(l)
+
+
+## The light in a cabin for passengers. It falls on the vehicle only, never on the road through the floor.
+func _build_cabin_lamps() -> void:
+	for at: Vector3 in spec.get("cabin_lights", []):
+		var l := OmniLight3D.new()
+		l.position = at
+		l.omni_range = 4.6
+		l.omni_attenuation = 1.1
+		l.light_color = Color(0.95, 0.97, 1.0)
+		l.light_energy = 0.9
+		l.light_specular = 0.15
+		l.light_cull_mask = 1 << (CarProbe.CAR_LAYER - 1)
+		l.visible = false
+		add_child(l)
+		cabin_lamps.append(l)
 
 
 func _glow(i: int, energy: float) -> void:

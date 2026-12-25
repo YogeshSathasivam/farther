@@ -280,7 +280,7 @@ const SPECS: Dictionary = {
 		"ffb_ref": 14.0, "power_steering": 0.7,
 		"sound": {"layout": "i4", "fuel": "diesel", "level": 1.10, "exhaust": 0.85, "intake": 0.5, "mech": 0.7, "pipe": 3.8, "muffle": 0.65, "bright": 0.25, "drive": 0.35, "body": [82.0, 190.0, 440.0], "airbox": 120.0, "roughness": 0.5, "uneven": 0.35, "clatter": 0.65, "turbo": 0.45, "cabin": 62.0, "insulation": 0.4},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
-		"seat": Vector3(-0.47, 1.76, -0.74), "glow": 0.30, "dial_kmh": 180.0, "paint": Color(0.80, 0.79, 0.75), "bonnet_cam": Vector3(0.0, 1.62, -1.95), "eye_pitch": -0.16,
+		"seat": Vector3(-0.47, 1.76, -0.74), "glow": 0.30, "dial_kmh": 180.0, "paint": Color(0.80, 0.79, 0.75), "bonnet_cam": Vector3(0.0, 1.62, -1.95), "eye_pitch": -0.19,
 		"look": {"rim": "rim_van", "rim_colour": Color(0.50, 0.51, 0.53), "sidewall": 0.130, "blocky": 0.3, "finish": 1, "stripe": Color(0.16, 0.27, 0.27), "trim": Color(0.34, 0.31, 0.27), "accent": "rubber", "gauges": "dials", "spoiler": 1},
 		"roll_centre": 0.18,
 		"measured": {"top": 146.0, "t100": 17.7, "brake": 45.7, "lat_g": 0.85}, # from tests/physics_test.gd
@@ -336,7 +336,7 @@ const SPECS: Dictionary = {
 		"ffb_ref": 26.0, "power_steering": 0.85,
 		"sound": {"layout": "i6", "fuel": "diesel", "level": 1.20, "exhaust": 0.8, "intake": 0.5, "mech": 0.75, "pipe": 3.4, "muffle": 0.68, "bright": 0.2, "drive": 0.35, "body": [58.0, 138.0, 330.0], "airbox": 84.0, "roughness": 0.4, "uneven": 0.3, "clatter": 0.55, "turbo": 0.7, "cabin": 44.0, "insulation": 0.55, "air": 0.8, "beeper": 1100.0},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
-		"seat": Vector3(-0.72, 2.02, -4.32), "glow": 0.10, "dial_kmh": 120.0, "paint": Color(0.66, 0.07, 0.06), "bonnet_cam": Vector3(0.0, 1.95, -5.76), "eye_pitch": -0.21,
+		"seat": Vector3(-0.72, 2.02, -4.32), "glow": 0.10, "dial_kmh": 120.0, "paint": Color(0.66, 0.07, 0.06), "bonnet_cam": Vector3(0.0, 1.95, -5.76), "eye_pitch": -0.21, "cabin_lights": [Vector3(0.0, 2.35, -1.2), Vector3(0.0, 2.35, 3.0)],
 		"look": {"rim": "rim_hgv_front", "rim_rear": "rim_hgv_rear", "rim_colour": Color(0.55, 0.56, 0.57), "sidewall": 0.205, "blocky": 0.15, "finish": 1, "stripe": Color(0.80, 0.78, 0.73), "roof": 0, "trim": Color(0.05, 0.13, 0.22), "accent": "rubber", "gauges": "heavy"},
 		"roll_centre": 0.40,
 		"measured": {"top": 118.0, "t100": 32.9, "brake": 48.5, "lat_g": 0.79}, # from tests/physics_test.gd
