@@ -50,6 +50,14 @@ const SPECS := {
 }
 
 
+## Lets the game itself drive one of these, wearing the box truck's body.
+static func lend(id: String) -> void:
+	var spec: Dictionary = VehicleSpecs.SPECS["truck"].duplicate(true)
+	spec.erase("twin_rear")
+	spec.merge(get_spec(id), true)
+	VehicleSpecs.extra["truck"] = spec
+
+
 static func get_spec(id: String) -> Dictionary:
 	var spec: Dictionary = DIESEL.duplicate(true)
 	spec.merge(SPECS[id], true)

@@ -208,6 +208,9 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 		vehicle.ground_lookup = world.ground_at
 	vehicle.place(xf)
 	vehicle.linear_velocity = carry_speed
+	var behind := String(options.get("trailer", Args.text("trailer", "")))
+	if behind != "" and vehicle.spec.has("hitch"):
+		add_trailer(behind, float(options.get("cargo", Args.number("cargo", 1.0))))
 	Settings.set_vehicle(id)
 	driver.attach(vehicle)
 	rig.attach(vehicle)
@@ -223,6 +226,15 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 	if world.has_method("set_player"):
 		world.set_player(vehicle, driver)
 	Settings.put_base("drive/vehicle", id)
+
+
+## Starts the vehicle off with a trailer already hitched. Kinds are in TrailerSpecs; full is 0 to 1.
+func add_trailer(kind: String, full: float) -> Trailer:
+	var t := Trailer.new()
+	add_child(t)
+	t.setup(kind, full)
+	t.join(vehicle)
+	return t
 
 
 func _on_action(name: String) -> void:

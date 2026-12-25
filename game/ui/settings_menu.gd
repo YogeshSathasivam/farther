@@ -13,7 +13,7 @@ const ACTION_NAMES := {
 	"handbrake": "Handbrake", "shift_up": "Gear up", "shift_down": "Gear down", "camera": "Change view",
 	"reset": "Back on the road", "lights": "Headlights", "horn": "Horn", "autodrive": "Autodrive on or off",
 	"autodrive_mode": "Autodrive mode", "map": "Map", "activities": "Things to do", "menu": "Pause",
-	"look_left": "Look left", "look_right": "Look right", "look_back": "Look behind", "low_range": "Low range (4x4)",
+	"look_left": "Look left", "look_right": "Look right", "look_back": "Look behind", "low_range": "Low range, or hitch a trailer",
 	"photo": "Photo mode", "hud": "Input display", "next_vehicle": "Next vehicle", "time_forward": "Move time on",
 	"weather_next": "Next weather", "music": "Music play or pause", "music_next": "Next song",
 	"indicator_left": "Indicate left", "indicator_right": "Indicate right", "hazards": "Hazard lights", "wipers": "Wipers",

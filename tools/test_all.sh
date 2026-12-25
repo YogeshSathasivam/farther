@@ -39,6 +39,12 @@ for v in $(sed -n 's/^const ORDER.*= \[\(.*\)\]/\1/p' game/vehicle/vehicle_specs
 	run "smooth turns on keys, $v" godot --fixed-fps 60 res://tests/feel_test.tscn -- --vehicle=$v
 done
 run "looking round with the mouse, and who has it" godot --fixed-fps 60 res://tests/look_test.tscn
+run "lorry, bus and eight-wheeler" godot --fixed-fps 30 res://tests/axles_test.tscn
+run "trailers: hitching, backing up, letting go" godot --fixed-fps 30 res://tests/trailer_test.tscn -- --trailer=none --yard
+for t in box flatbed tanker container; do
+	run "trailer on the road: $t" godot --fixed-fps 30 res://tests/trailer_test.tscn -- --trailer=$t
+done
+run "autodrive hauls a full trailer" godot --fixed-fps 30 res://tests/haul_test.tscn -- --minutes=$MINUTES
 run "simulated steering wheel" godot --fixed-fps 30 res://tests/wheel_sim_test.tscn
 run "wheel set-up steps" godot --fixed-fps 30 res://tests/wheel_setup_test.tscn
 run "open-road drive, hills" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=0

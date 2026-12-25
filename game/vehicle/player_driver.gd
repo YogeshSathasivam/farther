@@ -151,6 +151,8 @@ func _on_action(name: String) -> void:
 			else:
 				recover()
 		"low_range":
+			if vehicle.spec.has("hitch") and _hitch():
+				return
 			if vehicle.spec.has("low_range_ratio"):
 				if absf(vehicle.speed) < 3.0:
 					low_range = not low_range
@@ -168,6 +170,25 @@ func _on_action(name: String) -> void:
 			var next: String = AUTO_MODES[(AUTO_MODES.find(now) + 1) % AUTO_MODES.size()]
 			Settings.put_base("drive/autodrive_mode", next)
 			message.emit("Autodrive does " + AUTO_MODE_NAMES[next])
+
+
+## The same key works the coupling on anything that can tow. False if it was not needed for that.
+func _hitch() -> bool:
+	if vehicle.trailer != null:
+		if vehicle.unhitch():
+			message.emit("Trailer down on its legs")
+		else:
+			message.emit("Stop to unhitch the trailer")
+		return true
+	var t := vehicle.can_hitch()
+	if t != null:
+		vehicle.hitch(t)
+		message.emit("Hitched: " + String(t.spec["name"]).to_lower())
+		return true
+	if not vehicle.spec.has("low_range_ratio"):
+		message.emit("Back up to a trailer to hitch it")
+		return true
+	return false
 
 
 func _set_reverse(on: bool) -> void:
@@ -303,6 +324,9 @@ func _physics_process(dt: float) -> void:
 			t = 0.0
 			b = maxf(b, 0.6)
 
+	if mode == "auto":
+		vehicle.sim.set_drive_mode(-1 if reversing else 1) # the gearbox forgets when the vehicle is put somewhere else
+
 	# A stalled engine restarts when the clutch goes down.
 	if vehicle.out[Vehicle.O_STALLED] > 0.5:
 		if not _stall_told:
@@ -391,8 +415,10 @@ func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 func _steer_trailer(request: float) -> float:
 	var t := vehicle.trailer
 	var fold := t.fold_angle()
+	# Hands need a moment to wind the wheel across, so go by where the fold will be by then.
+	var soon := fold + (vehicle.angular_velocity - t.angular_velocity).dot(t.global_transform.basis.y) * 0.8
 	var want := -request * 0.62
-	var bend := clampf(want - fold, -0.5, 0.5) * 0.42 - sin(fold) / t.reach()
+	var bend := clampf(want - soon, -0.5, 0.5) * 0.42 - sin(fold) / t.reach()
 	return clampf(atan(float(vehicle.spec["wheelbase"]) * bend) / deg_to_rad(float(vehicle.spec["max_steer_deg"])), -1.0, 1.0)
 
 
@@ -405,7 +431,8 @@ func _useful_lock(v: float) -> float:
 	var slick := clampf(maxf(vehicle.wetness * 0.28, vehicle.snow_cover * 0.55), 0.0, 0.6)
 	var grip := 9.81 * float(spec.get("tyre_mu", 1.0)) * (1.0 - slick) * KEY_GRIP
 	var tip := 9.81 * vehicle.safe_g() * (0.66 if vehicle.trailer != null else 1.0)
-	var share := clampf(tip / grip, 0.2, 1.0)
+	var calm := lerpf(1.0, 0.66, smoothstep(0.6, 1.0, float(spec.get("steer_feel", 0.35)))) # nobody throws a lorry about
+	var share := clampf(minf(tip / grip, calm), 0.2, 1.0)
 	return clampf((peak * KEY_SLIP * share * share + atan(float(spec["wheelbase"]) * grip * share / maxf(v * v, 1.0))) / max_steer, 0.03, 1.0)
 
 

@@ -238,8 +238,12 @@ static func card(id: String) -> Dictionary:
 	}
 
 
+## Specs only tests use, by id. They come before the real ones.
+static var extra := {}
+
+
 static func get_spec(id: String) -> Dictionary:
-	var spec: Dictionary = SPECS.get(id, SPECS["hatchback"])
+	var spec: Dictionary = extra[id] if extra.has(id) else SPECS.get(id, SPECS["hatchback"])
 	return spec
 
 
