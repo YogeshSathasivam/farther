@@ -122,10 +122,6 @@ func _setup() -> void:
 	for start: int in UiPictures.PLACES:
 		var name := UiPictures.place_name(start)
 		check(UiPictures.exists(name) and UiPictures.small(name) != null and UiPictures.small(name).get_width() <= 480, "%s has a photograph, and a small one" % name)
-	if DisplayServer.get_name() != "headless":
-		check(UiPictures.named(UiPictures.place_name(-1)).get_width() > 480 or UiPictures._coming.size() > 0, "the large ones are read on a thread")
-		await get_tree().create_timer(0.5).timeout
-		check(UiPictures.named(UiPictures.place_name(int(Settings.base("world/start")))).get_width() > 480, "and the large one behind the page has come")
 	var seen := {}
 	for i in 6:
 		seen[focus()] = true

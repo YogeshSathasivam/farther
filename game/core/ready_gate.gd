@@ -4,9 +4,12 @@ extends RefCounted
 ## view has been drawn once (so that no shader is left to translate on the road), and the frames have been
 ## coming evenly for about a second. It never waits for ever.
 
-const LONGEST := 40.0 # seconds, after which the drive begins whatever is missing, but for the ground round the car
+const STUCK := 20.0 # seconds without anything new, after which the drive begins whatever is missing
+const LONGEST := 150.0 # seconds in all: a computer this slow has finished the streets near the car by then
 const EVEN_FRAMES := 50
 const PATIENCE := 3.5 # seconds given to that: a busy or modest computer may never run evenly, and all is there by now
+const FULL := 1.5 # seconds given if nothing was longer than HITCH: then the graphics chip is just full, and no wait helps
+const HITCH := 45.0 # ms
 ## What is said while each part is still missing, and how much of the bar it is worth.
 const PARTS := {
 	"roads": ["Laying out the roads", 1.5], "land": ["Shaping the land", 2.5], "the rest": ["Building towns, planting trees", 4.0],
@@ -49,37 +52,8 @@ func wait(session: DriveSession, told: Callable) -> void:
 	var tree := session.get_tree()
 	var world: World = session.world as World
 	var began := Time.get_ticks_msec()
-	var quiet := 0
-	var since_quiet := 0
-	while world != null:
-		var report := world.ready_report()
-		Stages.watch(report)
-		var total := VIEWS_WORTH + EVEN_WORTH
-		var done := 0.0
-		saying = "Nearly there"
-		missing.clear()
-		for what: String in report:
-			var part: Array = PARTS.get(what, ["Getting ready: " + what, 0.5])
-			total += float(part[1])
-			done += float(part[1]) * float(report[what])
-			if float(report[what]) < 1.0:
-				if missing.is_empty():
-					saying = part[0]
-				missing.append(what)
-		share = maxf(share, done / total)
-		told.call(share, saying)
-		# Parts ask for more work as others arrive, so all of it has to stay finished for a while. A few small jobs
-		# do not count: in a city there is one every second, and at a low frame rate the wait would never end.
-		if missing.is_empty() or world.nearly_ready():
-			quiet += 1
-			if quiet == 1:
-				since_quiet = Time.get_ticks_msec()
-		else:
-			quiet = 0
-		var calm := quiet >= 30 or (quiet >= 6 and Time.get_ticks_msec() - since_quiet > 700)
-		if (calm or _over(began)) and (world.ground_finished(session.vehicle.global_position) or Time.get_ticks_msec() - began > 2500.0 * LONGEST):
-			break
-		await tree.process_frame
+	if world != null:
+		await _country(session, world, told)
 		if not is_instance_valid(session) or not session.is_inside_tree():
 			return
 	if world != null:
@@ -103,12 +77,9 @@ func wait(session: DriveSession, told: Callable) -> void:
 			return
 		if world != null:
 			world.jobs.hurry = true
-			quiet = 0
-			while quiet < 30 and not _over(began):
-				await tree.process_frame
-				if not is_instance_valid(session) or not session.is_inside_tree():
-					return
-				quiet = quiet + 1 if world.nearly_ready() else 0
+			await _country(session, world, func(_u: float, _what: String) -> void: told_level.call())
+			if not is_instance_valid(session) or not session.is_inside_tree():
+				return
 			world.jobs.hurry = false
 		await _look_everywhere(session, func(_u: float) -> void: told.call(share, "Trying every view"))
 		if not is_instance_valid(session) or not session.is_inside_tree():
@@ -131,9 +102,11 @@ func wait(session: DriveSession, told: Callable) -> void:
 	var times: Array[float] = []
 	var last := Time.get_ticks_usec()
 	var even := 0
+	var hitch := Time.get_ticks_msec()
 	var since := Time.get_ticks_msec()
 	var late := PackedStringArray() # work that was still going on at the end
-	while even < EVEN_FRAMES and Time.get_ticks_msec() - since < PATIENCE * 1000.0:
+	var long := PackedStringArray() # the frames that began the count again, for --warm-log
+	while even < EVEN_FRAMES and Time.get_ticks_msec() - since < PATIENCE * 1000.0 and (Time.get_ticks_msec() - hitch < FULL * 1000.0 or world != null and not world.is_ready()):
 		await tree.process_frame
 		if not is_instance_valid(session) or not session.is_inside_tree():
 			return
@@ -145,21 +118,70 @@ func wait(session: DriveSession, told: Callable) -> void:
 		var sorted := times.duplicate()
 		sorted.sort()
 		var usual: float = sorted[sorted.size() / 2]
-		even = even + 1 if times[-1] < maxf(usual * 1.7, usual + 7.0) else even / 3
-		if even >= EVEN_FRAMES and world != null and not world.nearly_ready():
+		if times[-1] < maxf(usual * 1.7, usual + 7.0):
+			even += 1
+		else:
+			even /= 3
+			long.append("%.0f" % times[-1])
+			if times[-1] > HITCH:
+				hitch = Time.get_ticks_msec()
+		if even >= EVEN_FRAMES and world != null and not world.is_ready():
 			even = EVEN_FRAMES - 1 # something was asked for in the meantime
 			late = world.jobs.names()
 		share = maxf(share, lerpf(from, 1.0, float(even) / EVEN_FRAMES))
 		told.call(share, "Steadying the picture")
-	Stages.mark("drive: steady" if even >= EVEN_FRAMES else "drive: not steady after %.1f s, at work on %s" % [PATIENCE, late])
+	Stages.mark("drive: steady" if even >= EVEN_FRAMES else "drive: not steady after %.1f s, at work on %s" % [(Time.get_ticks_msec() - since) / 1000.0, late])
+	if not long.is_empty() and Args.has("warm-log"):
+		print("   frames far from the usual, ms: ", ", ".join(long))
 	waited = (Time.get_ticks_msec() - began) / 1000.0
 	compiled_at_lift = compilations()
 	if Args.has("warm-log"):
 		print("ready after %.1f s%s, shaders so far %s" % [waited, "" if missing.is_empty() else ", without " + ", ".join(missing), compiled_at_lift])
 
 
-func _over(began: int) -> bool:
-	return Time.get_ticks_msec() - began > LONGEST * 1000.0
+## Waits until the country is all there. A slow computer gets the time it needs as long as things go on; only when
+## nothing at all has come for a while does the drive begin without the rest, and never without the ground.
+func _country(session: DriveSession, world: World, told: Callable) -> void:
+	var began := Time.get_ticks_msec()
+	var moved := began # when something last came
+	var got := -1.0
+	var quiet := 0
+	var since_quiet := 0
+	while true:
+		var now := Time.get_ticks_msec()
+		var report := world.ready_report()
+		Stages.watch(report)
+		var total := VIEWS_WORTH + EVEN_WORTH
+		var done := 0.0
+		saying = "Nearly there"
+		missing.clear()
+		for what: String in report:
+			var part: Array = PARTS.get(what, ["Getting ready: " + what, 0.5])
+			total += float(part[1])
+			done += float(part[1]) * float(report[what])
+			if float(report[what]) < 1.0:
+				if missing.is_empty():
+					saying = part[0]
+				missing.append(what)
+		if done + world.jobs.handed_in != got:
+			got = done + world.jobs.handed_in
+			moved = now
+		share = maxf(share, done / total)
+		told.call(share, saying)
+		# Parts ask for more work as others arrive, so all of it has to stay finished for a while.
+		if missing.is_empty():
+			quiet += 1
+			if quiet == 1:
+				since_quiet = now
+		else:
+			quiet = 0
+		var calm := quiet >= 30 or (quiet >= 6 and now - since_quiet > 700)
+		var over := now - moved > STUCK * 1000.0 or now - began > LONGEST * 1000.0
+		if (calm or over) and (now - began > 2000.0 * LONGEST or world.ground_finished(session.vehicle.global_position)):
+			break
+		await session.get_tree().process_frame
+		if not is_instance_valid(session) or not session.is_inside_tree():
+			return
 
 
 ## Draws the drive from every camera the player can choose, ahead, behind and to the sides, with

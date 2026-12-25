@@ -13,6 +13,10 @@ const ALONE := 12 # jobs of a script that run one at a time
 static var worked := 0 # microseconds of work done on threads since the game began, for measurements
 static var _finished: Dictionary = {} # script -> how many of its jobs have ended, up to ALONE
 
+## Whose work comes and goes all through a drive: herds, talk, the map, clearing out memory. Nobody waits for it.
+const PASSING := ["animals", "voices", "map_store", "world"]
+static var _passing: Dictionary = {} # script -> whether it is one of those
+
 const LARGE := 10 # pieces a frame that took a thread more than 1.5 ms: the renderer has to take in their shapes
 
 ## While nobody can see the world: as many threads as there are and most of every frame, instead of a few
@@ -33,6 +37,7 @@ var _owners: Dictionary = {} # job number -> the new script it belongs to
 var _handed: Dictionary = {} # job number -> the job, while it runs
 var _number := 0
 var _closed := false
+var handed_in := 0 # jobs done that somebody may have waited for, see needed()
 var _busy: Dictionary = {} # new scripts with a job running
 
 
@@ -62,6 +67,28 @@ func names() -> PackedStringArray:
 	for job: Array in _pending + _handed.values():
 		out.append(Stages.name_of(job[3]))
 	return out
+
+
+## Whether anything is still to come that belongs to what one sees. How many jobs are left says little: all the
+## houses of a town are one job until they are planned.
+func needed() -> bool:
+	for job: Array in _handed.values():
+		if not _passes(job[3]):
+			return true
+	for i in range(_pending.size() - 1, -1, -1):
+		if not _passes(_pending[i][3]):
+			return true
+	return false
+
+
+static func _passes(deliver: Callable) -> bool:
+	var object := deliver.get_object()
+	var script: Script = object if object is Script else (object.get_script() if object != null else null)
+	if script == null:
+		return false
+	if not _passing.has(script):
+		_passing[script] = script.resource_path.get_file().get_basename() in PASSING
+	return _passing[script]
 
 
 func pending_count() -> int:
@@ -96,6 +123,8 @@ func pump(budget_ms: float = 3.0) -> void:
 			_finished[script] = int(_finished.get(script, 0)) + 1
 			_busy.erase(script)
 			_owners.erase(item[2])
+		if not _passes(item[0]):
+			handed_in += 1
 		var from := Time.get_ticks_usec()
 		(item[0] as Callable).call(item[1])
 		if FrameProbe.on or Stages.on:

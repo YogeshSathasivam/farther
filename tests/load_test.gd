@@ -19,7 +19,7 @@ func _ready() -> void:
 	process_priority = -1000
 	set_process(false)
 	add_child(_probe)
-	_probe.limit = LONG
+	_probe.limit = Args.number("spikes", LONG)
 	_probe.where = _doing
 	_run.call_deferred()
 
@@ -83,6 +83,30 @@ func _white(part: Rect2) -> float:
 	return float(n) / maxf(all, 1.0)
 
 
+## The page before a drive has a photograph for every place: neither opening it nor going through them may stop it.
+func _set_up() -> void:
+	var longest := 0.0
+	while main._moving: # the title is still coming up
+		await get_tree().process_frame
+	main.open_setup()
+	var last := Time.get_ticks_usec()
+	for i in 90:
+		if i >= 30 and i % 10 == 0:
+			UiNav.press("ui_right")
+		await get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		longest = maxf(longest, (now - last) / 1000.0)
+		last = now
+	check(main.overlay is DriveSetup and longest < NEVER, "the page before a drive opens and shows place after place, the longest picture %d ms" % longest)
+	if DisplayServer.get_name() != "headless":
+		await get_tree().create_timer(0.5).timeout
+		check(UiPictures.named(UiPictures.place_name(int(Settings.base("world/start")))).get_width() > 480, "with the large photograph behind it")
+
+
+func _handed_in(_n: int, given: Array) -> void:
+	given[0] = true
+
+
 func _run() -> void:
 	main = load("res://game/main.tscn").instantiate()
 	main.heedless = true
@@ -91,7 +115,9 @@ func _run() -> void:
 		await get_tree().process_frame
 	for i in 30:
 		await get_tree().process_frame
-	Settings.put_base("world/start", 0)
+	await _set_up()
+	Settings.put_base("world/start", int(Args.number("start", 0)))
+	Settings.put_base("world/time", Args.number("hour", float(Settings.base("world/time"))))
 	_watch(true)
 	main.begin_drive({"scene": "world", "vehicle": "coupe"})
 	var began := Time.get_ticks_msec()
@@ -131,6 +157,18 @@ func _run() -> void:
 	check(not s.world.is_ready(), "a part that is not ready holds the drive back")
 	waiting[0] = 1.0
 	check(float(s.world.ready_report()["test"]) >= 1.0, "until it is")
+	# One long job is enough: all the houses of a town are one job until they are planned. Talk is not waited for.
+	var jobs: JobQueue = s.world.jobs
+	var given := [false]
+	jobs.add(-1e9, func() -> int:
+		OS.delay_msec(300)
+		return 1, _handed_in.bind(given))
+	check(jobs.needed() and not s.world.is_ready(), "a single job that belongs to the country holds it back too")
+	while not given[0]:
+		await get_tree().process_frame
+	while jobs.busy():
+		await get_tree().process_frame
+	check(JobQueue._passes(Callable(Voices, "_speak")) and not JobQueue._passes(Callable(TerrainStreamer, "_build")), "but not talk")
 	# A reset and a jump of some kilometres, both in the dark.
 	for i in 60:
 		await get_tree().physics_frame
