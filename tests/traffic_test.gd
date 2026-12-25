@@ -97,6 +97,8 @@ func _run() -> void:
 						near = c
 				var sf := world.gen.surface_at(pv.global_position.x + world.origin_x, pv.global_position.z + world.origin_z)
 				var auto: Autodrive = session.driver.autodrive
+				var bodies: Array = pv.get_colliding_bodies().map(func(b: Node) -> String: return "%s of %s at %s" % [b.name, b.get_parent().name, (b as Node3D).global_position + Vector3(world.origin_x, 0.0, world.origin_z) if b is Node3D else Vector3.ZERO])
+				print("  hit at %.0f, %.0f (%.1f above the ground): %s" % [pv.global_position.x + world.origin_x, pv.global_position.z + world.origin_z, pv.global_position.y - float(sf[0]), bodies])
 				print("  player hit something: %.1f m/s at %.0f km/h, %s; player %.1f m from the centre of a %.1f m road, class %d, heading along road %.2f, pass shift %.1f; nearest %s state %d at %.1f m, %.0f km/h, heading vs player %.2f, lane %.1f (home %.1f), passing %s, lead %s gap %.1f, bend ahead %.2f" % [dv, pv.speed_kmh(), world.describe(pv.global_position), sf[2], sf[3], int(sf[1]), (-pv.global_transform.basis.z).dot(auto.cursor.tangent()), auto.pass_shift, near.spec_id if near != null else "none", near.state if near != null else -1, near.global_position.distance_to(pv.global_position) if near != null else 0.0, near.speed * 3.6 if near != null else 0.0, near.heading.dot(-pv.global_transform.basis.z) if near != null else 0.0, near.lane if near != null else 0.0, near.lane_home if near != null else 0.0, near.passing if near != null else false, "player" if near != null and near.lead == pv else ("other" if near != null and near.lead != null else "none"), near.lead_gap if near != null else 0.0, near._steer if near != null else 0.0]))
 	var v := session.vehicle
 	var total := 0.0

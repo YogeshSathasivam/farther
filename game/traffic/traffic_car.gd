@@ -34,6 +34,8 @@ var lead_gap := INF
 var lead_speed := 0.0
 var stop_gap := INF
 var waiting := false
+var unfit := {} # at the junction ahead: road -> metres of room, for ways that something long found too tight
+var unfit_at := Vector3i.ZERO
 var refused := "" # why the junction ahead is not its to enter, while it waits
 var hold_lane := false # someone is alongside in the lane it wants to move into
 var works_wait := false # held at the line at roadworks while the other direction comes through
@@ -203,7 +205,7 @@ func _drive(dt: float, near: bool) -> void:
 	if speed > v0:
 		a = maxf(a, -ease)
 	var closing := speed - lead_speed
-	var s_lead := 2.4 + maxf(0.0, speed * headway + speed * closing / (2.0 * sqrt(push * ease)))
+	var s_lead := (2.4 if half_w < 1.1 and lead != traffic.player else 3.6) + maxf(0.0, speed * headway + speed * closing / (2.0 * sqrt(push * ease)))
 	var s_stop := 0.9 + maxf(0.0, speed * 0.25 + speed * speed / (2.0 * sqrt(push * ease)))
 	var hold := 0.0
 	if not is_inf(lead_gap):
@@ -269,6 +271,11 @@ func next_way() -> TurnWay:
 		_next_wait = traffic.clock + 0.1
 		_next = traffic.way_for(cursor, self)
 	return _next
+
+
+## It has chosen another road at the junction ahead.
+func change_way() -> void:
+	_next_from = Vector3i(1 << 30, 0, 0)
 
 
 ## Forgets where it was going.

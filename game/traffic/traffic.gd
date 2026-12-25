@@ -345,7 +345,10 @@ func _look_ahead(car: TrafficCar) -> void:
 				for b in _player_bodies:
 					var pf := -b.global_transform.basis.z
 					var long := float(b.spec["length"])
-					var g := _on_path(prev_p, seg, seg2, seg_len, t, b.global_position, pf, absf(player.speed), _player_half_w, long * 0.5, car.half_w + 0.25)
+					# Half a metre between them where the lanes leave that much: whoever is over the middle line is in the way.
+					var side := clampf(absf(car.lane) * 2.0 - car.half_w - _player_half_w - 0.1, 0.1, 0.6)
+					var meets := pf.dot(t) < -0.7 and absf(player.speed) > 1.0
+					var g := _on_path(prev_p, seg, seg2, seg_len, t, b.global_position, pf, 0.0, _player_half_w, 0.0 if meets else long * 0.5, car.half_w + side)
 					if g >= 0.0:
 						g = travelled + g * seg_len - (long + car.length) * 0.5
 						if _player_pass != null and pf.dot(t) < -0.4:
@@ -357,6 +360,8 @@ func _look_ahead(car: TrafficCar) -> void:
 		travelled += step
 		prev_p = p
 
+	if c.long and car.turn == null and not car.has_lock and c.to_junction() < 90.0:
+		_mind_the_corner(car)
 	# The junction ahead: wait at the line unless it is ours to cross.
 	var jd := c.to_junction()
 	var node_id := c.junction_ahead()
@@ -478,7 +483,7 @@ func _on_path(from: Vector3, seg: Vector2, seg2: float, seg_len: float, dir: Vec
 	var along := absf(heading.x * dir.x + heading.z * dir.z)
 	var across := sqrt(maxf(1.0 - along * along, 0.0))
 	var room := mine + along * half_w + across * half_l
-	if speed > 1.0 and heading.dot(dir) < -0.4:
+	if speed > 1.0 and heading.dot(dir) < (-0.4 if half_l < 3.0 else -0.95):
 		room = minf(room, 1.45) # something coming the other way in its own lane
 	if absf(rel.x * seg.y - rel.y * seg.x) / seg_len > room:
 		return -1.0
@@ -910,13 +915,62 @@ func _way_out_free(way: Array, node_id: Vector3i, long: float, who: Object) -> b
 			if is_instance_valid(h) and h != who and (h as TrafficCar).has_lock and (h as TrafficCar).cursor != null and (h as TrafficCar).cursor.key != way[0] and _next_road((h as TrafficCar).cursor) == way:
 				room += (h as TrafficCar).length + (h as TrafficCar).tail + 3.0
 	for o in cars:
-		if o == who or o.speed > 2.5 or not o.is_moving_traffic() or o.passing or o.cursor == null or o.cursor.key != way[0] or o.cursor.forward != way[1]:
+		if o == who or o.speed > (2.5 if long < 9.0 else 7.0) or not o.is_moving_traffic() or o.passing or o.cursor == null or o.cursor.key != way[0] or o.cursor.forward != way[1]:
 			continue
 		if o.cursor.length() - o.cursor.to_junction() - o.length * 0.5 - o.tail < room:
 			return false
 	if who != player and _player_cursor.valid() and _player_cursor.key == way[0] and _player_cursor.forward == way[1] and absf(player.speed) < 2.0:
 		return _player_cursor.length() - _player_cursor.to_junction() - _player_length * 0.5 - _player_tail >= room
+	# Nor where the player stands over the middle line, facing whoever comes round the corner.
+	if who != player and _player_cursor.valid() and _player_cursor.key == way[0] and _player_cursor.forward != way[1] and absf(player.speed) < 2.0 and _player_cursor.beside < _player_half_w + 0.2:
+		return _player_cursor.to_junction() - _player_length * 0.5 >= room
 	return true
+
+
+## Something long looks whether it can get round the corner ahead. If not, it takes another road.
+func _mind_the_corner(car: TrafficCar) -> void:
+	var c := car.cursor
+	var node_id := c.junction_ahead()
+	if car.unfit_at != node_id:
+		car.unfit_at = node_id
+		car.unfit = {}
+	var way := car.next_way()
+	if way == null or not c.plan.is_empty() or car.unfit.has(way.to) or not (way.awkward or way.clear < 0.05):
+		return
+	car.unfit[way.to] = -9.0 if way.awkward else way.clear
+	var best: Array = []
+	var straightest := -2.0
+	var here := c.tangent()
+	for o: Array in world.roads.roads_at(node_id):
+		if o[0] == c.key or car.unfit.has(o[0]) or not _may_enter(o) or not RoadCursor.fits_long(world.roads.roads[o[0]]["data"]):
+			continue
+		var probe := RoadCursor.new()
+		probe.roads = world.roads
+		probe.key = o[0]
+		probe.forward = o[1]
+		probe.idx = 0.0 if o[1] else float(probe.count() - 1)
+		var straight := probe.tangent().dot(here)
+		if straight > straightest:
+			straightest = straight
+			best = o
+	if best.is_empty():
+		# None is wide enough: the one with the most room.
+		for o: Array in world.roads.roads_at(node_id):
+			if car.unfit.has(o[0]) and (best.is_empty() or float(car.unfit[o[0]]) > float(car.unfit[best[0]])):
+				best = o
+	if not best.is_empty():
+		c.choices[node_id] = [best[0], best[1]]
+		car.change_way()
+
+
+## Whether a lorry or a bus from another road is on its way through a junction: it needs all of the room there.
+func _long_crossing(node_id: Vector3i, from: Vector3i) -> bool:
+	if not junctions.has(node_id) or junctions[node_id]["from"] == from:
+		return false
+	for h: Variant in junctions[node_id]["holders"]:
+		if is_instance_valid(h) and (h as TrafficCar).has_lock and (h as TrafficCar).length + (h as TrafficCar).tail > 8.0 and (h as TrafficCar).is_moving_traffic():
+			return true
+	return false
 
 
 func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
@@ -946,8 +1000,9 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 		car.refused = "way out"
 		if car.stopped_for > 20.0 and car.cursor.plan.is_empty():
 			for o: Array in world.roads.roads_at(node_id):
-				if o[0] != car.cursor.key and _may_enter(o) and _way_out_free(o, node_id, car.length + car.tail, car):
+				if o[0] != car.cursor.key and _may_enter(o) and (not car.cursor.long or RoadCursor.fits_long(world.roads.roads[o[0]]["data"])) and _way_out_free(o, node_id, car.length + car.tail, car):
 					car.cursor.choices[node_id] = [o[0], o[1]]
+					car.change_way()
 					break
 		return false
 	if _others_first(car, node_id):
@@ -1070,6 +1125,8 @@ func _must_yield(car: TrafficCar, node_id: Vector3i) -> bool:
 		if o == car or not o.is_moving_traffic() or o.cursor.key == car.cursor.key or o.cursor.junction_ahead() != node_id:
 			continue
 		var theirs := o.cursor.road_class()
+		if o.waiting and o.refused == "way out":
+			continue # it could not go if it were let through
 		if o.waiting:
 			var their_rank := o.stopped_for + (2 - theirs) * 10.0
 			if their_rank > my_rank + 0.01 or (absf(their_rank - my_rank) <= 0.01 and o.get_instance_id() < car.get_instance_id()):
@@ -1181,7 +1238,7 @@ func _update_signals() -> void:
 		var d := Vector2(float(info["x"]) - px, float(info["z"]) - pz).length()
 		if d < 1300.0 and not signals.has(node_id):
 			var arms := world.roads.roads_at(node_id)
-			if arms.size() >= 3:
+			if arms.size() >= 3 and (world.places == null or world.places.ready_around(float(info["x"]), float(info["z"]), 90.0)):
 				_build_signals(node_id, info, arms)
 	var drop: Array[Vector3i] = []
 	for node_id: Vector3i in signals:
@@ -1195,12 +1252,31 @@ func _update_signals() -> void:
 			if state != int(s["shown"][i]):
 				s["shown"][i] = state
 				var lamps: Array = s["lamps"][i]
+				if lamps.is_empty():
+					continue
 				(lamps[0] as MeshInstance3D).material_override = _lamp_materials["red" if state == SIG_RED else "off"]
 				(lamps[1] as MeshInstance3D).material_override = _lamp_materials["amber" if state == SIG_AMBER else "off"]
 				(lamps[2] as MeshInstance3D).material_override = _lamp_materials["green" if state == SIG_GREEN else "off"]
 	for node_id in drop:
 		(signals[node_id]["node"] as Node3D).queue_free()
 		signals.erase(node_id)
+
+
+## Where the lights for those who come in along a road stand: behind the kerb on their side, never in the way into a
+## yard. [x, z, the way they drive], or [] where there is no room for them at all.
+static func signal_post(d: Dictionary, starts: bool, radius: float, gates: Array) -> Array:
+	var long := float(d["length"])
+	var per := ((d["y"] as PackedFloat32Array).size() - 1) / long
+	for back: float in [4.5, 5.5, 3.5, 6.5, 7.5, 8.5, 9.5, 10.5, 12.0, 14.0]:
+		if radius + back > long * 0.5 and back > 4.5:
+			continue
+		var r := TownPlan.road_at(d, (radius + back if starts else long - radius - back) * per)
+		var way := Vector2(float(r["tx"]), float(r["tz"])) * (-1.0 if starts else 1.0)
+		var off := RoadCursor.side * (float(d["half_width"]) + float(d.get("park", 0.0)) + 0.45)
+		var at := Vector2(float(r["x"]), float(r["z"])) + Vector2(-way.y, way.x) * off
+		if not TownPlan.in_gate(gates, at.x, at.y):
+			return [at.x, at.y, way]
+	return []
 
 
 func _build_signals(node_id: Vector3i, info: Dictionary, arms: Array) -> void:
@@ -1217,18 +1293,19 @@ func _build_signals(node_id: Vector3i, info: Dictionary, arms: Array) -> void:
 	pole_mat.roughness = 0.5
 	pole_mat.metallic = 0.6
 	var radius := float(info["radius"])
+	var gates: Array = []
+	for c in world.places._around(float(info["x"]), float(info["z"]), 90.0) if world.places != null else []:
+		gates.append_array(TownPlan.gates_of(c))
 	for arm: Array in arms:
 		var key: Vector3i = arm[0]
-		var probe := RoadCursor.new()
-		probe.roads = world.roads
-		probe.key = key
-		probe.forward = not bool(arm[1]) # travelling towards this junction
-		var n := int(world.roads.roads[key]["n"])
-		probe.idx = 0.0 if arm[1] else float(n - 1)
-		probe.set_along((radius + 4.5) if arm[1] else probe.length() - (radius + 4.5))
-		var hw := probe.half_width()
-		var base := probe.lane_point(RoadCursor.side * (hw + float(world.roads.roads[key]["data"].get("park", 0.0)) + 0.45)) # just behind the kerb
-		var facing := -probe.tangent() # towards the drivers coming in
+		approaches.append(key)
+		shown.append(-1)
+		var spot := signal_post(world.roads.roads[key]["data"], arm[1], radius, gates)
+		if spot.is_empty():
+			lamps.append([]) # the others still show whose turn it is
+			continue
+		var base := Vector3(float(spot[0]) - world.origin_x, 0.0, float(spot[1]) - world.origin_z) # just behind the kerb
+		var facing := -Vector3((spot[2] as Vector2).x, 0.0, (spot[2] as Vector2).y) # towards the drivers coming in
 		base.y = float(world.gen.surface_at(base.x + world.origin_x, base.z + world.origin_z)[6])
 		var post := Node3D.new()
 		post.position = base - centre
@@ -1277,9 +1354,7 @@ func _build_signals(node_id: Vector3i, info: Dictionary, arms: Array) -> void:
 		col.position.y = 1.75
 		body.add_child(col)
 		post.add_child(body)
-		approaches.append(key)
 		lamps.append(set_of)
-		shown.append(-1)
 	signals[node_id] = {"node": node, "approaches": approaches, "lamps": lamps, "shown": shown, "phase": absi(hash(node_id)) % approaches.size(), "stage": 0, "t": 0.0, "x": float(info["x"]), "z": float(info["z"])}
 
 
@@ -1379,7 +1454,7 @@ func obstacle_for(v: Vehicle) -> Array:
 	elif sig < 0 and c.to_junction() < 60.0 and _player_still < 40.0:
 		var info: Dictionary = world.roads.nodes.get(node_id, {})
 		var line := c.to_junction() - float(info.get("radius", 12.0)) - 3.5 - _player_length * 0.5
-		if line > 0.0 and line + 5.0 < best and not _way_out_free(_next_road(c), node_id, _player_length + _player_tail, player):
+		if line > 0.0 and line + 5.0 < best and (_long_crossing(node_id, c.key) or not _way_out_free(_next_road(c), node_id, _player_length + _player_tail, player)):
 			best = line + 5.0
 			best_speed = 0.0
 	if is_inf(best):
@@ -1606,6 +1681,8 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	var r := _rng.randf()
 	var id := "hatchback"
 	var heavy := VehicleSpecs.traffic_pick(_rng.randf(), r < trucks, c.built_up())
+	if heavy in ["bus", "lorry"] and not RoadCursor.fits_long(c.data()):
+		heavy = ""
 	if heavy != "":
 		id = heavy
 	elif r < trucks:
@@ -1635,6 +1712,11 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 		c.lane = -1
 	c.wander = 0.4 if town else 0.55
 	c.long = car.trailer != null or car.length > 8.0
+	if c.long:
+		for to: Array in c.choices.values():
+			if not world.roads.roads.has(to[0]) or not RoadCursor.fits_long(world.roads.roads[to[0]]["data"]):
+				c.choices = {}
+				break
 	c.seed_value = _rng.randi()
 	var aggression := float(Settings.v("traffic/aggression"))
 	car.bold = clampf(aggression + _rng.randf_range(-0.2, 0.2) * variety, 0.0, 1.0)

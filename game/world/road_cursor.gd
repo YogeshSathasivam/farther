@@ -271,6 +271,16 @@ func wanted_lane() -> int:
 	return lanes() - 1 if not next.is_empty() and int(roads.roads[next[0]]["data"]["kind"]) != 2 else -1
 
 
+## Whether a road is wide enough for lorries and buses: not the lanes of a village, nor its narrow streets.
+static func fits_long(d: Dictionary) -> bool:
+	match int(d["kind"]):
+		0:
+			return int(d["cls"]) < 2
+		1:
+			return int(d["rank"]) < 4 and float(d["lane_width"]) >= 2.95
+	return int(d["kind"]) != 4
+
+
 ## Whether a road may be entered at one of its ends by those who keep to this side.
 static func may_enter(d: Dictionary, starts: bool) -> bool:
 	return not bool(d["one_way"]) or starts == (side > 0.0)
@@ -320,7 +330,7 @@ func _take_junction() -> bool:
 			if join and int(d["kind"]) == 3:
 				score -= 0.55 if float(d["speed_limit"]) > 60.0 else 0.8 # most stay on the motorway, and few stop at services
 			if long and int(d["kind"]) != 3:
-				score -= (1.2 if int(d["cls"]) == 2 or int(d["rank"]) == 4 or float(d["half_width"]) < 2.9 else 0.0) + (0.6 if straight < -0.35 else 0.0)
+				score -= (0.0 if fits_long(d) else 4.0) + (0.6 if straight < -0.35 else 0.0)
 			if score > best_score:
 				best_score = score
 				pick = [k, o[1]]

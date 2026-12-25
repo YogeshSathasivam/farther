@@ -1,6 +1,6 @@
 extends Node
 ## In several worlds: the limit that display, traffic and autodrive go by is the one on the signs, and nowhere among
-## the houses of a place is it more than 50. Nor does a sign stand in the way into a yard.
+## the houses of a place is it more than 50. Nor does a sign or a post of traffic lights stand in the way into a yard.
 ##   godot --headless --path . res://tests/limits_test.tscn [-- --reach=3 --verbose]
 
 var failures := 0
@@ -51,6 +51,8 @@ func _world(s: int, reach: int) -> void:
 	var houses := 0
 	var outside := 0
 	var longest := 0.0
+	var posts := 0
+	var none := 0
 	var gates := 0
 	var blocked := 0
 	for cj in range(-reach, reach + 1):
@@ -81,12 +83,23 @@ func _world(s: int, reach: int) -> void:
 								wrong += 1
 								if Args.has("verbose"):
 									print("      sign %s at %.0f, %.0f, but the limit after it is %.0f" % [at[4], at[0], at[2], _limit(d, ahead)])
-			# Signs, against every yard round about.
+			# Signs and posts, against every yard round about.
 			var doors: Array = []
 			for j in range(cj - 1, cj + 2):
 				for i in range(ci - 1, ci + 2):
 					doors.append_array(TownPlan.gates_of(gen.get_cell(i, j)))
 			gates += TownPlan.gates_of(cell).size()
+			for n: Dictionary in cell["nodes"]:
+				if int(n["control"]) != 2:
+					continue
+				for arm: Array in n["arms"]:
+					var key: Vector3i = arm[0]
+					var post := Traffic.signal_post(gen.get_road(key.x, key.y, key.z), arm[1], float(n["radius"]), doors)
+					posts += 1
+					if post.is_empty():
+						none += 1
+						if Args.has("verbose"):
+							print("      no room for the lights of road %s at %.0f, %.0f" % [key, float(n["x"]), float(n["z"])])
 			var roads := {}
 			for k: int in cell["roads"]:
 				roads[Vector3i(ci, cj, k)] = gen.get_road(ci, cj, k)
@@ -116,6 +129,7 @@ func _world(s: int, reach: int) -> void:
 	print("World %d: %d streets, %d signs, %d houses, the limit of a place reaches %.0f m out" % [s, streets, signs, houses, longest])
 	check(streets > 50 and fast == 0, "no street allows more than 50 (%d do)" % fast)
 	check(signs > 20 and wrong == 0, "after every sign the limit is the one on it (%d are not)" % wrong)
-	print("  %d yards" % gates)
+	print("  %d yards, %d posts of lights, %d left out" % [gates, posts, none])
+	check(posts > 10 and none * 20 <= posts, "lights find a place beside the way into a yard (%d of %d do not)" % [none, posts])
 	check(blocked == 0, "no sign stands in the way into a yard (%d do)" % blocked)
 	check(outside == 0, "no house stands where more than 50 is allowed (%d do)" % outside)
