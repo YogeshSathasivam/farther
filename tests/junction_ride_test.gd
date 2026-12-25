@@ -159,6 +159,7 @@ func _ride(id: Vector3i, a: Array, b: Array, kind: String, body: String) -> bool
 	car.lane_target = car.lane
 	car.snap()
 	car._next_from = c.key # after snap(), which forgets the way
+	car._next_forward = c.forward
 	car._next = way
 	var turned := false
 	var after := 0.0
