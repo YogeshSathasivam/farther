@@ -20,6 +20,7 @@ func _run() -> void:
 	_file()
 	_dealer()
 	_credit()
+	_stars()
 	_sums()
 	_play()
 	Career.tidy_up()
@@ -204,6 +205,24 @@ func _credit() -> void:
 		check(d.has_work() or d.buy_licence(d.licence_on_credit()) and d.has_work(), "at level %d without a credit there is work" % d.level())
 	Economy.as_player = false
 	Career.tidy_up()
+
+
+## Every rating can be drawn as stars, also one a hair below full.
+func _stars() -> void:
+	var bad := 0
+	var poor := 0
+	for size: float in [9.0, 14.0, 22.0, 40.0]:
+		var pts := JobPanel.star(Vector2(300.0, 200.0), size * 0.5)
+		var before := 0.0
+		for n in range(2, 99):
+			var sum := 0.0
+			for part in JobPanel.left_part(pts, Vector2(300.0, 200.0), 300.0 + size * (n / 100.0 - 0.5)):
+				bad += 1 if Geometry2D.triangulate_polygon(part).is_empty() else 0
+				for k in part.size():
+					sum += part[k].cross(part[(k + 1) % part.size()]) * 0.5
+			poor += 1 if absf(sum) < before - 0.6 else 0
+			before = absf(sum)
+	check(bad == 0 and poor == 0, "every part of a star can be drawn, and more stars fill more of it (%d, %d)" % [bad, poor])
 
 
 # --- The sums ---

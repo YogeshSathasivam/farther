@@ -288,6 +288,28 @@ static func _broken(text: String, room: float, size: int) -> PackedStringArray:
 	return out.slice(0, 3)
 
 
+## The part of a star to the left of a line, in triangles from its middle. Slivers that nobody sees are left out, as
+## they cannot be drawn.
+static func left_part(pts: PackedVector2Array, middle: Vector2, x: float) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for i in pts.size():
+		var three := [middle, pts[i], pts[(i + 1) % pts.size()]]
+		var part := PackedVector2Array()
+		for k in 3:
+			var p: Vector2 = three[k]
+			var q: Vector2 = three[(k + 1) % 3]
+			if p.x <= x:
+				part.append(p)
+			if (p.x <= x) != (q.x <= x):
+				part.append(p.lerp(q, (x - p.x) / (q.x - p.x)))
+		var area := 0.0
+		for k in part.size():
+			area += part[k].cross(part[(k + 1) % part.size()]) * 0.5
+		if absf(area) > 0.05:
+			out.append(part)
+	return out
+
+
 ## Five stars, filled as far as a rating goes.
 static func draw_stars(ci: CanvasItem, at: Vector2, s: float, stars: float, a: float = 1.0) -> void:
 	for i in 5:
@@ -297,8 +319,7 @@ static func draw_stars(ci: CanvasItem, at: Vector2, s: float, stars: float, a: f
 		var share := clampf(stars - i, 0.0, 1.0)
 		if share > 0.02:
 			if share < 0.98:
-				var cut := PackedVector2Array([middle + Vector2(-s, -s), Vector2(middle.x - s * 0.5 + s * share, middle.y - s), Vector2(middle.x - s * 0.5 + s * share, middle.y + s), middle + Vector2(-s, s)])
-				for part in Geometry2D.intersect_polygons(pts, cut):
+				for part in left_part(pts, middle, middle.x + s * (share - 0.5)):
 					ci.draw_colored_polygon(part, Color(UiKit.ACCENT_HI, a))
 			else:
 				ci.draw_colored_polygon(pts, Color(UiKit.ACCENT_HI, a))
