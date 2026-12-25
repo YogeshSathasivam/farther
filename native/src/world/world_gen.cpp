@@ -1618,8 +1618,9 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			if (abreast && !bored && !bridge && r->in_town && d < r->half_width + r->park + 0.3) {
 				under_road = std::min(under_road, yr + bank * lat - 0.05);
 			}
-			if (abreast && !bored && !bridge && !r->in_town && d < r->half_width + 2.3) {
-				under_road = std::min(under_road, yr + bank * std::clamp(lat, -r->half_width, r->half_width) - 0.04);
+			// Beside a hard shoulder a little further: no triangle of the ground may lean in over it.
+			if (abreast && !bored && !bridge && !r->in_town && d < r->firm() + (r->shoulder > 0.0 ? 2.9 : 2.3)) {
+				under_road = std::min(under_road, yr + bank * std::clamp(lat, -r->firm(), r->firm()) - 0.04);
 			}
 			if (bridge && yr + bank * lat - 1.0 >= base) {
 				continue; // bridges leave the ground alone, unless it stands higher than they are

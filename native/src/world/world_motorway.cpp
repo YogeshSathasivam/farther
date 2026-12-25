@@ -1645,7 +1645,7 @@ void WorldGen::plan_hub(int64_t si, int64_t sj, MotorwayPlan &out) const {
 		r.z.push_back(h.z + ux * o);
 		r.y.push_back((float)(h.y + CLEAR));
 		r.bank.push_back(0.0f);
-		r.bridge.push_back(std::fabs(o) < m.edge() + m.shoulder + 4.0);
+		r.bridge.push_back(std::fabs(o) < m.edge() + m.shoulder + 9.0); // as far as the bridges of other roads reach
 	}
 	r.a = ring[0];
 	r.b = ring[1];

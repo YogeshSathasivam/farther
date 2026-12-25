@@ -81,7 +81,8 @@ func _world(s: int, reach: int) -> void:
 			_bends(sharp, road[0], d)
 		var wide := maxf(hw + 1.0, LORRY * 0.5)
 		box.size = Vector3(wide * 2.0, HIGH - LOW, STEP * 1.1)
-		var f := 0.0
+		# A slip road parts from a motorway where a wall of that may just have ended.
+		var f := 0.34 if int(d["kind"]) == 3 else 0.0
 		while f < n - 1.01:
 			var at := TownBuilder.curve_at(d, f)
 			var o := Vector3(at["x"], at["y"], at["z"])
@@ -144,7 +145,7 @@ func _on_road(d: Dictionary, p: Vector3, f: float) -> bool:
 	for j in range(maxi(int(f) - 40, 0), mini(int(f) + 40, ys.size() - 1)):
 		var a := Vector2(pts[j * 2], pts[j * 2 + 1])
 		var b := Vector2(pts[j * 2 + 2], pts[j * 2 + 3])
-		if absf(ys[j] - p.y) < 2.0 and Geometry2D.get_closest_point_to_segment(Vector2(p.x, p.z), a, b).distance_to(Vector2(p.x, p.z)) < float(d["half_width"]) + 2.0: # up to the wall
+		if absf(ys[j] - p.y) < 2.0 and Geometry2D.get_closest_point_to_segment(Vector2(p.x, p.z), a, b).distance_to(Vector2(p.x, p.z)) < float(d["half_width"]) + 2.3: # its wall and coping included
 			return true
 	return false
 
