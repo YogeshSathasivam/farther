@@ -73,11 +73,13 @@ func refresh() -> void:
 
 
 ## Where the underside is, along the bridge: [metres along, height below the road, or INF for down
-## to the ground]. Two entries at one place make a face standing upright.
-static func _underside(length: float, stone: bool) -> Array:
+## to the ground]. Two entries at one place make a face standing upright. A high viaduct stands on
+## fewer and stouter piers, and its beam is deeper over each of them.
+static func _underside(length: float, stone: bool, height: float) -> Array:
 	var out: Array = [[0.0, INF]]
-	var span := 13.0 if stone else 24.0
-	var pier := 1.8 if stone else 1.1
+	var tall := 0.0 if stone else smoothstep(22.0, 80.0, height)
+	var span := 13.0 if stone else lerpf(24.0, 58.0, tall)
+	var pier := 1.8 if stone else lerpf(1.1, 4.2, tall)
 	var count := maxi(1, roundi((length - pier) / (span + pier)))
 	var open := (length - pier * (count + 1)) / count
 	var s := pier
@@ -89,6 +91,10 @@ static func _underside(length: float, stone: bool) -> Array:
 				var u := q / 10.0
 				var rise := sqrt(maxf(1.0 - pow(u * 2.0 - 1.0, 2.0) * 0.93, 0.0))
 				out.append([s + open * u, lerpf(2.5, 0.75, rise)])
+		elif tall > 0.02:
+			for q in 13:
+				var u := q / 12.0
+				out.append([s + open * u, lerpf(1.25, 2.0, tall) + 2.6 * tall * pow(absf(u * 2.0 - 1.0), 2.0)])
 		else:
 			out.append([s, 1.25])
 			out.append([s + open, 1.25])
@@ -112,7 +118,10 @@ func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
 	var length := (f1 - f0) * 6.0
 	var stone := int(d["cls"]) != 0 and length < 110.0
 	var shell := Tunnels.Shell.new()
-	var profile := _underside(length, stone)
+	var height := 0.0
+	for i in range(i0, i1 + 1, 3):
+		height = maxf(height, float(d["y"][i]) - gen.base_height(pts[i * 2], pts[i * 2 + 1]))
+	var profile := _underside(length, stone, height)
 	# More rows where the underside runs straight, so that the bridge follows the road.
 	var rows: Array = []
 	for k in profile.size():

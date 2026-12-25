@@ -222,13 +222,16 @@ void fragment() {
 
 	// The edge of the asphalt has crumbled away unevenly; gravel lies against it and strays onto it.
 	float ragged = (noise(wp.xz * 0.6 + 5.0) - 0.5) * 0.22 + (noise(wp.xz * 2.7) - 0.5) * 0.2 + (nf - 0.5) * 0.07;
-	float inner = hw - 0.02 + ragged * (1.0 - vc.b) + (street ? plan.w + 1.0 : 0.0);
+	// On a bridge and in a tunnel there is no earth beside the road: it is paved from wall to wall.
+	float walled = max(vc.g, smoothstep(0.0, 0.3, 1.0 - vc.a)) * (1.0 - gravel_road);
+	float firm = max(vc.b, walled);
+	float inner = hw - 0.02 + ragged * (1.0 - firm) + (street ? plan.w + 1.0 : 0.0);
 	float on_road = 1.0 - smoothstep(-0.02, 0.02 + fwidth(a), a - inner);
 	float verge_lum = dot(verge, vec3(0.3333)) / 0.185;
-	float strewn = smoothstep(1.25, 1.5, verge_lum + (a - inner) * 2.2 + (n - 0.5) * 0.5) * step(hw - 0.45, a) * (1.0 - vc.b);
+	float strewn = smoothstep(1.25, 1.5, verge_lum + (a - inner) * 2.2 + (n - 0.5) * 0.5) * step(hw - 0.45, a) * (1.0 - firm);
 	on_road *= 1.0 - strewn * 0.9;
 	float lip = smoothstep(-0.09, 0.0, a - inner) * on_road;
-	surface *= 1.0 - 0.45 * lip * (1.0 - vc.b);
+	surface *= 1.0 - 0.45 * lip * (1.0 - firm);
 	vec3 shoulder = verge * (0.85 + 0.3 * n) * mix(0.55, 1.0, smoothstep(0.0, 0.1, a - inner));
 	float square = 0.0;
 	for (int i = 0; i < 6; i++) {
@@ -238,6 +241,7 @@ void fragment() {
 		}
 	}
 	shoulder = mix(shoulder, asphalt, square);
+	shoulder = mix(shoulder, asphalt * 1.12, walled);
 	vec3 col = mix(shoulder, surface, on_road);
 
 	float deep = 1.0 - vc.a; // inside a tunnel: dry, and no light from the sky
@@ -252,14 +256,14 @@ void fragment() {
 	rough = mix(rough, 0.3, wet * 0.75 * on_road);
 	rough = mix(rough, 0.03, puddle);
 	ROUGHNESS = mix(rough, 0.8, snow);
-	SPECULAR = mix(0.25, 0.42, on_road);
+	SPECULAR = mix(0.25, 0.42, max(on_road, walled));
 	AO = ao * mix(1.0, 0.04, deep);
 	AO_LIGHT_AFFECT = 0.2 * (1.0 - deep);
 	EMISSION = col * vec3(1.0, 0.86, 0.66) * 0.07 * deep;
 	if (use_textures) {
 		// Relief from the scan, flattened where water or snow fills it. The
 		// texture is laid out along world X and Z.
-		nm = mix(verge_n, nm, on_road);
+		nm = mix(verge_n, nm, max(on_road, walled));
 		nm.xy *= (1.0 - puddle) * (1.0 - snow * 0.8);
 		vec3 tx = normalize((VIEW_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
 		vec3 tz = normalize((VIEW_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
