@@ -64,7 +64,7 @@ func snap() -> void:
 	_way = _level(-car.global_transform.basis.z)
 	_off = car.global_transform.basis * _hitch
 	_rise = 0.0
-	_place(1.0)
+	_place(1.0, true)
 	reset_physics_interpolation()
 
 
@@ -90,7 +90,7 @@ func follow(moved: Vector3, dt: float, near: bool) -> void:
 	var before := _way
 	_way = _level(before * _reach + pull)
 	var dist := pull.dot(before)
-	_place(clampf(absf(dist) / _reach, 0.0, 1.0))
+	_place(clampf(absf(dist) / _reach, 0.0, 1.0), near)
 	if collision_layer != car.collision_layer:
 		collision_layer = car.collision_layer
 	if near:
@@ -108,12 +108,28 @@ func signal_way(way: int) -> void:
 	VehicleModel.show_signal(visual, way)
 
 
-## Its axles come to the height that the lorry had one trailer's length ago.
-func _place(part: float) -> void:
+## Its axles stand on the road that is there. Far off they just come to the height that the lorry had one trailer's
+## length ago.
+func _place(part: float, near: bool) -> void:
 	var basis_z := car.global_transform.basis.z
 	var slope := -basis_z.y
 	_rise = lerpf(_rise, slope, part) if part < 1.0 else slope
 	_bank = lerpf(_bank, car.global_transform.basis.x.y, part) if part < 1.0 else car.global_transform.basis.x.y
+	if near and car.traffic != null:
+		var world: World = car.traffic.world
+		var pin := car.global_position + _off
+		var axle := pin - _way * _reach
+		var right := Vector3(-_way.z, 0.0, _way.x)
+		var x := axle.x + world.origin_x
+		var z := axle.z + world.origin_z
+		var crossing := car.in_junction()
+		var high := car.road_below(x + right.x, z + right.z, true) if crossing else car.road_height(x + right.x, z + right.z)
+		var low := car.road_below(x - right.x, z - right.z, true) if crossing else car.road_height(x - right.x, z - right.z)
+		var rise := (pin.y - _pin.y - (high + low) * 0.5) / _reach
+		# Where there is another road below or above, the lorry's own slope is the better guess.
+		if absf(rise - _rise) < 0.08 and absf(high - low) < 0.3:
+			_rise = rise
+			_bank = (high - low) * 0.5
 	var fwd := Vector3(_way.x, _rise, _way.z).normalized()
 	var turned := TrafficCar.lying(fwd, _bank)
 	global_transform = Transform3D(turned, car.global_position + _off - turned * _pin)

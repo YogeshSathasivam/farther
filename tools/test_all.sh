@@ -40,6 +40,7 @@ run "building kit: every use, style and distance" godot res://tests/kit_test.tsc
 run "no gaps in any building" godot res://tests/kit_gaps_test.tscn
 run "parked cars and drives lie on the ground" godot -s tests/parked_test.gd
 run "smooth streets, junctions and roundabouts" godot res://tests/streets_test.tscn
+run "traffic with its wheels on the road in junctions and roundabouts" godot res://tests/junction_ride_test.tscn -- --nodes=12
 run "streets solid well ahead of a fast car" godot res://tests/solid_test.tscn
 run "towns shared out and built" godot -s tests/towns_test.gd
 run "benches and doors for people" godot --fixed-fps 30 res://tests/benches_test.tscn

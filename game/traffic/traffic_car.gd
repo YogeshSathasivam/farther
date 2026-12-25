@@ -69,6 +69,7 @@ var lamp: SpotLight3D
 var trailer: TrafficTrailer
 var tail := 0.0 # how far its trailer reaches back behind it
 var _spin := 0.0
+static var _ray: PhysicsRayQueryParameters3D
 var _glow: Array[MeshInstance3D] = []
 var _brake_shown := false
 var _blend := 1.0
@@ -301,10 +302,10 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		fwd = Vector3(way.x, 0.0, way.y)
 		var axle := turn.scene_point(turn_s, world.origin_x, world.origin_z) + Vector3(-fwd.z, 0.0, fwd.x) * _aside * (1.0 - smoothstep(0.0, 14.0, turn_s))
 		var nose := axle + fwd * float(body["base"])
-		axle.y = _road_height(axle.x + world.origin_x, axle.z + world.origin_z)
-		nose.y = _road_height(nose.x + world.origin_x, nose.z + world.origin_z)
+		axle.y = road_below(axle.x + world.origin_x, axle.z + world.origin_z, near)
+		nose.y = road_below(nose.x + world.origin_x, nose.z + world.origin_z, near)
 		if near:
-			bank = clampf(_road_height(axle.x - fwd.z + world.origin_x, axle.z + fwd.x + world.origin_z) - axle.y, -0.12, 0.12)
+			bank = clampf(road_below(axle.x - fwd.z + world.origin_x, axle.z + fwd.x + world.origin_z, near) - axle.y, -0.12, 0.12)
 		fwd = (nose - axle).normalized()
 		p = axle + fwd * float(body["rear"])
 		turn.place(cursor, minf(turn_s + float(body["rear"]), turn.length))
@@ -326,6 +327,10 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		p = p0 * (w * w) + p1 * (2.0 * w * u) + p2 * (u * u)
 		fwd = (p1 - p0) * w + (p2 - p1) * u
 		bank = lerpf(conn["b0"], conn["b2"], u)
+		# The line runs straight between the heights of two roads, but the ground of a junction has its own shape.
+		var axles := _axles_on_road(p, fwd, near)
+		p = axles[0]
+		fwd = axles[1]
 		if u >= 1.0:
 			conn = {}
 			lane_home = _lane()
@@ -337,6 +342,11 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		fwd = cursor.tangent()
 		fwd.y = cursor.grade()
 		bank = cursor.bank()
+		if near and float(spec["wheelbase"]) > 4.0:
+			# Something this long does not lie along the slope at its middle.
+			var axles := _axles_on_road(p, fwd, true)
+			p = axles[0]
+			fwd = axles[1]
 	if fwd.length_squared() < 0.0001:
 		fwd = heading
 	fwd = fwd.normalized()
@@ -393,10 +403,40 @@ static func lying(fwd: Vector3, bank: float) -> Basis:
 
 
 ## Height of what is drawn at a place in the world: WorldGen gives the ground, which is cut a little below the road.
-func _road_height(x: float, z: float) -> float:
+## The ground only knows the edge of the nearest road, and the wide middle and round corners of a junction lie past it:
+## whoever knows that it is on tarmac there says so.
+func road_height(x: float, z: float, tarmac: bool = false) -> float:
 	var s: PackedFloat32Array = traffic.world.gen.surface_at(x, z)
-	var paved := s[1] >= 0.0 and (s[4] <= s[3] or int(s[0]) == 0)
+	var paved := tarmac or s[1] >= 0.0 and (s[4] <= s[3] or int(s[0]) == 0)
 	return s[6] + ((BRIDGE_ABOVE if s[7] > 0.5 else ROAD_ABOVE) if paved else 0.0)
+
+
+## The same in a junction. Close by it feels for the solid road, because where roads join, that is not quite the shape
+## the ground was cut to.
+func road_below(x: float, z: float, near: bool) -> float:
+	var y := road_height(x, z, true)
+	if not near:
+		return y
+	var world: World = traffic.world
+	if _ray == null:
+		_ray = PhysicsRayQueryParameters3D.new()
+		_ray.collision_mask = 1
+	_ray.from = Vector3(x - world.origin_x, y + 0.45, z - world.origin_z)
+	_ray.to = _ray.from + Vector3.DOWN * 0.8
+	var hit := world.get_world_3d().direct_space_state.intersect_ray(_ray)
+	return (hit["position"] as Vector3).y if not hit.is_empty() and (hit["normal"] as Vector3).y > 0.9 else y
+
+
+## Its middle and the way it points, with both axles on the road that is there. As they were where that is far off, as
+## on another floor of something.
+func _axles_on_road(p: Vector3, fwd: Vector3, near: bool) -> Array[Vector3]:
+	var base := float(spec["wheelbase"])
+	var on := Vector3(fwd.x, 0.0, fwd.z).normalized() * base * 0.5
+	var back := road_below(p.x - on.x + traffic.world.origin_x, p.z - on.z + traffic.world.origin_z, near)
+	var front := road_below(p.x + on.x + traffic.world.origin_x, p.z + on.z + traffic.world.origin_z, near)
+	if on == Vector3.ZERO or absf((back + front) * 0.5 - p.y) > 0.6 or absf(front - back) > base * 0.25:
+		return [p, fwd]
+	return [Vector3(p.x, (back + front) * 0.5, p.z), on * 2.0 + Vector3.UP * (front - back)]
 
 
 ## Lies on the ground that is there, not level: front to back and side to side. Stays level where the
@@ -411,7 +451,7 @@ func _lie_down(to_ground: bool) -> void:
 	var h: Array[float] = []
 	for k: Vector2 in [Vector2(-1, 1), Vector2(1, 1), Vector2(-1, -1), Vector2(1, -1)]:
 		var q := world_pos + right * k.x * aside_by + fwd * k.y * ahead
-		h.append(_road_height(q.x, q.z))
+		h.append(road_height(q.x, q.z))
 	var middle := (h[0] + h[1] + h[2] + h[3]) * 0.25
 	if absf(middle - world_pos.y) > 0.6 or h.max() - h.min() > float(spec["wheelbase"]) * 0.25:
 		return
