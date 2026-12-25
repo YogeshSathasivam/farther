@@ -148,9 +148,12 @@ func _lights(nav: Navigator, speed: float, long: float) -> void:
 	_node = nav.cursor.junction_ahead()
 	_to_node = nav.cursor.to_junction()
 	_line = float(nav.cursor.data().get("b_radius" if nav.cursor.forward else "a_radius", 9.0)) + 2.5 + long * 0.5
-	# What counts is the light while the nose passes the line, not what it turns to in the middle.
+	# What counts is the light while the nose passes the line, not what it turns to in the middle. Whoever stops
+	# a little too far over it has still stopped.
 	if _to_node > _line and _to_node < _line + 50.0:
 		_was_red = link.light(_node, key) == 0
+	elif speed < 1.5:
+		_was_red = false
 
 
 ## The facts for Economy.stars_for().

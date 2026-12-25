@@ -270,6 +270,12 @@ func haul(rng: RandomNumberGenerator, x: float, z: float, with_trailer: bool) ->
 	for f in link.facility_spots(float(from["x"]), float(from["z"]), most, ["depot"]):
 		if float(f["dist"]) > least:
 			goals.append(f)
+	if not with_trailer and (goals.is_empty() or rng.randf() < 0.55):
+		# A round in the neighbourhood, set down at the door.
+		var local := link.facility_spots(float(from["x"]), float(from["z"]), minf(most, 11000.0), ["station", "services", "hospital", "cafe"])
+		local = local.filter(func(f: Dictionary) -> bool: return float(f["dist"]) > 1200.0)
+		if not local.is_empty():
+			goals = local.slice(0, 8)
 	if goals.is_empty():
 		for f in link.facility_spots(float(from["x"]), float(from["z"]), 30000.0, ["depot"]):
 			if float(f["dist"]) > 900.0:
@@ -280,8 +286,9 @@ func haul(rng: RandomNumberGenerator, x: float, z: float, with_trailer: bool) ->
 	var to: Dictionary = goals[rng.randi() % goals.size()]
 	var what := Cargo.pick(rng, with_trailer)
 	var km := link.road_km(from, to, "truck")
-	if km < 0.7:
-		return {}
+	var straight := Vector2(float(from["x"]) - float(to["x"]), float(from["z"]) - float(to["z"])).length() / 1000.0
+	if km < 0.7 or km > straight * 2.4 + 4.0:
+		return {} # no road leads there, or only a very long way round
 	var factor := float(what["pay"])
 	var urgent := bool(what.get("urgent", false)) and rng.randf() < 0.6
 	if urgent:
@@ -292,8 +299,11 @@ func haul(rng: RandomNumberGenerator, x: float, z: float, with_trailer: bool) ->
 		var bays: Array = (link.places.facility(pair[1]["id"]) as Dictionary).get("bays", [])
 		if not bays.is_empty():
 			o[pair[0]] = (bays[rng.randi() % bays.size()] as Dictionary).duplicate()
+	var town := link.near_town(float(to["x"]), float(to["z"]))
 	o["title"] = String(Cargo.TRAILER_NAMES[what["trailer"]])
-	o["line"] = "%s, %s t, to %s in %s" % [what["name"], String.num(float(what["weight"]), 1).trim_suffix(".0"), to["name"], link.near_town(float(to["x"]), float(to["z"]))]
+	o["line"] = "%s, %s t, to %s in %s" % [what["name"], String.num(float(what["weight"]), 1).trim_suffix(".0"), to["name"], town]
+	if String(to["name"]).contains(town):
+		o["line"] = String(o["line"]).trim_suffix(" in " + town)
 	o["sub"] = {"urgent": "In a hurry", "fragile": "Fragile", "heavy": "Heavy", "long": "Long way"}.get(kind, "")
 	o["needs"] = "lorry" if with_trailer else "truck"
 	return _offer("truck", o, from, x, z, factor, "lorry" if with_trailer else "truck")
