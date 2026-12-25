@@ -1168,7 +1168,7 @@ func _in_sweep(boxes: Array[Vector2], car: TrafficCar, at: Vector2, facing: Vect
 func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 	var way := car.next_way()
 	if way == null:
-		return false
+		return car.length + car.tail > 7.5 and car.way_pending() # something long does not set off before it knows
 	var boxes: Array[Vector2] = []
 	for o in cars:
 		if o == car or not o.waiting or o.cursor == null or o.cursor.key != way.to or o.cursor.junction_ahead() != node_id or o.has_lock:

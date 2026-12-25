@@ -52,6 +52,7 @@ var turn_s := 0.0 # and how far along it the rear axle is
 var _aside := 0.0 # metres beside that way where it came onto it, taken back over the next few
 var _next: TurnWay
 var _next_from := Vector3i(1 << 30, 0, 0)
+var _next_asked := 0.0
 var _next_forward := false
 var squeezing: TrafficCar # the one it creeps past, see Traffic._look_ahead
 var squeezing_hard := false
@@ -274,10 +275,16 @@ func next_way() -> TurnWay:
 		_next_forward = cursor.forward
 		_next = null
 		_next_wait = 0.0
+		_next_asked = traffic.clock
 	if _next == null and traffic.clock >= _next_wait:
 		_next_wait = traffic.clock + 0.1
 		_next = traffic.way_for(cursor, self)
 	return _next
+
+
+## Whether its way through the junction ahead is still being worked out. Some have none: those are not waited for.
+func way_pending() -> bool:
+	return next_way() == null and traffic.clock - _next_asked < 3.0 and not cursor.joins_ahead()
 
 
 ## How many metres of a way through a junction lie behind the middle of its rear axle.
