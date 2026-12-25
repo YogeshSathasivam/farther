@@ -201,7 +201,7 @@ func _wait_at(s: Spot, instant: bool) -> void:
 		var y := people.ground(x, s.y + 0.1, z)
 		if not _free(x, y, z):
 			continue
-		var p := people.somebody(PackedFloat64Array([x, y, z]), atan2(-s.face.x, -s.face.y) + _rng.randfn(0.0, 0.25), instant, true)
+		var p := people.somebody(PackedFloat64Array([x, y, z]), atan2(-s.face.x, -s.face.y) + _rng.randfn(0.0, 0.25), instant, true, tries < 5)
 		if p != null:
 			p.busy = "stop"
 			p.spot = s

@@ -42,6 +42,7 @@ var _listed_at := Vector2.INF
 var _by_tag := {}
 var eye := Vector3.ZERO # where the camera is, also in the frame after the scene's origin has moved
 var _moved := Vector3.ZERO # how far the origin has moved since the last frame
+var _lately: Array[int] = [] # the last few models chosen
 var _frames := {} # vehicle -> number of the frame its passengers ride in
 
 
@@ -362,11 +363,11 @@ func talkers(at: PackedFloat64Array, angle: float, instant: bool) -> Array[Perso
 	return pair
 
 
-## One person who stands somewhere, dressed for the weather.
-func somebody(at: PackedFloat64Array, yaw: float, instant: bool, alone: bool) -> Person:
+## One person who stands somewhere, dressed for the weather. dry: under a roof, where nobody holds an umbrella up.
+func somebody(at: PackedFloat64Array, yaw: float, instant: bool, alone: bool, dry: bool = false) -> Person:
 	var p := _make(_pick(), at, yaw, instant)
 	if p != null:
-		_dress_up(p, alone)
+		_dress_up(p, alone, dry)
 		crowd.sim.play(p.id, p.idle, 0.0)
 	return p
 
@@ -415,7 +416,7 @@ func _pick(tag: String = "") -> int:
 		if rain > 0.15 and r < 0.4:
 			tag = "rain"
 		elif r > 0.94 and h > 7.0 and h < 17.0:
-			tag = "worker"
+			tag = "worker" if warm > 9.0 else "worker_cold"
 		elif r > 0.80 and h > 7.0 and h < 19.5 and warm > 6.0:
 			tag = "business"
 		elif warm < 9.0:
@@ -425,11 +426,18 @@ func _pick(tag: String = "") -> int:
 		else:
 			tag = "summer" if r < 0.6 else "everyday"
 	var list: Array = _by_tag.get(tag, _by_tag["everyday"])
-	for i in 8:
+	var found: int = list[0]
+	for i in 12:
 		var m: int = list[_rng.randi() % list.size()]
-		if tag == "child" or not crowd.cast.tags[m].has("child"):
-			return m
-	return list[0]
+		if tag != "child" and crowd.cast.tags[m].has("child"):
+			continue
+		found = m
+		if not _lately.has(m): # no twins side by side
+			break
+	_lately.append(found)
+	if _lately.size() > 5:
+		_lately.pop_front()
+	return found
 
 
 func _make(model: int, at: PackedFloat64Array, yaw: float, instant: bool, seed_value: int = -1) -> Person:
@@ -461,10 +469,10 @@ func _make(model: int, at: PackedFloat64Array, yaw: float, instant: bool, seed_v
 
 
 ## What they carry and do with their hands.
-func _dress_up(p: Person, alone: bool) -> void:
+func _dress_up(p: Person, alone: bool, dry: bool = false) -> void:
 	var sim := crowd.sim
 	var a := world.atmosphere as Node
-	var rain := maxf(float(a.get("rain")), float(a.get("snow")) * 0.4) if a != null else 0.0
+	var rain := maxf(float(a.get("rain")), float(a.get("snow")) * 0.4) if a != null and not dry else 0.0
 	var tags := crowd.cast.tags[p.model]
 	var props := 0
 	var right := 0
