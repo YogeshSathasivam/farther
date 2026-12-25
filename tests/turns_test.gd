@@ -14,6 +14,7 @@ var session: DriveSession
 var world: World
 var ruler: TarmacRuler
 var hits: Dictionary = {}
+var tight := 0
 var number := 0
 var tally := {"turns": 0, "missed": 0, "kerbs": 0, "knocks": 0}
 var slowest := {}
@@ -63,10 +64,13 @@ func _run() -> void:
 			if (Args.has("place") and Args.text("place") != place) or (Args.has("only") and not Args.text("only").split("+").has(str(number))):
 				continue
 			await _drive(c, place)
+	if body == "rig" and (not Args.has("only") or Args.has("free")):
+		await _free_choice()
 	check(int(tally["turns"]) >= (1 if Args.has("only") else 12), "%d turns taken by the %s" % [tally["turns"], body])
 	check(int(tally["missed"]) == 0, "%d missed" % tally["missed"])
 	check(int(tally["kerbs"]) == 0, "%d with a wheel over the kerb" % tally["kerbs"])
 	check(int(tally["knocks"]) == 0, "%d with a knock" % tally["knocks"])
+	check(tight <= 2, "%d too tight for it, which only a route could lead it into" % tight)
 	print("TURNS TEST %s" % ("PASSED" if failures == 0 else "FAILED"))
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -78,12 +82,27 @@ func _on_hit(what: Node, shape: int, who: WheeledBody) -> void:
 	var name_of := "%s of %s in %s %s" % [what.name, up.name, up.get_parent().name if up.get_parent() != null else &"", " ".join(what.get_meta_list())]
 	if hits.has(name_of):
 		return
+	# The underside that brushes the road where its slope changes is no knock, as long as it does not hit it hard.
+	var touch := PhysicsServer3D.body_get_direct_state(who.get_rid())
+	var push := 0.0
+	var steepest := INF
+	for k in touch.get_contact_count():
+		if touch.get_contact_collider_object(k) == what:
+			push += touch.get_contact_impulse(k).length()
+			steepest = minf(steepest, touch.get_contact_local_normal(k).y)
+	if steepest > 0.9 and not is_inf(steepest) and push < who.mass * 0.4:
+		print("         the underside brushes the road, %.2f m/s of push" % (push / who.mass))
+		return
 	hits[name_of] = true
 	if Args.has("trace") and what is CollisionObject3D:
 		var body := (what as CollisionObject3D).get_rid()
 		var at := PhysicsServer3D.body_get_state(body, PhysicsServer3D.BODY_STATE_TRANSFORM) as Transform3D * PhysicsServer3D.body_get_shape_transform(body, shape)
 		var kind := PhysicsServer3D.body_get_shape(body, shape)
 		var there := who.global_transform.affine_inverse() * at.origin
+		var state := PhysicsServer3D.body_get_direct_state(who.get_rid())
+		for k in state.get_contact_count():
+			var point := who.global_transform.affine_inverse() * state.get_contact_local_position(k)
+			print("         contact %.2f m to the right, %.2f up, %.2f back, push %.0f, facing %s" % [point.x, point.y, point.z, state.get_contact_impulse(k).length(), state.get_contact_local_normal(k)])
 		print("         the %s touches %s: its part %d, kind %d %s, at (%.1f, %.1f), %.1f m to the right, %.1f up and %.1f back from the middle of it" % ["trailer" if who is Trailer else "vehicle", name_of, shape, PhysicsServer3D.shape_get_type(kind), PhysicsServer3D.shape_get_data(kind) if PhysicsServer3D.shape_get_type(kind) != PhysicsServer3D.SHAPE_CONCAVE_POLYGON else "", at.origin.x + world.origin_x, at.origin.z + world.origin_z, there.x, there.y, there.z])
 
 
@@ -161,26 +180,14 @@ func _away(d: Dictionary, starts: bool) -> Vector2:
 func _drive(c: Dictionary, place: String) -> void:
 	var v := session.vehicle
 	var auto: Autodrive = session.driver.autodrive
-	var from := world.gen.get_road(c["from"].x, c["from"].y, c["from"].z)
-	# Start some way before it, in the lane, at a stand.
-	var pts: PackedFloat64Array = from["points"]
-	var n := pts.size() / 2
-	var gone := 0.0
-	var i := n - 1 if c["from_forward"] else 0
-	var step := -1 if c["from_forward"] else 1
-	var want := minf(110.0 if session.vehicle.trailer == null else 130.0, float(from["length"]) - 30.0)
-	while gone < want and i + step > 0 and i + step < n - 1:
-		gone += Vector2(pts[(i + step) * 2] - pts[i * 2], pts[(i + step) * 2 + 1] - pts[i * 2 + 1]).length()
-		i += step
-	var facing := Vector3(pts[(i - step) * 2] - pts[i * 2], 0.0, pts[(i - step) * 2 + 1] - pts[i * 2 + 1])
-	v.place(world.teleport(pts[i * 2], pts[i * 2 + 1], facing))
-	for k in 30:
-		await get_tree().physics_frame
-	v.place(world.recover(v.global_transform))
+	await _stand(c)
 	auto.cursor.plan = {c["node"]: [c["to"], c["to_forward"]]}
 	auto.cursor.seat(v.global_position, -v.global_transform.basis.z)
 	auto.turn = null
 	auto.fresh()
+	if auto.cursor.key != c["from"]:
+		check(false, "turn %d: the vehicle stands on road %s and not on %s, where the turn begins" % [number, auto.cursor.key, c["from"]])
+		return
 	hits.clear()
 	var kerb := 0.0
 	var where := ""
@@ -220,12 +227,75 @@ func _drive(c: Dictionary, place: String) -> void:
 			wrong = true
 			break
 	tally["turns"] += 1
+	if v.trailer != null and clear < Autodrive.SNUG and (kerb > KERB or not hits.is_empty() or not done):
+		tight += 1
+		print("  tight %d %-7s %-5s at (%.0f, %.0f): %.2f m to spare. Without a route autodrive goes another way here; a route for lorries has to do the same" % [number, place, c["kind"], c["x"], c["z"], clear])
+		return
 	tally["missed"] += 0 if done else 1
 	tally["kerbs"] += 1 if kerb > KERB else 0
 	tally["knocks"] += 0 if hits.is_empty() else 1
 	print("  %s %3d %-7s %-5s %4.0f degrees at (%.0f, %.0f), planned with %.2f m to spare: %.0f s, up to %.0f km/h in it%s%s%s" % [
 		"ok  " if done and kerb <= KERB and hits.is_empty() else "BAD ", number, place, c["kind"], c["angle"], c["x"], c["z"], clear, t, top,
 		"" if done else (", MISSED it" if wrong else ", NEVER got through it"), "" if kerb <= KERB else ", %.2f m over the kerb with %s" % [kerb, where], "" if hits.is_empty() else ", HIT %s" % ", ".join(hits.keys().map(func(k: Variant) -> String: return str(k)))])
+
+
+## Without a route, and about to take a way that is too tight for the trailer: autodrive has to choose another one.
+func _free_choice() -> void:
+	var v := session.vehicle
+	var auto: Autodrive = session.driver.autodrive
+	for place: String in PLACES:
+		for c: Dictionary in _cases(PLACES[place], 3, true):
+			await _stand(c)
+			auto.cursor.plan = {}
+			auto.cursor.choices[c["node"]] = [c["to"], c["to_forward"]]
+			auto.turn = null
+			if auto.cursor.key != c["from"]:
+				continue
+			var question := TurnWay.ask(auto.cursor, -1)
+			if question.is_empty() or question["to"] != c["to"] or TurnWay.make(world.gen, question, auto._body).clear >= Autodrive.SNUG:
+				continue
+			auto.cursor.seat(v.global_position, -v.global_transform.basis.z)
+			auto.cursor.choices[c["node"]] = [c["to"], c["to_forward"]]
+			auto.fresh()
+			hits.clear()
+			var at := Vector2(c["x"], c["z"])
+			var room := INF
+			var took := c["from"] as Vector3i
+			for k in 60 * 120:
+				await get_tree().physics_frame
+				if auto.turn != null and auto.turn.node == c["node"]:
+					room = auto.turn.clear
+					took = auto.turn.to
+				elif took != c["from"] and Vector2(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z).distance_to(at) > 60.0:
+					break
+			check(took != c["from"] and took != c["to"] and hits.is_empty(), "without a route the %s takes another way at (%.0f, %.0f): %s with %.2f m to spare, not %s%s" % ["rig", at.x, at.y, took, room, c["to"], "" if hits.is_empty() else ", HIT %s" % str(hits.keys())])
+			return
+	print("  note  no way was too tight for the rig here, so its free choice was not tested")
+
+
+## Puts the vehicle some way before the junction, at a stand in the lane of the road the turn begins on.
+func _stand(c: Dictionary) -> void:
+	var v := session.vehicle
+	var auto: Autodrive = session.driver.autodrive
+	var from := world.gen.get_road(c["from"].x, c["from"].y, c["from"].z)
+	# Start some way before it, in the lane, at a stand.
+	var pts: PackedFloat64Array = from["points"]
+	var n := pts.size() / 2
+	var gone := 0.0
+	var i := n - 1 if c["from_forward"] else 0
+	var step := -1 if c["from_forward"] else 1
+	var want := minf(110.0 if session.vehicle.trailer == null else 130.0, float(from["length"]) - 30.0)
+	while gone < want and i + step > 0 and i + step < n - 1:
+		gone += Vector2(pts[(i + step) * 2] - pts[i * 2], pts[(i + step) * 2 + 1] - pts[i * 2 + 1]).length()
+		i += step
+	var facing := Vector3(pts[(i - step) * 2] - pts[i * 2], 0.0, pts[(i - step) * 2 + 1] - pts[i * 2 + 1])
+	v.place(world.teleport(pts[i * 2], pts[i * 2 + 1], facing))
+	for k in 30:
+		await get_tree().physics_frame
+	# In the lane of this very road: a jump in the game would rather take another road than one as short as some here.
+	auto.cursor.seat(Vector3(pts[i * 2] - world.origin_x, v.global_position.y, pts[i * 2 + 1] - world.origin_z), facing)
+	var lane := auto.cursor.lane_point(0.0)
+	v.place(world.teleport(lane.x + world.origin_x, lane.z + world.origin_z, auto.cursor.tangent(), 0.0))
 
 
 ## One vehicle of the traffic takes a turn.

@@ -3,6 +3,7 @@ extends RefCounted
 ## Drives a vehicle along the road: steers for a point ahead in its lane, takes every junction by a line worked
 ## out beforehand for its own size (see TurnWay), and slows for bends, turns, weather and whatever is in front.
 
+const SNUG := 0.05 # metres to the kerb that a trailer needs at the least
 const GENTLE := 3.0 # the most it is pushed sideways only to come back to its line, m/s2
 
 var world: World
@@ -42,6 +43,7 @@ var turn: TurnWay # the way through a junction that it is on now
 var _turn_s := 0.0 # and how far along it
 var _plans: TurnPlans # ways through the junctions coming up
 var _asked := {} # [key, forward] -> [pick, lane, question], so that a junction is not looked at again every tick
+var _tight := {} # junction -> what room its ways leave a trailer, where one was too tight
 var _who: Array = []
 var _body: Dictionary = {}
 var _lane_no := -1 # the lane it wants: 0 nearest the middle, -1 the outer one
@@ -215,6 +217,7 @@ func _know(v: Vehicle) -> void:
 		return
 	_who = who
 	_asked.clear()
+	_tight.clear()
 	turn = null
 	_lane_at = INF
 	_body = TurnWay.body_of(v.spec) if trailer == null else TurnWay.body_of(v.spec, trailer.reach(), trailer.overhang(), float(trailer.spec["width"]))
@@ -241,7 +244,51 @@ func _next_way(c: RoadCursor, urgent: bool = true) -> TurnWay:
 		if _asked.size() > 40:
 			_asked.clear()
 		_asked[[c.key, c.forward]] = [pick, _lane_no, question]
-	return _plans.find(question, _body, _who, urgent and c.to_junction() < 45.0)
+	var way: TurnWay = _plans.find(question, _body, _who, urgent and c.to_junction() < 45.0)
+	if way != null and c == cursor and _body.has("hitch") and way.clear < SNUG and not c.plan.has(node) and _other_way(c, node, way):
+		return null # asked again with the other one
+	return way
+
+
+## With a trailer and no route to keep to: takes another road at a junction where it would scrape along the kerb.
+func _other_way(c: RoadCursor, node: Vector3i, way: TurnWay) -> bool:
+	if _tight.size() > 40:
+		_tight.clear()
+	var tried: Dictionary = _tight.get_or_add(node, {})
+	if tried.has("settled") or tried.has(way.to):
+		return false
+	tried[way.to] = way.clear
+	var pick: Array = []
+	var best := -INF
+	var coming := c.tangent()
+	for o: Array in world.roads.roads_at(node):
+		var k: Vector3i = o[0]
+		if k == c.key or tried.has(k):
+			continue
+		var probe := RoadCursor.new()
+		probe.roads = world.roads
+		probe.key = k
+		probe.forward = o[1]
+		probe.idx = 0.0 if o[1] else float(probe.count() - 1)
+		var d: Dictionary = world.roads.roads[k]["data"]
+		var score := probe.tangent().dot(coming) - (1.2 if int(d["cls"]) == 2 or int(d["rank"]) == 4 or float(d["half_width"]) < 2.9 else 0.0)
+		if (bool(d["one_way"]) and not o[1]) or score < -1.0:
+			continue
+		if score > best:
+			best = score
+			pick = [k, o[1]]
+	if pick.is_empty():
+		# None fits well: the one with the most room.
+		tried["settled"] = true
+		var most := way.clear
+		for o: Array in world.roads.roads_at(node):
+			if float(tried.get(o[0], -INF)) > most:
+				most = tried[o[0]]
+				pick = [o[0], o[1]]
+		if pick.is_empty():
+			return false
+	c.choices[node] = pick
+	return true
 
 
 ## The line it is going to take, for looking out along it.
