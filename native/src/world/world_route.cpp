@@ -14,6 +14,7 @@ namespace {
 // The four ways in which a cell owns the road to a neighbour, as in world_network.cpp.
 const int DI[4] = { 1, 0, 1, 1 };
 const int DJ[4] = { 0, 1, 1, -1 };
+const float LORRY_CLIMB = 0.13f; // about the most a lorry with a loaded trailer can climb
 } // namespace
 
 struct WorldGen::RouteCell {
@@ -25,6 +26,7 @@ struct WorldGen::RouteCell {
 		double ax, az, bx, bz; // directions away from each end
 		std::vector<double> line; // x and z of its points
 		float limit, lane_width;
+		float climb, drop; // the steepest stretch of some thirty metres up and down, going forward
 		uint8_t kind, cls, lanes, rank;
 		bool one_way, in_town, tight;
 		int name;
@@ -85,6 +87,18 @@ std::shared_ptr<const WorldGen::RouteCell> WorldGen::route_cell(int64_t ci, int6
 			};
 			away(true, e.ax, e.az);
 			away(false, e.bx, e.bz);
+			e.climb = e.drop = 0.0f;
+			for (size_t i = 0, k = 0; i < n; i++) {
+				double run = 0.0;
+				for (k = i; k + 1 < n && run < 28.0; k++) {
+					run += std::hypot(r.x[k + 1] - r.x[k], r.z[k + 1] - r.z[k]);
+				}
+				if (run >= 28.0 || (i == 0 && run > 1.0)) {
+					const float g = (float)((r.y[k] - r.y[i]) / run);
+					e.climb = std::max(e.climb, g);
+					e.drop = std::max(e.drop, -g);
+				}
+			}
 			e.limit = r.speed_limit;
 			e.lane_width = (float)r.lane_width;
 			e.kind = (uint8_t)r.kind;
@@ -160,6 +174,9 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 		double t = metres / std::max(v, 3.0);
 		if (profile > 0 && (e.cls == 2 || e.tight || (e.in_town && e.rank == 4))) {
 			t = t * (heavy ? 5.0 : 3.0) + 20.0; // only where there is no other way
+		}
+		if (heavy && std::max(e.climb, e.drop) > LORRY_CLIMB) {
+			t = t * 4.0 + 240.0; // a loaded lorry goes a few kilometres round to keep off such a hill
 		}
 		return t;
 	};
@@ -311,7 +328,7 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 	}
 	std::reverse(way.begin(), way.end());
 	Array legs;
-	double length = 0.0;
+	double length = 0.0, climb = 0.0, drop = 0.0;
 	for (size_t i = 0; i < way.size(); i++) {
 		const State &s = states[(size_t)way[i]];
 		const Edge &e = *s.e;
@@ -321,6 +338,10 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 		leg["length"] = e.length;
 		leg["to"] = s.fwd ? Vector3i(e.bci, e.bcj, e.bk) : Vector3i(e.aci, e.acj, e.ak);
 		leg["time"] = s.cost;
+		leg["climb"] = s.fwd ? e.climb : e.drop; // rise per metre at the steepest place, as driven
+		leg["drop"] = s.fwd ? e.drop : e.climb;
+		climb = std::max(climb, (double)(s.fwd ? e.climb : e.drop));
+		drop = std::max(drop, (double)(s.fwd ? e.drop : e.climb));
 		leg["limit"] = e.limit;
 		leg["kind"] = e.kind;
 		leg["lanes"] = e.lanes;
@@ -364,6 +385,8 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 	out["legs"] = legs;
 	out["time"] = end.cost;
 	out["length"] = length;
+	out["climb"] = climb; // the steepest of all its roads, whole roads counted at both ends
+	out["drop"] = drop;
 	out["past"] = by_node ? 0.0 : (end.fwd ? end.e->length - to_at : to_at);
 	out["x"] = gx;
 	out["z"] = gz;

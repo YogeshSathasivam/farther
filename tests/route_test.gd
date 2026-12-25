@@ -43,6 +43,8 @@ func _ready() -> void:
 	var lost := [0, 0, 0]
 	var narrow := [0, 0, 0]
 	var broken := 0
+	var steep := 0 # ways of a lorry with a hill of more than 13 %
+	var hills_wrong := 0
 	var middles: Array = []
 	var roadless := 0
 	var slowest := 0.0
@@ -74,6 +76,13 @@ func _ready() -> void:
 							continue
 						if not _joined(way):
 							broken += 1
+						var most := 0.0
+						for leg: Dictionary in way["legs"]:
+							most = maxf(most, float(leg["climb"]))
+						if not is_equal_approx(most, float(way["climb"])):
+							hills_wrong += 1
+						if profile == 2 and maxf(float(way["climb"]), float(way["drop"])) > 0.13:
+							steep += 1
 						for i in (way["legs"] as Array).size() - 1:
 							if int(way["legs"][i]["rank"]) == 4:
 								narrow[profile] += 1
@@ -85,6 +94,8 @@ func _ready() -> void:
 		if profile > 0:
 			check(narrow[profile] <= asked[profile] / 20, "a %s need not go through narrow lanes (%d ways do)" % [who, narrow[profile]])
 	check(roadless == 0, "every place that can be chosen has a road (%d have none)" % roadless)
+	check(hills_wrong == 0, "a way knows its steepest climb (%d do not)" % hills_wrong)
+	print("    %d of %d ways of a lorry have a hill of more than 13 %%" % [steep, asked[2]])
 	check(broken == 0, "the roads of a way follow on from each other (%d do not)" % broken)
 
 	_lanes()
