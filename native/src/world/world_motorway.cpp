@@ -1038,6 +1038,9 @@ void WorldGen::plan_services(const Motorway &m, double d, const NodeInfo &before
 			l.use = p.use;
 			l.kind = p.use;
 			l.seed = (uint32_t)(hash01(seed, m.si * 7 + q, m.sj * 5 + m.dir, 1290 + p.use) * 4294967295.0);
+			if (p.use == town::CAR_PARK) {
+				l.seed &= ~3u; // the board says "Car Park" and no street's name, see kit_places.cpp
+			}
 			l.street = 0;
 			l.district = town::OPEN;
 			l.side = 1;
@@ -1645,6 +1648,12 @@ void WorldGen::plan_hub(int64_t si, int64_t sj, MotorwayPlan &out) const {
 	}
 	r.a = ring[0];
 	r.b = ring[1];
+	// The motorway that crosses goes on beyond the two roundabouts, so its number runs over the bridge.
+	const int across = 1 - along;
+	const std::shared_ptr<const Motorway> on_there = motorway(si, sj, across), back_there = motorway(si - DI[across], sj - DJ[across], across);
+	if (on_there && back_there && on_there->number == back_there->number) {
+		r.name = 200000 + on_there->number;
+	}
 	finish_road(r, m, 5, out);
 }
 
