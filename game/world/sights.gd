@@ -269,24 +269,25 @@ func _drive(kit: Kit, s: Dictionary, y0: float, z0: float, z1: float, wide0: flo
 	var z := Vector2(float(s["vx"]), float(s["vz"]))
 	var rows := maxi(4, int((z1 - z0) / 1.6))
 	var last: Array[Vector3] = []
-	for r in rows + 1:
-		var t := float(r) / rows
+	for r in range(-1, rows + 1):
+		# One more in front dips under the road's edge, which may bend away from it.
+		var t := maxf(float(r) / rows, 0.0)
 		var row: Array[Vector3] = []
 		var wide := lerpf(wide0, wide1, smoothstep(0.0, 0.3, t))
 		for c in across + 3:
 			# One more at each side dips into the ground.
 			var u := clampf((c - 1.0) / across, 0.0, 1.0) * 2.0 - 1.0
 			var rim := c == 0 or c == across + 2
-			var p := Vector3(u * wide + (0.8 * signf(u) if rim else 0.0), lerpf(y0, 0.0, t), lerpf(z0, z1, t))
+			var p := Vector3(u * wide + (1.4 * signf(u) if rim else 0.0), lerpf(y0, 0.0, t), lerpf(z0, z1, t) - (1.0 if r < 0 else 0.0))
 			var at := Vector2(float(s["x"]), float(s["z"])) + x * p.x + z * p.z
 			if r < rows:
 				var lies := _drawn_height(at) - float(s["y"])
 				# At the road's edge it meets the road, which may be climbing.
-				p.y = lies + 0.08 if r == 0 else maxf(p.y, lies + 0.05)
+				p.y = lies - 0.15 if r < 0 else (lies + 0.08 if r == 0 else maxf(p.y, lies + 0.05))
 			if rim:
 				p.y -= 0.3
 			row.append(p)
-		if r > 0:
+		if r >= 0:
 			for c in across + 2:
 				var q := [last[c], last[c + 1], row[c + 1], row[c]]
 				kit.pave(q, [last[c].x, last[c + 1].x, row[c + 1].x, row[c].x], [last[c].z, last[c].z, row[c].z, row[c].z], kind, maxf(wide, 5.0))
