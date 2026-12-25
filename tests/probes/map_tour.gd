@@ -62,6 +62,8 @@ func _run() -> void:
 			await _corner()
 		"fuel":
 			await _fuel()
+		"motorway":
+			await _motorway()
 		"others":
 			await _others()
 		_:
@@ -121,6 +123,77 @@ func _places() -> void:
 				Settings.put_base("ui/map_colours", dark)
 				await _wait(0.5)
 				await _shot("%s_%s_%s" % [where, z, dark])
+
+
+## The nearest motorway, meeting of roads with one, and services, on the map and beside the sat-nav.
+func _motorway() -> void:
+	var gen: WorldGen = s.world.gen
+	var here := _here()
+	var c := Vector2i(floori(here.x / 3000.0), floori(here.y / 3000.0))
+	var to := {} # what -> the nearest place with it
+	var roads := {} # what -> the road there
+	for j in range(-5, 6):
+		for i in range(-5, 6):
+			var cell := gen.get_cell(c.x + i, c.y + j)
+			for n: int in cell["roads"]:
+				if n < 6 * 8192:
+					continue
+				var r := gen.get_road(c.x + i, c.y + j, n)
+				var pts: PackedFloat64Array = r["points"]
+				var at := Vector2(pts[pts.size() / 4 * 2], pts[pts.size() / 4 * 2 + 1])
+				var what := "slip" if int(r["kind"]) == 3 else "motorway" if int(r["kind"]) == 2 else ""
+				if what != "" and (not to.has(what) or at.distance_to(here) < here.distance_to(to[what])):
+					to[what] = at
+					roads[what] = r
+			for f: Dictionary in cell["facilities"]:
+				var at := Vector2(f["x"], f["z"])
+				if MapSource.use_name(f["kind"]) == "services" and (not to.has("services") or at.distance_to(here) < here.distance_to(to["services"])):
+					to["services"] = at
+	print("found %s from %s" % [to, here])
+	for what: String in roads:
+		var r: Dictionary = roads[what].duplicate()
+		r.erase("points")
+		r.erase("heights")
+		print("%s: %s" % [what, str(r).left(700)])
+	main.open_drive_screen("map")
+	var m: MapScreen = main.overlay
+	var zooms := {"slip": [0.8, 2.6], "services": [0.6, 2.2], "motorway": [7.0, 22.0, 45.0]}
+	for where: String in to:
+		for z: float in zooms[where]:
+			m._go(to[where], z)
+			await _wait(5.0)
+			for dark: String in ["day", "night"]:
+				Settings.put_base("ui/map_colours", dark)
+				await _wait(0.6)
+				await _shot("%s_%s_%s" % [where, str(z).replace(".", "-"), dark])
+	Settings.put_base("ui/map_colours", "day")
+	m._key = true
+	s.nav.go_to_point({"x": to["services"].x, "z": to["services"].y, "name": "the services", "kind": "services"})
+	await _wait(6.0)
+	await _shot("way_to_services")
+	m._key = false
+	m.close()
+	await _wait(1.0)
+	var face: NavFace = s.hud._map
+	if face.route != null:
+		for t: Dictionary in face.route.turns:
+			print("turn at %.0f: %s / %s" % [t["at"], t["text"], t["road"]])
+		for t: Dictionary in face.route.turns:
+			if t["text"] == "Take the exit":
+				var p := face.route.at(float(t["at"]) - 300.0)
+				var q := face.route.at(float(t["at"]) - 260.0)
+				await _jump(p.x, p.y, Vector3(q.x - p.x, 0.0, q.y - p.y), 60.0)
+				await _wait(3.0)
+				await _shot("nav_exit")
+				break
+	s.nav.clear_route()
+	for where: String in to:
+		await _jump(to[where].x, to[where].y)
+		await _wait(3.0)
+		for dark: String in ["day", "night"]:
+			Settings.put_base("ui/map_colours", dark)
+			await _wait(1.0)
+			await _shot("nav_%s_%s" % [where, dark])
 
 
 func _turns() -> void:

@@ -396,6 +396,12 @@ Dictionary MapMesher::build(const Dictionary &d, double ox, double oz, double to
 		order.push_back({ rank[std::clamp(c, 0, 13)], i });
 	}
 	std::sort(order.begin(), order.end());
+	// The middles of motorways come after all roads, so that no round end lies over them.
+	struct Middle {
+		std::vector<P> points;
+		double half, from_s;
+	};
+	std::vector<Middle> middles;
 	for (const auto &o : order) {
 		Dictionary r = roads[o.second];
 		const int cls = (int)(int64_t)r.get("map_class", (int64_t)SECOND);
@@ -435,6 +441,9 @@ Dictionary MapMesher::build(const Dictionary &d, double ox, double oz, double to
 		};
 		const int64_t m = (int64_t)all.size();
 		Lines &home = cls == MOTORWAY || cls == SLIP || cls == MAIN || cls == SECOND ? major : minor;
+		// A motorway runs straight on into its next piece, which may be in another square: a round end would lie
+		// over the middle of that.
+		const bool flat_a = cls == MOTORWAY && ta <= 0.0, flat_b = cls == MOTORWAY && tb <= 0.0;
 		int64_t a = 0;
 		while (a < m - 1) {
 			const int kind = kind_at(a);
@@ -445,7 +454,7 @@ Dictionary MapMesher::build(const Dictionary &d, double ox, double oz, double to
 			part.assign(all.begin() + a, all.begin() + b + 1);
 			simplify(part, tolerance, thin);
 			if (kind != 2) {
-				line(home, thin, hw, cls, 0, a == 0 || kind == 0, b == m - 1 || kind == 0, gone[(size_t)a]);
+				line(home, thin, hw, cls, 0, a == 0 ? !flat_a : kind == 0, b == m - 1 ? !flat_b : kind == 0, gone[(size_t)a]);
 			} else {
 				line(minor, thin, hw, cls, 1, false, false, gone[(size_t)a]);
 			}
@@ -465,19 +474,26 @@ Dictionary MapMesher::build(const Dictionary &d, double ox, double oz, double to
 			}
 		}
 		if (median > 0.5 || (detail && !one_way && (cls == MAIN || cls == SECOND || cls == STREET || cls == MOTORWAY))) {
-			// The line down the middle stops short of junctions. Tunnels have none.
+			// The line down the middle stops short of junctions; that of a motorway only where it ends at a
+			// roundabout. Tunnels have none.
 			const double clear = std::max(12.0, hw + 4.0);
+			const double clear_a = cls == MOTORWAY && ta <= 0.0 ? -1.0 : clear, clear_b = cls == MOTORWAY && tb <= 0.0 ? -1.0 : clear;
 			std::vector<P> mid;
 			auto flush = [&](double from_s) {
 				if (mid.size() >= 2) {
 					simplify(mid, tolerance, thin);
+					if (cls == MOTORWAY && median > 0.5) {
+						middles.push_back({ thin, median * 0.5, from_s });
+						mid.clear();
+						return;
+					}
 					line(home, thin, median > 0.5 ? median * 0.5 : 0.09, median > 0.5 && (cls == MOTORWAY || cls == SLIP) ? MEDIAN : CENTRE, median > 0.5 || lanes > 1 ? 0 : 2, false, false, from_s);
 				}
 				mid.clear();
 			};
 			double from_s = 0.0;
 			for (int64_t i = 0; i < m; i++) {
-				if (gone[(size_t)i] < clear || gone[(size_t)i] > s - clear || kind_at(i) == 2) {
+				if (gone[(size_t)i] < clear_a || gone[(size_t)i] > s - clear_b || kind_at(i) == 2) {
 					flush(from_s);
 					continue;
 				}
@@ -487,6 +503,21 @@ Dictionary MapMesher::build(const Dictionary &d, double ox, double oz, double to
 				mid.push_back(all[(size_t)i]);
 			}
 			flush(from_s);
+			// A bridge is drawn once more above everything else, and its middle with it.
+			for (int64_t i = 0; cls == MOTORWAY && median > 0.5 && i < m; i++) {
+				part.clear();
+				const int64_t start = i;
+				while (i < m && kind_at(i) == 1) {
+					part.push_back(all[(size_t)i++]);
+				}
+				if (!part.empty() && i < m) {
+					part.push_back(all[(size_t)i]); // up to where the next stretch begins, as the bridge itself
+				}
+				if (part.size() >= 2) {
+					simplify(part, tolerance, thin);
+					line(over, thin, median * 0.5, MEDIAN, 0, false, false, gone[(size_t)start]);
+				}
+			}
 		}
 		// Built-up stretches of roads that come without blocks of their own.
 		if (!(bool)r.get("has_blocks", false) && built.size() == n) {
@@ -508,6 +539,9 @@ Dictionary MapMesher::build(const Dictionary &d, double ox, double oz, double to
 				i = e;
 			}
 		}
+	}
+	for (const Middle &mid : middles) {
+		line(major, mid.points, mid.half, MEDIAN, 0, false, false, mid.from_s);
 	}
 	PackedFloat64Array rings = numbers("rings");
 	for (int64_t i = 0; i + 4 < rings.size(); i += 5) {

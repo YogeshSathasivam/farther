@@ -54,7 +54,11 @@ static func make(gen: WorldGen, legs: Array, along: float, dest: Vector2, side: 
 	var last := paths.size() - 1
 	paths[last] = _cut(paths[last], 0.0, _nearest(paths[last], dest))
 	# What is drawn goes round the roundabouts; the turns are worked out from the roads as they meet.
+	# On a motorway it lies on the player's own half, not on the barrier in the middle.
 	var drawn := paths.duplicate()
+	for i in drawn.size():
+		if int(roads[i].get("kind", 0)) == 2:
+			drawn[i] = _beside(paths[i], side * (float(roads[i].get("median", 0.0)) + float(roads[i].get("lanes", 1)) * float(roads[i].get("lane_width", 3.65))) * 0.5)
 	for i in last:
 		var to: Variant = legs[i].get("to")
 		var node := gen.get_node(to.x, to.y, to.z) if to is Vector3i else {}
@@ -71,7 +75,7 @@ static func make(gen: WorldGen, legs: Array, along: float, dest: Vector2, side: 
 		r.line.append_array(drawn[i])
 	r._measure()
 	for i in paths.size() - 1:
-		r._turn(gen, legs, roads, paths, i, ends[i], side)
+		r._turn(gen, legs, roads, paths, i, ends[i], side, places)
 	r.turns.append({"at": r.length, "way": 2, "text": "Arrive", "road": "", "sign": {"way": 2}})
 	r.progress(1.0e7, 1.0e7) # works out the stretches here, on the thread
 	r._near = 0
@@ -104,7 +108,7 @@ func _measure() -> void:
 	length = total
 
 
-func _turn(gen: WorldGen, legs: Array, roads: Array[Dictionary], paths: Array[PackedFloat64Array], i: int, at: float, side: float) -> void:
+func _turn(gen: WorldGen, legs: Array, roads: Array[Dictionary], paths: Array[PackedFloat64Array], i: int, at: float, side: float, places: Object = null) -> void:
 	var into := _end_way(paths[i])
 	var out := _start_way(paths[i + 1])
 	if into == Vector2.ZERO or out == Vector2.ZERO:
@@ -131,6 +135,8 @@ func _turn(gen: WorldGen, legs: Array, roads: Array[Dictionary], paths: Array[Pa
 	if arms.is_empty() and not ring and absf(angle) < 1.0:
 		return # one road running on into the next is not a turn
 	var kind := int(roads[i + 1].get("kind", 0))
+	if kind == 3 and road == "" and to is Vector3i and places != null and places.has_method("signs"):
+		road = _signed(places.call("signs", to), legs[i + 1]["key"])
 	var deg := rad_to_deg(angle)
 	var word := "right" if angle > 0.0 else "left"
 	var way := 0 if absf(deg) < 22.0 else (1 if angle > 0.0 else -1)
@@ -142,14 +148,35 @@ func _turn(gen: WorldGen, legs: Array, roads: Array[Dictionary], paths: Array[Pa
 		text = "Take the %s exit" % nth(exit)
 	elif kind == 3 and int(roads[i].get("kind", 0)) == 2:
 		text = "Take the exit"
-		way = way if way != 0 else int(side)
+		way = int(side)
+		sign["way"] = way
+		sign["out"] = side * 0.6 # it leaves gently: the sign shows more than that, and the motorway going on
+		sign["arms"] = PackedFloat32Array([0.0])
 	elif kind == 2 and int(roads[i].get("kind", 0)) == 3:
 		text = "Join the motorway"
+		sign["way"] = -int(side)
+		sign["out"] = -side * 0.5
+		sign["arms"] = PackedFloat32Array()
 	elif way != 0:
 		text = ("Bear " if absf(deg) < 55.0 else ("Turn " if absf(deg) < 130.0 else "Sharp ")) + word
 	elif same or road == "":
 		return
 	turns.append({"at": at, "way": way, "text": text, "road": road, "sign": sign, "same": same})
+
+
+## What the signs at a junction say of a slip road: a motorway's number, a place, or services.
+static func _signed(signs: Array, key: Vector3i) -> String:
+	for one: Dictionary in signs:
+		if one["road"] != key:
+			continue
+		if one["services"]:
+			return "Services"
+		var to: Array = one["to"]
+		var number := String(one["number"])
+		if to.is_empty():
+			return number
+		return ("%s towards %s" % [number, to[0]["name"]]) if number != "" else "Towards %s" % to[0]["name"]
+	return ""
 
 
 ## Which way out of a roundabout, counted in the direction of travel round it.
@@ -228,6 +255,19 @@ static func _go_round(paths: Array[PackedFloat64Array], i: int, middle: Vector2,
 static func _on_ring(outside: Vector2, inside: Vector2, middle: Vector2, ring: float) -> Vector2:
 	var t := Geometry2D.segment_intersects_circle(outside, inside, middle, ring)
 	return outside.lerp(inside, clampf(t, 0.0, 1.0)) if t >= 0.0 else outside
+
+
+## The line so many metres to the right of another one, or to the left below 0.
+static func _beside(pts: PackedFloat64Array, off: float) -> PackedFloat64Array:
+	var out := pts.duplicate()
+	var n := pts.size() / 2
+	for i in n:
+		var a := maxi(i - 1, 0) * 2
+		var b := mini(i + 1, n - 1) * 2
+		var way := Vector2(pts[b] - pts[a], pts[b + 1] - pts[a + 1]).normalized()
+		out[i * 2] = pts[i * 2] - way.y * off
+		out[i * 2 + 1] = pts[i * 2 + 1] + way.x * off
+	return out
 
 
 static func _long(pts: PackedFloat64Array) -> float:

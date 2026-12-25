@@ -23,10 +23,67 @@ func _run() -> void:
 	_missing()
 	_names()
 	_way()
+	_motorways()
 	_display()
 	await _drive()
 	print("map test: %s" % ("PASSED" if failures == 0 else "%d FAILED" % failures))
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+## Motorways on the map: their class, slip roads that end at the ring of a roundabout even when that lies in another
+## cell, rings of one colour, nothing drawn on a motorway where a slip road leaves it, and services with their sign.
+func _motorways() -> void:
+	var source := MapSource.new()
+	source.gen = _gen()
+	var count := {"motorway": 0, "slip": 0, "rings": 0, "ends": 0, "far": 0, "through": 0, "services": 0}
+	var wrong := {"end": 0, "ring": 0, "dot": 0, "width": 0}
+	for j in range(-6, 7):
+		for i in range(-6, 7):
+			var raw := source.cell(i, j)
+			var drawn := MapSource.shape(raw)
+			var by_points := {}
+			for r: Dictionary in drawn["roads"]:
+				by_points[r["points"]] = r
+			var dots := {}
+			for k in range(0, (drawn["dots"] as PackedFloat64Array).size(), 4):
+				dots[Vector2(drawn["dots"][k], drawn["dots"][k + 1])] = true
+			for r: Dictionary in raw["roads"]:
+				var kind := int(r["kind"])
+				if kind == 2:
+					count["motorway"] += 1
+					wrong["width"] += int(MapSource.road_half(r) < float(r["lanes"]) * float(r["lane_width"]))
+				elif kind == 3:
+					count["slip"] += 1
+				for end: String in ["a", "b"]:
+					var id: Vector3i = r[end + "_node"]
+					if id.z < MapSource.MOTORWAYS:
+						continue
+					var node := source.gen.get_node(id.x, id.y, id.z)
+					var at := Vector2(node["x"], node["z"])
+					if int(node["control"]) == 3 and float(node["ring"]) > 0.0:
+						count["ends"] += 1
+						count["far"] += int(id.x != i or id.y != j)
+						wrong["end"] += int(float((by_points[r["points"]] as Dictionary).get("trim_" + end, 0.0)) < float(node["ring"]) - 1.5)
+					elif kind == 2:
+						count["through"] += 1
+						wrong["dot"] += int(dots.has(at))
+			var rings: PackedFloat64Array = drawn["rings"]
+			for n: Dictionary in raw["nodes"]:
+				if (n["id"] as Vector3i).z < MapSource.MOTORWAYS or int(n["control"]) != 3 or float(n["ring"]) <= 0.0:
+					continue
+				var here := 0
+				for k in range(0, rings.size(), 5):
+					here += int(rings[k] == float(n["x"]) and rings[k + 1] == float(n["z"]) and int(rings[k + 4]) == MapSource.SLIP)
+				count["rings"] += 1
+				wrong["ring"] += int(here != 1)
+			for l: Dictionary in drawn["labels"]:
+				count["services"] += int(l["what"] == "facility" and l["kind"] == "services")
+	print("  motorways: %s, wrong %s" % [count, wrong])
+	check(count["motorway"] > 10 and count["slip"] > 10 and count["rings"] > 2 and count["through"] > 10 and count["services"] > 0, "there are motorways, slip roads, their roundabouts and services on the map")
+	check(wrong["width"] == 0, "a motorway is as broad as its lanes on both sides")
+	check(wrong["end"] == 0 and count["far"] > 0, "every road ends at the ring of such a roundabout, also from another cell (%d of %d)" % [count["far"], count["ends"]])
+	check(wrong["ring"] == 0, "which is drawn once, in the colour of slip roads")
+	check(wrong["dot"] == 0, "and nothing marks the places where slip roads leave a motorway")
 
 
 func _gen() -> WorldGen:

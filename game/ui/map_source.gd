@@ -9,6 +9,7 @@ const DI: Array[int] = [1, 0, 1, 1]
 const DJ: Array[int] = [0, 1, 1, -1]
 
 # Lines, in the order of MapMesher::LineClass and of the colours in MapPainter.
+const MOTORWAYS := 6 * 8192 # numbers from here on, of roads and junctions, belong to the net of motorways
 const MOTORWAY := 0
 const SLIP := 1
 const MAIN := 2
@@ -91,6 +92,7 @@ func cell(ci: int, cj: int) -> Dictionary:
 				roads.append(r)
 		var out := d.duplicate()
 		out["roads"] = roads
+		out["far_rings"] = _far_rings(ci, cj, roads)
 		out["sites"] = _sites(ci, cj, roads)
 		out["landmarks"] = _spots(ci, cj, roads)
 		out["rivers"] = _rivers(ci, cj)
@@ -103,6 +105,18 @@ func cell(ci: int, cj: int) -> Dictionary:
 			out["place"] = place
 		return out
 	return _old_cell(ci, cj)
+
+
+## The roundabouts at the foot of slip roads that lie in another cell than a road that ends there: {node: radius}.
+func _far_rings(ci: int, cj: int, roads: Array) -> Dictionary:
+	var out := {}
+	for r: Dictionary in roads:
+		for id: Variant in [r.get("a_node"), r.get("b_node")]:
+			if id is Vector3i and id.z >= MOTORWAYS and (id.x != ci or id.y != cj) and not out.has(id):
+				var node := gen.get_node(id.x, id.y, id.z)
+				if int(node.get("control", 0)) == 3 and float(node.get("ring", 0.0)) > 0.0:
+					out[id] = float(node["ring"])
+	return out
 
 
 ## Land for one square of the map. See WorldGen.map_tile.
@@ -254,13 +268,14 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 	var grounds := PackedFloat64Array()
 	var boxes := PackedFloat64Array()
 	var shapes: Array = []
-	var round_nodes := {}
+	var round_nodes: Dictionary = (raw.get("far_rings", {}) as Dictionary).duplicate() # node -> radius
 	for n: Dictionary in raw.get("nodes", []):
 		if n.has("x") and n.has("z") and int(n.get("control", 0)) == 3 and float(n.get("ring", 0.0)) > 0.0:
-			round_nodes[n.get("id", Vector3i.ZERO)] = n
+			round_nodes[n.get("id", Vector3i.ZERO)] = float(n["ring"])
 	var roads: Array = []
 	var named := {} # name -> [[points, class, key], ...]
 	var widest := {} # node -> [half width, class]
+	var on_motorway := {} # nodes a motorway runs through, which need no mark of their own
 	var has_blocks: bool = not (raw.get("blocks", []) as Array).is_empty() or not (raw.get("lots", []) as Array).is_empty()
 	for r: Dictionary in raw.get("roads", []):
 		var points: PackedFloat64Array = r.get("points", PackedFloat64Array())
@@ -279,9 +294,11 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 			var id: Variant = r.get(end)
 			if id != null:
 				if round_nodes.has(id):
-					one[["trim_a", "trim_b"][step]] = maxf(float((round_nodes[id] as Dictionary)["ring"]) - 1.0, 0.0)
+					one[["trim_a", "trim_b"][step]] = maxf(float(round_nodes[id]) - 1.0 + maxf(half - 5.0, 0.0), 0.0) # a broad road ends round, and is not to fill the ring
 				var was: Array = widest.get(id, [0.0, 99])
-				if cls != MOTORWAY:
+				if cls == MOTORWAY:
+					on_motorway[id] = true
+				else:
 					widest[id] = [maxf(half, float(was[0])), mini(cls, int(was[1]))]
 			step += 1
 		roads.append(one)
@@ -300,8 +317,8 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 			continue
 		if round_nodes.has(id):
 			var around: float = maxf(float(most[0]) if not most.is_empty() else 4.0, 3.5)
-			rings.append_array(PackedFloat64Array([float(n["x"]), float(n["z"]), float(n["ring"]), minf(around, 5.0), float(most[1]) if not most.is_empty() else float(STREET)]))
-		elif not most.is_empty() and int(most[1]) != TRACK:
+			rings.append_array(PackedFloat64Array([float(n["x"]), float(n["z"]), float(n["ring"]), minf(around, 5.0), float(SLIP) if id is Vector3i and id.z >= MOTORWAYS else (float(most[1]) if not most.is_empty() else float(STREET))]))
+		elif not most.is_empty() and not on_motorway.has(id) and int(most[1]) != TRACK:
 			dots.append_array(PackedFloat64Array([float(n["x"]), float(n["z"]), float(most[0]) * 1.12, float(most[1])]))
 	for b: Dictionary in raw.get("blocks", []):
 		var outline: PackedFloat64Array = b.get("outline", PackedFloat64Array())

@@ -163,7 +163,7 @@ func _go_on(until: int) -> void:
 	while _next < mini(_found.size(), 420) and _plan.size() < most and Time.get_ticks_usec() < until:
 		var it := _found[_next]
 		_next += 1
-		if ball > 0.0 and it.kind == "road" and (_plan_roads.has(it.text) or it.text == leave_out):
+		if ball > 0.0 and ((it.kind == "road" and it.text == leave_out) or (it.kind in ["road", "shield"] and _plan_roads.has(it.text))):
 			continue # a small map says each name once
 		# What is written already stays on its side of the sign while there is room for it.
 		if (it.alpha > 0.0 and _lay(it, false)) or _lay(it, true):

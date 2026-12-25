@@ -978,7 +978,7 @@ func _draw_corner() -> void:
 	_corner_box = Rect2(k.position, Vector2(c.x + 20.0 - k.position.x, 40.0)).grow(4.0)
 	if not _key:
 		return
-	var rows := [["Motorway", 0], ["Main road", 2], ["Road", 3], ["Street", 4], ["Track", 6], ["Railway", 7], ["River", 8], ["Your route", 14], ["Drift zone", 15]]
+	var rows := [["Motorway", 0], ["Slip road", 1], ["Main road", 2], ["Road", 3], ["Street", 4], ["Track", 6], ["Railway", 7], ["River", 8], ["Your route", 14], ["Drift zone", 15]]
 	var grounds := [["Buildings", 0], ["Works", 2], ["Park", 3], ["Parking", 7], ["Farm", 11], ["Fuel", 13]]
 	var row := UiKit.px(25.0)
 	var box := Rect2(size.x - side - UiKit.px(300.0), c.y - 32.0 - row * rows.size() - 24.0, UiKit.px(300.0), row * rows.size() + 24.0)
