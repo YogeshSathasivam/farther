@@ -151,6 +151,8 @@ func _leave_yard(dt: float, duty: Duty, v: Vehicle) -> bool:
 func where() -> String:
 	if _turning >= 0:
 		return "turning round, part %d, %s" % [_turning, Controls.script_input]
+	if in_yard != null:
+		return "in a yard, " + in_yard.where()
 	if path.is_empty():
 		return "no way"
 	var way := PackedStringArray()

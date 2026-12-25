@@ -403,6 +403,10 @@ func _spawn_spot() -> Dictionary:
 	if options.has("at"):
 		# Exactly here, on the road that is nearest: {x, z, fx, fz}.
 		var at: Dictionary = options["at"]
+		# A job that begins here begins facing the way to it.
+		var off: Dictionary = (options.get("job", {}) as Dictionary).get("off", {})
+		if not off.is_empty():
+			at = {"x": at["x"], "z": at["z"], "fx": off["fx"], "fz": off["fz"]}
 		return _teleport_spot(float(at["x"]), float(at["z"]), Vector3(float(at.get("fx", 0.0)), 0.0, float(at.get("fz", -1.0))), 400.0)
 	var want := int(options.get("start", Settings.v("world/start")))
 	var near_x := float(options.get("x", 0.0))

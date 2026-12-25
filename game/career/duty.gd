@@ -444,7 +444,9 @@ func _swap(id: String, offer: Dictionary) -> void:
 	# In a lane close by, clear of junctions and of everybody there.
 	var xf := vehicle.global_transform
 	xf.origin += Vector3(world.origin_x, 0.0, world.origin_z)
-	await session.take(world.find_spot.bind("teleport", xf, -xf.basis.z), id)
+	var off: Dictionary = offer.get("off", {})
+	var way := Vector3(float(off["fx"]), 0.0, float(off["fz"])) if not off.is_empty() and float(offer.get("away", INF)) < 60000.0 else -xf.basis.z
+	await session.take(world.find_spot.bind("teleport", xf, way), id)
 	moving = false
 	if not offer.is_empty():
 		_chosen = offer

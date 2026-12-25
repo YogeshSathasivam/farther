@@ -580,6 +580,12 @@ func step(dt: float) -> bool:
 	var end_way := ahead(end[3] if pushed else end[2]) * way
 	var left := (end_at - me).dot(end_way) if _seg_end - _near < 4 else (_seg_end - _near) * MOVE
 	_still = _still + dt if absf(v.speed) < 0.08 else 0.0
+	if _still > 6.0 and _seg_end - _near < 200 and absf(v.speed) < 0.08: # against something: look afresh from here
+		print("        by hand, stuck: ", where())
+		_still = 0.0
+		_hold()
+		done = true
+		return true
 	if left < 0.06 or (_rest > 0.0 and left < 0.3) or (way < 0 and _seg_end >= path.size() - 1 and left < 0.8 and _still > 1.5): # against the dock
 		_rest += dt
 		_hold()
@@ -625,10 +631,12 @@ func where() -> String:
 	var p: Array = path[_near]
 	var hits: PackedStringArray = []
 	for one: RigidBody3D in [session.vehicle, _with]:
-		if one != null and one.contact_monitor:
-			for b in one.get_colliding_bodies():
-				if b != session.vehicle and b != _with:
-					hits.append("%s in %s" % [b.name, b.get_parent().name])
+		if one != null:
+			var state := PhysicsServer3D.body_get_direct_state(one.get_rid())
+			for i in mini(state.get_contact_count(), 6):
+				var b := state.get_contact_collider_object(i) as Node
+				if b != null and b != session.vehicle and b != _with:
+					hits.append("%s in %s at %s of the %s" % [b.name, b.get_parent().name, one.to_local(state.get_contact_local_position(i)).snappedf(0.1), "lorry" if one == session.vehicle else "trailer"])
 	return "point %d of %d, this part from %d to %d %s, %.1f m beside it, heading %.0f off, folded %.0f instead of %.0f, %.1f km/h, throttle %.2f brake %.2f steer %.2f, touches %s" % [_near, path.size(), _seg, _seg_end, "ahead" if int(path[_seg_end][4]) > 0 else "back",
 		Vector2(float(now[0]) - float(p[0]), float(now[1]) - float(p[1])).length(), rad_to_deg(angle_difference(p[2], now[2])), rad_to_deg(angle_difference(now[3], now[2])), rad_to_deg(angle_difference(p[3], p[2])), session.vehicle.speed * 3.6,
 		Controls.script_input["throttle"], Controls.script_input["brake"], Controls.script_input["steer"], hits]

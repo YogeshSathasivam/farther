@@ -93,6 +93,7 @@ func _take(out: Array[Dictionary], o: Dictionary, trade: String, here: Dictionar
 		if way < 0.0:
 			return
 		o["away"] = way * 1000.0
+		o["off"] = link.facing(here, start, PROFILES[trade], trade in ["bus", "truck"])
 	out.append(o)
 
 

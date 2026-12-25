@@ -10,6 +10,7 @@ var world_seed := 0
 var _yards := {} # square of the map -> the fenced yards in and around it
 var _home := {}
 var _towns := {} # square of the map -> the settlement nearest to it
+var _begins := {} # the same key -> whether that way sets off along its road or against it
 var _ways := {} # kilometres by road that have been worked out already
 var _lock := Mutex.new()
 
@@ -360,7 +361,7 @@ func go(s: Dictionary, profile: String = "car") -> void:
 ## have to turn round in the street. A "lorry" is a truck with a trailer, which is not sent up steep hills either.
 func road_km(a: Dictionary, b: Dictionary, profile: String = "car", either: bool = false, strict: bool = true) -> float:
 	# The same ways are asked for again and again while lines and offers are put together.
-	var id := hash([a["road"], a["along"], a["side"], b["road"], b["along"], b["side"], profile, either, strict, GATED.has(a.get("kind", ""))])
+	var id := _way_id(a, b, profile, either, strict)
 	_lock.lock()
 	var known: Variant = _ways.get(id)
 	_lock.unlock()
@@ -370,9 +371,36 @@ func road_km(a: Dictionary, b: Dictionary, profile: String = "car", either: bool
 	_lock.lock()
 	if _ways.size() > 6000:
 		_ways.clear()
+		_begins.clear()
 	_ways[id] = km
 	_lock.unlock()
 	return km
+
+
+static func _way_id(a: Dictionary, b: Dictionary, profile: String, either: bool, strict: bool) -> int:
+	return hash([a["road"], a["along"], a["side"], b["road"], b["along"], b["side"], profile, either, strict, GATED.has(a.get("kind", ""))])
+
+
+## Which way one faces, {fx, fz}, who sets off from here on the way that road_km has measured from here in either
+## direction. {} if it has not.
+func facing(here: Dictionary, to: Dictionary, profile: String, strict: bool) -> Dictionary:
+	road_km(here, to, profile, true, strict)
+	_lock.lock()
+	var forward: Variant = _begins.get(_way_id(here, to, profile, true, strict))
+	_lock.unlock()
+	if forward == null:
+		return {}
+	var k: Vector3i = here["road"]
+	var pts: PackedFloat64Array = gen.get_road(k.x, k.y, k.z)["points"]
+	var left := float(here["along"])
+	var step := Vector2.ZERO
+	for i in range(1, pts.size() / 2):
+		step = Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1])
+		left -= step.length()
+		if left <= 0.0:
+			break
+	step = step.normalized() * (1.0 if forward else -1.0)
+	return {"fx": step.x, "fz": step.y}
 
 
 func _measure(a: Dictionary, b: Dictionary, profile: String, either: bool, strict: bool) -> float:
@@ -401,6 +429,9 @@ func _measure(a: Dictionary, b: Dictionary, profile: String, either: bool, stric
 				return -1.0
 			last = leg["key"]
 	var first: Dictionary = way["legs"][0]
+	_lock.lock()
+	_begins[_way_id(a, b, profile, either, strict)] = bool(first["forward"])
+	_lock.unlock()
 	var begun := at if first["forward"] else float(first["length"]) - at
 	return maxf(float(way["length"]) - float(way["past"]) - begun, 0.0) / 1000.0
 
