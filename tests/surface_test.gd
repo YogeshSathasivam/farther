@@ -43,6 +43,15 @@ func _ray(x: float, z: float, from_y: float) -> float:
 	return (hit["position"] as Vector3).y if not hit.is_empty() else NAN
 
 
+## Is there one of these within a few samples along the road?
+func _near(c: RoadCursor, what: String, reach: int) -> bool:
+	var list: PackedByteArray = c.data()[what]
+	for i in range(maxi(int(c.idx) - reach, 0), mini(int(c.idx) + reach + 2, list.size())):
+		if list[i] == 1:
+			return true
+	return false
+
+
 func _place(p: Vector3) -> String:
 	return "%.1f, %.1f" % [p.x + world.origin_x, p.z + world.origin_z]
 
@@ -116,11 +125,17 @@ func _follow(start: int, hit: Dictionary) -> void:
 				var b := _feel(p.x + right.x * hw * 0.8, p.z + right.z * hw * 0.8, p.y)
 				if not is_nan(a) and not is_nan(b):
 					worst_cross = maxf(worst_cross, absf(b - a) / (hw * 0.6))
+				# As far as a car can get: up to the parapet of a bridge, or the kerb in a tunnel.
+				var room := hw + 4.0
+				if _near(c, "bridge", 3):
+					room = hw + 1.4
+				elif _near(c, "tunnel", 2):
+					room = hw + 0.4
 				for way: float in [1.0, -1.0]:
 					var last := NAN
 					var before := NAN
 					var d := hw - 0.5
-					while d < hw + 4.0:
+					while d < room:
 						var y2 := _feel(p.x + right.x * d * way, p.z + right.z * d * way, p.y)
 						# A steady bank is not a ledge: look for a sudden change of height.
 						if not is_nan(before) and not is_nan(last) and not is_nan(y2):

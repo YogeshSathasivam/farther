@@ -537,14 +537,26 @@ void WorldGen::settle_ends(Road &r, double most) {
 		} else if (i >= ib) {
 			y[i] = r.b.level(r.x[i], r.z[i]);
 		} else {
-			double da = steepest * (at[i] - at[ia]), db = steepest * (at[ib] - at[i]);
+			// Further away the road keeps its own shape, so the limit opens out.
+			auto climb = [&](double d) { return steepest * d + 0.004 * std::max(0.0, d - soft * 0.4) * std::max(0.0, d - soft * 0.4); };
+			double da = climb(at[i] - at[ia]), db = climb(at[ib] - at[i]);
 			y[i] = std::clamp((double)r.y[i], std::max(ya - da, yb - db), std::min(ya + da, yb + db) + spare[i]);
+		}
+	}
+	std::vector<uint8_t> eased(n, 0);
+	for (size_t i = 0; i < n; i++) {
+		if (at[i] < ra + soft || r.length - at[i] < rb + soft) {
+			eased[i] = 1;
+		} else if (std::fabs(y[i] - r.y[i]) > 0.001) {
+			for (size_t k = i > 14 ? i - 14 : 0; k <= std::min(i + 14, n - 1); k++) {
+				eased[k] = 1; // where a limit took hold there is a corner
+			}
 		}
 	}
 	for (int pass = 0; pass < 14; pass++) {
 		t = y;
 		for (size_t i = ia + 1; i < ib; i++) {
-			if (at[i] < ra + soft || r.length - at[i] < rb + soft) {
+			if (eased[i]) {
 				y[i] = t[i] * 0.5 + (t[i - 1] + t[i + 1]) * 0.25;
 			}
 		}

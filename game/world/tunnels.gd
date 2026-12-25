@@ -257,9 +257,16 @@ func _front(shell: Shell, d: Dictionary, f: float, inward: float, arch: PackedVe
 		shell.quad(tip, [tn, tn, tn, tn], [Vector2(0.0, 0.0), Vector2(4.5, 0.0), Vector2(4.5, -9.0), Vector2(0.0, -9.0)], stones, true)
 		# Paving where the ground was cut away in front.
 		var near := -4.6
-		var slab := [put.call(0.0, -0.13 + grade * near, near), put.call((wide + 3.6) * side, -0.13 + grade * near, near), put.call((wide + 3.6) * side, -0.13, 0.2), put.call(0.0, -0.13, 0.2)]
 		var tone := Color(0.5, 0.0, 0.0)
-		shell.quad(slab, [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2(0.0, 1.0), Vector2(0.0, 9.0), Vector2(4.8, 9.0), Vector2(4.8, 1.0)], [tone, tone, tone, tone], true)
+		# It leans with the road, or its edge would stand up through a banked one.
+		var lean := float(at["bank"]) * side * (hw + 0.4)
+		for part: Array in [[0.0, 0.0, hw + 0.4, lean], [hw + 0.4, lean, wide + 3.6, lean]]:
+			var l0 := float(part[0]) * side
+			var l1 := float(part[2]) * side
+			var h0 := float(part[1]) - 0.13
+			var h1 := float(part[3]) - 0.13
+			var slab := [put.call(l0, h0 + grade * near, near), put.call(l1, h1 + grade * near, near), put.call(l1, h1, 0.2), put.call(l0, h0, 0.2)]
+			shell.quad(slab, [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP], [Vector2(0.0, 1.0 + absf(l0)), Vector2(0.0, 1.0 + absf(l1)), Vector2(4.8, 1.0 + absf(l1)), Vector2(4.8, 1.0 + absf(l0))], [tone, tone, tone, tone], true)
 
 
 func _deliver(result: Dictionary, id: Vector4i) -> void:
