@@ -64,7 +64,6 @@ var _loaded := 0.0
 var _chosen := {} # an offer to start as soon as the vehicle is on a road
 var _chosen_wait := 0.0
 var _refit := false
-var _beeping := false
 var _pressed_at := -1 # the last tick the button was looked at
 
 
@@ -167,13 +166,10 @@ func _loop(name: String, loud: float) -> void:
 		session.audio.set_loop(name, loud)
 
 
-## Something big that goes backwards says so.
-func _beep() -> void:
-	var on := vehicle.speed < -0.4 and Economy.category_of(vehicle.spec_id) in ["truck", "bus"]
-	if on != _beeping:
-		_beeping = on
-		if session.audio != null:
-			session.audio.set_loop("beeper", 0.28 if on else 0.0, float((vehicle.spec.get("sound", {}) as Dictionary).get("beeper", 1080.0)) / 1080.0)
+## Vehicles with doors that move make the sound themselves.
+func door_sound(opens: bool) -> void:
+	if not vehicle.spec.has("doors"):
+		sound("load_open" if opens else "load_shut", 0.7)
 
 
 func visual() -> VehicleVisual:
@@ -658,7 +654,6 @@ func _physics_process(delta: float) -> void:
 		_fuel()
 	if job != null:
 		job.tick(dt)
-	_beep()
 	_requests()
 	_hailing()
 	if not result.is_empty():

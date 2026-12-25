@@ -291,7 +291,7 @@ func _board(s: Dictionary) -> void:
 	if not _begun:
 		_begun = true
 		WorldLink.doors(duty.visual(), String(WorldLink.door(duty.vehicle)["name"]), true)
-		duty.sound("door_open", 0.7)
+		duty.door_sound(true)
 		var i := 0
 		for r in riders:
 			r.board(duty.vehicle, WorldLink.door(duty.vehicle, i))
@@ -310,14 +310,14 @@ func _board(s: Dictionary) -> void:
 
 func _shut() -> void:
 	WorldLink.doors(duty.visual(), "", false)
-	duty.sound("door_shut", 0.8)
+	duty.door_sound(false)
 
 
 func _leave(_s: Dictionary) -> void:
 	if not _begun:
 		_begun = true
 		WorldLink.doors(duty.visual(), String(WorldLink.door(duty.vehicle)["name"]), true)
-		duty.sound("door_open", 0.7)
+		duty.door_sound(true)
 		_wait = 1.6
 		var i := 0
 		for r in riders:

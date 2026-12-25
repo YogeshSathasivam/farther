@@ -9,27 +9,27 @@ func _plan() -> void:
 	var what: String = offer["what"]
 	if offer.has("from"):
 		steps.append({"do": "stop", "spot": offer["from"], "line": "Fetch %s from %s" % [what, offer["from"]["name"]]})
-		steps.append({"do": "wait", "seconds": 4.0, "line": "Loading %s" % what, "sound": "door_open", "moving": "Stand still while it is loaded", "load": true})
+		steps.append({"do": "wait", "seconds": 4.0, "line": "Loading %s" % what, "sound": "load_open", "moving": "Stand still while it is loaded", "load": true})
 	else:
 		steps.append({"do": "call", "line": "Loading", "load": true})
 	var drops: Array = offer["drops"]
 	for i in drops.size():
 		var d: Dictionary = drops[i]
 		steps.append({"do": "stop", "spot": d, "line": "Bring %s to %s" % [what, d["name"]]})
-		steps.append({"do": "wait", "seconds": 3.5, "line": "Unloading", "sound": "door_open", "moving": "Stand still while it is unloaded", "last": i == drops.size() - 1})
+		steps.append({"do": "wait", "seconds": 3.5, "line": "Unloading", "sound": "load_open", "moving": "Stand still while it is unloaded", "last": i == drops.size() - 1})
 
 
 func _ended(s: Dictionary) -> void:
 	if s.get("load", false):
 		clock_on = true
 		score.loaded = true
-		duty.sound("door_shut", 0.7)
+		duty.sound("load_shut", 0.7)
 		if offer.get("urgent", false):
 			duty.say("They are waiting for it: be there in time", 4.0)
 		elif float(offer.get("fragile", 1.0)) > 1.7:
 			duty.say("Fragile! Take the bends gently", 4.0)
 	elif s["do"] == "wait":
-		duty.sound("door_shut", 0.7)
+		duty.sound("load_shut", 0.7)
 		if s.get("last", false):
 			score.loaded = false
 

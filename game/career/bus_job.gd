@@ -118,7 +118,7 @@ func use_label() -> String:
 func _doors(on: bool) -> void:
 	open = on
 	WorldLink.doors(duty.visual(), "", on)
-	duty.sound("bus_doors", 0.8)
+	duty.door_sound(on)
 	if not on:
 		_aboard_wait = 1.2
 

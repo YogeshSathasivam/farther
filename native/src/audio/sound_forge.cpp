@@ -441,7 +441,7 @@ Take meter() {
 	return t;
 }
 
-Take door_open() {
+Take load_open() {
 	Take t(0.5f);
 	Rng rng(63);
 	const float latch[] = { 640.0f, 1210.0f, 2300.0f };
@@ -453,7 +453,7 @@ Take door_open() {
 	return t;
 }
 
-Take door_shut() {
+Take load_shut() {
 	// The dull weight of the door, then the latch.
 	Take t(0.7f);
 	Rng rng(64);
@@ -465,21 +465,6 @@ Take door_shut() {
 	t.room(0.35f, 0.10f, 1800.0f, 0.6f);
 	t.ease(0.0005f, 0.15f);
 	t.peak(0.7f);
-	return t;
-}
-
-Take bus_doors() {
-	// Air let out, the leaves folding, rubber meeting rubber.
-	Take t(1.7f);
-	Rng rng(65);
-	const float leaf[] = { 96.0f, 187.0f, 340.0f };
-	breath(t, 0.0f, 0.5f, 5200.0f, 2600.0f, 0.5f, 0.55f, rng, [](float u) { return std::min(1.0f, u * 40.0f) * std::exp(-u * 4.0f); });
-	breath(t, 0.12f, 1.0f, 480.0f, 760.0f, 0.8f, 0.16f, rng, [](float u) { return std::sin(3.14159f * u) * (0.8f + 0.2f * std::sin(u * 55.0f)); });
-	strike(t, 1.08f, leaf, 3, 0.05f, 0.5f, 0.1f, rng, 0.35f);
-	breath(t, 1.1f, 0.3f, 3000.0f, 1800.0f, 0.5f, 0.2f, rng, [](float u) { return std::exp(-u * 6.0f); });
-	t.room(0.5f, 0.10f, 2400.0f, 0.7f);
-	t.ease(0.0f, 0.2f);
-	t.peak(0.55f);
 	return t;
 }
 
@@ -546,19 +531,6 @@ Take pump() {
 	Take out = seamless(t, 0.4f);
 	out.peak(0.35f);
 	return out;
-}
-
-Take beeper() {
-	// Something big is going backwards.
-	Take t(1.0f);
-	t.loop = true;
-	int n = (int)(0.45f * SR);
-	for (int i = 0; i < n; i++) {
-		float s = i / SR, edge = std::min(1.0f, std::min(s, 0.45f - s) / 0.006f);
-		t.add(i, (std::sin(TAU * 1080.0f * s) + 0.25f * std::sin(TAU * 2160.0f * s)) * 0.5f * edge, 0.0f);
-	}
-	t.peak(0.3f);
-	return t;
 }
 
 // --- Messages and menus --------------------------------------------------
@@ -894,15 +866,13 @@ const Entry ENTRIES[] = {
 	{ "request", request },
 	{ "cash", cash },
 	{ "meter", meter },
-	{ "door_open", door_open },
-	{ "door_shut", door_shut },
-	{ "bus_doors", bus_doors },
+	{ "load_open", load_open },
+	{ "load_shut", load_shut },
 	{ "bell", bell },
 	{ "ticket", ticket },
 	{ "air", air },
 	{ "hitch", hitch },
 	{ "pump", pump },
-	{ "beeper", beeper },
 	{ "thunder", thunder },
 	{ "birds", birds },
 	{ "crickets", crickets },

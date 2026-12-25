@@ -22,14 +22,14 @@ func _plan() -> void:
 	else:
 		if offer.has("bay_from"):
 			steps.append({"do": "dock", "spot": from, "bay": offer["bay_from"], "name": from["name"], "line": "Back into the marked bay to load"})
-		steps.append({"do": "wait", "seconds": 7.0, "line": "Loading %s, %s t" % [what, _tonnes()], "sound": "door_open", "moving": "Stand still while it is loaded", "load": true})
+		steps.append({"do": "wait", "seconds": 7.0, "line": "Loading %s, %s t" % [what, _tonnes()], "sound": "load_open", "moving": "Stand still while it is loaded", "load": true})
 	steps.append({"do": "stop", "spot": to, "line": "Bring %s to %s" % [what, to["name"]], "room": 14.0, "yard": true, "drop": true})
 	if offer.has("bay_to"):
 		steps.append({"do": "dock", "spot": to, "bay": offer["bay_to"], "name": to["name"], "line": "Back %s into the marked bay" % ("the trailer" if tail else "in, up to the door,") if tail else "Back into the marked bay", "end": true})
 	if tail:
 		steps.append({"do": "unhitch", "spot": to, "line": "Leave the trailer here", "end": true})
 	else:
-		steps.append({"do": "wait", "seconds": 6.0, "line": "Unloading", "sound": "door_open", "moving": "Stand still while it is unloaded", "end": true})
+		steps.append({"do": "wait", "seconds": 6.0, "line": "Unloading", "sound": "load_open", "moving": "Stand still while it is unloaded", "end": true})
 
 
 func _tonnes() -> String:
@@ -46,7 +46,7 @@ func _ended(s: Dictionary) -> void:
 		clock_on = true
 		score.loaded = true
 		duty.load_vehicle(float(offer["weight"]) if not tail else 0.0)
-		duty.sound("door_shut", 0.8)
+		duty.sound("load_shut", 0.8)
 		duty.say("%s, %s t, for %s" % [offer["what"], _tonnes(), offer["to"]["name"]], 5.0)
 	elif s["do"] == "stop" and s.get("drop", false):
 		score.loaded = false
