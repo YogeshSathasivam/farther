@@ -312,7 +312,11 @@ func _on_action(name: String) -> void:
 				hud.say(vehicle.spec["name"])
 		"lights":
 			auto_lights = false
+			visual.full_beam = false
 			visual.set_lights(not visual.lights_on)
+		"full_beam":
+			auto_lights = auto_lights and visual.lights_on # switched on by hand, they stay on
+			visual.set_full_beam(not (visual.full_beam and visual.lights_on))
 		"indicator_left":
 			_indicate(-1)
 		"indicator_right":
@@ -415,7 +419,10 @@ func _physics_process(dt: float) -> void:
 	_cabin(dt)
 	if not moving:
 		world.update_focus(vehicle.global_position, vehicle.linear_velocity, dt)
+	if "atmosphere" in world and world.atmosphere != null:
+		Headlamps.adapt(world.atmosphere.daylight, enclosed, vehicle.snow_cover)
 	if auto_lights and visual != null and "atmosphere" in world and world.atmosphere != null:
 		var dark: bool = world.atmosphere.is_dark() or float(world.atmosphere.rain) > 0.35 or float(world.atmosphere.fog) > 0.45 or enclosed > 0.7
 		if dark != visual.lights_on:
+			visual.full_beam = false
 			visual.set_lights(dark)

@@ -119,6 +119,7 @@ class Face extends Control:
 	const TEAL := Color(0.18, 0.78, 0.86)
 	const AMBER := Color(1.0, 0.6, 0.08)
 	const GREEN := Color(0.2, 0.95, 0.35)
+	const FULL_BLUE := Color(0.2, 0.45, 1.0)
 
 	func _ready() -> void:
 		_font = ThemeDB.fallback_font
@@ -340,7 +341,7 @@ class Face extends Control:
 		var x := w * 0.5 - k * 2.6
 		var y := h * 0.92
 		if v.lights_on:
-			draw_circle(Vector2(x, y), k * 0.5, GREEN, true, -1.0, true)
+			draw_circle(Vector2(x, y), k * 0.5, FULL_BLUE if v.full_beam else GREEN, true, -1.0, true)
 		if _in("in_handbrake") > 0.1:
 			words(Vector2(x + k * 2.6, y), "P", k * 1.8, RED)
 		if car != null and car.out[Vehicle.O_ABS] > 0.5:

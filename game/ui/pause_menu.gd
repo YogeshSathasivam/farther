@@ -11,7 +11,7 @@ signal map
 signal to_menu
 signal quit
 
-const CONTROLS := [["throttle", "Accelerate"], ["brake", "Brake, reverse"], ["steer_left", "Steer left"], ["steer_right", "Steer right"], ["handbrake", "Handbrake"], ["camera", "Change view"], ["reset", "Back on the road"], ["lights", "Headlights"],
+const CONTROLS := [["throttle", "Accelerate"], ["brake", "Brake, reverse"], ["steer_left", "Steer left"], ["steer_right", "Steer right"], ["handbrake", "Handbrake"], ["camera", "Change view"], ["reset", "Back on the road"], ["lights", "Headlights"], ["full_beam", "Full beam"],
 	["horn", "Horn"], ["autodrive", "Autodrive"], ["autodrive_mode", "Autodrive mode"], ["map", "Map"], ["activities", "Things to do"], ["photo", "Photo mode"], ["next_vehicle", "Next vehicle"], ["music", "Music"],
 	["indicator_left", "Indicate left"], ["indicator_right", "Indicate right"], ["wipers", "Wipers"]]
 

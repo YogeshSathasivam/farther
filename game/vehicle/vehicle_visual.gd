@@ -22,6 +22,7 @@ var glass: Array[ShaderMaterial] = []
 var lamps := {}
 var own := {}
 var lights_on := false
+var full_beam := false ## what the driver asked for; it shows only while the lights are on
 var headlights: Array[SpotLight3D] = []
 var steering_wheel: Node3D
 var driver: DriverArms # nobody is seen in the car until `driver.seen` says so
@@ -132,33 +133,6 @@ func _build_glow() -> void:
 	add_child(glow)
 
 
-static var _beam: ImageTexture
-
-
-## The shape of a dipped beam: bright just under the horizon, spread wide to the sides,
-## cut off softly above, with a little stray light that still catches signs and walls.
-static func beam() -> ImageTexture:
-	if _beam != null:
-		return _beam
-	const N := 256
-	var img := Image.create_empty(N, N, true, Image.FORMAT_RGB8)
-	for y in N:
-		for x in N:
-			var h := rad_to_deg(atan((x + 0.5) / N * 2.0 - 1.0))
-			var v := rad_to_deg(atan(1.0 - (y + 0.5) / N * 2.0))
-			var e := exp(-pow(h / 9.0, 2.0) - pow((v + 1.6) / 1.9, 2.0))
-			e += 0.50 * exp(-pow(h / 23.0, 2.0) - pow((v + 4.5) / 5.0, 2.0))
-			e += 0.16 * exp(-pow(h / 32.0, 2.0) - pow((v + 13.0) / 9.0, 2.0))
-			e *= 1.0 - smoothstep(-0.8, 1.4, v)
-			e += 0.035 * exp(-pow(h / 26.0, 2.0) - pow(v / 13.0, 2.0))
-			e = clampf(e * smoothstep(44.0, 34.0, sqrt(h * h + v * v)), 0.0, 1.0)
-			var c := Color(e, e, e).linear_to_srgb()
-			img.set_pixel(x, y, c)
-	img.generate_mipmaps()
-	_beam = ImageTexture.create_from_image(img)
-	return _beam
-
-
 ## What the lamps at the back throw on the road and the plate. Only the player's own car has these.
 func _build_rear_glow() -> void:
 	var back: float = float(spec["length"]) * 0.5 + VehicleSpecs.body_middle(spec)
@@ -207,24 +181,16 @@ func _build_lights() -> void:
 	var width: float = spec["width"]
 	var nose := VehicleSpecs.body_middle(spec) - length * 0.5
 	var y: float = float(spec["clearance"]) + (float(spec["height"]) - float(spec["clearance"])) * (0.4 if float(spec["height"]) < 2.2 else 0.18)
-	for side: float in [-1.0, 1.0]:
+	for i in 2: # both dipped lamps in one, and what full beam adds
 		var l := SpotLight3D.new()
 		# A flat upright front would have them behind its own panel, and in its shadow.
-		l.position = Vector3(side * width * 0.36, y, nose + (0.12 if float(spec["height"]) < 2.2 else -0.05))
-		l.rotation_degrees = Vector3(-0.6, -side * 1.5, 0.0)
-		l.spot_range = 110.0
-		l.spot_angle = 45.0
-		l.spot_angle_attenuation = 0.4
-		l.light_projector = beam()
-		l.spot_attenuation = 0.85
-		l.light_energy = 150.0
-		l.light_volumetric_fog_energy = 0.008 # the fog knows nothing of the beam pattern, which holds most of the light back
-		l.light_color = Color(1.0, 0.965, 0.91)
-		l.light_specular = 0.6
+		l.position = Vector3(0.0, y, nose + (0.12 if float(spec["height"]) < 2.2 else -0.05))
 		l.visible = false
 		l.shadow_blur = 1.5
 		add_child(l)
 		headlights.append(l)
+	Headlamps.dip(headlights[0], 1.0, false)
+	Headlamps.reach(headlights[1], false)
 
 
 func _plates() -> void:
@@ -311,14 +277,28 @@ func set_lights(on: bool) -> void:
 		glow.visible = on and vehicle != null and not vehicle.freeze
 	if plate_lamp != null:
 		plate_lamp.visible = on
-	for i in headlights.size():
-		headlights[i].visible = on
-		# One shadow-casting lamp is enough and costs half as much.
-		headlights[i].shadow_enabled = on and is_player and i == 0
+	headlights[0].visible = on
+	headlights[1].visible = on and full_beam
+	_adapt_lamps()
 	_lamp("headlight", 9.0 if on else 0.0)
 	_lamp("drl", 3.0 if on else 1.6)
 	set_roof_sign(roof_sign)
 	set_cabin_lamps(on)
+
+
+## Dims the lamps by day, and saves their shadow when nobody could see it.
+func _adapt_lamps() -> void:
+	var shadow := lights_on and is_player and Headlamps.strength > 0.15 and GraphicsControl.level() > 0
+	if headlights[0].shadow_enabled != shadow:
+		Headlamps.dip(headlights[0], 1.0, shadow)
+		Headlamps.reach(headlights[1], shadow)
+	for l in headlights:
+		Headlamps.refresh(l)
+
+
+func set_full_beam(on: bool) -> void:
+	full_beam = on
+	set_lights(lights_on or on)
 
 
 func _lamp(n: String, energy: float) -> void:
@@ -428,6 +408,8 @@ func _turn_wheel(dt: float) -> void:
 
 func _process(dt: float) -> void:
 	_turn_wheel(dt)
+	if lights_on:
+		_adapt_lamps()
 	doors.process(dt)
 	var indicator := vehicle.indicator if vehicle != null else 0
 	var wiper_speed := vehicle.wipers if vehicle != null else 0

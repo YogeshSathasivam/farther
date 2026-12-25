@@ -11,7 +11,7 @@ const SECTIONS := {"Driving": ["drive"], "Controls": ["controls", "mouse", "keys
 const ACTION_NAMES := {
 	"throttle": "Accelerate", "brake": "Brake and reverse", "steer_left": "Steer left", "steer_right": "Steer right",
 	"handbrake": "Handbrake", "shift_up": "Gear up", "shift_down": "Gear down", "camera": "Change view",
-	"reset": "Back on the road", "lights": "Headlights", "horn": "Horn", "autodrive": "Autodrive on or off",
+	"reset": "Back on the road", "lights": "Headlights", "full_beam": "Full beam", "horn": "Horn", "autodrive": "Autodrive on or off",
 	"autodrive_mode": "Autodrive mode", "map": "Map", "activities": "Things to do", "menu": "Pause",
 	"look_left": "Look left", "look_right": "Look right", "look_back": "Look behind", "low_range": "Low range, or hitch a trailer",
 	"photo": "Photo mode", "hud": "Input display", "next_vehicle": "Next vehicle", "time_forward": "Move time on",

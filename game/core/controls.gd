@@ -21,6 +21,7 @@ const KEYS := {
 	"camera": [KEY_C],
 	"reset": [KEY_R],
 	"lights": [KEY_L],
+	"full_beam": [KEY_SEMICOLON],
 	"horn": [KEY_H],
 	"autodrive": [KEY_F],
 	"map": [KEY_M],
@@ -44,7 +45,7 @@ const KEYS := {
 	"wipers": [KEY_I],
 }
 
-const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "autodrive", "map", "menu", "low_range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode", "indicator_left", "indicator_right", "hazards", "wipers"]
+const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "full_beam", "autodrive", "map", "menu", "low_range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode", "indicator_left", "indicator_right", "hazards", "wipers"]
 
 var level: int = Level.KEYBOARD
 var enabled := true

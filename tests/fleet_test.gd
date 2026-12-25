@@ -66,7 +66,9 @@ func _vehicle(id: String) -> void:
 		known.append(d["name"])
 	for n: String in visual.doors.names():
 		check(known.has(n), "%s: the door part %s is one of the doors people use" % [id, n])
+	_lever(id, spec)
 	_moving_parts(id, spec, visual)
+	_headlamps(id, visual)
 	if not visual.doors.names().is_empty():
 		visual.doors.open_all()
 		for i in 150:
@@ -107,8 +109,49 @@ func _vehicle(id: String) -> void:
 	await get_tree().process_frame
 
 
+## A gear lever has six places and reverse; a second range uses the same six again, all shorter by the same amount.
+func _lever(id: String, spec: Dictionary) -> void:
+	var gears: Array = spec["gears"]
+	var ranges := int(spec.get("ranges", 1))
+	var places := gears.size() / ranges
+	check(places <= 6 and places * ranges == gears.size(), "%s: its %d gears fit a lever with six places, in %d ranges" % [id, gears.size(), ranges])
+	for i in range(1, gears.size()):
+		check(float(gears[i]) < float(gears[i - 1]) * 0.9, "%s: gear %d is clearly longer than the one below" % [id, i + 1])
+	if ranges == 2:
+		var gap := float(gears[0]) / float(gears[places])
+		for i in places:
+			check(absf(float(gears[i]) / float(gears[i + places]) / gap - 1.0) < 0.02, "%s: place %d is the same step apart in both ranges" % [id, i + 1])
+	if not spec.get("electric", false):
+		var kmh := TAU * float(spec["wheel_radius"]) / 60.0 * 3.6 / float(spec["final_drive"])
+		var creep := float(spec["idle_rpm"]) * kmh / float(gears[0])
+		check(creep < 10.5, "%s: it can pull away in first without slipping its clutch for long (%.1f km/h at idle)" % [id, creep])
+		var back := float(spec["redline_rpm"]) * kmh / float(spec["reverse_ratio"])
+		check(back < 90.0 and float(spec["reverse_ratio"]) > float(gears[0]) * 0.88, "%s: reverse is as short as first (%.0f km/h at most)" % [id, back])
+
+
 ## What moves takes nothing along that ought to stay, and leaves nothing hanging where it was: a door is a thin slab, its
 ## doorway is clear behind it, and a steering wheel, a wiper and a wheel each keep to their own size.
+func _headlamps(id: String, visual: VehicleVisual) -> void:
+	visual.set_lights(true)
+	for dark: float in [1.0, 0.0]:
+		Headlamps.adapt(1.0 - dark, 0.0, 0.0)
+		visual._adapt_lamps()
+		for l in visual.headlights:
+			check(l.shadow_enabled or l.light_projector == null, id + ": a lamp without a shadow has no picture (Godot would put it anywhere)")
+			check(-l.position.z > -VehicleSpecs.body_middle(visual.spec) + float(visual.spec["length"]) * 0.5 - 0.25, id + ": the headlamps are at the front")
+		var beam := visual.headlights[0]
+		if beam.light_projector == null:
+			check(beam.spot_angle + beam.rotation_degrees.x < 1.0, id + ": the dipped beam ends at the horizon")
+	check(visual.headlights[0].light_energy < 0.1, id + ": the headlamps are weak by day (%.3f)" % visual.headlights[0].light_energy)
+	check(not visual.headlights[1].visible, id + ": full beam is off until asked for")
+	visual.set_full_beam(true)
+	check(visual.headlights[1].visible, id + ": full beam comes on")
+	visual.full_beam = false
+	visual.set_lights(false)
+	check(not visual.headlights[0].visible and not visual.headlights[1].visible, id + ": the headlamps go off")
+	Headlamps.strength = 1.0
+
+
 func _moving_parts(id: String, spec: Dictionary, visual: VehicleVisual) -> void:
 	var home := visual.global_transform.affine_inverse()
 	var fixed: Array[MeshInstance3D] = []
@@ -133,7 +176,8 @@ func _moving_parts(id: String, spec: Dictionary, visual: VehicleVisual) -> void:
 				continue
 			var pos: Vector3 = d["pos"]
 			var half := float(d.get("width", 0.8)) * 0.3
-			var way := AABB(Vector3(absf(pos.x) - 0.10, pos.y + 0.35, pos.z - half), Vector3(0.20, 0.45, half * 2.0))
+			var back := 0.08 if d["kind"] == "hinged" else half # the back edge of a rear door follows the wheel arch
+			var way := AABB(Vector3(absf(pos.x) - 0.10, pos.y + 0.35, pos.z - half), Vector3(0.20, 0.45, half + back))
 			var left := []
 			for m in fixed:
 				var tri := _corners(m, home)

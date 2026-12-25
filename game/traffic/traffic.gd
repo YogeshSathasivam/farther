@@ -1444,7 +1444,7 @@ func _update_lamps(ppos: Vector3) -> void:
 		VehicleModel.light_material("headlight").emission_energy_multiplier = 5.0 if dark else 0.0
 		VehicleModel.light_material("taillight").emission_energy_multiplier = 1.2 if dark else 0.0
 	VehicleModel.light_material("blink").emission_energy_multiplier = 7.0 if fmod(clock, 0.72) < 0.36 else 0.0
-	var budget := 5 if dark else 0
+	var budget := (2 if GraphicsControl.level() == 0 else 5) if dark and Headlamps.strength > 0.15 else 0 # by day they only glow
 	var order: Array = []
 	if dark:
 		for c in cars:
@@ -1460,13 +1460,13 @@ func _update_lamps(ppos: Vector3) -> void:
 		if want and c.lamp == null:
 			var lamp := SpotLight3D.new()
 			lamp.position = Vector3(0.0, 0.7, -c.length * 0.5 + 0.1)
-			lamp.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
-			lamp.spot_range = 50.0
-			lamp.spot_angle = 34.0
-			lamp.light_energy = 14.0
-			lamp.light_color = Color(1.0, 0.96, 0.9)
-			lamp.shadow_enabled = false
+			Headlamps.dip(lamp, 0.8, false) # both lamps in one, dipped like the player's
+			lamp.spot_range = 60.0
+			# It has no shadow, so from behind it would shine through the player's vehicle into the cabin.
+			lamp.light_cull_mask = 0xFFFFFFFF & ~(1 << (CarProbe.CAR_LAYER - 1))
 			c.add_child(lamp)
 			c.lamp = lamp
 		if c.lamp != null:
 			c.lamp.visible = want
+			if want:
+				Headlamps.refresh(c.lamp)
