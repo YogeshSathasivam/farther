@@ -148,8 +148,9 @@ func _in_town() -> void:
 	print("  %.2f ms a frame for %d people (native %.2f)" % [ms / frames, people.folk.size(), people.crowd.sim.get_usec() / 1000.0])
 	check(ms / frames < 1.5, "time stays small even on a busy machine")
 	await _at_stops(world, people)
-	print("  %d went into buildings, %d sit on benches" % [people.stats["entered"], people.folk.values().filter(func(p: Person) -> bool: return p.busy == "sit").size()])
+	print("  %d went into buildings" % people.stats["entered"])
 	await _boarding(world, people, session)
+	await _on_benches(world, people, session)
 	world.atmosphere.set("time_hours", 3.0)
 	check(people.wanted() < aim * 0.25, "at three at night only %d want to be out" % people.wanted())
 	Settings.put("people/density", "off")
@@ -205,6 +206,26 @@ func _at_stops(world: World, people: People) -> void:
 	check(most > 0 and stuck == 0, "%d wait at the bus stop, %d of them in a wall or off the ground" % [most, stuck])
 	before.make_current()
 	cam.queue_free()
+
+
+## In a part of the city with benches: does anybody sit down, and on the bench itself?
+func _on_benches(world: World, people: People, session: DriveSession) -> void:
+	session.vehicle.place(world.teleport(1546.0, 4358.0))
+	var sitting: Array = []
+	for i in 60 * 40:
+		await get_tree().process_frame
+		if i % 30 == 0 and world.is_ready():
+			sitting = people.folk.values().filter(func(p: Person) -> bool: return p.busy == "sit")
+			if sitting.size() > 3:
+				break
+	var off := 0
+	for p: Person in sitting:
+		var at := p.place()
+		var on := false
+		for b: Array in world.towns.call("benches_near", at[0], at[2], 3.0):
+			on = on or Vector2(float(b[0]) - at[0], float(b[2]) - at[2]).length() < 0.8 and absf(float(b[1]) - at[1]) < 0.3
+		off += int(not on)
+	check(sitting.size() > 0 and off == 0, "%d sit on benches, %d of them beside one" % [sitting.size(), off])
 
 
 func _boarding(world: World, people: People, session: DriveSession) -> void:

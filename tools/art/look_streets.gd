@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of the people in a real street, and what they cost.
-##   tools/godot_run.sh 150 --windowed --resolution 1600x900 res://tools/art/look_streets.tscn -- --quit=140 --start=7 --out=/path/prefix [--time=13] [--weather=fair|rain|snow] [--season=winter] [--views=4] [--wait=8] [--vehicle=bus --board=right|left] [--look=lights,stop,open,bench,herd,bird]
+##   tools/godot_run.sh 150 --windowed --resolution 1600x900 res://tools/art/look_streets.tscn -- --quit=140 --start=7 --out=/path/prefix [--time=13] [--weather=fair|rain|snow] [--season=winter] [--views=4] [--wait=8] [--vehicle=bus --board=right|left] [--at=x,z] [--look=lights,stop,open,bench,herd,bird]
 
 func _ready() -> void:
 	_run.call_deferred()
@@ -24,6 +24,12 @@ func _run() -> void:
 		print("FAILED: no pavements near this start")
 		get_tree().quit(1)
 		return
+	if Args.has("at"): # --at=x,z on the map
+		var to := Args.text("at", "0,0").split(",")
+		session.vehicle.place(world.teleport(float(to[0]), float(to[1])))
+		var more := Time.get_ticks_msec() + 20000
+		while Time.get_ticks_msec() < more or not world.is_ready():
+			await get_tree().process_frame
 	var cam := Camera3D.new()
 	get_tree().root.add_child(cam)
 	cam.make_current()
@@ -112,14 +118,19 @@ func _look(what: String, session: DriveSession, people: People, cam: Camera3D) -
 			if best != null:
 				at = world.to_local_pos(best.x, best.y + 0.9, best.z)
 				from = at + Vector3(best.face.x, 0.0, best.face.y) * (best.half.y + (7.0 if what == "stop" else 9.0)) + Vector3(3.0, 1.2, 2.0)
-		"bench":
+		"bench": # the nearest person who sits on one
+			var eye := cam.global_position + Vector3(world.origin_x, 0.0, world.origin_z)
 			var best := 1e9
-			for b: Array in world.towns.call("benches_near", near.x, near.y, 300.0):
-				var d := Vector2(b[0], b[2]).distance_to(near)
+			for id: int in people.folk:
+				var p: Person = people.folk[id]
+				if p.busy != "sit":
+					continue
+				var q := p.place()
+				var d := Vector2(q[0], q[2]).distance_to(Vector2(eye.x, eye.z))
 				if d < best:
 					best = d
-					at = world.to_local_pos(b[0], b[1] + 0.8, b[2])
-					from = at + Vector3(sin(b[3]), 0.12, cos(b[3])) * 5.0 + Vector3(cos(b[3]), 0.0, -sin(b[3])) * 2.0
+					at = world.to_local_pos(q[0], q[1] + 0.75, q[2])
+					from = at + Vector3(-sin(q[3]), 0.12, -cos(q[3])) * 3.4 + Vector3(cos(q[3]), 0.0, -sin(q[3])) * 1.6
 		"herd", "bird":
 			var list: Array = []
 			if what == "bird":

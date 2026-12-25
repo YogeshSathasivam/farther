@@ -6,6 +6,7 @@ extends RefCounted
 enum Use { STOP, OPEN }
 
 const REACH := 210.0
+const BENCH_SEEN := 70.0 # benches are known only near the car, so somebody who sits still may fade in from here
 const FRONT := {9: 7.0, 24: 3.0} # station, café: only the strip before the building
 
 
@@ -90,11 +91,12 @@ func _fill_benches(clock: float, here: Vector2, cam: Camera3D, filling: bool) ->
 			var key := Vector3i(roundi(at.x * 4.0), roundi(at.y * 4.0), side)
 			if _seated.has(key) or float(hash(Vector4i(key.x, key.y, side, int(clock / 300.0))) % 1000) / 1000.0 > share:
 				continue
-			if not filling and (people.in_view(cam, world.to_local_pos(at.x, float(b[1]) + 1.0, at.y)) and d < People.SEEN or d < People.NEAR):
+			var seen := people.in_view(cam, world.to_local_pos(at.x, float(b[1]) + 1.0, at.y))
+			if not filling and (d < BENCH_SEEN if seen else d < People.NEAR):
 				continue
 			var yaw := float(b[3])
 			var right := Vector2(cos(yaw), -sin(yaw)) * (0.42 if side == 0 else -0.42)
-			var p := people.somebody(PackedFloat64Array([at.x + right.x, float(b[1]), at.y + right.y]), yaw + PI, filling or d < People.SEEN, true)
+			var p := people.somebody(PackedFloat64Array([at.x + right.x, float(b[1]), at.y + right.y]), yaw + PI, filling or not seen, true)
 			if p == null:
 				return
 			people.sit_on(p, 0.465)
@@ -150,7 +152,7 @@ static func _sort(d: Dictionary) -> Array:
 					s.z += s.face.y * (deep * 0.5 - strip * 0.5)
 					deep = strip
 				s.half = Vector2(maxf(w * 0.5 - 1.5, 1.0), maxf(deep * 0.5 - 1.2, 0.8))
-				s.most = clampi(roundi(w * deep / (70.0 if use == LotUse.SQUARE else 160.0)), 2, 22)
+				s.most = clampi(roundi(w * deep / (36.0 if use == LotUse.SQUARE else 140.0)), 2, 30)
 			out.append(s)
 	return out
 
