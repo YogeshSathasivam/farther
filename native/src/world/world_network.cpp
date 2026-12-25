@@ -1006,7 +1006,6 @@ void WorldGen::town_ground(double x, double z, RoadHit &hit) const {
 			case town::TERRACE:
 			case town::APARTMENTS:
 			case town::SCHOOL:
-			case town::HOSPITAL:
 				hit.town = centre ? 2 : 1;
 				break;
 			default:

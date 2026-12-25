@@ -1334,7 +1334,8 @@ struct Planner {
 	bool fits(const Site &site, const Placed &q, int own) const;
 	bool place_lot(Site &site, int half, double s, double w, double d, double gap, Placed &q) const;
 	Lot lot_from(const Site &site, int half, double s, const Placed &q, int use, int index);
-	bool grant(Site &site, Wish &w, int index);
+	bool grant(Site &site, Wish &w, int index, int step);
+	void unevenness(const Placed &q, double &climb, double &rest) const;
 	void fill(Site &site, int index);
 	void add_stops();
 };
@@ -1983,7 +1984,33 @@ Lot Planner::lot_from(const Site &site, int half, double s, const Placed &q, int
 	return l;
 }
 
-bool Planner::grant(Site &site, Wish &w, int index) {
+// Places that cars, buses or lorries drive onto.
+static bool driven_onto(int use) {
+	return use == HOSPITAL || use == STATION || use == CAR_PARK || use == FUEL || use == BUS_DEPOT || use == DEPOT || use == SERVICES;
+}
+
+// How uneven a lot is: how much the street climbs along its front, and how far the rest of it lies off the street.
+void Planner::unevenness(const Placed &q, double &climb, double &rest) const {
+	double lo = 1e9, hi = -1e9, front = 0.0;
+	for (double u : { -0.45, 0.0, 0.45 }) {
+		Pt p = q.mid - q.out * (q.d * 0.5 + 4.0) + q.along * (u * q.w);
+		double h = level(p.x, p.z);
+		lo = std::min(lo, h);
+		hi = std::max(hi, h);
+		front += h / 3.0;
+	}
+	climb = hi - lo;
+	rest = 0.0;
+	for (double u : { -0.5, 0.0, 0.5 }) {
+		for (double v : { 0.0, 0.5 }) {
+			Pt p = q.mid + q.out * (v * q.d) + q.along * (u * q.w);
+			rest = std::max(rest, std::fabs(level(p.x, p.z) - front));
+		}
+	}
+}
+
+// step: how level the ground has to be, from 0 (very) to 3 (as good as anything).
+bool Planner::grant(Site &site, Wish &w, int index, int step) {
 	struct Try {
 		int half;
 		double score;
@@ -1997,6 +2024,8 @@ bool Planner::grant(Site &site, Wish &w, int index) {
 		sides.push_back({ h, e.rank * 100.0 - std::min(e.length, 200.0) });
 	}
 	std::sort(sides.begin(), sides.end(), [](const Try &a, const Try &b) { return a.score < b.score || (a.score == b.score && a.half < b.half); });
+	static const double CLIMB[] = { 0.4, 0.7, 1.2, 1.8 }, REST[] = { 0.8, 1.6, 2.6, 3.4 };
+	const bool level_only = driven_onto(w.use); // rather none than one behind a wall of earth
 	for (double size : { 1.0, 0.86, 0.72, 0.6, 0.0 }) {
 		double lw = std::max(w.least_w, w.w * size), ld = std::max(w.least_d, w.d * size);
 		for (const Try &t : sides) {
@@ -2005,6 +2034,13 @@ bool Planner::grant(Site &site, Wish &w, int index) {
 				double s = (length - lw) * (0.5 + 0.07 * ((k + 1) / 2) * ((k & 1) ? 1.0 : -1.0) * 2.0);
 				Placed q;
 				if (s > 4.0 && s + lw < length - 4.0 && place_lot(site, t.half, s, lw, ld, 0.15, q)) {
+					if (level_only) {
+						double climb = 0.0, rest = 0.0;
+						unevenness(q, climb, rest);
+						if (climb > CLIMB[step] || rest > REST[step]) {
+							continue;
+						}
+					}
 					site.placed.push_back(q);
 					Lot l = lot_from(site, t.half, s, q, w.use, index);
 					l.kind = w.use;
@@ -2247,7 +2283,9 @@ void Planner::make_lots() {
 	for (size_t i = 0; i < sites.size(); i++) {
 		int w = map.faces[sites[i].face].wish;
 		if (w >= 0 && !sites[i].steep) {
-			grant(sites[i], wishes[w], (int)i);
+			for (int step = driven_onto(wishes[w].use) ? 0 : 3; step < (driven_onto(wishes[w].use) ? 2 : 4) && !wishes[w].met; step++) {
+				grant(sites[i], wishes[w], (int)i, step);
+			}
 		}
 	}
 	std::vector<int> order;
@@ -2264,7 +2302,9 @@ void Planner::make_lots() {
 				w.least_w = 104.0;
 				w.least_d = 88.0;
 			}
-			for (size_t k = 0; k < order.size() && !w.met; k++) {
+			// What one drives onto looks through all the blocks for level ground, then for ground a little less level.
+			const size_t first = driven_onto(w.use) ? 0 : order.size() * 3;
+			for (size_t k = first; k < order.size() * (first == 0 && pass == 0 ? 3 : 4) && !w.met; k++) {
 				Site &s = sites[(size_t)order[(k + from) % order.size()]];
 				if (s.steep || s.box.l < w.least_w + 14.0 || s.box.w < w.least_d + 8.0) {
 					continue;
@@ -2272,7 +2312,7 @@ void Planner::make_lots() {
 				if (pass == 0 && (!(w.districts & bit(s.district)) || s.share < w.from || s.share > w.to || map.faces[s.face].wish >= 0)) {
 					continue;
 				}
-				grant(s, w, order[(k + from) % order.size()]);
+				grant(s, w, order[(k + from) % order.size()], (int)(k / order.size()));
 			}
 		}
 		from += 7;
@@ -2343,6 +2383,16 @@ void Planner::add_stops() {
 		l.district = m.district;
 		out.facilities.push_back(l);
 	};
+	// Well clear of every junction: some, like roundabouts, are far wider than their streets.
+	auto clear = [&](const Edge &g, double s) {
+		Pt p = point_on(g.p, s);
+		for (const Junction &n : out.nodes) {
+			if (len(Pt{ n.x, n.z } - p) < n.radius + 13.0) {
+				return false;
+			}
+		}
+		return true;
+	};
 	std::vector<int> edges;
 	for (size_t e = 0; e < map.edges.size(); e++) {
 		const Edge &g = map.edges[e];
@@ -2368,10 +2418,16 @@ void Planner::add_stops() {
 		if (near) {
 			continue;
 		}
-		taken.push_back(mid);
-		pairs++;
 		// The two are set a little apart, each beyond the other as its bus sees it.
 		double gap = std::min(g.length * 0.5 - 34.0, 14.0);
+		if (!clear(g, g.length * 0.5 + gap) || !clear(g, g.length * 0.5 - gap)) {
+			gap = 0.0;
+			if (!clear(g, g.length * 0.5)) {
+				continue;
+			}
+		}
+		taken.push_back(mid);
+		pairs++;
 		kerbside(e, g.length * 0.5 + gap, 1, BUS_STOP, 16.0);
 		kerbside(e, g.length * 0.5 - gap, -1, BUS_STOP, 16.0);
 	}
@@ -2389,7 +2445,7 @@ void Planner::add_stops() {
 			double least = 1e18;
 			for (size_t e = 0; e < map.edges.size(); e++) {
 				const Edge &g = map.edges[e];
-				if (!g.road || made_of[e].sec.park < 1.9 || g.length < 58.0 || (g.arm >= 0 && made_of[e].piece < 0)) {
+				if (!g.road || made_of[e].sec.park < 1.9 || g.length < 58.0 || (g.arm >= 0 && made_of[e].piece < 0) || !clear(g, g.length * 0.5)) {
 					continue;
 				}
 				double d = len(point_on(g.p, g.length * 0.5) - want);
@@ -2462,6 +2518,26 @@ void Planner::make_ground() {
 		}
 	}
 	out.extent = far + FADE;
+	// The height of a lot's own street or road beside a point.
+	auto street_y = [&](const Lot &l, Pt at, double &h) {
+		double best = 40.0 * 40.0;
+		auto look = [&](const auto &road) {
+			for (size_t i = 0; i + 1 < road.x.size(); i++) {
+				Pt a{ road.x[i], road.z[i] }, e{ road.x[i + 1] - a.x, road.z[i + 1] - a.z }, r = at - a;
+				const double t = clamp01(dot(r, e) / std::max(dot(e, e), 1e-6)), d = len(r - e * t);
+				if (d * d < best) {
+					best = d * d;
+					h = lerp((double)road.y[i], (double)road.y[i + 1], t);
+				}
+			}
+		};
+		if (l.street >= 0 && l.street < (int)out.streets.size()) {
+			look(out.streets[l.street]);
+		} else if (l.arm >= 0 && l.arm < (int)in.arms.size()) {
+			look(in.arms[l.arm]);
+		}
+		return best < 40.0 * 40.0;
+	};
 	auto settle = [&](Lot &l) {
 		Pt face{ std::sin(l.yaw), std::cos(l.yaw) }, side = right_of(face);
 		double y = 0.0;
@@ -2477,6 +2553,25 @@ void Planner::make_ground() {
 		g.at(l.x + face.x * l.d * 0.5, l.z + face.z * l.d * 0.5, front, w);
 		double most = std::clamp(l.d * 0.03, 0.3, 1.6);
 		l.y = std::clamp(y, front - most, front + most);
+		if (driven_onto(l.kind)) {
+			// Its paving is one level sheet, so it lies at the height of the street where one drives in: at the gate, which
+			// is at one end of the front of a depot or a car park, and in the middle of the others (front_hedge in kit_places.cpp
+			// closes the rest). A long trailer would hang on any edge between them.
+			const bool gated = l.kind == DEPOT || l.kind == BUS_DEPOT || l.kind == CAR_PARK;
+			const double one = l.w * 0.5 - (l.kind == BUS_DEPOT ? 7.75 : 7.5);
+			const double part = l.kind == FUEL ? 0.24 * l.w : (l.kind == SERVICES ? 0.32 * l.w : 5.0);
+			double sum = 0.0;
+			int seen = 0;
+			for (double u : { gated ? one : -part, gated ? one : 0.0, gated ? one : part }) {
+				Pt at{ l.x + side.x * u + face.x * l.d * 0.5, l.z + side.z * u + face.z * l.d * 0.5 };
+				double h = 0.0;
+				if (street_y(l, at, h)) {
+					sum += h;
+					seen++;
+				}
+			}
+			l.y = seen > 0 ? sum / seen : front;
+		}
 	};
 	for (Lot &l : out.lots) {
 		settle(l);

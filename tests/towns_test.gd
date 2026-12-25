@@ -45,6 +45,15 @@ func _process(_dt: float) -> bool:
 	return true
 
 
+## Whether a point lies where cars drive. rings: middle of a roundabout, and how far out the lane round it runs.
+func _on_street(gen: WorldGen, x: float, z: float, rings: Array) -> bool:
+	for r: Array in rings:
+		if absf(Vector2(x - float(r[0]), z - float(r[1])).length() - float(r[2])) < 3.4:
+			return true
+	var s := gen.surface_at(x, z)
+	return s[0] == 0.0 and s[1] >= 0.0 and s[7] < 0.7 and s[4] < s[3] - 0.2
+
+
 func _cell(gen: WorldGen, places: Places, cell: Vector2i) -> void:
 	var d := places.cell(cell)
 	var roads := {}
@@ -79,6 +88,21 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i) -> void:
 	var bad: Array = []
 	var seats := 0
 	var ghosts: Array = []
+	var in_the_way: Array = []
+	var yards: Array = []
+	for group: String in ["lots", "facilities"]:
+		for l: Dictionary in d.get(group, []):
+			if TownPlan.NAMES[int(l["use"])] in TownPlan.NO_TREES:
+				yards.append([Vector2(float(l["x"]), float(l["z"])), float(l["yaw"]), float(l["w"]) * 0.5, float(l["d"]) * 0.5])
+	var rings: Array = []
+	for key: Vector3i in roads:
+		for end: String in ["a_node", "b_node"]:
+			if roads[key].get("exists", false):
+				var id: Vector3i = roads[key][end]
+				var node := gen.get_node(id.x, id.y, id.z)
+				var ring := [node.get("x", 0.0), node.get("z", 0.0), node.get("ring", 0.0)]
+				if float(ring[2]) > 0.0 and not ring in rings:
+					rings.append(ring)
 	for at: Vector2i in tiles:
 		var ox := (at.x + 0.5) * TownPlan.TILE
 		var oz := (at.y + 0.5) * TownPlan.TILE
@@ -94,6 +118,20 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i) -> void:
 			made.append(r)
 			if r["solid"] != null and not (r["solid"] as ArrayMesh).get_aabb().is_finite():
 				bad.append([at, lod])
+		# Trunks, posts and walls stand beside the streets, never on them or in the ring of a roundabout.
+		var near_trees: PackedFloat32Array = made[0]["trees"]
+		for i in range(0, near_trees.size(), 5):
+			if _on_street(gen, ox + near_trees[i], oz + near_trees[i + 2], rings):
+				in_the_way.append("tree %.0f, %.0f" % [ox + near_trees[i], oz + near_trees[i + 2]])
+		# Those that the plan puts on this square itself have no business on a paved lot.
+		var own: PackedFloat64Array = tiles[at]["trees"]
+		for i in range(0, own.size(), 4):
+			if TownPlan._on_lot(Vector2(own[i] - ox, own[i + 2] - oz), yards.map(func(l: Array) -> Array: return [(l[0] as Vector2) - Vector2(ox, oz), l[1], l[2], l[3]])):
+				in_the_way.append("tree in a yard %.0f, %.0f" % [own[i], own[i + 2]])
+		var boxes: PackedFloat32Array = made[0]["boxes"]
+		for i in range(0, boxes.size(), 7):
+			if _on_street(gen, ox + boxes[i], oz + boxes[i + 2], rings):
+				in_the_way.append("box of %.1f x %.1f m %.0f, %.0f" % [boxes[i + 4], boxes[i + 6], ox + boxes[i], oz + boxes[i + 2]])
 		seats += (made[0]["benches"] as PackedFloat32Array).size() / 4
 		if not (made[1]["benches"] as PackedFloat32Array).is_empty() or not (made[2]["benches"] as PackedFloat32Array).is_empty():
 			ghosts.append(at) # a bench to sit on that is not drawn
@@ -105,6 +143,7 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i) -> void:
 	var n := maxi(tiles.size(), 1)
 	check(bad.is_empty() and most[0] < 260000 and most[1] < 60000 and most[2] < 12000 and sum[0] / n < 40.0, "a square takes %.1f, %.1f and %.1f ms (at most %.0f, %.0f, %.0f) and has %d, %d and %d triangles (at most %d, %d, %d) %s" % [sum[0] / n, sum[1] / n, sum[2] / n, worst[0], worst[1], worst[2], tris[0] / n, tris[1] / n, tris[2] / n, most[0], most[1], most[2], bad.slice(0, 4)])
 	check(ghosts.is_empty(), "%d benches to sit on, only where they are drawn %s" % [seats, ghosts.slice(0, 4)])
+	check(in_the_way.is_empty(), "%d things stand in the way in yards, on the streets and in the %d roundabouts %s" % [in_the_way.size(), rings.size(), in_the_way.slice(0, 6)])
 	check(moved.is_empty(), "cars at home stand in the same place near and far %s" % [moved.slice(0, 4)])
 	check(walls.is_empty(), "the same walls stand near and far %s" % [walls.slice(0, 4)])
 	finished += 1

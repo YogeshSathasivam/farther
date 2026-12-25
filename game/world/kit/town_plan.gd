@@ -12,6 +12,10 @@ const NAMES := ["house", "terrace", "flats", "shop", "office", "tower", "school"
 const ROWS := ["terrace", "shop", "office", "hotel", "flats"]
 ## Uses with a wide way in for vehicles, where nothing may stand at the kerb.
 const GATES := {"factory": 13.0, "warehouse": 13.0, "fuel": 22.0, "bus_depot": 16.0, "depot": 18.0, "services": 20.0, "car_park": 9.0, "parking": 9.0, "hospital": 12.0, "station": 14.0, "stadium": 14.0, "school": 6.0}
+## Of these the ones whose gate is at one end: metres from there to its middle.
+const END_GATES := {"depot": 7.5, "bus_depot": 7.75, "parking": 7.5}
+## Lots with paving or a building all over, where the trees of the block have no place.
+const NO_TREES := ["terrace", "flats", "shop", "office", "tower", "school", "church", "hospital", "station", "hotel", "hall", "stadium", "factory", "warehouse", "square", "car_park", "parking", "fuel", "bus_depot", "depot", "cafe", "services"]
 
 const STREETS := ["Mill", "Station", "Church", "Market", "Bridge", "Orchard", "Quarry", "Harbour", "Linden", "Foundry", "Abbey", "Garden", "Tanner", "Weaver", "Chapel", "Meadow", "Kiln", "Ferry", "Granary", "Holloway", "Juniper", "Lantern", "Cooper", "Willow", "Beacon", "Mason", "Saddler", "Priory", "Elder", "Falcon"]
 const KINDS := ["Street", "Road", "Lane", "Row", "Way", "Walk"]
@@ -59,7 +63,9 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 					if not clear.has(key):
 						clear[key] = PackedFloat32Array()
 					var row: PackedFloat32Array = clear[key]
-					row.append_array([float(l["along"]) - half, float(l["along"]) + half])
+					# The way into a depot or a car park is at one end of its front, the others are open in the middle.
+					var middle := float(l["along"]) + (float(l["w"]) * 0.5 - float(END_GATES[name])) * int(l["side"]) if name in END_GATES else float(l["along"])
+					row.append_array([middle - half, middle + half])
 					clear[key] = row
 	for key: Array in by_side:
 		_join(by_side[key])
@@ -68,7 +74,7 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 		if lot.has("spots"):
 			_tile(tiles, lot["x"], lot["z"])["spots"].append_array(lot["spots"])
 	for b: Dictionary in cell.get("blocks", []):
-		_plant_block(gen, tiles, b)
+		_plant_block(gen, tiles, b, made)
 	for key: Vector3i in roads:
 		var d: Dictionary = roads[key]
 		if not d.get("exists", false):
@@ -150,7 +156,7 @@ static func _put_tree(tiles: Dictionary, x: float, y: float, z: float, size: flo
 
 
 ## Trees inside a block: a few in back gardens, many in parks and on ground nobody could build on.
-static func _plant_block(gen: WorldGen, tiles: Dictionary, b: Dictionary) -> void:
+static func _plant_block(gen: WorldGen, tiles: Dictionary, b: Dictionary, made: Array) -> void:
 	var line: PackedFloat64Array = b["outline"]
 	var n := line.size() / 2
 	if n < 3:
@@ -165,6 +171,13 @@ static func _plant_block(gen: WorldGen, tiles: Dictionary, b: Dictionary) -> voi
 		poly.append(p)
 		lo = lo.min(p)
 		hi = hi.max(p)
+	var paved: Array = [] # [middle, yaw, half the width, half the depth]
+	for l: Dictionary in made:
+		if l["name"] in NO_TREES:
+			var m := Vector2(float(l["x"]) - ox, float(l["z"]) - oz)
+			var far := Vector2(float(l["w"]), float(l["d"])).length() * 0.5
+			if m.x > lo.x - far and m.x < hi.x + far and m.y > lo.y - far and m.y < hi.y + far:
+				paved.append([m, float(l["yaw"]), float(l["w"]) * 0.5 + 0.6, float(l["d"]) * 0.5 + 0.6])
 	var use := int(b["use"])
 	var garden := use == 26
 	var gap := 17.0 if garden else (13.0 if use == 27 else 17.0)
@@ -176,12 +189,30 @@ static func _plant_block(gen: WorldGen, tiles: Dictionary, b: Dictionary) -> voi
 		while x < hi.x:
 			var p := Vector2(x + rng.randf_range(-0.45, 0.45) * gap, y + rng.randf_range(-0.45, 0.45) * gap)
 			var size := rng.randf_range(0.5, 1.0) * (0.8 if garden else 1.0)
-			if Geometry2D.is_point_in_polygon(p, poly):
+			if Geometry2D.is_point_in_polygon(p, poly) and not _on_lot(p, paved):
 				var s := gen.surface_at(ox + p.x, oz + p.y)
-				if s[4] > 7.0 and s[6] > 1.0 and s[7] < 0.7:
+				if s[4] > 7.0 and s[6] > 1.0 and s[7] < 0.7 and not _paved_near(gen, ox + p.x, oz + p.y):
 					_put_tree(tiles, ox + p.x, s[6], oz + p.y, size)
 			x += gap
 		y += gap
+
+
+## Whether a point lies on one of these lots.
+static func _on_lot(p: Vector2, lots: Array) -> bool:
+	for l: Array in lots:
+		var rel := p - (l[0] as Vector2)
+		var out := Vector2(sin(float(l[1])), cos(float(l[1])))
+		if absf(rel.dot(out)) < float(l[3]) and absf(rel.dot(Vector2(-out.y, out.x))) < float(l[2]):
+			return true
+	return false
+
+
+## Whether a road, a pavement or the ring of a roundabout is here or a step away.
+static func _paved_near(gen: WorldGen, x: float, z: float) -> bool:
+	for off: Vector2 in [Vector2.ZERO, Vector2(1.5, 0.0), Vector2(-1.5, 0.0), Vector2(0.0, 1.5), Vector2(0.0, -1.5)]:
+		if gen.surface_at(x + off.x, z + off.y)[0] == 0.0:
+			return true
+	return false
 
 
 ## Where a road runs, a number of points along it: {x, z, tx, tz, y, bank}.

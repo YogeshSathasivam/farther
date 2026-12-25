@@ -64,6 +64,14 @@ static void yard(Site &s, const Paint &pt) {
 	s.ground(s.f, -s.w * 0.5f, -s.d * 0.5f, s.w * 0.5f, s.d * 0.5f, 0.03f, pt);
 }
 
+// Along the front of a lot, but for the way in from u0 to u1. A paved lot is level and its street seldom is: only at the
+// way in does one meet the other (see settle in world_town.cpp).
+static void front_hedge(Site &s, float u0, float u1) {
+	float a = s.w * 0.5f - 0.3f, b = s.d * 0.5f;
+	hedge(s, s.f, -a, b - 0.75f, u0, b - 0.15f, 0.95f);
+	hedge(s, s.f, u1, b - 0.75f, a, b - 0.15f, 0.95f);
+}
+
 static void name_board(Site &s, float u, float n, int number, Color c) {
 	// A board on two legs beside the way in.
 	if (s.lod > 1) {
@@ -556,6 +564,7 @@ void build_hospital(Site &s) {
 	low.win = W_MODERN;
 	float street = s.d * 0.5f, w = s.w;
 	yard(s, Paint(ASPHALT, Color(0.6f, 0.6f, 0.6f)));
+	front_hedge(s, -8.5f, 8.5f);
 	float n1 = street - std::fmin(16.0f, s.d * 0.28f), n0 = -street + 3.0f, hu = w * 0.5f - 3.0f;
 	slab(s, L, -hu, n0, hu, n1, 2, 3.9f, 3.3f, low);
 	// Two ward blocks standing on it.
@@ -640,6 +649,7 @@ void build_station(Site &s) {
 	bool rails = s.d > 34.0f;
 	float bd = std::fmin(11.0f, s.d * 0.35f), n1 = street - std::fmin(12.0f, s.d * 0.26f), n0 = n1 - bd;
 	yard(s, Paint(ASPHALT, Color(0.62f, 0.62f, 0.62f)));
+	front_hedge(s, -8.5f, 8.5f);
 	m.box(L, -w * 0.5f, 0, n0 - 5.0f, w * 0.5f, 0.12f, n1 + 4.0f, paving_of(s), OPEN);
 	// Two wings and a high hall between them.
 	float mid = std::fmin(8.0f, hu * 0.42f);
@@ -1325,6 +1335,7 @@ void build_car_park(Site &s) {
 void build_parking(Site &s) {
 	Rng &r = s.rng;
 	yard(s, Paint(ASPHALT, Color(0.62f, 0.62f, 0.62f)));
+	front_hedge(s, -s.w * 0.5f, -s.w * 0.5f + 14.5f);
 	Frame g = s.f.moved(0, 0.036f);
 	if (!s.extra.empty()) {
 		for (size_t k = 0; k + 5 < s.extra.size(); k += 6) {
@@ -1417,6 +1428,7 @@ void build_fuel(Site &s) {
 	int brand = s.seed & 3;
 	Color c = hex(brands[brand]);
 	yard(s, Paint(YARD, hex(0x8c8c88)).shaded(0.72f));
+	front_hedge(s, -std::fmax(9.5f, s.w * 0.31f), std::fmax(9.5f, s.w * 0.31f));
 	float street = s.d * 0.5f;
 	// The shop at the back.
 	float sw = std::fmin(s.w * 0.55f, 17.0f), sd = std::fmin(9.0f, s.d * 0.32f), n0 = -street + 0.8f, n1 = n0 + sd;
