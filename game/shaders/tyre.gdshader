@@ -6,6 +6,7 @@ render_mode specular_schlick_ggx;
 uniform float blocky : hint_range(0.0, 1.0) = 0.0;
 uniform float dirt : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 dirt_colour : source_color = vec3(0.2, 0.17, 0.13);
+uniform float radius = 0.33;
 uniform float wet : hint_range(0.0, 1.0) = 0.0;
 
 float hash(vec2 p) {
@@ -37,6 +38,15 @@ float height(vec2 uv) {
 		h += 0.25 * smoothstep(0.02, 0.0, abs(down - 0.80));
 	}
 	return h;
+}
+
+void vertex() {
+	// The side bulges a little where the tyre is pressed flat on the road, whichever way the wheel has turned.
+	float down = clamp(abs(UV.y) - 1.0, 0.0, 1.0);
+	if (abs(UV.y) > 1.0) {
+		float low = MODEL_MATRIX[3].y - (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
+		VERTEX.x += sign(NORMAL.x) * radius * 0.034 * sin(down * 3.1416) * smoothstep(radius * 0.45, radius * 0.95, low);
+	}
 }
 
 void fragment() {

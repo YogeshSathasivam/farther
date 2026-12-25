@@ -40,6 +40,7 @@ func _physics_process(_dt: float) -> void:
 
 
 func _move() -> void:
+	shadow.follow(trailer)
 	for i in wheels.size():
-		wheels[i].position = trailer.wheel_local_position(i)
+		wheels[i].position = trailer.wheel_drawn_position(i)
 		spin[i].rotation.x = -trailer.wheel_spin[i]

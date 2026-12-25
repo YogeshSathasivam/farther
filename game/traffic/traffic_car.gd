@@ -6,6 +6,8 @@ extends RigidBody3D
 
 enum State { DRIVING, PARKED, WRECKED, RECOVERING }
 
+const BRIDGE_ABOVE := 1.0 # the same below a bridge
+const ROAD_ABOVE := 0.12 # how far the drawn road lies above the ground that is cut for it, metres
 const JUNCTION_R := 13.0 # how far either side of a junction the turn is smoothed over while no better way is known
 
 var traffic: Node
@@ -266,14 +268,17 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 			_begin_turn(jd)
 	var p: Vector3
 	var fwd: Vector3
+	var bank := 0.0
 	if turn != null:
 		var world: World = traffic.world
 		var way := turn.direction(turn_s)
 		fwd = Vector3(way.x, 0.0, way.y)
 		var axle := turn.scene_point(turn_s, world.origin_x, world.origin_z) + Vector3(-fwd.z, 0.0, fwd.x) * _aside * (1.0 - smoothstep(0.0, 14.0, turn_s))
 		var nose := axle + fwd * float(body["base"])
-		axle.y = float(world.gen.surface_at(axle.x + world.origin_x, axle.z + world.origin_z)[6])
-		nose.y = float(world.gen.surface_at(nose.x + world.origin_x, nose.z + world.origin_z)[6])
+		axle.y = _road_height(axle.x + world.origin_x, axle.z + world.origin_z)
+		nose.y = _road_height(nose.x + world.origin_x, nose.z + world.origin_z)
+		if near:
+			bank = clampf(_road_height(axle.x - fwd.z + world.origin_x, axle.z + fwd.x + world.origin_z) - axle.y, -0.12, 0.12)
 		fwd = (nose - axle).normalized()
 		p = axle + fwd * float(body["rear"])
 		turn.place(cursor, minf(turn_s + float(body["rear"]), turn.length))
@@ -294,6 +299,7 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		var w := 1.0 - u
 		p = p0 * (w * w) + p1 * (2.0 * w * u) + p2 * (u * u)
 		fwd = (p1 - p0) * w + (p2 - p1) * u
+		bank = lerpf(conn["b0"], conn["b2"], u)
 		if u >= 1.0:
 			conn = {}
 			lane_home = _lane()
@@ -304,6 +310,7 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		p = cursor.lane_point(lane)
 		fwd = cursor.tangent()
 		fwd.y = cursor.grade()
+		bank = cursor.bank()
 	if fwd.length_squared() < 0.0001:
 		fwd = heading
 	fwd = fwd.normalized()
@@ -318,7 +325,7 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		var swing := Vector3(heading.x, 0.0, heading.z).normalized().signed_angle_to(flat, Vector3.UP)
 		_steer = lerpf(_steer, clampf(atan(float(spec["wheelbase"]) * swing / dist), -0.6, 0.6), minf(dt * 8.0, 1.0))
 	heading = fwd
-	var xf := Transform3D(Basis.looking_at(fwd, Vector3.UP), p)
+	var xf := Transform3D(lying(fwd, bank), p)
 	if state == State.RECOVERING:
 		_blend += dt / 2.5
 		if _blend >= 1.0:
@@ -336,6 +343,43 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		for i in wheels.size():
 			wheels[i].rotation = Vector3(-_spin, _steer if i < 2 else 0.0, 0.0)
 		_show_brake(accel < -0.9 or speed < 0.2)
+
+
+## Pointing that way on a road that rises to the right by "bank" for each metre.
+static func lying(fwd: Vector3, bank: float) -> Basis:
+	var right := Vector3(-fwd.z, 0.0, fwd.x).normalized() + Vector3.UP * bank
+	return Basis.looking_at(fwd, right.cross(fwd).normalized())
+
+
+## Height of what is drawn at a place in the world: WorldGen gives the ground, which is cut a little below the road.
+func _road_height(x: float, z: float) -> float:
+	var s: PackedFloat32Array = traffic.world.gen.surface_at(x, z)
+	var paved := s[1] >= 0.0 and (s[4] <= s[3] or int(s[0]) == 0)
+	return s[6] + ((BRIDGE_ABOVE if s[7] > 0.5 else ROAD_ABOVE) if paved else 0.0)
+
+
+## Lies on the ground that is there, not level: front to back and side to side. Stays level where the
+## ground is far off, as on the upper floor of something.
+func _lie_down(to_ground: bool) -> void:
+	if traffic == null or traffic.world == null or not "gen" in traffic.world:
+		return
+	var fwd := Vector3(heading.x, 0.0, heading.z).normalized()
+	var right := Vector3(-fwd.z, 0.0, fwd.x)
+	var ahead := float(spec["wheelbase"]) * 0.5
+	var aside_by := float(spec["track"]) * 0.5
+	var h: Array[float] = []
+	for k: Vector2 in [Vector2(-1, 1), Vector2(1, 1), Vector2(-1, -1), Vector2(1, -1)]:
+		var q := world_pos + right * k.x * aside_by + fwd * k.y * ahead
+		h.append(_road_height(q.x, q.z))
+	var middle := (h[0] + h[1] + h[2] + h[3]) * 0.25
+	if absf(middle - world_pos.y) > 0.6 or h.max() - h.min() > float(spec["wheelbase"]) * 0.25:
+		return
+	fwd.y = clampf((h[0] + h[1] - h[2] - h[3]) * 0.25 / ahead, -0.25, 0.25)
+	global_transform.basis = lying(fwd.normalized(), clampf((h[1] + h[3] - h[0] - h[2]) * 0.25 / aside_by, -0.2, 0.2))
+	heading = -global_transform.basis.z
+	if to_ground:
+		world_pos.y = middle
+		global_position.y = middle
 
 
 ## Where this vehicle keeps to on its road. On a narrow track, wide vehicles run a wheel on the verge.
@@ -367,7 +411,7 @@ func _begin_turn(jd: float) -> void:
 	elif t0.dot(t2) < 0.0:
 		p1 += t0 * 9.0 # turning back at a dead end
 	p1.y = (p0.y + p2.y) * 0.5
-	conn = {"p0": p0, "p1": p1, "p2": p2, "len": jd + JUNCTION_R, "s": 0.0}
+	conn = {"p0": p0, "p1": p1, "p2": p2, "len": jd + JUNCTION_R, "s": 0.0, "b0": cursor.bank(), "b2": ahead.bank()}
 	_turn_way = 0 if absf(cross) < 0.35 else (1 if cross > 0.0 else -1)
 
 
@@ -388,14 +432,15 @@ func snap() -> void:
 	reset_physics_interpolation()
 
 
-## Leaves it standing still at a place in the world.
-func park(world_position: Vector3, basis: Basis, origin: Vector3) -> void:
+## Leaves it standing still at a place in the world, at that height or on the ground below.
+func park(world_position: Vector3, basis: Basis, origin: Vector3, to_ground: bool = false) -> void:
 	state = State.PARKED
 	VehicleModel.lamps_out(visual)
 	world_pos = world_position
 	freeze = true
 	global_transform = Transform3D(basis, world_position - origin)
 	heading = -basis.z
+	_lie_down(to_ground)
 	speed = 0.0
 	if trailer != null:
 		trailer.snap()

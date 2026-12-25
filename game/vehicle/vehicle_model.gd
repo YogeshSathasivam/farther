@@ -94,6 +94,7 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 	own["caliper"].albedo_color = VehicleOptions.CALIPERS[cal_i][1] if cal_i >= 0 else look.get("caliper", Color(0.1, 0.1, 0.11))
 	own["tyre"] = VehicleMaterials.make("tyre")
 	own["tyre"].set_shader_parameter("blocky", float(look.get("blocky", 0.0)))
+	own["tyre"].set_shader_parameter("radius", float(spec["wheel_radius"]))
 	own["disc"] = VehicleMaterials.make("disc")
 	visual.tyre = own["tyre"]
 	if look.has("grille"):
@@ -418,6 +419,7 @@ static func light(id: String, colour: Color) -> Dictionary:
 	var body: MeshInstance3D = parts[0]["body"]
 	Fades.far(body, 900.0, 120.0)
 	root.add_child(body)
+	root.add_child(ContactShadow.make(spec))
 	var wheels: Array[Node3D] = []
 	var axles := VehicleSpecs.axles(spec)
 	for i in axles.size() * 2:
@@ -425,7 +427,7 @@ static func light(id: String, colour: Color) -> Dictionary:
 		var axle: Dictionary = axles[i / 2]
 		var kind := "tyre_dual" if axle["dual"] and meshes.has("lod_tyre_dual") else "tyre"
 		var pivot := Node3D.new()
-		pivot.position = Vector3(float(axle["track"]) * (-0.5 if left else 0.5), float(spec["wheel_radius"]), axle["z"])
+		pivot.position = Vector3(float(axle["track"]) * (-0.5 if left else 0.5), float(spec["wheel_radius"]) * (1.0 - WheeledBody.TYRE_SITS), axle["z"])
 		root.add_child(pivot)
 		var w := _light_wheel(meshes["lod_" + kind], id)
 		Fades.far(w, 260.0, 50.0)

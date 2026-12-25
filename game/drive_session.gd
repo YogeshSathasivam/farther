@@ -447,6 +447,7 @@ func _physics_process(dt: float) -> void:
 		world.update_focus(vehicle.global_position, vehicle.linear_velocity, dt)
 	if "atmosphere" in world and world.atmosphere != null:
 		Headlamps.adapt(world.atmosphere.daylight, enclosed, vehicle.snow_cover)
+		ContactShadow.set_sun(world.atmosphere.light.light_energy / 3.4 * (1.0 - enclosed))
 	if auto_lights and visual != null and "atmosphere" in world and world.atmosphere != null:
 		var dark: bool = world.atmosphere.is_dark() or float(world.atmosphere.rain) > 0.35 or float(world.atmosphere.fog) > 0.45 or enclosed > 0.7
 		if dark != visual.lights_on:

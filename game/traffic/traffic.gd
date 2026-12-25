@@ -1545,7 +1545,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 		var edge := RoadCursor.side * (c.half_width() + 0.7)
 		var q := c.lane_point(edge)
 		q.y = float(world.gen.surface_at(q.x + world.origin_x, q.z + world.origin_z)[6])
-		car.park(q + Vector3(world.origin_x, 0.0, world.origin_z), Basis.looking_at(c.tangent(), Vector3.UP), Vector3(world.origin_x, 0.0, world.origin_z))
+		car.park(q + Vector3(world.origin_x, 0.0, world.origin_z), Basis.looking_at(c.tangent(), Vector3.UP), Vector3(world.origin_x, 0.0, world.origin_z), true)
 		car.hazard = true
 		return true
 	_look_ahead(car)

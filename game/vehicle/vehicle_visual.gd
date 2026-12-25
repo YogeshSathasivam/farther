@@ -14,6 +14,7 @@ var spec: Dictionary
 var options := {}
 var wheel_nodes: Array[Node3D] = []
 var spin_nodes: Array[Node3D] = []
+var shadow: ContactShadow
 var body: Node3D
 var paint: ShaderMaterial
 var roof_paint: ShaderMaterial
@@ -95,6 +96,8 @@ func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) 
 	if not VehicleModel.build(self, id, colour if colour.r >= 0.0 else spec["paint"]):
 		push_error("No model for vehicle '%s'" % id)
 		return
+	shadow = ContactShadow.make(spec)
+	add_child(shadow)
 	_build_lights()
 	glow = null
 	rear_glow = []
@@ -465,9 +468,10 @@ func _physics_process(_dt: float) -> void:
 		return
 	for i in wheel_nodes.size():
 		var pivot := wheel_nodes[i]
-		pivot.position = vehicle.wheel_local_position(i)
+		pivot.position = vehicle.wheel_drawn_position(i)
 		pivot.rotation.y = -vehicle.wheel_steer_angle(i)
 		spin_nodes[i].rotation.x = -vehicle.wheel_spin[i]
+	shadow.follow(vehicle)
 	var braking := vehicle.in_brake > 0.04
 	_lamp("brake", 8.0 if braking else 0.0)
 	_glow(0, 0.16 if _blink_on and (vehicle.indicator == -1 or vehicle.indicator == 2) else 0.0)

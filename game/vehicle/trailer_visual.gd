@@ -26,6 +26,7 @@ static var _light := {}
 ## One node for each wheel, axle by axle, left then right.
 var wheels: Array[Node3D] = []
 var spin: Array[Node3D] = []
+var shadow: ContactShadow
 var legs: Array[Node3D] = []
 var parts := {}
 var lamps := {}
@@ -62,6 +63,8 @@ func dress(id: String, its_look: int = 0, load_name: String = "") -> void:
 	if parts.has("legs"):
 		legs.append(parts["legs"])
 	_wheels(spec, own)
+	shadow = ContactShadow.make(spec, true)
+	add_child(shadow)
 	set_cargo(load_name if load_name != "" or id != "flatbed" else "")
 	set_legs(1.0)
 	_words(id, spec, c)
@@ -96,6 +99,7 @@ func _wheels(spec: Dictionary, own: Dictionary) -> void:
 	var rim_r := radius - 0.215
 	own["tyre"] = VehicleMaterials.make("tyre")
 	own["tyre"].set_shader_parameter("blocky", 0.15)
+	own["tyre"].set_shader_parameter("radius", radius)
 	own["rim"] = VehicleMaterials.make("rim")
 	for z: float in spec["axles"]:
 		for side: float in [-1.0, 1.0]:
@@ -193,12 +197,13 @@ static func light(id: String, its_look: int = 0, load_name: String = "") -> Dict
 		root.add_child(mi)
 		if n == "body":
 			body = mi
+	root.add_child(ContactShadow.make(spec, true))
 	var tyre: Mesh = _load("running").get("lod_tyre")
 	var rolling: Array[Node3D] = []
 	for z: float in spec["axles"]:
 		for side: float in [-1.0, 1.0]:
 			var pivot := Node3D.new()
-			pivot.position = Vector3(float(spec["track"]) * 0.5 * side, spec["wheel_radius"], z)
+			pivot.position = Vector3(float(spec["track"]) * 0.5 * side, float(spec["wheel_radius"]) * (1.0 - WheeledBody.TYRE_SITS), z)
 			root.add_child(pivot)
 			var w := MeshInstance3D.new()
 			w.mesh = tyre

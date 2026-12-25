@@ -18,6 +18,7 @@ var _hitch := Vector3.ZERO
 var _off := Vector3.ZERO # from the lorry's middle to its coupling, when it was last moved
 var _rise := 0.0
 var _spin := 0.0
+var _bank := 0.0 # follows the lorry, as its rise does
 var _brake := false
 
 
@@ -112,8 +113,9 @@ func _place(part: float) -> void:
 	var basis_z := car.global_transform.basis.z
 	var slope := -basis_z.y
 	_rise = lerpf(_rise, slope, part) if part < 1.0 else slope
+	_bank = lerpf(_bank, car.global_transform.basis.x.y, part) if part < 1.0 else car.global_transform.basis.x.y
 	var fwd := Vector3(_way.x, _rise, _way.z).normalized()
-	var turned := Basis.looking_at(fwd, Vector3.UP)
+	var turned := TrafficCar.lying(fwd, _bank)
 	global_transform = Transform3D(turned, car.global_position + _off - turned * _pin)
 
 

@@ -35,6 +35,8 @@ const W_SLIP_RATIO := 1
 const W_SLIP_ANGLE := 2
 const W_LOAD := 3
 const W_COMPRESSION := 4
+const TYRE_SITS := 0.022 # how far a drawn tyre is pressed flat at the bottom, as a share of its radius
+const SNOW_SITS := 0.016 # how much deeper it sits in snow, metres
 const W_SLIDING := 5
 const W_STEER := 10
 
@@ -216,6 +218,16 @@ func wheel_local_position(i: int) -> Vector3:
 	return centre + Vector3.UP * (compression - t_down)
 
 
+## Where to draw that wheel. A tyre with little weight on it stands taller than the solver's wheel, and one with much
+## is pressed flat: so the drawn one is let down until it rests on the road, a little into it, and deeper into snow.
+func wheel_drawn_position(i: int) -> Vector3:
+	var at := wheel_local_position(i)
+	if contacts[i * 10] > 0.5:
+		var taller := out[O_WHEELS + i * W_STRIDE + W_COMPRESSION] - contacts[i * 10 + 1]
+		at.y -= clampf(taller, 0.0, 0.04) + ray_setup[i * 6 + 5] * TYRE_SITS + SNOW_SITS * snow_cover
+	return at
+
+
 func wheel_steer_angle(i: int) -> float:
 	return out[O_WHEELS + i * W_STRIDE + W_STEER]
 
@@ -229,6 +241,7 @@ func wheel_is_rear(i: int) -> bool:
 func rest_pose(steer: float = 0.0) -> void:
 	for i in wheel_count:
 		contacts[i * 10] = 1.0
+		contacts[i * 10 + 1] = ray_setup[i * 6 + 4]
 		out[O_WHEELS + i * W_STRIDE + W_COMPRESSION] = ray_setup[i * 6 + 4]
 		out[O_WHEELS + i * W_STRIDE + W_STEER] = steer * float(axles[i / 2]["steer"])
 
