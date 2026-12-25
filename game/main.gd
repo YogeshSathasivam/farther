@@ -163,12 +163,13 @@ func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 	Stages.mark("menu made")
 	cover.name_taken = true
 	_make_landing()
-	while not landing.ready_to_show:
+	while landing != null and not landing.ready_to_show: # gone when a drive has begun meanwhile
 		cover.progress = landing.share
 		cover.saying = "Finding the best picture quality for this computer" if landing.measuring else ""
 		await get_tree().process_frame
 	cover.vanish(1.4)
-	menu.reveal()
+	if menu != null:
+		menu.reveal()
 	_moving = false
 
 
@@ -225,7 +226,7 @@ func _close_studio() -> void:
 		landing.set_running(true)
 	else:
 		_make_landing()
-		while not landing.ready_to_show:
+		while landing != null and not landing.ready_to_show:
 			await get_tree().process_frame
 	for i in 4:
 		await get_tree().process_frame
