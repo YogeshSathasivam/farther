@@ -13,10 +13,13 @@
 #pragma once
 
 #include <array>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace godot {
@@ -83,7 +86,7 @@ public:
 private:
 	static constexpr double NET = 640.0; // spacing of the drainage net
 	static constexpr double ROW = NET * 0.8660254;
-	static constexpr int BLOCK = 24; // net points along a drainage block
+	static constexpr int BLOCK = 48; // net points along a drainage block
 	static constexpr int NF = 11; // fields kept per tile
 
 	struct NetPoint {
@@ -97,6 +100,22 @@ private:
 		float lake = -1e9f; // level of the lake it lies in
 		int8_t to = -1; // which neighbour it drains to; -1 sea or end
 		uint8_t ins = 0; // which neighbours drain into it
+	};
+	struct RawPoint { // a point of the net before water has run over it
+		double x, z;
+		float e, cut, wet, dry, deep;
+	};
+	static constexpr int PATCH = 16; // points along a patch of them, shared by all blocks that look at it
+	typedef std::array<RawPoint, PATCH * PATCH> Patch;
+	// Lets one thread work a thing out while the others that want the same thing wait for it.
+	class Once {
+		std::mutex m;
+		std::condition_variable cv;
+		std::unordered_set<uint64_t> keys;
+
+	public:
+		bool claim(uint64_t k); // false: somebody else was at it, and has just finished
+		void done(uint64_t k);
 	};
 	struct Block {
 		int64_t bi = 0, bj = 0;
@@ -135,12 +154,17 @@ private:
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Tile>> tiles[3]; // samples 32, 128 and 512 m apart
 	mutable std::shared_mutex net_mtx;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Block>> blocks;
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const Patch>> patches;
+	mutable Once tiles_made[3], blocks_made;
 
 	void raw_fields(double x, double z, Fields &f, double *lift = nullptr) const;
 	void edge_fields(double x, double z, double fstep, Fields &f) const;
 	double lie(double x, double z, const Fields &f, double lift) const;
 	void bend(double x, double z, double mount, double &ox, double &oz) const;
 	std::shared_ptr<const Block> block(int64_t bi, int64_t bj) const;
+	std::shared_ptr<const Block> make_block(int64_t bi, int64_t bj) const;
+	std::shared_ptr<const Patch> make_patch(int64_t pi, int64_t pj) const;
+	void patches_for(int64_t i0, int64_t j0, int64_t i1, int64_t j1, std::vector<std::shared_ptr<const Patch>> &out) const;
 	void curves_near(double minx, double minz, double maxx, double maxz, std::vector<Curve> &out) const;
 	std::shared_ptr<const Tile> make_tile(int level, int64_t ix, int64_t iz) const;
 	const Tile &tile(int level, int64_t ix, int64_t iz) const;

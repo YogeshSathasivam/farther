@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <thread>
 
 namespace godot {
 
@@ -124,15 +125,119 @@ void Land::neighbour(int64_t i, int64_t j, int k, int64_t &oi, int64_t &oj) {
 	oj = j + DJ[k];
 }
 
-std::shared_ptr<const Land::Block> Land::block(int64_t bi, int64_t bj) const {
-	const uint64_t k = key(bi, bj);
+bool Land::Once::claim(uint64_t k) {
+	std::unique_lock<std::mutex> lock(m);
+	if (keys.insert(k).second) {
+		return true;
+	}
+	cv.wait(lock, [&] { return keys.count(k) == 0; });
+	return false;
+}
+
+void Land::Once::done(uint64_t k) {
 	{
-		std::shared_lock<std::shared_mutex> lock(net_mtx);
-		auto it = blocks.find(k);
-		if (it != blocks.end()) {
-			return it->second;
+		std::lock_guard<std::mutex> lock(m);
+		keys.erase(k);
+	}
+	cv.notify_all();
+}
+
+std::shared_ptr<const Land::Patch> Land::make_patch(int64_t pi, int64_t pj) const {
+	auto made = std::make_shared<Patch>();
+	for (int j = 0; j < PATCH; j++) {
+		for (int i = 0; i < PATCH; i++) {
+			const int64_t gi = pi * PATCH + i, gj = pj * PATCH + j;
+			uint64_t h = hash_combine(seed, gi, gj, 701);
+			RawPoint &p = (*made)[(size_t)j * PATCH + i];
+			p.x = ((double)gi + ((gj & 1) ? 0.5 : 0.0) + ((double)(h & 0xffff) / 65536.0 - 0.5) * 0.46) * NET;
+			p.z = ((double)gj + ((double)((h >> 16) & 0xffff) / 65536.0 - 0.5) * 0.46) * ROW;
+			Fields f;
+			double lift;
+			raw_fields(p.x, p.z, f, &lift);
+			p.e = (float)lie(p.x, p.z, f, lift);
+			p.cut = (float)((3.0 + 16.0 * f.hfield * f.hfield + 150.0 * f.mount) * hilliness * (1.0 - f.desert) + 105.0 * f.mesa);
+			p.wet = (float)((0.35 + 0.9 * smoothstep(-0.15, 0.25, f.moist) + 0.5 * f.mount) * (1.0 - 0.93 * f.desert));
+			p.dry = (float)f.desert;
+			p.deep = (float)(45.0 + 130.0 * f.mount + 60.0 * f.mesa + 25.0 * f.hfield);
 		}
 	}
+	return made;
+}
+
+// The patches i0..i1 by j0..j1, row by row. The first ones of a new country are many, and
+// everything else waits for them, so a few threads share the work.
+void Land::patches_for(int64_t i0, int64_t j0, int64_t i1, int64_t j1, std::vector<std::shared_ptr<const Patch>> &out) const {
+	const int64_t w = i1 - i0 + 1;
+	out.assign((size_t)(w * (j1 - j0 + 1)), nullptr);
+	std::vector<size_t> missing;
+	{
+		std::shared_lock<std::shared_mutex> lock(net_mtx);
+		for (size_t n = 0; n < out.size(); n++) {
+			auto it = patches.find(key(i0 + (int64_t)n % w, j0 + (int64_t)n / w));
+			if (it != patches.end()) {
+				out[n] = it->second;
+			} else {
+				missing.push_back(n);
+			}
+		}
+	}
+	if (missing.empty()) {
+		return;
+	}
+	std::atomic<size_t> turn{ 0 };
+	auto work = [&]() {
+		for (size_t m = turn.fetch_add(1); m < missing.size(); m = turn.fetch_add(1)) {
+			const size_t n = missing[m];
+			out[n] = make_patch(i0 + (int64_t)n % w, j0 + (int64_t)n / w);
+		}
+	};
+	std::vector<std::thread> help;
+	const size_t hands = std::min<size_t>({ missing.size() / 12, std::max(1u, std::thread::hardware_concurrency() / 2) - 1, 5 });
+	for (size_t t = 0; t < hands; t++) {
+		help.emplace_back(work);
+	}
+	work();
+	for (std::thread &t : help) {
+		t.join();
+	}
+	std::unique_lock<std::shared_mutex> lock(net_mtx);
+	for (size_t n : missing) {
+		out[n] = patches.emplace(key(i0 + (int64_t)n % w, j0 + (int64_t)n / w), out[n]).first->second;
+	}
+}
+
+std::shared_ptr<const Land::Block> Land::block(int64_t bi, int64_t bj) const {
+	const uint64_t k = key(bi, bj);
+	while (true) {
+		{
+			std::shared_lock<std::shared_mutex> lock(net_mtx);
+			auto it = blocks.find(k);
+			if (it != blocks.end()) {
+				return it->second;
+			}
+		}
+		if (!blocks_made.claim(k)) {
+			continue;
+		}
+		std::shared_ptr<const Block> made;
+		{
+			std::shared_lock<std::shared_mutex> lock(net_mtx); // done between the look and the claim?
+			auto it = blocks.find(k);
+			if (it != blocks.end()) {
+				made = it->second;
+			}
+		}
+		if (!made) {
+			made = make_block(bi, bj);
+			std::unique_lock<std::shared_mutex> lock(net_mtx);
+			blocks.emplace(k, made);
+		}
+		blocks_made.done(k);
+		return made;
+	}
+}
+
+std::shared_ptr<const Land::Block> Land::make_block(int64_t bi, int64_t bj) const {
 	// Everything here looks a fixed number of points far, and the margin is wider than
 	// all of that together, so a point comes out the same whichever block asks.
 	const int N = BLOCK + 2 * MARGIN;
@@ -153,23 +258,24 @@ std::shared_ptr<const Land::Block> Land::block(int64_t bi, int64_t bj) const {
 		int a = (int)(n % N), b = (int)(n / N);
 		return a >= need && b >= need && a < N - need && b < N - need;
 	};
-	for (int j = 0; j < N; j++) {
-		for (int i = 0; i < N; i++) {
-			int64_t gi = i0 + i, gj = j0 + j;
-			uint64_t h = hash_combine(seed, gi, gj, 701);
-			double px = ((double)gi + ((gj & 1) ? 0.5 : 0.0) + ((double)(h & 0xffff) / 65536.0 - 0.5) * 0.46) * NET;
-			double pz = ((double)gj + ((double)((h >> 16) & 0xffff) / 65536.0 - 0.5) * 0.46) * ROW;
-			Fields f;
-			double lift;
-			raw_fields(px, pz, f, &lift);
-			size_t n = (size_t)j * N + i;
-			p[n].x = (float)(px - cx);
-			p[n].z = (float)(pz - cz);
-			p[n].e = (float)lie(px, pz, f, lift);
-			cut[n] = (float)((3.0 + 16.0 * f.hfield * f.hfield + 150.0 * f.mount) * hilliness * (1.0 - f.desert) + 105.0 * f.mesa);
-			wet[n] = (float)((0.35 + 0.9 * smoothstep(-0.15, 0.25, f.moist) + 0.5 * f.mount) * (1.0 - 0.93 * f.desert));
-			dry[n] = (float)f.desert;
-			deep[n] = (float)(45.0 + 130.0 * f.mount + 60.0 * f.mesa + 25.0 * f.hfield);
+	{
+		auto fdiv = [](int64_t v) { return v >= 0 ? v / PATCH : -((-v + PATCH - 1) / PATCH); };
+		const int64_t pi0 = fdiv(i0), pj0 = fdiv(j0), pi1 = fdiv(i0 + N - 1), pj1 = fdiv(j0 + N - 1);
+		std::vector<std::shared_ptr<const Patch>> held;
+		patches_for(pi0, pj0, pi1, pj1, held);
+		for (int j = 0; j < N; j++) {
+			for (int i = 0; i < N; i++) {
+				const int64_t a = i0 + i - pi0 * PATCH, b = j0 + j - pj0 * PATCH;
+				const RawPoint &q = (*held[(size_t)((b / PATCH) * (pi1 - pi0 + 1) + a / PATCH)])[(size_t)((b % PATCH) * PATCH + a % PATCH)];
+				const size_t n = (size_t)j * N + i;
+				p[n].x = (float)(q.x - cx);
+				p[n].z = (float)(q.z - cz);
+				p[n].e = q.e;
+				cut[n] = q.cut;
+				wet[n] = q.wet;
+				dry[n] = q.dry;
+				deep[n] = q.deep;
+			}
 		}
 	}
 	// Down to the lowest neighbour.
@@ -398,8 +504,7 @@ std::shared_ptr<const Land::Block> Land::block(int64_t bi, int64_t bj) const {
 			made->pts[(size_t)j * BLOCK + i] = q;
 		}
 	}
-	std::unique_lock<std::shared_mutex> lock(net_mtx);
-	return blocks.emplace(k, made).first->second;
+	return made;
 }
 
 // All bends of all streams whose middle point lies in a box.
@@ -891,17 +996,25 @@ const Land::Tile &Land::tile(int level, int64_t ix, int64_t iz) const {
 	}
 	const uint64_t k = key(ix, iz);
 	std::shared_ptr<const Tile> found;
-	{
+	auto look = [&]() {
 		std::shared_lock<std::shared_mutex> lock(mtx);
 		auto it = tiles[level].find(k);
 		if (it != tiles[level].end()) {
 			found = it->second;
 		}
-	}
-	if (!found) {
-		auto made = make_tile(level, ix, iz);
-		std::unique_lock<std::shared_mutex> lock(mtx);
-		found = tiles[level].emplace(k, made).first->second;
+		return found != nullptr;
+	};
+	while (!look()) {
+		if (!tiles_made[level].claim(k)) {
+			continue;
+		}
+		if (!look()) {
+			found = make_tile(level, ix, iz);
+			std::unique_lock<std::shared_mutex> lock(mtx);
+			tiles[level].emplace(k, found);
+		}
+		tiles_made[level].done(k);
+		break;
 	}
 	h.token = token;
 	h.ix = ix;
@@ -1056,7 +1169,11 @@ double Land::roughen(double x, double z, double g, const Fields &f, const Water 
 		// Hard and soft layers of rock.
 		double layer = 21.0, v = (h + 5.0 * perlin(seed + 74, x / 900.0, z / 900.0)) / layer;
 		double n = std::floor(v);
-		h += (n + smoothstep(0.38, 0.62, v - n) - v) * layer * 0.8 * smoothstep(0.1, 0.6, f.mesa) * quiet;
+		// No two layers are alike: most weather to a slope, a few stand as cliffs, and those crumble in places.
+		double hard = hash01(seed + 76, (int64_t)n, 3, 977);
+		hard = 0.12 + 0.88 * hard * hard;
+		hard *= 0.25 + 0.75 * smoothstep(-0.25, 0.2, perlin(seed + 77, x / 240.0 + n * 7.3, z / 240.0));
+		h += (n + smoothstep(0.34, 0.66, v - n) - v) * layer * 0.85 * hard * smoothstep(0.1, 0.6, f.mesa) * quiet;
 	}
 	if (f.cliff > 0.02 && h > 0.6 && h < 60.0 && f.cont < 0.06) {
 		double up = 34.0 * f.cliff * (0.75 + 0.5 * perlin(seed + 75, x / 380.0, z / 380.0));
@@ -1182,7 +1299,11 @@ void Land::evict_far(double x, double z, double radius) const {
 	std::unique_lock<std::shared_mutex> lock(net_mtx);
 	for (auto it = blocks.begin(); it != blocks.end();) {
 		double cx = ((double)(int32_t)(uint32_t)(it->first >> 32) + 0.5) * BLOCK * NET - x, cz = ((double)(int32_t)(uint32_t)it->first + 0.5) * BLOCK * ROW - z;
-		it = std::hypot(cx, cz) > radius + 20000.0 ? blocks.erase(it) : std::next(it);
+		it = std::hypot(cx, cz) > radius + 30000.0 ? blocks.erase(it) : std::next(it);
+	}
+	for (auto it = patches.begin(); it != patches.end();) {
+		double cx = ((double)(int32_t)(uint32_t)(it->first >> 32) + 0.5) * PATCH * NET - x, cz = ((double)(int32_t)(uint32_t)it->first + 0.5) * PATCH * ROW - z;
+		it = std::hypot(cx, cz) > radius + 110000.0 ? patches.erase(it) : std::next(it);
 	}
 }
 
