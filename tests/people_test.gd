@@ -137,6 +137,20 @@ func _stands_again(crowd: PeopleCrowd) -> void:
 	check(far > 0.5 and Vector2(at[0] - 0.6, at[2]).length() < 0.1 and sim.doing(id) == 0, "somebody who stood jumped %.1f m aside and is back, %.2f m from where they stood" % [far, Vector2(at[0] - 0.6, at[2]).length()])
 
 
+## New people come as fast on a slow machine: 13 pictures a second here.
+func _fills_when_slow(people: People) -> void:
+	people.set_process(false)
+	var walkers := people.folk.values().filter(func(p: Person) -> bool: return p.spot == null and p.with == null and not p.job)
+	for k in mini(100, walkers.size()):
+		people._drop(walkers[k])
+	var before := people.folk.size()
+	for i in 13 * 8:
+		await get_tree().physics_frame
+		people._process(1.0 / 13.0)
+	people.set_process(true)
+	check(people.folk.size() > before + 60, "at 13 pictures a second %d of 100 missing people are back after 8 seconds" % (people.folk.size() - before))
+
+
 ## The renderer must look for people where they are, however far off the scene's origin is, and nobody may be missing in
 ## the frame in which it moves.
 func _where_the_renderer_looks(world: World, people: People) -> void:
@@ -194,6 +208,7 @@ func _in_town() -> void:
 	var aim := people.wanted()
 	check(aim > 40, "the city wants %d people at one o'clock" % aim)
 	check(people.folk.size() >= aim * 0.75, "%d are about" % people.folk.size())
+	await _fills_when_slow(people)
 	var ms := 0.0
 	var frames := 0
 	var off := 0

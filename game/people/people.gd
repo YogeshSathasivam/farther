@@ -108,22 +108,24 @@ func _process(dt: float) -> void:
 	_send_threats()
 	_send_frames()
 	_think -= dt
-	if _think <= 0.0:
+	var busy := _think <= 0.0
+	if busy:
 		_think = 0.0625
 		_turn_of = (_turn_of + 1) % 4 # a quarter of the work each time, so that no frame gets all of it
 		match _turn_of:
 			0:
 				_mind_late()
-				walkways.update(eye.x + world.origin_x, eye.z + world.origin_z)
+				walkways.update(eye.x + world.origin_x, eye.z + world.origin_z, _filling)
 			1:
 				_list_streets(Vector2(eye.x + world.origin_x, eye.z + world.origin_z))
 			2:
 				_manage(cam)
 			3:
 				gatherings.update(clock, Vector2(eye.x + world.origin_x, eye.z + world.origin_z), cam, _filling)
-	elif not _filling: # as many in a second, however slow the picture is
+	if not _filling and (not busy or dt > 0.03): # as many in a second, however slow the picture is
 		_fill(cam, Vector2(eye.x + world.origin_x, eye.z + world.origin_z), mini(ceili(dt * 90.0), 8))
-	walkways.search(crowd.sim, Vector2(eye.x + world.origin_x, eye.z + world.origin_z), 2500 if _filling else 150)
+	if _filling or not busy or dt > 0.03:
+		walkways.search(crowd.sim, Vector2(eye.x + world.origin_x, eye.z + world.origin_z), 2500 if _filling else 150)
 	_plan()
 	_mind_doors(dt)
 	_fade(dt)
