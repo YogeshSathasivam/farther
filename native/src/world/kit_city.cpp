@@ -450,7 +450,8 @@ void build_cafe(Site &s) {
 	b.n0 = b.n1 - d;
 	s.face = b.n1;
 	Frame front = side_of(s.f, b.u0, b.n0, b.u1, b.n1, 0);
-	Shopfront p = shop_of(s, r.chance(0.6f) ? IN_CAFE : IN_MEALS, manner == 2 ? 2 : 0, b.ground - 0.1f);
+	Shopfront p = shop_of(s, s.seed & 4 ? IN_MEALS : IN_CAFE, manner == 2 ? 2 : 0, b.ground - 0.1f);
+	p.sign = p.inside * 4 + (s.seed & 3); // the name on the map too: see Places.SIGNS
 	p.awning = true;
 	s.m.panel(front, 0, p.height, w, b.ground, f.wall);
 	shopfront(s, front, 0.12f, w - 0.12f, p, f.wall);

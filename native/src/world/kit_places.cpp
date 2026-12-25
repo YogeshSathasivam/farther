@@ -153,7 +153,7 @@ void build_school(Site &s) {
 		Opening way{ c - 1.3f, 0.02f, c + 1.3f, 2.5f };
 		one_window(s, q, way, -0.72f, W_TALL, F_DARK, 9);
 		s.m.box(q, c - 2.6f, 2.9f, 0.7f, c + 2.6f, 3.1f, 2.6f, f.trim, ALL);
-		sign(s, q, c - 2.8f, 3.4f, c + 2.8f, 4.1f, 0.72f, 64 + r.i(4));
+		sign(s, q, c - 2.8f, 3.4f, c + 2.8f, 4.1f, 0.72f, 64 + (s.seed & 3));
 		s.door(q, c);
 		s.light(q.at(c, 2.7f, 1.8f), Color(1.0f, 0.95f, 0.85f), 8.0f);
 	}
@@ -601,7 +601,7 @@ void build_hospital(Site &s) {
 		Shopfront p;
 		p.inside = 14;
 		p.look = 2;
-		p.sign = 68 + r.i(4);
+		p.sign = 68 + (s.seed & 3);
 		p.height = 4.4f;
 		p.paint = hex(0x1f5a8a);
 		Frame g = q.moved(c - 6.0f, 0, 2.6f);
@@ -706,7 +706,7 @@ void build_station(Site &s) {
 				s.door(q, c);
 			}
 			m.box(q, 0.3f, 3.5f, 0, mid * 2 - 0.3f, 3.75f, 3.2f, Paint(PLAIN, hex(0x2c3a34), METAL), ALL);
-			sign(s, q, mid - 4.0f, 3.95f, mid + 4.0f, 4.95f, 0.1f, 72 + r.i(4));
+			sign(s, q, mid - 4.0f, 3.95f, mid + 4.0f, 4.95f, 0.1f, 72 + (s.seed & 3));
 			clock_face(s, q.moved(mid, hh + 0.55f, 0.02f), 0.75f);
 			s.light(q.at(mid, 3.3f, 1.8f), Color(1.0f, 0.88f, 0.66f), 13.0f);
 		}
@@ -1010,7 +1010,7 @@ void build_warehouse(Site &s) {
 	float h = r.f(7.0f, 10.0f);
 	big_shed(s, -hu, n0, hu, n1, h, skin, stripe, true);
 	float office = std::fmin(hu * 0.6f, 11.0f);
-	shed_offices(s, -hu + 0.5f, -hu + 0.5f + office, n1, 88 + r.i(4), stripe);
+	shed_offices(s, -hu + 0.5f, -hu + 0.5f + office, n1, 88 + (s.seed & 3), stripe);
 	Frame q = side_of(s.f, -hu, n0, hu, n1, 0);
 	int n = 0;
 	for (float u = office + 4.0f; u < hu * 2 - 2.4f && n < 8; u += 5.0f) {
@@ -1141,7 +1141,7 @@ void build_depot(Site &s) {
 		dock(s, q, u + hu, number++);
 		first = std::fmin(first, u);
 	}
-	int sign_no = 88 + r.i(4);
+	int sign_no = 88 + (s.seed & 3);
 	if (first + hu > 9.0f) {
 		shed_offices(s, -hu + 0.4f, std::fmin(first - 2.6f, -hu + 13.0f), face, sign_no, stripe);
 	}
@@ -1205,7 +1205,7 @@ void build_bus_depot(Site &s) {
 	big_shed(s, -hu, n0, hu, n1, h, skin, stripe, false);
 	Frame q = side_of(s.f, -hu, n0, hu, n1, 0);
 	float office = std::fmin(hu * 0.5f, 12.0f);
-	shed_offices(s, -hu + 0.4f, -hu + office, n1, 100 + r.i(4), stripe);
+	shed_offices(s, -hu + 0.4f, -hu + office, n1, 100 + (s.seed & 3), stripe);
 	// Big doors, most of them open to a dark hall.
 	int n = (int)((hu * 2 - office - 3.0f) / 5.6f);
 	for (int k = 0; k < n; k++) {
@@ -1328,7 +1328,7 @@ void build_car_park(Site &s) {
 		// Ways in and out with a height bar.
 		Paint bar(PLAIN, hex(0xe0a818), GLOSS);
 		m.box(q, 1.0f, 2.25f, 0.2f, 10.4f, 2.45f, 0.35f, bar, ALL);
-		sign(s, q, 2.7f, 2.6f, 8.7f, 3.3f, 0.06f, 112 + r.i(4));
+		sign(s, q, 2.7f, 2.6f, 8.7f, 3.3f, 0.06f, 112 + (s.seed & 3));
 		m.box(q, 5.4f, 0, -0.5f, 6.0f, 2.6f, 0.2f, slab_paint, OPEN);
 		s.solid_box(q, 5.4f, 0, -0.5f, 6.0f, 2.6f, 0.2f);
 	}

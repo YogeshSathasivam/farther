@@ -14,7 +14,18 @@ const WORKS := ["Works Road", "Factory Road", "Dock Road", "Canal Road", "Depot 
 ## Firms, all made up: no name here may belong to a real company in transport, fuel or charging.
 ## Those of a haulier begin with a word that no other one begins with (Folk knows them by it).
 const HAULIERS := ["Northwater Freight", "Tamber Logistics", "Velmor Haulage", "Brindlow Cargo", "Eskerby Freight", "Dunmarrow Haulage", "Tarnholt Logistics", "Harlowen Cargo", "Pellmoor Freight", "Odderby Haulage", "Calwen Logistics", "Sandrill Cargo"]
-const FUEL := ["Flint", "Greenway", "Bluefinch", "Ambergo"] # signs 92 to 95 of tools/art/build_signs.py
+## What the building kit writes on places, by the first of four signs in tools/art/build_signs.py.
+const SIGNS := {
+	0: ["The Copper Kettle", "Mill Lane Coffee", "Hazel & Rye", "Little Finch"],
+	28: ["Saffron Yard", "La Pioppa", "The Salted Plum", "Ember & Oak"],
+	68: ["Larkfield Hospital", "Marrowdale Hospital", "St Orla's Hospital", "Fernhill Hospital"],
+	72: ["Central Station", "Mill Road Station", "Old Town Station", "Riverside Station"],
+	88: ["Tamber Logistics", "Velmor Haulage", "Brindlow Cargo", "Eskerby Freight"],
+	92: ["Flint", "Greenway", "Bluefinch", "Ambergo"],
+	96: ["Hollin Moor Services", "Three Counties Services", "Westering Services", "Long Reach Services"],
+	100: ["Townline Buses", "Quilloway Buses", "Lower Dale Buses", "Crossfields Coaches"],
+	112: ["Car Park", "Market Street Car Park", "Park & Walk", "Old Mill Car Park"],
+}
 
 var gen: WorldGen
 var _seed := 0
@@ -49,14 +60,14 @@ static func street_name(world_seed: int, cell: Vector2i, slot: int, number: int,
 	return "%s %s" % [FIRST[h % FIRST.size()], ends[(h / 97) % ends.size()]]
 
 
-## Which of the four signs the building kit puts up at a filling station, so that the map says what the sign does:
-## the first number of its dice for this lot (Site in kit_parts.h, build_fuel in kit_places.cpp).
-static func _fuel_sign(lot_seed: int) -> int:
+## The first number of the dice that the building kit throws for a lot (seed of Site in kit_parts.h). It chooses the sign
+## there, so that the map can say what the sign does.
+static func _dice(lot_seed: int) -> int:
 	var z := lot_seed * -0x61C8864680B583EB + 12345 - 0x61C8864680B583EB
 	z = (z ^ ((z >> 30) & 0x3FFFFFFFF)) * -0x40A7B892E31B1A47
 	z = (z ^ ((z >> 27) & 0x1FFFFFFFFF)) * -0x6B2FB644ECCEEE15
 	z = z ^ ((z >> 31) & 0x1FFFFFFFF)
-	return (1 + ((z >> 33) & 0x7FFFFFFF) % 254) & 3
+	return 1 + ((z >> 33) & 0x7FFFFFFF) % 254
 
 
 ## Adds names to what get_cell gave. Used for every cell, whoever asks first.
@@ -67,26 +78,27 @@ static func with_names(world_seed: int, cell: Vector2i, d: Dictionary) -> Dictio
 		var id: Vector3i = f["id"]
 		var town := place_name(world_seed, cell, id.z / 8192)
 		var kind := int(f["use"])
+		var pick := _dice(absi(int(f["seed"])))
 		f["kind"] = LotUse.kind_name(kind)
 		match kind:
 			LotUse.STATION:
-				f["name"] = town + " Station"
+				f["name"] = SIGNS[72][pick & 3]
 			LotUse.HOSPITAL:
-				f["name"] = town + " Hospital"
+				f["name"] = SIGNS[68][pick & 3]
 			LotUse.BUS_DEPOT:
-				f["name"] = town + " Bus Depot"
+				f["name"] = SIGNS[100][pick & 3]
 			LotUse.DEPOT:
-				f["name"] = HAULIERS[absi(hash(id)) % HAULIERS.size()]
+				f["name"] = SIGNS[88][pick & 3]
 			LotUse.FUEL:
-				f["name"] = FUEL[_fuel_sign(int(f["seed"]))] + " Fuel"
+				f["name"] = SIGNS[92][pick & 3] + " Fuel"
 			LotUse.CAFE:
-				f["name"] = "%s Café" % FIRST[absi(hash(id)) % FIRST.size()]
+				f["name"] = SIGNS[28 if pick & 4 else 0][pick & 3]
 			LotUse.CAR_PARK:
-				f["name"] = "%s Car Park" % FIRST[absi(hash(id)) % FIRST.size()]
+				f["name"] = SIGNS[112][pick & 3] if pick & 3 else town + " Car Park"
 			LotUse.TAXI_RANK:
 				f["name"] = town + " Taxi Rank"
 			LotUse.SERVICES:
-				f["name"] = town + " Services"
+				f["name"] = SIGNS[96][pick & 3]
 			_:
 				f["name"] = town
 	return d

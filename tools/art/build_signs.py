@@ -4,7 +4,8 @@ Called by tools/art/build_assets.py signs. Writes
   assets/buildings/kit_signs.jpg    4 x 32 signs of 1024 x 128
   assets/buildings/kit_adverts.jpg  4 x 4 pictures: 0-7 wide billboards, 8-13 tall posters, 14 a map, 15 a timetable
 Signs 0-63 are shops, four for each kind of inside (see build_interiors.py); the rest are places with a job.
-native/src/world/kit_*.cpp refers to both by number.
+native/src/world/kit_*.cpp refers to both by number, and game/world/places.gd (SIGNS) gives the places on the map
+the names that stand here: tests/signs_test.gd compares them.
 """
 import math
 import os
@@ -20,8 +21,8 @@ SHOPS = [
     ("The Copper Kettle", "coffee & cakes", "#20352c", "#e8c98a", "bold"), ("MILL LANE COFFEE", "", "#f0e8d8", "#3a2a1e", "wide"),
     ("Hazel & Rye", "bakery", "#6a2a22", "#f4e4c8", "bold"), ("Little Finch", "coffee house", "#dfe6e0", "#2a4a44", "medium"),
     # 1 clothes
-    ("ORLEN & VOSS", "", "#17181a", "#f0eee8", "wide"), ("Juniper", "clothing", "#e8e0d4", "#4a3a34", "medium"),
-    ("NORTHLINE", "outfitters", "#23384e", "#f2f2ee", "wide"), ("Pell Street Tailors", "since the first stitch", "#3a1c22", "#e0c088", "bold"),
+    ("ORRIVANE & TESK", "", "#17181a", "#f0eee8", "wide"), ("Juniper", "clothing", "#e8e0d4", "#4a3a34", "medium"),
+    ("TARRENWOLD", "outfitters", "#23384e", "#f2f2ee", "wide"), ("Pell Street Tailors", "since the first stitch", "#3a1c22", "#e0c088", "bold"),
     # 2 books
     ("The Paper Lantern", "books", "#22364a", "#f0dca8", "bold"), ("PAGE & QUILL", "", "#4a2020", "#f0e4cc", "wide"),
     ("Second Chapter", "books bought and sold", "#e6dcc6", "#38302a", "medium"), ("Harbour Books", "", "#1f4a4a", "#f2ead8", "bold"),
@@ -32,11 +33,11 @@ SHOPS = [
     ("SHARP & STEADY", "barbers", "#141414", "#e8e4dc", "wide"), ("Tolly's", "hair", "#c8d8d8", "#24383c", "bold"),
     ("The Razor Room", "", "#2a2430", "#d8c0a0", "medium"), ("COMB OVER", "cuts & shaves", "#7a1f24", "#f4ece0", "wide"),
     # 5 phones and electrical
-    ("BRIGHTWIRE", "electrical", "#1b4a86", "#ffffff", "wide"), ("Pixel & Plug", "phones · repairs", "#f2f2f2", "#d0402a", "inter"),
-    ("VOLTIC", "", "#101418", "#58d0c0", "wide"), ("Handset Hospital", "screens fixed today", "#e8e8e4", "#1f5a8a", "inter"),
+    ("COBBLEWATT", "electrical", "#1b4a86", "#ffffff", "wide"), ("Pixel & Plug", "phones · repairs", "#f2f2f2", "#d0402a", "inter"),
+    ("OHMERLEY", "", "#101418", "#58d0c0", "wide"), ("Handset Hospital", "screens fixed today", "#e8e8e4", "#1f5a8a", "inter"),
     # 6 chemist
     ("Fennel & Marsh", "chemist", "#1f5a48", "#f0f4ee", "bold"), ("WELLSPRING PHARMACY", "", "#f0f4f2", "#1f7a50", "inter"),
-    ("Aldous Chemist", "prescriptions", "#e4ecf0", "#1f4a6a", "bold"), ("GREENCROSS LANE", "pharmacy", "#166a44", "#ffffff", "wide"),
+    ("Aldous Chemist", "prescriptions", "#e4ecf0", "#1f4a6a", "bold"), ("YARROWMERE", "pharmacy", "#166a44", "#ffffff", "wide"),
     # 7 restaurant
     ("Saffron Yard", "kitchen", "#7a2f16", "#f8dca0", "bold"), ("LA PIOPPA", "pasta · wine", "#2f4a2c", "#f4ecd8", "wide"),
     ("The Salted Plum", "eating house", "#2a2030", "#e8c8b0", "medium"), ("EMBER & OAK", "wood fire grill", "#1a1614", "#e88a3a", "wide"),
@@ -50,7 +51,7 @@ SHOPS = [
     ("Ash & Alder", "furniture", "#e4ded2", "#3a342c", "medium"), ("THE LAMP ROOM", "", "#26282c", "#f4d890", "wide"),
     ("Fold & Feather", "for the home", "#46606a", "#f2efe6", "bold"), ("OAKHOLLOW", "interiors", "#f0ece2", "#5a4630", "wide"),
     # 11 bicycles and tools
-    ("Freewheel", "cycles · repairs", "#d8a024", "#1c1c1c", "bold"), ("SPOKE & CHAIN", "", "#1c2a34", "#f0c040", "wide"),
+    ("Pedalby's", "cycles · repairs", "#d8a024", "#1c1c1c", "bold"), ("SPOKE & CHAIN", "", "#1c2a34", "#f0c040", "wide"),
     ("Tolliver Hardware", "keys cut while you wait", "#1f3f66", "#f6f2e4", "bold"), ("Nuts, Bolts & Nails", "", "#8a2a20", "#f8f0dc", "medium"),
     # 12 market
     ("FAIRSTOCK", "food market", "#c8381f", "#ffffff", "wide"), ("Marrow's", "open early · open late", "#1f7a3c", "#ffffff", "inter"),
@@ -78,13 +79,13 @@ PLACES = [
     ("NORTHBANK STADIUM", "", "#1f5a3a", "#ffffff", "wide"), ("ROWAN FIELD", "", "#20242a", "#f0c040", "wide"),
     ("ALDERSON CASTINGS", "", "#e4ddcc", "#2a2622", "wide"), ("Pike & Mercer Ltd", "engineers", "#24443a", "#f0e8d0", "bold"),
     ("HALLOWAY WORKS", "", "#5a2a20", "#f0e4c8", "wide"), ("Brindle Mill", "", "#dcd4c0", "#403428", "bold"),
-    ("REDWING FREIGHT", "", "#b8321f", "#ffffff", "wide"), ("Tern Logistics", "", "#1f5a8a", "#ffffff", "inter"),
-    ("LONGHAUL & CO", "", "#f0f0ec", "#1f3f5a", "wide"), ("Marlin Storage", "", "#1f6a5a", "#ffffff", "inter"),
+    ("TAMBER LOGISTICS", "", "#b8321f", "#ffffff", "wide"), ("Velmor Haulage", "", "#1f5a8a", "#ffffff", "inter"),
+    ("BRINDLOW CARGO", "", "#f0f0ec", "#1f3f5a", "wide"), ("Eskerby Freight", "", "#1f6a5a", "#ffffff", "inter"),
     ("FLINT", "", "#c8321e", "#ffffff", "wide"), ("GREENWAY", "", "#1f6a3c", "#ffffff", "wide"),
     ("BLUEFINCH", "", "#1f4a9a", "#ffffff", "wide"), ("AMBERGO", "", "#e08a18", "#1c1c1c", "wide"),
     ("Hollin Moor Services", "", "#1f4f8a", "#ffffff", "inter"), ("Three Counties Services", "", "#1f4f8a", "#ffffff", "inter"),
     ("Westering Services", "", "#1f4f8a", "#ffffff", "inter"), ("Long Reach Services", "", "#1f4f8a", "#ffffff", "inter"),
-    ("TOWNLINE BUSES", "", "#1f5a9a", "#ffffff", "wide"), ("Swift & Sure Buses", "", "#a82a24", "#ffffff", "bold"),
+    ("TOWNLINE BUSES", "", "#1f5a9a", "#ffffff", "wide"), ("Quilloway Buses", "", "#a82a24", "#ffffff", "bold"),
     ("LOWER DALE BUSES", "", "#1f6a4a", "#ffffff", "wide"), ("Crossfields Coaches", "", "#e8e4d8", "#5a2a5a", "bold"),
     ("THE GRAND LARCH", "hotel", "#201c1a", "#e8c878", "wide"), ("Hotel Belvane", "", "#1f2c44", "#f0dca8", "bold"),
     ("THE HARROW", "hotel", "#3a1f22", "#f0d8a8", "wide"), ("Pinefold Inn", "rooms", "#f0ebe0", "#2f4a3c", "medium"),
