@@ -1,8 +1,9 @@
-extends SceneTree
+extends Node
 ## Checks that every place can be reached by road: cars to every facility of the
 ## settlements in a piece of the world, buses and lorries to theirs without
 ## squeezing through lanes, and long ways across country, which must be quick to find.
-##   godot --headless --path . -s tests/route_test.gd [-- --seed=7 --reach=2]
+## Also asks the navigator for the way to chosen points, and for its advice on lanes.
+##   godot --headless --path . res://tests/route_test.tscn [-- --seed=7 --reach=2]
 
 const FOR_BUS := ["bus_depot", "station", "bus_stop"]
 const FOR_TRUCK := ["depot", "fuel"]
@@ -33,7 +34,7 @@ func _joined(way: Dictionary) -> bool:
 	return true
 
 
-func _init() -> void:
+func _ready() -> void:
 	gen = WorldGen.new()
 	gen.set_seed(int(Args.number("seed", 20261224.0)))
 	var reach := int(Args.number("reach", 2.0))
@@ -86,6 +87,9 @@ func _init() -> void:
 	check(roadless == 0, "every place that can be chosen has a road (%d have none)" % roadless)
 	check(broken == 0, "the roads of a way follow on from each other (%d do not)" % broken)
 
+	_lanes()
+	_points(places, middles)
+
 	# Across country, there and back again: the second time everything is known already.
 	middles.sort_custom(func(a: Array, b: Array) -> bool: return (a[2] as Vector2).x < (b[2] as Vector2).x)
 	if middles.size() >= 2:
@@ -112,4 +116,84 @@ func _init() -> void:
 				if pass_no == 1:
 					check(ms < 60.0, "finding a long way again is quick")
 	print("ROUTE TEST PASSED" if failures == 0 else "ROUTE TEST FAILED (%d)" % failures)
-	quit(1 if failures > 0 else 0)
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+## The advice on lanes, for roads made up here: from left to right, whichever side traffic keeps to.
+func _lanes() -> void:
+	var said := func(count: int, open: Array, way: int, side: float) -> String:
+		var parts: Array = []
+		for l: Dictionary in Navigator.lane_advice(count, open, way, side):
+			parts.append("".join((l["ways"] as Array).map(func(w: int) -> String: return "<^>"[w + 1])) + ("*" if l["good"] else ""))
+		return " ".join(parts)
+	var right: Array = [[2, [-1, 0, 1], -1, "<^* ^>"], [2, [-1, 0, 1], 1, "<^ ^>*"], [3, [-1, 0, 1], 1, "<^ ^ ^>*"], [2, [-1, 1], -1, "<* >"], [2, [-1, 0, 1], 0, ""], [2, [-1, 0, 1], 3, "<^* ^>"], [3, [-1, 1], 1, "< < >*"]]
+	var wrong := 0
+	for r: Array in right:
+		if said.call(r[0], r[1], r[2], 1.0) != r[3]:
+			wrong += 1
+			print("    %d lanes, going %d: \"%s\", not \"%s\"" % [r[0], r[2], said.call(r[0], r[1], r[2], 1.0), r[3]])
+	# Where people keep left the lane by the kerb is the left one.
+	if said.call(2, [-1, 0, 1], -1, -1.0) != "<^* ^>" or said.call(3, [0, 1], 1, -1.0) != "^ ^ ^>*":
+		wrong += 1
+	check(wrong == 0, "advice on lanes is right (%d wrong)" % wrong)
+
+
+## Asks the navigator itself, as the map does, for the way to facilities and to spots beside no road.
+func _points(places: Places, middles: Array) -> void:
+	var world := World.new()
+	world.gen = gen
+	world.places = places
+	var nav := Navigator.new()
+	nav.world = world
+	nav.on_road = true
+	var asked := 0
+	var lost := 0
+	var astray := 0
+	var advised := 0
+	var odd := 0
+	for m: Array in middles:
+		var key: Vector3i = m[0]
+		var middle: Vector2 = m[2]
+		var d := gen.get_road(key.x, key.y, key.z)
+		var roads := RoadStreamer.new()
+		roads.roads[key] = {"data": d, "n": (d["points"] as PackedFloat64Array).size() / 2}
+		nav.cursor.roads = roads
+		nav.cursor.key = key
+		nav.cursor.forward = m[1]
+		nav.cursor.idx = 0.0 if m[1] else float((d["points"] as PackedFloat64Array).size() / 2 - 1)
+		var points: Array = [{"x": middle.x + 640.0, "z": middle.y - 410.0}, {"x": middle.x - 520.0, "z": middle.y + 380.0, "name": "a spot"}]
+		for f: Dictionary in places.facilities_near(middle.x, middle.y, 1400.0, ["fuel", "parking"]).slice(0, 6):
+			points.append({"x": f["x"], "z": f["z"], "name": f["name"], "kind": f["kind"], "road": f["road"], "along": f["along"], "side": f["side"]})
+		for p: Dictionary in points:
+			asked += 1
+			nav.go_to_point(p)
+			WorkerThreadPool.wait_for_task_completion(nav._task)
+			nav._task = -1
+			var way := nav._result
+			if way.has("error") or not way.has("legs"):
+				lost += 1
+				continue
+			var goal: Vector3i = p["road"] if p.has("road") else gen.nearest_road(float(p["x"]), float(p["z"]), 3000.0)["key"]
+			var legs: Array = way["legs"]
+			if legs[-1]["key"] != goal or not _joined(way) or String(way["steps"][-1]["text"]) == "":
+				astray += 1
+			for step: Dictionary in way["steps"]:
+				var advice: Array = step.get("lanes", [])
+				if advice.is_empty():
+					continue
+				advised += 1
+				var good := 0
+				for l: Dictionary in advice:
+					if l["good"]:
+						good += 1
+						if int(step["way"]) != 3 and not (l["ways"] as Array).has(int(step["way"])):
+							odd += 1
+				if good == 0 or good == advice.size() or advice.size() != int(legs[int(step["leg"])]["lanes"]):
+					odd += 1
+		nav.cursor.roads = null
+		roads.free()
+	check(asked > 0 and lost == 0, "the way to a chosen point is found (%d of %d are not)" % [lost, asked])
+	check(astray == 0, "and ends on the road beside that point (%d do not)" % astray)
+	check(advised > 0 and odd == 0, "lanes are advised where it matters (%d times, %d of them odd)" % [advised, odd])
+	nav.free()
+	world.free()

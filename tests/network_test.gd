@@ -1,9 +1,9 @@
-extends SceneTree
+extends Node
 ## Checks the road network and the settlements of a piece of the world: every road
 ## ends at the junctions that know of it, everything can be reached by road, streets
 ## are not too steep, buildings stand clear of roads and of each other, and every
 ## city has what it needs.
-##   godot --headless --path . -s tests/network_test.gd [-- --seed=7 --reach=4]
+##   godot --headless --path . res://tests/network_test.tscn [-- --seed=7 --reach=4]
 
 const CITY_NEEDS := ["station", "hospital", "bus_depot", "depot", "fuel", "parking", "bus_stop", "taxi_rank"]
 
@@ -44,7 +44,7 @@ func _apart(a: PackedVector2Array, b: PackedVector2Array) -> bool:
 	return false
 
 
-func _init() -> void:
+func _ready() -> void:
 	var world_seed := int(Args.number("seed", 20261224.0))
 	var reach := int(Args.number("reach", 4.0))
 	var gen := WorldGen.new()
@@ -193,4 +193,4 @@ func _init() -> void:
 	check(lost == 0, "every facility is on a road (%d are not)" % lost)
 	print("    ", kinds)
 	print("NETWORK TEST PASSED" if failures == 0 else "NETWORK TEST FAILED (%d)" % failures)
-	quit(1 if failures > 0 else 0)
+	get_tree().quit(1 if failures > 0 else 0)
