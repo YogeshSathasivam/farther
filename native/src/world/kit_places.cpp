@@ -813,15 +813,16 @@ void build_stadium(Site &s) {
 			s.solid_box(w, 0, 0, -1.0f, len, high, 0);
 		}
 	}
-	// The pitch.
-	float pu = a - deep - 1.0f, pn = b - deep - 1.0f;
+	// The pitch, as long as the ground allows: on a deep lot the goals stand at the front and back.
+	Frame P = b > a ? L.turned(1) : L;
+	float pu = std::fmax(a, b) - deep - 1.0f, pn = std::fmin(a, b) - deep - 1.0f;
 	int stripes = s.lod > 1 ? 1 : 12;
 	for (int k = 0; k < stripes; k++) {
-		m.deck(L, -pu + pu * 2 * k / stripes, -pn, -pu + pu * 2 * (k + 1) / stripes, pn, 0.08f, Paint(GRASS, k % 2 ? Color(0.4f, 0.52f, 0.4f) : Color(0.48f, 0.62f, 0.46f)));
+		m.deck(P, -pu + pu * 2 * k / stripes, -pn, -pu + pu * 2 * (k + 1) / stripes, pn, 0.08f, Paint(GRASS, k % 2 ? Color(0.27f, 0.45f, 0.3f) : Color(0.34f, 0.55f, 0.36f)));
 	}
 	if (s.lod < 2) {
 		Keep keep(s, false);
-		Frame g = L.moved(0, 0.09f);
+		Frame g = P.moved(0, 0.09f);
 		float u = pu * 0.92f, t = pn * 0.9f;
 		for (float e : { -1.0f, 1.0f }) {
 			parked_line(s, g, -u, t * e, u, t * e, 0.14f);

@@ -147,8 +147,8 @@ func _ground(parent: Node3D, size: Vector2, y: float, colour: Color, z := 0.0) -
 func _row(parent: Node3D, what: String) -> Array:
 	var use := names.find(what)
 	var size: Array = SIZES[what]
-	var w: float = size[0]
-	var d: float = size[1]
+	var w := Args.number("width", float(size[0]))
+	var d := Args.number("depth", float(size[1]))
 	var only := int(Args.number("style", -1))
 	var gap := 0.0 if what == "terrace" or what == "shop" else 3.0
 	var count := 6 if only < 0 else 1
