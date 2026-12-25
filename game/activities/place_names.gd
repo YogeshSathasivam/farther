@@ -28,6 +28,13 @@ static func landmark(world_seed: int, key: Vector3i, kind: int) -> String:
 	return "%s %s" % [name_for(world_seed + 977, Vector2i(key.x * 5 + key.z, key.y)), kinds.get(kind, "Landmark")]
 
 
+## The name of a small place beside a road: "Ashford Light", "The Marwick Stones".
+static func spot(world_seed: int, number: int, kind: int) -> String:
+	var a := name_for(world_seed + 4099, Vector2i(number & 0x7fffffff, (number >> 31) & 0x7fffffff))
+	var forms: Array = {10: ["%s View", "%s Lookout", "%s Heights"], 11: ["%s Light", "%s Point Lighthouse"], 12: ["%s Chapel", "Old %s Chapel"], 13: ["%s Castle", "Castle %s", "%s Keep"], 14: ["The %s Stones", "%s Ring"], 15: ["Cafe %s", "The %s Kettle", "%s Roadside Cafe"], 16: ["%s Wind Farm"], 17: ["%s Mast", "%s Hill Transmitter"]}.get(kind, ["%s"])
+	return String(forms[posmod(number / 7, forms.size())]) % a
+
+
 ## "the village of Ashford".
 static func full(world_seed: int, cell: Vector2i, type: int) -> String:
 	return "the %s of %s" % [KINDS[clampi(type, 0, 4)], name_for(world_seed, cell)]

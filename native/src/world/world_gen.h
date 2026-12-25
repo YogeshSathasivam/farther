@@ -79,7 +79,7 @@ public:
 	// Something built on levelled ground beside a road. u runs along it, v
 	// away from the road; the road side is v = -half_v.
 	struct Site {
-		int kind = 0; // 0 none, 1 airfield, 2 quarry, 3 race circuit
+		int kind = 0; // 0 none, 1 airfield, 2 quarry, 3 race circuit, 10 and up a small place (world_sites.cpp)
 		double x = 0.0, z = 0.0, y = 0.0; // middle and height
 		double ux = 1.0, uz = 0.0, vx = 0.0, vz = 1.0;
 		double half_u = 0.0, half_v = 0.0;
@@ -116,6 +116,7 @@ public:
 		double wide() const { return half_width + park + pave; }
 		Site site; // kind 0 when it turned out to be in the way of something
 		Site planned;
+		std::vector<Site> spots, spots_planned; // the small places along it, and as first planned
 		NodeInfo a, b;
 	};
 
@@ -212,6 +213,7 @@ public:
 	bool has_road(int64_t ci, int64_t cj, int64_t dir) const;
 	Dictionary get_road(int64_t ci, int64_t cj, int64_t dir);
 	Dictionary get_site(int64_t ci, int64_t cj, int64_t dir);
+	Array get_spots(int64_t ci, int64_t cj, int64_t dir);
 	static PackedVector3Array circuit_line();
 	Dictionary build_road_section(int64_t ci, int64_t cj, int64_t dir, int64_t i0, int64_t i1, int64_t stride);
 	static constexpr double TILE = 256.0; // size of the squares that streets are merged into
@@ -294,9 +296,10 @@ private:
 	void ensure_roads(double minx, double minz, double maxx, double maxz, double reach);
 	void settle_cell(int64_t ci, int64_t cj);
 	void index_site(const Site &st);
-	bool site_is_free(const Road &road) const;
+	bool site_is_free(const Road &road, const Site &s) const;
 	std::unique_ptr<Road> generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const;
 	void place_site(Road &road) const;
+	void place_spots(Road &road) const;
 	void site_query(double x, double z, double base, double widen, bool road_owns, RoadHit &hit) const;
 	void ensure_cell_locked_free(int64_t ci, int64_t cj);
 	void index_cell(const Cell &made);

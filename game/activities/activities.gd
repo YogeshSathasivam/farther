@@ -14,6 +14,7 @@ var vehicle: Vehicle
 var driver: PlayerDriver
 var jump: Callable # takes the player to a place with the jump hidden (DriveSession.take)
 var nav: Navigator
+var album: Album
 
 # The trip so far.
 var trip_distance := 0.0
@@ -50,6 +51,11 @@ func _ready() -> void:
 		_profile.load(PROFILE)
 	_seed = int(world.gen.get_seed())
 	nav.arrived.connect(_on_arrived)
+	album = Album.new()
+	album.name = "Album"
+	album.world = world
+	album.acts = self
+	add_child(album)
 
 
 func attach(v: Vehicle) -> void:
@@ -96,6 +102,31 @@ func discovered(cell: Vector2i) -> bool:
 ## Whether an airfield, quarry or circuit has been visited. key is the road it stands on.
 func discovered_site(key: Vector3i) -> bool:
 	return _profile.has_section_key("places", "%d:%d:%d:%d" % [_seed, key.x, key.y, key.z])
+
+
+func world_seed() -> int:
+	return _seed
+
+
+func album_ids() -> PackedStringArray:
+	return _profile.get_section_keys("album") if _profile.has_section("album") else PackedStringArray()
+
+
+func album_page(id: String) -> Dictionary:
+	return (_profile.get_value("album", id, {}) as Dictionary).duplicate()
+
+
+## Keeps a page; a new one also counts among the places discovered.
+func album_write(id: String, page: Dictionary, fresh: bool = false) -> void:
+	_profile.set_value("album", id, page)
+	if fresh:
+		_profile.set_value("places", "album:" + id, page["name"])
+	_dirty = true
+
+
+func found_place(title: String) -> void:
+	trip_places += 1
+	_say("Discovered %s" % title, 5.0, true)
 
 
 func _say(text: String, seconds: float = 4.0, with_chime: bool = false) -> void:
@@ -209,10 +240,11 @@ func _discover() -> void:
 
 # (Landmarks count once the car is through the gate.)
 func _discover_sites() -> void:
-	if world.landmarks == null:
-		return
 	var wx := vehicle.global_position.x + world.origin_x
 	var wz := vehicle.global_position.z + world.origin_z
+	album.look(wx, wz)
+	if world.landmarks == null:
+		return
 	for s: Dictionary in world.landmarks.near(wx, wz):
 		if float(s["dist"]) > 450.0:
 			break

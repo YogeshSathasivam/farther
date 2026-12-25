@@ -426,7 +426,12 @@ func open_drive_screen(kind: String) -> void:
 			a.acts = session.acts
 			a.open_map.connect(func() -> void: open_drive_screen.call_deferred("map"))
 			a.open_photo.connect(func() -> void: open_drive_screen.call_deferred("photo"))
+			a.open_album.connect(func() -> void: open_drive_screen.call_deferred("album"))
 			screen = a
+		"album":
+			var al := AlbumScreen.new()
+			al.album = session.acts.album
+			screen = al
 		"photo":
 			var ph := PhotoMode.new()
 			ph.session = session

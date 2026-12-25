@@ -5,7 +5,7 @@ extends Node3D
 ## by moving the scene's origin along with the player.
 
 const SHIFT := 1024.0
-const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["people", "res://game/people/people.gd"], ["animals", "res://game/people/animals.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["bridges", "res://game/world/bridges.gd"], ["landmarks", "res://game/world/landmarks.gd"]]
+const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["people", "res://game/people/people.gd"], ["animals", "res://game/people/animals.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["bridges", "res://game/world/bridges.gd"], ["landmarks", "res://game/world/landmarks.gd"], ["sights", "res://game/world/sights.gd"]]
 const BIOME_NAMES := ["Hills", "Forest", "Mountains", "Desert", "Coast", "Farmland", "Town"]
 
 var options: Dictionary = {}
@@ -25,6 +25,7 @@ var roadside: Node
 var tunnels: Node
 var bridges: Node
 var landmarks: Node
+var sights: Node
 var knock: Knockables
 var origin_x := 0.0
 var origin_z := 0.0
@@ -251,7 +252,7 @@ func _prime_steps(wx: float, wz: float) -> Array[Callable]:
 		roads.prime.bind(wx, wz)]
 	for i in TerrainStreamer.AROUND.size():
 		steps.append(terrain.prime_step.bind(wx, wz))
-	for part: Node in [tunnels, bridges, landmarks]:
+	for part: Node in [tunnels, bridges, landmarks, sights]:
 		if part != null:
 			steps.append(part.refresh)
 	return steps
@@ -515,7 +516,7 @@ func settle() -> void:
 	terrain.update(focus_x, focus_z)
 	roads.update(focus_x, focus_z, 1.0)
 	water.update(focus_x, focus_z)
-	for part in [tunnels, bridges, landmarks]:
+	for part in [tunnels, bridges, landmarks, sights]:
 		if part != null:
 			part.refresh()
 	jobs.drain()

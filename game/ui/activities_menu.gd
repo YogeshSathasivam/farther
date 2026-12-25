@@ -4,6 +4,7 @@ extends UiScreen
 
 signal open_map
 signal open_photo
+signal open_album
 
 var _site_rows: Array = []
 var nav: Navigator
@@ -44,6 +45,9 @@ func _build() -> void:
 		close())
 	_tile("PHOTO MODE", "Stop time and take a picture", "camera", func() -> void:
 		open_photo.emit()
+		close())
+	_tile("ALBUM", "The places you have found", "pin", func() -> void:
+		open_album.emit()
 		close())
 	if nav.has_route:
 		_tile("CLEAR ROUTE", "Stop guiding to %s" % nav.dest_name, "route", func() -> void:

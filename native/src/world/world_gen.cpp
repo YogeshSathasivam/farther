@@ -1008,7 +1008,7 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 		float rock, sand, snow, dirt;
 		splat(x, z, h, ny, f, rock, sand, snow, dirt);
 		if (hit.site && hit.site_out < 0.5 && (hit.paved_out < 0.0 || hit.site->kind == 2)) {
-			surf = hit.site->kind == 2 ? SURF_GRAVEL : SURF_ASPHALT;
+			surf = hit.site->kind == 2 || (hit.site->kind >= 10 && hit.site->kind != 15) ? SURF_GRAVEL : SURF_ASPHALT;
 		} else if (!std::isnan(land->water_level(x, z, h))) {
 			surf = SURF_WATER;
 		} else if (snow > 0.5f) {
@@ -1488,6 +1488,7 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("wood_at", "x", "z"), &WorldGen::wood_at);
 	ClassDB::bind_method(D_METHOD("build_grass", "gx", "gz", "cell_size", "spacing"), &WorldGen::build_grass);
 	ClassDB::bind_method(D_METHOD("get_site", "ci", "cj", "dir"), &WorldGen::get_site);
+	ClassDB::bind_method(D_METHOD("get_spots", "ci", "cj", "dir"), &WorldGen::get_spots);
 	ClassDB::bind_static_method("WorldGen", D_METHOD("circuit_line"), &WorldGen::circuit_line);
 	ClassDB::bind_method(D_METHOD("find_spawn", "near_x", "near_z", "want_biome"), &WorldGen::find_spawn);
 	ClassDB::bind_method(D_METHOD("ensure_region", "min_x", "min_z", "max_x", "max_z"), &WorldGen::ensure_region);

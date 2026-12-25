@@ -91,6 +91,7 @@ func cell(ci: int, cj: int) -> Dictionary:
 		var out := d.duplicate()
 		out["roads"] = roads
 		out["sites"] = _sites(ci, cj, roads)
+		out["landmarks"] = _spots(ci, cj, roads)
 		var place: Dictionary = d.get("place", {})
 		if roads.is_empty() and ((d.get("nodes", []) as Array).is_empty() or ((d["nodes"][0] as Dictionary).get("arms", []) as Array).is_empty()):
 			out.erase("place") # no road leads there
@@ -136,6 +137,19 @@ func _old_cell(ci: int, cj: int) -> Dictionary:
 	if type >= 1 and type <= 3 and joined:
 		out["place"] = {"cell": Vector2i(ci, cj), "type": type, "name": PlaceNames.name_for(world_seed(), Vector2i(ci, cj)), "x": float(node["x"]), "z": float(node["z"]), "radius": [0.0, 170.0, 420.0, 800.0][type]}
 	out["sites"] = _sites(ci, cj, roads)
+	out["landmarks"] = _spots(ci, cj, roads)
+	return out
+
+
+## Lighthouses, castles, views and the other small places beside the roads of a cell.
+func _spots(ci: int, cj: int, roads: Array) -> Array:
+	var out: Array = []
+	for r: Dictionary in roads:
+		var key: Vector3i = r.get("key", Vector3i(ci, cj, 0))
+		for s: Dictionary in gen.get_spots(key.x, key.y, key.z):
+			var kind := int(s["kind"])
+			out.append({"kind": "landmark", "line": Album.kind_name(kind), "name": PlaceNames.spot(world_seed(), int(s["salt"]), kind),
+				"x": float(s["x"]) + float(s["vx"]) * float(s["road_v"]), "z": float(s["z"]) + float(s["vz"]) * float(s["road_v"])})
 	return out
 
 

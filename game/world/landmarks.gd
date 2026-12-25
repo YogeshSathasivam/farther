@@ -769,7 +769,7 @@ func _digger(kit: Kit, at: Transform3D, yellow: Color) -> void:
 
 # ---------- putting it in the scene ----------
 
-func _deliver(result: Dictionary, key: Vector3i) -> void:
+func _deliver(result: Dictionary, key: Variant) -> void:
 	if not _built.has(key):
 		return
 	var s: Dictionary = result["site"]
@@ -876,7 +876,7 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 
 
 func _on_shift(_delta: Vector3) -> void:
-	for key: Vector3i in _built:
+	for key: Variant in _built:
 		var node: Node3D = _built[key]
 		if node != null:
 			node.position = Vector3(float(node.get_meta("wx")) - world.origin_x, node.position.y, float(node.get_meta("wz")) - world.origin_z)

@@ -241,6 +241,10 @@ func take() -> void:
 	var path := dir.path_join("farther_%s.png" % stamp)
 	var err := img.save_png(path)
 	_saved = ("Saved to " + path) if err == OK else "The picture could not be saved to " + dir
+	if Album.current != null and session.world != null:
+		var page := Album.current.offer(img, camera.global_position.x + Album.current.world.origin_x, camera.global_position.z + Album.current.world.origin_z)
+		if page != "":
+			_saved = "On the page of %s in the album. %s" % [page, _saved]
 	_saved_time = 6.0
 	_flash = 1.0
 	visible = true

@@ -418,7 +418,7 @@ func _place_item(type: int, title: String, x: float, z: float, data: Dictionary)
 
 func _sign_item(what: String, kind: String, title: String, x: float, z: float, data: Dictionary) -> Dictionary:
 	var sign: Array = MapLabels.SIGNS.get(kind, MapLabels.SIGNS["landmark"])
-	var line: String = {"fuel": "Fuel and charging", "services": "Services", "station": "Station", "hospital": "Hospital", "depot": "Depot", "parking": "Parking", "bus_depot": "Bus depot", "cafe": "Cafe", "taxi_rank": "Taxi rank", "bus_stop": "Bus stop", "airfield": "Airfield", "quarry": "Quarry", "circuit": "Race circuit"}.get(kind, "Landmark")
+	var line: String = {"fuel": "Fuel and charging", "services": "Services", "station": "Station", "hospital": "Hospital", "depot": "Depot", "parking": "Parking", "bus_depot": "Bus depot", "cafe": "Cafe", "taxi_rank": "Taxi rank", "bus_stop": "Bus stop", "airfield": "Airfield", "quarry": "Quarry", "circuit": "Race circuit"}.get(kind, String(data.get("line", "Landmark")))
 	if what == "site" and acts != null and data.has("key") and not acts.discovered_site(data["key"]):
 		line += ", not visited yet"
 	return _item(what, title if title != "" else line, line, sign[0], Color(String(sign[1])), x, z, data)

@@ -1,8 +1,9 @@
-// Airfields, quarries and race circuits: where they go, and how the land is
-// levelled or dug out for them.
+// Airfields, quarries and race circuits, and the smaller places to find beside a road:
+// where they go, and how the land is levelled or dug out for them.
 
 #include "world_gen.h"
 #include "world_rivers.h"
+#include "world_terrain.h"
 
 #include "../util/noise.h"
 
@@ -16,6 +17,19 @@ using namespace fnoise;
 static inline int64_t ifloor(double v) {
 	return (int64_t)std::floor(v);
 }
+
+// The smaller places. The numbers are those of Places in game/world/places.gd.
+enum {
+	SPOT_VIEW = 10,
+	SPOT_LIGHTHOUSE = 11,
+	SPOT_CHAPEL = 12,
+	SPOT_CASTLE = 13,
+	SPOT_STONES = 14,
+	SPOT_CAFE = 15,
+	SPOT_WIND = 16,
+	SPOT_MAST = 17,
+	SPOT_END = 18,
+};
 
 static const double GATE_HALF = 5.0; // half the width of a site's drive
 
@@ -139,8 +153,12 @@ static double paving_out(const WorldGen::Site &s, double u, double v) {
 				d = std::min(d, best - 17.2);
 			}
 		}
-	} else {
+	} else if (s.kind == 2) {
 		d = std::min(d, box_out(u, v, -s.half_u, s.half_u, -s.half_v, s.half_v));
+	} else {
+		// Room for a few cars at the front; at a view or a cafe, all the way along.
+		const double wide = s.kind == SPOT_VIEW || s.kind == SPOT_CAFE ? s.half_u - 1.0 : std::min(s.half_u - 1.0, 9.0);
+		d = std::min(d, box_out(u, v, -wide, wide, -s.half_v, s.kind == SPOT_VIEW ? s.half_v - 3.5 : -s.half_v + 11.0));
 	}
 	return d;
 }
@@ -253,14 +271,152 @@ void WorldGen::place_site(Road &road) const {
 	}
 }
 
+// Looks along a road for places where a lighthouse, a ruin, a view and so on would
+// stand in the real world, and keeps up to two of them well apart.
+void WorldGen::place_spots(Road &road) const {
+	const size_t n = road.x.size();
+	if (n < 60) {
+		return;
+	}
+	const uint64_t salt = hash_combine(seed, (uint64_t)(road.ci * 8 + road.dir), (uint64_t)road.cj, 961);
+	const int most = (salt & 3) == 0 ? 0 : ((salt & 3) == 3 ? 2 : 1);
+	std::vector<double> along(n, 0.0);
+	for (size_t i = 1; i < n; i++) {
+		along[i] = along[i - 1] + std::hypot(road.x[i] - road.x[i - 1], road.z[i] - road.z[i - 1]);
+	}
+	// half length along the road, half depth, gap to the road, how uneven the ground may be
+	static const double SIZE[SPOT_END - SPOT_VIEW][4] = { { 24, 8, 2.5, 7 }, { 20, 17, 16, 9 }, { 15, 14, 9, 4.5 }, { 30, 27, 22, 10 }, { 24, 23, 16, 4 }, { 26, 15, 4, 4 }, { 15, 13, 18, 6 }, { 13, 13, 14, 8 } };
+	const int turn = (int)((salt >> 8) % (SPOT_END - SPOT_VIEW));
+	const size_t from = 20 + (size_t)((salt >> 16) % 40);
+	for (int k = 0; k < SPOT_END - SPOT_VIEW && (int)road.spots.size() < most; k++) {
+		const int which = (k * 3 + turn) % (SPOT_END - SPOT_VIEW);
+		const int kind = SPOT_VIEW + which;
+		const uint64_t luck = hash_combine(salt, (uint64_t)kind, 17, 962);
+		// Common sights are held back, or nothing else would ever be met.
+		static const int CHANCE[SPOT_END - SPOT_VIEW] = { 60, 100, 45, 70, 40, 45, 45, 45 };
+		if ((int)(luck % 100) >= CHANCE[which] || (kind == SPOT_CAFE && road.cls == 2)) {
+			continue;
+		}
+		Site s;
+		s.kind = kind;
+		s.salt = luck;
+		s.half_u = SIZE[which][0];
+		s.half_v = SIZE[which][1];
+		s.flip = ((luck >> 40) & 1) != 0;
+		const double clear = SIZE[which][2], uneven = SIZE[which][3];
+		const size_t span = (size_t)(s.half_u / ROAD_STEP) + 4;
+		bool found = false;
+		for (size_t i = from + span; i + span + 20 < n && !found; i += 9) {
+			if (along[i] < 300.0 || along[n - 1] - along[i] < 300.0) {
+				continue;
+			}
+			bool ok = true;
+			for (size_t q = i - span; q <= i + span && ok; q += 2) {
+				ok = !road.bridge[q] && !road.built[q] && road.extra[q] <= 0.0f && !road.tunnel[q];
+			}
+			if (!ok) {
+				continue;
+			}
+			if ((kind == SPOT_VIEW || kind == SPOT_CAFE) && std::max(std::fabs(road.y[i - span] - road.y[i]), std::fabs(road.y[i + span] - road.y[i])) > 1.3) {
+				continue; // open to the road all along, so the road may not climb much there
+			}
+			double tx = road.x[i + 2] - road.x[i - 2], tz = road.z[i + 2] - road.z[i - 2];
+			const double tl = std::hypot(tx, tz);
+			tx /= tl;
+			tz /= tl;
+			for (int side = 0; side < 2 && !found; side++) {
+				const double sg = (side == 0) == s.flip ? 1.0 : -1.0;
+				s.ux = tx;
+				s.uz = tz;
+				s.vx = -tz * sg;
+				s.vz = tx * sg;
+				const double off = road.half_width + clear + s.half_v;
+				s.x = road.x[i] + s.vx * off;
+				s.z = road.z[i] + s.vz * off;
+				s.road_v = -(clear + s.half_v);
+				s.road_y = road.y[i];
+				auto ground = [&](double u, double v) {
+					return base_height(s.x + s.ux * u + s.vx * v, s.z + s.uz * u + s.vz * v);
+				};
+				const double mid = ground(0.0, 0.0);
+				if (mid < 3.0 || std::fabs(mid - s.road_y) > (kind == SPOT_VIEW ? 9.0 : 5.5)) {
+					continue;
+				}
+				// What makes the place worth it, tried first because it rules out most.
+				bool fits = true;
+				if (kind == SPOT_VIEW) {
+					const double a = ground(0.0, 70.0), b = ground(-30.0, 170.0), c = ground(30.0, 330.0);
+					fits = a < s.road_y - 9.0 && b < s.road_y - 24.0 && c < s.road_y - 34.0;
+				} else if (kind == SPOT_LIGHTHOUSE) {
+					fits = false;
+					for (double v = 60.0; v <= 300.0 && !fits; v += 40.0) {
+						fits = ground(0.0, v) < -1.0 && ground(0.0, v + 260.0) < -1.0;
+					}
+				} else if (kind == SPOT_CASTLE || kind == SPOT_MAST) {
+					double around = 0.0;
+					for (int q = 0; q < 8; q++) {
+						around += ground(std::cos(q * 0.7854) * 150.0, std::sin(q * 0.7854) * 150.0) / 8.0;
+					}
+					fits = mid - around > (kind == SPOT_CASTLE ? 7.0 : 10.0);
+				} else {
+					Fields f;
+					fields(s.x, s.z, f);
+					double farm, hedge, tint;
+					const double trees = tree_density(seed, s.x, s.z, mid, 1.0, f, farm, hedge, tint);
+					if (kind == SPOT_STONES) {
+						fits = trees < 0.35 && farm < 0.5 && f.desert < 0.3 && f.mount < 0.6;
+					} else if (kind == SPOT_WIND) {
+						fits = trees < 0.4 && f.mount < 0.45 && mid > 25.0;
+						for (int q = 1; q < 4 && fits; q++) {
+							fits = ground((q - 2) * 260.0, 170.0) > mid - 22.0;
+						}
+					} else {
+						fits = f.desert < 0.6;
+					}
+				}
+				double lo = 1e9, hi = -1e9;
+				for (int a = -2; a <= 2 && fits; a++) {
+					for (int b = -2; b <= 2 && fits; b++) {
+						const double u = s.half_u * a / 2.0, v = s.half_v * b / 2.0;
+						const double x = s.x + s.ux * u + s.vx * v, z = s.z + s.uz * u + s.vz * v;
+						const double h = base_height(x, z);
+						lo = std::min(lo, h);
+						hi = std::max(hi, h);
+						const WetPoint wet = wet_point(*land, x, z, h);
+						fits = h > 2.5 && wet.gap > 30.0f && !wet.lake && hi - lo < uneven + (kind == SPOT_VIEW ? 7.0 : 0.0);
+					}
+				}
+				if (!fits) {
+					continue;
+				}
+				s.y = kind == SPOT_VIEW ? s.road_y : s.road_y + std::clamp(mid - s.road_y, -4.0, 4.0);
+				for (size_t q = 0; q < n && fits; q++) {
+					const double dx = road.x[q] - s.x, dz = road.z[q] - s.z;
+					fits = box_out(dx * s.ux + dz * s.uz, dx * s.vx + dz * s.vz, -s.half_u, s.half_u, -s.half_v, s.half_v) > road.half_width + 1.5;
+				}
+				for (const Site &o : road.spots) {
+					fits = fits && std::hypot(o.x - s.x, o.z - s.z) > 900.0;
+				}
+				if (road.planned.kind) {
+					fits = fits && std::hypot(road.planned.x - s.x, road.planned.z - s.z) > 700.0;
+				}
+				if (fits) {
+					found = true;
+					road.spots.push_back(s);
+				}
+			}
+		}
+	}
+	road.spots_planned = road.spots;
+}
+
 void WorldGen::index_site(const Site &st) {
 	each_site_bucket(st, [&](uint64_t k) { site_buckets[k].push_back(&st); });
 }
 
 // Whether no other road, settlement or site wants the same ground. Caller holds a
 // lock, and every road that could come near has been made.
-bool WorldGen::site_is_free(const Road &road) const {
-	const Site &s = road.site;
+bool WorldGen::site_is_free(const Road &road, const Site &s) const {
 	const double wide = std::hypot(s.half_u, s.half_v);
 	for (const auto &kv : cells) {
 		for (const auto &other : kv.second.roads) {
@@ -284,9 +440,17 @@ bool WorldGen::site_is_free(const Road &road) const {
 			}
 			// Two sites too near each other: the one with the smaller number stays. It is
 			// compared as first planned, whatever became of it, so the order never matters.
+			// The small places give way to the big ones.
 			const Site &o = r.planned;
-			if (o.kind != 0 && std::hypot(o.x - s.x, o.z - s.z) < wide + std::hypot(o.half_u, o.half_v) + 60.0 && o.salt < s.salt) {
+			if (o.kind != 0 && std::hypot(o.x - s.x, o.z - s.z) < wide + std::hypot(o.half_u, o.half_v) + 60.0 && (s.kind >= SPOT_VIEW || o.salt < s.salt)) {
 				return false;
+			}
+			if (s.kind >= SPOT_VIEW) {
+				for (const Site &p : r.spots_planned) {
+					if (std::hypot(p.x - s.x, p.z - s.z) < 500.0 && p.salt < s.salt) {
+						return false;
+					}
+				}
 			}
 		}
 	}
@@ -311,6 +475,7 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 				if (r->site.kind != 0) {
 					plans.push_back(r->site);
 				}
+				plans.insert(plans.end(), r->spots.begin(), r->spots.end());
 			}
 		}
 		// Far enough for the roads of any site that could overlap this one.
@@ -329,7 +494,7 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 			if (r->site.kind == 0) {
 				continue;
 			}
-			if (site_is_free(*r)) {
+			if (site_is_free(*r, r->site)) {
 				index_site(r->site);
 			} else {
 				r->site.kind = 0;
@@ -391,7 +556,7 @@ void WorldGen::site_query(double x, double z, double base, double widen, bool ro
 	}
 }
 
-Dictionary WorldGen::get_site(int64_t ci, int64_t cj, int64_t dir) {
+static Dictionary tell_site(const WorldGen::Site &s) {
 	Dictionary d;
 	settle_cell(ci, cj);
 	std::shared_lock<std::shared_mutex> lock(mtx);
@@ -416,6 +581,38 @@ Dictionary WorldGen::get_site(int64_t ci, int64_t cj, int64_t dir) {
 	d["flip"] = s.flip;
 	d["salt"] = (int64_t)(s.salt >> 1);
 	return d;
+}
+
+Dictionary WorldGen::get_site(int64_t ci, int64_t cj, int64_t dir) {
+	Dictionary d;
+	NodeInfo a, b;
+	if (!edge_exists(ci, cj, (int)dir, a, b)) {
+		return d;
+	}
+	settle_cell(ci, cj);
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	const Road *r = find_road(ci, cj, (int)dir);
+	if (!r || r->site.kind == 0) {
+		return d;
+	}
+	return tell_site(r->site);
+}
+
+// The small places along a road, each as get_site gives the big ones.
+Array WorldGen::get_spots(int64_t ci, int64_t cj, int64_t dir) {
+	Array out;
+	if (!has_road(ci, cj, dir)) {
+		return out;
+	}
+	settle_cell(ci, cj);
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	const Road *r = find_road(ci, cj, (int)dir);
+	if (r) {
+		for (const Site &s : r->spots) {
+			out.push_back(tell_site(s));
+		}
+	}
+	return out;
 }
 
 } // namespace godot

@@ -73,6 +73,7 @@ run "people in the streets" godot --fixed-fps 60 res://tests/people_test.tscn
 run "where people walk" godot res://tests/walkways_test.tscn
 run "animals" godot --fixed-fps 60 res://tests/animals_test.tscn
 run "airfield, quarry and circuit" godot --fixed-fps 30 res://tests/landmark_test.tscn
+run "small places beside the road and the album" godot res://tests/sights_test.tscn
 wait
 FAILED=0
 for F in "$T"/*.name; do
