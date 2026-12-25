@@ -68,8 +68,9 @@ animals are our own.
 ## Lettering
 
 - **Inter** by The Inter Project Authors, for sentences in the menus: [SIL Open Font License 1.1](assets/ui/fonts/inter_LICENSE.txt).
-- **Farther Wide, Bold and Medium**, for titles, labels and figures, and the logo: drawn for this game by
+- **Farther Wide, Bold and Medium**, for titles, labels and figures: drawn for this game by
   `tools/art/make_fonts.py`, CC0.
+- **The logo and the icon**: drawn for this game by `tools/art/make_logo.py` and `tools/art/make_icon.py`, CC0.
 
 ## Made for this game
 
