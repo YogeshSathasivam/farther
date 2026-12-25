@@ -11,11 +11,12 @@ const SEEN := 120.0 # where somebody may appear in plain sight, faded in
 const FAR := 235.0
 const FADE := 1.4 # seconds
 const LEVELS := {"off": 0.0, "low": 0.4, "normal": 1.0, "busy": 1.8}
-const BY_PRESET := {"low": 0.45, "medium": 0.7, "high": 1.0, "ultra": 1.15, "cinematic": 1.3}
+const BY_PRESET := {"low": 0.35, "medium": 0.6, "high": 1.0, "ultra": 1.15, "cinematic": 1.3}
 const REACH := { # metres to which each shape is drawn, by preset
-	"low": [4.0, 16.0, 60.0, 170.0], "medium": [6.0, 24.0, 75.0, 210.0], "high": [9.0, 32.0, 90.0, 260.0],
+	"low": [3.0, 11.0, 45.0, 130.0], "medium": [5.0, 19.0, 65.0, 185.0], "high": [9.0, 32.0, 90.0, 260.0],
 	"ultra": [12.0, 42.0, 120.0, 300.0], "cinematic": [16.0, 55.0, 150.0, 340.0],
 }
+const RESTS := {"low": [2, 4], "medium": [2, 3], "high": [1, 2], "ultra": [1, 1], "cinematic": [1, 1]} # far people move every so many frames
 
 var world: World
 var player: Vehicle
@@ -77,6 +78,8 @@ func _on_setting(key: String) -> void:
 func _apply_reach() -> void:
 	var r: Array = REACH.get(String(Settings.v("graphics/preset")), REACH["high"])
 	crowd.sim.set_reach(r[0], r[1], r[2], r[3])
+	var rest: Array = RESTS.get(String(Settings.v("graphics/preset")), [1, 2])
+	crowd.sim.set_rests(rest[0], rest[1])
 
 
 func _exit_tree() -> void:
@@ -199,7 +202,8 @@ func wanted() -> int:
 	var share := level()
 	if share <= 0.0:
 		return 0
-	return roundi(minf(_lengths[-1] / 8.0 * share, MOST) * busyness()) if not _lengths.is_empty() else 0
+	var most := MOST * minf(float(BY_PRESET.get(String(Settings.v("graphics/preset")), 1.0)), 1.0)
+	return roundi(minf(_lengths[-1] / 8.0 * share, most) * busyness()) if not _lengths.is_empty() else 0
 
 
 ## What the settings ask for: 0 nobody, 1 as many as there should be.
@@ -364,8 +368,8 @@ func talkers(at: PackedFloat64Array, angle: float, instant: bool) -> Array[Perso
 
 
 ## One person who stands somewhere, dressed for the weather. dry: under a roof, where nobody holds an umbrella up.
-func somebody(at: PackedFloat64Array, yaw: float, instant: bool, alone: bool, dry: bool = false) -> Person:
-	var p := _make(_pick(), at, yaw, instant)
+func somebody(at: PackedFloat64Array, yaw: float, instant: bool, alone: bool, dry: bool = false, beside: Array[Person] = []) -> Person:
+	var p := _make(_pick("", beside), at, yaw, instant)
 	if p != null:
 		_dress_up(p, alone, dry)
 		crowd.sim.play(p.id, p.idle, 0.0)
@@ -406,7 +410,7 @@ func _take_turns(p: Person) -> void:
 
 
 ## Somebody for this weather and hour, or with a given tag.
-func _pick(tag: String = "") -> int:
+func _pick(tag: String = "", beside: Array[Person] = []) -> int:
 	if tag == "":
 		var a := world.atmosphere as Node
 		var warm := float(a.get("temperature")) if a != null else 18.0
@@ -432,7 +436,7 @@ func _pick(tag: String = "") -> int:
 		if tag != "child" and crowd.cast.tags[m].has("child"):
 			continue
 		found = m
-		if not _lately.has(m): # no twins side by side
+		if not _lately.has(m) and not beside.any(func(o: Person) -> bool: return o.model == m): # no twins side by side
 			break
 	_lately.append(found)
 	if _lately.size() > 5:

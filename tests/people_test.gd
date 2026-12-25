@@ -72,6 +72,9 @@ func _cars_at_crowds() -> void:
 					sim.follow(id, PackedFloat64Array([x, 0.0, z, x + rng.randf_range(-3.0, 3.0), 0.0, z + (40.0 if i % 2 == 0 else -40.0)]), 1.35, 0.0, 0.9, 0.9)
 				else:
 					sim.play(id, PeopleCrowd.Clip.STAND, 0.0)
+			# Half of them far away, where people are moved only every fourth frame.
+			var eye := Vector3(0.0, 2.0, 10.0 if runs % 2 == 0 else 140.0)
+			sim.set_rests(2, 4)
 			runs += 1
 			var at := Vector2(-1.0, 45.0)
 			var way := Vector2(0.0, -1.0)
@@ -83,7 +86,7 @@ func _cars_at_crowds() -> void:
 				at += way * v * DT
 				var nose := way.rotated(turn * 0.5) # sliding a little
 				sim.set_threats(PackedFloat64Array([at.x, at.y, way.x * v, way.y * v, nose.x, nose.y, 2.3, 0.95, 1.0]))
-				sim.draw(DT, Vector3(0.0, 2.0, 10.0), 0.0, 0.0)
+				sim.draw(DT, eye, 0.0, 0.0)
 				var news := sim.take_news()
 				for k in range(0, news.size(), 3):
 					told += int(news[k + 1] == 2 or news[k + 1] == 3)
@@ -170,6 +173,7 @@ func _in_town() -> void:
 	var crossing := {}
 	var traffic := world.traffic as Traffic
 	await _where_the_renderer_looks(world, people)
+	var sunk := PackedFloat32Array()
 	for i in 60 * 40:
 		await get_tree().process_frame
 		ms += people.last_ms
@@ -195,6 +199,11 @@ func _in_town() -> void:
 				off += 1
 				if off < 6 and Args.has("verbose"):
 					print("    off the pavement by %.2f: busy '%s', doing %d, way kind %s" % [near[0], p.busy, people.crowd.sim.doing(id), str((near[1] as Walkways.Way).kind)])
+			var floor_ := people.ground(at[0], at[1], at[2])
+			if absf(floor_ - at[1]) < 1.0: # nothing solid there otherwise: far streets have no floor yet
+				sunk.append(floor_ - at[1])
+				if absf(floor_ - at[1]) > 0.05 and sunk.size() % 40 == 0 and Args.has("verbose"):
+					print("    feet %.3f from the ground: way kind %d, busy '%s', at %.1f %.1f" % [at[1] - floor_, (near[1] as Walkways.Way).kind, p.busy, at[0], at[2]])
 			var a := world.to_local_pos(near[2], at[1] + 1.1, near[3])
 			var b := world.to_local_pos(at[0], at[1] + 1.1, at[2])
 			if a.distance_to(b) > 0.1 and not space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty():
@@ -203,6 +212,11 @@ func _in_town() -> void:
 					print("    behind a wall: busy '%s', way kind %d, %.2f off, at %.0f %.0f" % [p.busy, (near[1] as Walkways.Way).kind, near[0], at[0], at[2]])
 	check(seen > 1000 and off < seen * 0.004, "%d of %d looks found somebody off the pavement" % [off, seen])
 	check(walls == 0, "%d were behind a wall" % walls)
+	sunk.sort()
+	var deep := 0
+	for d in sunk:
+		deep += 1 if absf(d) > 0.05 else 0
+	print("  ground under the feet: from %.3f to %.3f m, %d of %d looks more than 5 cm out" % [-sunk[sunk.size() * 99 / 100], -sunk[sunk.size() / 100], deep, sunk.size()])
 	var waiting := people.folk.values().filter(func(p: Person) -> bool: return p.gate_wait > 0.0).size()
 	var longest := 0.0
 	for p: Person in people.folk.values():

@@ -84,6 +84,10 @@ public:
 
 	void draw(double dt, const Vector3 &eye, double origin_x, double origin_z);
 	void set_wet(double w) { wet = (float)w; }
+	// Light from a lamp close above, 0 to 1. It fades away unless it is told again within a second.
+	void set_lit(int id, double share);
+	// People further off are moved only every so many frames: those of the third shape, and those of the last.
+	void set_rests(int third, int last);
 	PackedInt32Array drawn() const;
 	// Whether the renderer looks for somebody where they are.
 	bool in_box(int id, double origin_x, double origin_z) const;
@@ -156,6 +160,10 @@ private:
 		float mouth = 0.0f, mouth_at = 0.0f;
 		float shown = 1.0f;
 		float wet = 0.0f;
+		float lit = 0.0f, lit_want = 0.0f, lit_left = 0.0f;
+		float glance = 0.0f; // degrees the head turns by itself, now and then
+		float owed = 0.0f; // time not yet moved through
+		bool posed = false; // has had a first pose
 		int level = 3;
 		uint32_t rng = 1;
 	};
@@ -194,6 +202,7 @@ private:
 	PackedByteArray pose_bytes, look_bytes;
 	bool look_dirty = true;
 	float reach_near = 9.0f, reach_mid = 32.0f, reach_far = 90.0f, reach_gone = 260.0f;
+	int rest_third = 1, rest_last = 1;
 	float wet = 0.0f;
 	double usec = 0.0;
 };

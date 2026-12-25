@@ -365,7 +365,7 @@ void PeopleSim::pose(Folk &f, int id, float dt, bool close) {
 	}
 	// The eyes go first, the head follows.
 	Asks &a = f.asks;
-	a.look_yaw = towards(a.look_yaw, f.want_yaw, 5.0f, dt);
+	a.look_yaw = towards(a.look_yaw, f.want_yaw + (f.want_yaw == 0.0f ? f.glance : 0.0f), 5.0f, dt);
 	a.look_pitch = towards(a.look_pitch, f.want_pitch, 5.0f, dt);
 	if (close) {
 		f.glance_wait -= dt;
@@ -373,6 +373,8 @@ void PeopleSim::pose(Folk &f, int id, float dt, bool close) {
 			f.glance_wait = 0.5f + 2.6f * roll(f);
 			a.eye_yaw = (roll(f) - 0.5f) * 15.0f;
 			a.eye_pitch = (roll(f) - 0.62f) * 7.0f;
+			// Whoever is not busy with their hands or talking looks about.
+			f.glance = !f.talking && !f.over[0] && roll(f) < 0.3f ? (roll(f) - 0.5f) * 70.0f : 0.0f;
 			if (roll(f) < 0.35f) {
 				f.blink_wait = 0.0f; // people blink as they look elsewhere
 			}
@@ -398,7 +400,7 @@ void PeopleSim::pose(Folk &f, int id, float dt, bool close) {
 	const float b = f.blink;
 	extra[0] = b > 0.65f ? (1.0f - b) / 0.35f : b / 0.65f;
 	extra[1] = f.mouth;
-	extra[2] = f.wet;
+	extra[2] = std::min(f.wet, 1.0f) * 0.98f + std::floor(f.lit * 16.0f + 0.5f); // both in one number: see person.gdshaderinc
 	extra[3] = f.shown;
 }
 
@@ -457,8 +459,17 @@ void PeopleSim::draw(double p_dt, const Vector3 &eye, double origin_x, double or
 		if (!f.used) {
 			continue;
 		}
-		if (f.loose && f.frame < 0) {
-			walk(f, id, dt);
+		// Far away a step can be bigger. Whoever is getting clear of a car moves every frame.
+		const int rest = f.doing >= CLEARING || f.level < 2 ? 1 : (f.level == 2 ? rest_third : rest_last);
+		f.owed += dt;
+		const bool moves = rest <= 1 || !f.posed || (tick + id) % rest == 0;
+		f.posed = true;
+		const float step = std::min(f.owed, 0.15f);
+		if (moves) {
+			f.owed = 0.0f;
+		}
+		if (moves && f.loose && f.frame < 0) {
+			walk(f, id, step);
 		}
 		if (!f.used) {
 			continue;
@@ -481,7 +492,13 @@ void PeopleSim::draw(double p_dt, const Vector3 &eye, double origin_x, double or
 		const float far = f.level <= 2 ? reach_far * 1.06f : reach_far;
 		f.level = d < near ? 0 : (d < mid ? 1 : (d < far ? 2 : (d < reach_gone ? 3 : 4)));
 		f.wet = towards(f.wet, (f.props & 1) ? wet * 0.25f : wet, 0.15f, dt);
-		pose(f, id, dt, f.level < 2);
+		f.lit_left -= dt;
+		f.lit = towards(f.lit, f.lit_left > 0.0f ? f.lit_want : 0.0f, 4.0f, dt);
+		if (moves) {
+			pose(f, id, step, f.level < 2);
+		} else {
+			((float *)(pose_bytes.ptrw() + id * WIDE * 16))[(BONES + HOLDS) * 12 + 3] = f.shown;
+		}
 		if (f.level > 3 || f.shown <= 0.0f) {
 			continue;
 		}
@@ -521,6 +538,21 @@ void PeopleSim::draw(double p_dt, const Vector3 &eye, double origin_x, double or
 		fill(b);
 	}
 	usec = (double)(Time::get_singleton()->get_ticks_usec() - from);
+}
+
+void PeopleSim::set_lit(int id, double share) {
+	ERR_FAIL_COND(!alive(id));
+	Folk &f = folk[id];
+	if (f.lit_left <= 0.0f && f.lit < 0.01f && f.shown < 0.01f) {
+		f.lit = (float)share;
+	}
+	f.lit_want = (float)share;
+	f.lit_left = 1.0f;
+}
+
+void PeopleSim::set_rests(int third, int last) {
+	rest_third = std::max(third, 1);
+	rest_last = std::max(last, 1);
 }
 
 bool PeopleSim::in_box(int id, double origin_x, double origin_z) const {
@@ -592,6 +624,8 @@ void PeopleSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_place", "id"), &PeopleSim::get_place);
 	ClassDB::bind_method(D_METHOD("draw", "dt", "eye", "origin_x", "origin_z"), &PeopleSim::draw);
 	ClassDB::bind_method(D_METHOD("set_wet", "wet"), &PeopleSim::set_wet);
+	ClassDB::bind_method(D_METHOD("set_lit", "id", "share"), &PeopleSim::set_lit);
+	ClassDB::bind_method(D_METHOD("set_rests", "third", "last"), &PeopleSim::set_rests);
 	ClassDB::bind_method(D_METHOD("drawn"), &PeopleSim::drawn);
 	ClassDB::bind_method(D_METHOD("in_box", "id", "origin_x", "origin_z"), &PeopleSim::in_box);
 	ClassDB::bind_method(D_METHOD("get_usec"), &PeopleSim::get_usec);

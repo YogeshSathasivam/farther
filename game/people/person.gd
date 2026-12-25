@@ -33,6 +33,7 @@ var spot: RefCounted # the stop or square they are at, see Gatherings
 var door_next := 0.0 # when they may next think of going into a building
 var fading := 0.0 # -1 going, 1 coming
 var shown := 1.0
+var roofed := false # waits in a shelter
 var stage := 0 # steps of getting in and out
 var vehicle: Node3D
 var door: Dictionary = {}

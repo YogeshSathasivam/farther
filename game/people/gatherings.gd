@@ -62,6 +62,10 @@ func update(clock: float, here: Vector2, cam: Camera3D, filling: bool) -> void:
 	for s in _near:
 		s.folk = s.folk.filter(func(p: Person) -> bool: return p.alive() and p.fading >= 0.0 and p.busy in ["stop", "about", "stroll", "talk", "sit"])
 		var aim := roundi(s.most * people.busyness() * people.level() * (0.55 + 0.9 * _share(s, int(clock / 240.0))))
+		if s.use == Use.STOP and float(world.towns.get("night")) > 0.05:
+			for p in s.folk:
+				if p.roofed and p.busy == "stop":
+					people.crowd.sim.set_lit(p.id, float(world.towns.get("night")))
 		if s.folk.size() >= aim:
 			continue
 		var d := here.distance_to(Vector2(s.x, s.z))
@@ -201,9 +205,10 @@ func _wait_at(s: Spot, instant: bool) -> void:
 		var y := people.ground(x, s.y + 0.1, z)
 		if not _free(x, y, z):
 			continue
-		var p := people.somebody(PackedFloat64Array([x, y, z]), atan2(-s.face.x, -s.face.y) + _rng.randfn(0.0, 0.25), instant, true, tries < 5)
+		var p := people.somebody(PackedFloat64Array([x, y, z]), atan2(-s.face.x, -s.face.y) + _rng.randfn(0.0, 0.25), instant, true, tries < 5, s.folk)
 		if p != null:
 			p.busy = "stop"
+			p.roofed = tries < 5
 			p.spot = s
 			p.until = people.clock + _rng.randf_range(1.0, 9.0)
 			s.folk.append(p)

@@ -90,8 +90,9 @@ static void head(Pose &p, float down, float side, float turn) {
 }
 static void relaxed_hands(Pose &p) {
 	for (int s = 0; s < 2; s++) {
-		wrist(p, s, 28.0f, 6.0f, 0.0f);
-		fingers(p, s, 22.0f, 26.0f, 6.0f, 8.0f);
+		// The thumb lies along the forefinger, and the back of the hand looks outward.
+		wrist(p, s, 15.0f, 8.0f, 0.0f);
+		fingers(p, s, 32.0f, 38.0f, 24.0f, 18.0f);
 	}
 }
 static void feet(Pose &p, int s, float x, float z, float out) {
@@ -179,11 +180,11 @@ static Pose step(const Gait &g, float t) {
 		const float late = -k * cyc(t - 0.09f);
 		shoulder(p, s, g.arm_mid + g.arm * swing * (swing > 0.0f ? 0.92f : 1.08f), g.out + 1.2f * swing, 6.0f + 5.0f * swing);
 		elbow(p, s, g.bend + g.bend_more * (0.5f + 0.5f * late));
-		wrist(p, s, g.run ? 8.0f : 30.0f - 8.0f * late, g.run ? 4.0f : 7.0f + 3.0f * late, 3.0f * late);
+		wrist(p, s, g.run ? 8.0f : 18.0f - 6.0f * late, g.run ? 4.0f : 7.0f + 3.0f * late, 3.0f * late);
 		if (g.run) {
 			fingers(p, s, 48.0f, 62.0f, 14.0f, 20.0f);
 		} else {
-			fingers(p, s, 24.0f + 3.0f * late, 28.0f, 6.0f, 8.0f);
+			fingers(p, s, 32.0f + 3.0f * late, 38.0f, 24.0f, 18.0f);
 		}
 		collar(p, s, 0.6f * nod, 2.5f * swing);
 	}

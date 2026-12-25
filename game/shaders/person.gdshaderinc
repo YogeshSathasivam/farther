@@ -14,8 +14,9 @@ uniform sampler2D far_tex : filter_nearest, repeat_disable;
 
 const float BROWS = 14.0; // the page of brows and lashes: after the styles in tools/art/people/wardrobe.py
 varying flat vec4 kind; // page, sheet, slot, person
-varying vec4 state; // shade, wet, shown, spare
+varying vec4 state; // shade, wet, shown, light from a lamp close above
 
+const vec3 LAMP_LIGHT = vec3(0.92, 0.97, 1.0) * 0.35;
 const int POSE_BONES = 37; // with the five places things are held at
 
 #ifdef FAR
@@ -84,7 +85,7 @@ void vertex() {
 	VERTEX = vec3(dot(a, vec4(p, 1.0)), dot(c, vec4(p, 1.0)), dot(d, vec4(p, 1.0)));
 	NORMAL = normalize(vec3(dot(a.xyz, n), dot(c.xyz, n), dot(d.xyz, n)));
 	kind = vec4(code.xyz, float(who));
-	state = vec4(code.w / 255.0, more.z, more.w, 0.0);
+	state = vec4(code.w / 255.0, fract(more.z) / 0.98, more.w, floor(more.z) / 16.0);
 }
 #endif
 
@@ -154,6 +155,10 @@ void fragment() {
 		BACKLIGHT = albedo * 0.25;
 	}
 	ALBEDO = albedo;
+	if (state.w > 0.0) { // in a shelter with a lamp in its roof: no real light is worth it for so few
+		float up = (mat3(INV_VIEW_MATRIX) * NORMAL).y;
+		EMISSION = albedo * state.w * LAMP_LIGHT * (0.3 + 0.7 * smoothstep(-0.7, 0.9, up)) * max(shade, 0.3);
+	}
 	ROUGHNESS = rough;
 	SPECULAR = shine;
 	AO = max(shade, 0.3); // the deepest folds are dark, not black
