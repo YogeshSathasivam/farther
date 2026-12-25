@@ -15,6 +15,7 @@ var said := ""
 
 var _route: Array = []
 var _step := -2
+var _opened := false # the doors, at this stop
 var _turning := -1 # while it turns round in the road: which part of that
 var _pedal := 0.0
 var _speed := 0.0
@@ -41,6 +42,7 @@ func step(dt: float) -> void:
 		return
 	if job.at != _step:
 		_step = job.at
+		_opened = false
 		path.clear()
 		_route = []
 	if nav.has_route and not nav.route.is_empty() and not is_same(nav.route, _route):
@@ -64,7 +66,10 @@ func _hold() -> void:
 func _buttons(duty: Duty, job: Job) -> void:
 	if job.step().get("do", "") != "call" or absf(duty.vehicle.speed) > 0.3:
 		return
-	if job.use_label() == "Open the doors" or (job.use_label() == "Close the doors" and job.line == "Close the doors"):
+	if job.use_label() == "Open the doors" and not _opened:
+		_opened = true
+		duty.use()
+	elif job.use_label() == "Close the doors" and job.line == "Close the doors":
 		duty.use()
 
 
