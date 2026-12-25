@@ -2,7 +2,7 @@ extends Node
 ## One leg of the way a player goes with a career, as a program of its own: from the main menu to a job, through the
 ## job, out of the game and in again. tools/journey.sh runs the legs one after the other, each in a new process, with
 ## the career's file in a folder of the test.
-##   --saves=<folder> --trade=delivery|taxi|truck|lorry|bus --leg=first|again|half|on [--traffic=realistic] [--clock=23 --weather=rain]
+##   --saves=<folder> --trade=delivery|taxi|truck|lorry|bus --leg=first|again|half|on [--traffic=realistic] [--auto] [--clock=23 --weather=rain]
 ## first: takes the first job from the menu, does all of it, is paid, quits.   again: everything is right to the last
 ## credit, and the next job can be taken.   half: the same as first, but quits in the middle of the job.   on: goes on
 ## with that job from the menu, does the rest, is paid, quits.
@@ -262,12 +262,22 @@ func _drive(offer: Dictionary, half: bool) -> void:
 		for i in mini(state.get_contact_count(), 4):
 			var b := state.get_contact_collider_object(i) as Node
 			at.append("%s in %s at %s" % [b.name if b != null else "?", b.get_parent().name if b != null else "?", v.to_local(state.get_contact_local_position(i)).snappedf(0.1)])
+			if b is TrafficCar and at.size() < 3:
+				at.append("(a car, %s, at %.0f km/h, on road %s at %.1f m from its end)" % [TrafficCar.State.keys()[(b as TrafficCar).state], (b as TrafficCar).speed * 3.6, session.nav.cursor.key, session.nav.cursor.to_junction()])
 		if not v.not_mine:
 			own_knocks += 1
 		print("    knock %.1f at %d, %d, %d km/h: %s" % [strength, int(duty.where().x), int(duty.where().y), int(v._last_velocity.length() * 3.6), ", ".join(at)]))
 	while t < limit and duty.job != null:
 		await get_tree().physics_frame
-		hand.step(dt)
+		if Args.has("auto") and duty.job != null and not duty.job.step().get("do", "") in ["dock", "hitch", "unhitch"]:
+			# As many players will: autodrive does the way, and people the yards.
+			if not session.driver.autodrive_on and int(t / dt) % 30 == 0:
+				hand.let_go()
+				session.driver.set_autodrive(true)
+		else:
+			if session.driver.autodrive_on:
+				session.driver.set_autodrive(false)
+			hand.step(dt)
 		t += dt
 		var job := duty.job
 		if job == null:
