@@ -7,7 +7,7 @@ signal noticed(what: String, text: String)
 
 const LIMITS := {"brake": 4.6, "throttle": 4.4, "side": 4.8} # m/s2 that people put up with
 const SPEED_SLACK := 1.08
-const RED_GRACE := 1.2 # seconds of red before passing it counts: too late to stop gently for it
+const RED_GRACE := 1.2 # seconds of red that are forgiven, but only if the amber came too late to stop for
 const SPEED_GRACE := 3.0 # seconds over the limit before it counts
 
 var link: WorldLink
@@ -35,6 +35,8 @@ var _bad := {"brake": 0.0, "throttle": 0.0, "side": 0.0}
 var _road := Vector3i.ZERO
 var _node := Vector3i.ZERO
 var _red_for := 0.0 # seconds that the light ahead has been red
+var _too_near := false # when it went amber there was no room left to stop, not even at the speed allowed here
+var _amber := false
 var _to_node := 0.0
 var _line := 12.0 # metres from the middle of the junction where the lights count
 
@@ -141,20 +143,33 @@ func _lights(dt: float, nav: Navigator, speed: float, long: float) -> void:
 		return
 	var key := nav.cursor.key
 	if key != _road:
-		if _red_for > RED_GRACE and _to_node < _line + 6.0 and speed > 2.0:
+		if _red_for > (RED_GRACE if _too_near else 0.0) and _to_node < _line + 6.0 and speed > 2.0:
 			reds += 1
 			noticed.emit("red", "That light was red!")
 		_road = key
 		_red_for = 0.0
+		_amber = false
+		_too_near = false
 	_node = nav.cursor.junction_ahead()
 	_to_node = nav.cursor.to_junction()
 	_line = float(nav.cursor.data().get("b_radius" if nav.cursor.forward else "a_radius", 9.0)) + 2.5 + long * 0.5
 	# What counts is the light while the nose passes the line, not what it turns to in the middle. Whoever stops
 	# a little too far over it has still stopped.
 	if _to_node > _line and _to_node < _line + 50.0:
-		_red_for = _red_for + dt if link.light(_node, key) == 0 else 0.0
+		var lamp := link.light(_node, key)
+		_red_for = _red_for + dt if lamp == 0 else 0.0
+		if lamp == 1 and not _amber:
+			_too_near = _to_node - _line < room_to_stop(minf(speed, nav.cursor.speed_limit() * SPEED_SLACK / 3.6))
+		_amber = lamp == 1
+		if lamp == 2:
+			_too_near = false
 	elif speed < 1.5:
 		_red_for = 0.0
+
+
+## Metres it takes to notice a light and stop for it without a jolt.
+static func room_to_stop(speed: float) -> float:
+	return speed * 0.7 + speed * speed / 6.0
 
 
 ## The facts for Economy.stars_for().
