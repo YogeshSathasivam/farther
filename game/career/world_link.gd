@@ -1,9 +1,6 @@
 class_name WorldLink
 extends RefCounted
-## All that the career asks of the world, the map, the people and the vehicles, in one place. Where a part is
-## not there yet, a plain one stands in for it.
-
-const PEOPLE := "res://game/people/people.gd"
+## All that the career asks of the world, the map, the people and the vehicles, in one place.
 
 var gen: WorldGen
 var world: World # null in the menus: finding work needs only the generator

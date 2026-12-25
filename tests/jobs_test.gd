@@ -59,9 +59,6 @@ func _run() -> void:
 	var only := Args.text("only", "taxi,delivery,truck,bus").replace("+", ",").split(",")
 	for trade in only:
 		var id: String = {"taxi": "taxi", "delivery": "hatchback", "truck": "truck", "lorry": "lorry", "bus": "bus"}[trade]
-		if not VehicleSpecs.ORDER.has(id):
-			print("  (there is no %s yet; a stand-in drives)" % id)
-			id = {"taxi": "sedan_ev", "bus": "truck", "lorry": "truck"}[trade]
 		await _begin(id)
 		await _job("truck" if trade == "lorry" else trade)
 	Career.tidy_up()
@@ -91,20 +88,11 @@ func _job(trade: String) -> void:
 	var xp := career.xp
 	var jobs := career.jobs_done(trade)
 	duty.vehicle.fuel = 0.8
-	# With the vehicles that are not there yet, the check of the right kind is passed over.
-	var job := Duty.make(pick)
-	if duty.cannot(pick) == "":
-		check(duty.start(pick), "it is taken")
-	else:
-		print("    (%s)" % duty.cannot(pick))
-		session.acts.current = "job"
-		duty.job = job
-		session.acts.job = job
-		job.prepare(duty, pick)
-		job.score.attach(duty.vehicle)
-		job.finished.connect(duty._on_finished)
-		job.begin()
-	job = duty.job
+	var taken := duty.start(pick)
+	check(taken, "it is taken" if taken else "it is taken (%s)" % duty.cannot(pick))
+	if not taken:
+		return
+	var job := duty.job
 	var ended := [{}]
 	var over := [false]
 	duty.job_ended.connect(func(s: Dictionary) -> void:
