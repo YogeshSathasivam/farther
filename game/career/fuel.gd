@@ -48,8 +48,8 @@ func rate(force: float, speed: float, rpm: float, throttle: float) -> float:
 	if kind == "electric":
 		# Slowing down gives a good part of it back.
 		return ((power / 0.86 if power > 0.0 else power * 0.6) + 500.0) / float(DENSITY[kind]) * Economy.FUEL_PACE
-	# Just turning over also takes some: more for bigger engines and higher revs, none while the wheels turn the engine.
-	var turning := _peak / 262.0 * 0.8 / 3600.0 * rpm / maxf(_idle, 300.0)
+	# Just turning over also takes some: more for bigger engines (though less for each litre of them) and higher revs, none while the wheels turn the engine.
+	var turning := pow(_peak / 262.0, 0.7) * 0.8 / 3600.0 * rpm / maxf(_idle, 300.0)
 	if throttle < 0.02:
 		return (turning if absf(speed) < 3.0 else turning * 0.15) * Economy.FUEL_PACE
 	return (maxf(power, 0.0) / (float(EFFICIENCY[kind]) * float(DENSITY[kind])) + turning) * Economy.FUEL_PACE

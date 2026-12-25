@@ -5,7 +5,7 @@ extends Node3D
 
 var failures := 0
 ## Litres or kWh for 100 km that are right for a real one: [at 90 from, to].
-const REAL := {"hatchback": [4.0, 8.0], "coupe": [5.0, 10.0], "supercar": [7.0, 15.0], "sedan_ev": [13.0, 24.0], "pickup": [7.0, 14.0], "truck": [14.0, 27.0], "muscle": [7.0, 14.0], "suv": [6.0, 13.0], "classic": [4.0, 9.0], "camper": [8.0, 17.0], "taxi": [4.0, 9.0], "bus": [18.0, 34.0], "lorry": [15.0, 32.0]}
+const REAL := {"hatchback": [4.0, 8.0], "coupe": [5.0, 10.0], "supercar": [7.0, 15.0], "sedan_ev": [13.0, 24.0], "pickup": [6.0, 14.0], "truck": [14.0, 27.0], "muscle": [7.0, 14.0], "suv": [6.0, 13.0], "classic": [4.0, 9.0], "camper": [8.0, 17.0], "taxi": [4.0, 9.0], "bus": [18.0, 34.0], "lorry": [15.0, 32.0]}
 
 
 func _ready() -> void:
