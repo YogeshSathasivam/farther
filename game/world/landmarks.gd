@@ -22,6 +22,7 @@ var _known: Dictionary = {} # road key -> site, empty where there is none
 var told: Dictionary = {} # a site found beforehand, so a drive that begins there need not wait for it
 var _built: Dictionary = {} # road key -> Node3D, or null while on its way
 var _timer := 0.0
+var _texts: Array = [] # [node, what to write] of the signs that are still blank
 var _paving: ShaderMaterial
 var _paint: StandardMaterial3D
 var _metal: StandardMaterial3D
@@ -178,6 +179,8 @@ func near(wx: float, wz: float) -> Array:
 
 
 func _process(dt: float) -> void:
+	if not _texts.is_empty():
+		_write() # one a frame: setting the letters of a sign takes a few milliseconds
 	_timer -= dt
 	if _timer > 0.0 and not world.sync_loading:
 		return
@@ -832,30 +835,14 @@ func _deliver(result: Dictionary, key: Variant) -> void:
 	solid.collision_layer = 4
 	solid.collision_mask = 0
 	for b: Array in result["boxes"]:
-		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
 		shape.size = b[1]
-		col.shape = shape
-		col.transform = b[0]
-		solid.add_child(col)
+		var owner_id := solid.create_shape_owner(solid)
+		solid.shape_owner_add_shape(owner_id, shape)
+		solid.shape_owner_set_transform(owner_id, b[0])
 	node.add_child(solid)
 	for t: Array in result["texts"]:
-		var text := TextMesh.new()
-		text.text = t[0]
-		text.font_size = 64
-		text.pixel_size = float(t[2]) / 46.0
-		text.depth = 0.0
-		var look := StandardMaterial3D.new()
-		look.albedo_color = t[3]
-		look.roughness = 0.7
-		look.cull_mode = BaseMaterial3D.CULL_DISABLED
-		text.material = look
-		var mi := MeshInstance3D.new()
-		mi.mesh = text
-		mi.transform = t[1]
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		Fades.far(mi, 700.0)
-		node.add_child(mi)
+		_texts.append([node, t])
 	for part: Array in [["tyres", _tyres], ["barriers", _barrier]]:
 		var buffer: PackedFloat32Array = result[part[0]]
 		if buffer.is_empty():
@@ -873,6 +860,31 @@ func _deliver(result: Dictionary, key: Variant) -> void:
 			world.knock.add_panels(mmi, buffer, 0.3, 0.9, 30.0, [_tyre, _tyre, _tyre])
 	for c in node.find_children("*", "GeometryInstance3D", true, false):
 		(c as Node).physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+
+
+## Puts up the lettering of one sign.
+func _write() -> void:
+	var one: Array = _texts.pop_front()
+	if not is_instance_valid(one[0]) or (one[0] as Node).is_queued_for_deletion():
+		return
+	var t: Array = one[1]
+	var text := TextMesh.new()
+	text.text = t[0]
+	text.font_size = 64
+	text.pixel_size = float(t[2]) / 46.0
+	text.depth = 0.0
+	var look := StandardMaterial3D.new()
+	look.albedo_color = t[3]
+	look.roughness = 0.7
+	look.cull_mode = BaseMaterial3D.CULL_DISABLED
+	text.material = look
+	var mi := MeshInstance3D.new()
+	mi.mesh = text
+	mi.transform = t[1]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	Fades.far(mi, 700.0)
+	(one[0] as Node3D).add_child(mi)
 
 
 func _on_shift(_delta: Vector3) -> void:
