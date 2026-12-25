@@ -58,6 +58,7 @@ struct Lanes {
 	float lanes = 0.0f, width = 0.0f, median = 0.0f, park = 0.0f;
 };
 const Lanes BARE = { -1.0f, 0.0f, 0.0f, 0.0f }; // asphalt with nothing on it
+const double PARTING = 60.0; // metres from a junction within which two of its roads may still lie close together
 const Lanes PAINT = { -2.0f, 0.0f, 0.0f, 0.0f }; // all paint
 
 struct Surf {
@@ -110,6 +111,46 @@ struct Mouth { // where a road meets a junction
 	double y = 0.0, tilt = 0.0; // tilt towards the right of the way off
 	double climb = 0.0; // along the way off
 };
+
+struct Reach { // the carriageway of one road of a junction, from the middle of that outwards
+	const WorldGen::Road *road;
+	std::vector<P2> line;
+	double half;
+	bool paved;
+};
+
+// How wide a pavement can be at p, on the edge of a carriageway, before it is halfway to that of
+// another road of the junction: where two roads part at a sharp angle their pavements end in a point.
+double room_for(P2 p, P2 out, double want, const std::vector<Reach> &arms, const WorldGen::Road *own) {
+	const double STEP = 0.25;
+	auto slack = [&](double w) {
+		const P2 q = p + out * w;
+		double least = 1e9;
+		for (const Reach &a : arms) {
+			if (a.road == own) {
+				continue;
+			}
+			double d = 1e18;
+			for (size_t i = 0; i + 1 < a.line.size(); i++) {
+				const P2 ab = a.line[i + 1] - a.line[i];
+				const double f = clamp01(dot(q - a.line[i], ab) / std::max(dot(ab, ab), 1e-9));
+				const P2 e = q - (a.line[i] + ab * f);
+				d = std::min(d, dot(e, e));
+			}
+			least = std::min(least, std::sqrt(d) - a.half - (a.paved ? w * 0.96 - 0.2 : -0.08));
+		}
+		return least;
+	};
+	double before = slack(0.0);
+	for (double w = 0.0; w < want; w += STEP) {
+		const double next = std::min(w + STEP, want), now = slack(next);
+		if (now < 0.0) {
+			return before <= 0.0 ? w : w + (next - w) * before / (before - now);
+		}
+		before = now;
+	}
+	return want;
+}
 
 struct Tile {
 	double ox, oz;
@@ -310,6 +351,29 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 	t.drive_side = drive_side;
 	const Vector3 up(0.0f, 1.0f, 0.0f);
 	const double row_gap = lod == 0 ? 3.0 : (lod == 1 ? 9.0 : 26.0);
+	auto reaches = [&](const NodeInfo &n) {
+		std::vector<Reach> all;
+		for (const NodeInfo::Arm &a : n.arms) {
+			const Road *r = find_road(a.ci, a.cj, a.n);
+			if (!r) {
+				continue;
+			}
+			Reach e;
+			e.road = r;
+			e.half = r->half_width + (r->in_town ? r->park : 0.0);
+			e.paved = r->in_town && r->pave > 0.05;
+			const size_t count = r->x.size();
+			double gone = 0.0;
+			for (size_t i = 0; i < count && gone < PARTING; i++) {
+				const size_t k = a.starts ? i : count - 1 - i;
+				const P2 p{ r->x[k], r->z[k] };
+				gone += e.line.empty() ? 0.0 : len(p - e.line.back());
+				e.line.push_back(p);
+			}
+			all.push_back(e);
+		}
+		return all;
+	};
 
 	// --- Streets
 	for (const auto &rp : it->second.roads) {
@@ -335,6 +399,13 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 		const Lanes lanes = { (float)r.lanes, (float)r.lane_width, (float)r.median, (float)r.park };
 		std::vector<Rim> left, right, island_l, island_r;
 		std::vector<int> before, here;
+		std::vector<Reach> beside[2]; // the other roads at each end
+		for (int end = 0; end < 2; end++) {
+			const NodeInfo *node = find_node(ci, cj, end == 0 ? r.a.k : r.b.k);
+			if (node && node->arms.size() > 1) {
+				beside[end] = reaches(*node);
+			}
+		}
 		size_t seg = 0;
 		for (int k = 0; k <= rows; k++) {
 			double d = lerp(from, to, (double)k / rows);
@@ -354,8 +425,16 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 				t.road.quad(before[q], before[q + 1], here[q + 1], here[q]);
 			}
 			before = here;
-			right.push_back({ p + side * edge, c.y + c.bank * edge, side, c.bank, r.pave, d });
-			left.push_back({ p - side * edge, c.y - c.bank * edge, side * -1.0, -c.bank, r.pave, d });
+			for (int hand = 0; hand < 2; hand++) {
+				const double sign = hand == 0 ? 1.0 : -1.0;
+				double pave = r.pave;
+				for (int end = 0; end < 2; end++) {
+					if ((end == 0 ? d : r.length - d) < PARTING - 5.0) {
+						pave = room_for(p + side * (edge * sign), side * sign, pave, beside[end], &r);
+					}
+				}
+				(hand == 0 ? right : left).push_back({ p + side * (edge * sign), c.y + c.bank * edge * sign, side * sign, c.bank * sign, pave, d });
+			}
 			if (r.median > 1.0 && d > from + 5.0 && d < to - 5.0) {
 				double m = r.median * 0.5 - 0.3;
 				// Seen from the carriageway on each side, up to the middle.
@@ -494,6 +573,7 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 		const bool round = n.control == town::ROUNDABOUT && n.ring > 0.0;
 		const double outer = n.dead_end ? n.radius : n.ring + 3.8, inner = round ? n.ring - 3.6 : 0.0;
 		const int bends = lod == 0 ? 8 : (lod == 1 ? 4 : 2);
+		const std::vector<Reach> near = reaches(n);
 		std::vector<P2> rim_all;
 		std::vector<double> rim_y;
 		auto level = [&](P2 p) { return n.level(p.x, p.z); };
@@ -593,6 +673,9 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 				e.out = off;
 				e.tilt = q == 0 ? a.tilt : (q + 1 == line.size() ? -b.tilt : n.gx * off.x + n.gz * off.z);
 				e.pave = lerp(a.pave, b.pave, smoothstep(0.0, 1.0, f));
+				if (!n.dead_end) {
+					e.pave = room_for(e.p, off, e.pave, near, q == 0 ? a.road : (q + 1 == line.size() ? b.road : nullptr));
+				}
 				e.s = gone;
 				rim.push_back(e);
 				if (q > 0 && q + 1 < line.size()) {
