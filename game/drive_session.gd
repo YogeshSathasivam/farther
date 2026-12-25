@@ -201,13 +201,15 @@ func take(find: Callable, id: String = "") -> void:
 		if not is_inside_tree():
 			return
 	moving = false
+	if world is World:
+		(world as World).make_room(vehicle)
 	# Until all is there and the picture runs evenly again; a slow computer is not waited for longer than a second and a half.
 	var began := Time.get_ticks_msec()
 	var there := began # since when all has been there
 	var whole := 0 # when all was there for the first time: small work comes and goes after that, and is not waited for
 	var last := Time.get_ticks_usec()
 	var quiet := 0
-	while quiet < (12 if far else 5) and Time.get_ticks_msec() - began < (12000 if far else 1700):
+	while quiet < (12 if far else 5) and Time.get_ticks_msec() - began < (12000 if far else 1700) or _bare(began):
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return
@@ -217,7 +219,7 @@ func take(find: Callable, id: String = "") -> void:
 		if far and not world.is_ready():
 			there = Time.get_ticks_msec()
 			quiet = 0
-			if whole > 0 and there - whole > 1500 and world.nearly_ready():
+			if whole > 0 and there - whole > 1500 and world.nearly_ready() and not _bare(began):
 				break
 			continue
 		if whole == 0:
@@ -227,6 +229,11 @@ func take(find: Callable, id: String = "") -> void:
 		(world as World).jobs.hurry = false
 	Fades.watched = true
 	fader.open()
+
+
+## The ground round the vehicle is not finished. That is waited for on any computer, for a minute at the most.
+func _bare(began: int) -> bool:
+	return world is World and Time.get_ticks_msec() - began < 60000 and not (world as World).ground_finished(vehicle.global_position)
 
 
 func spawn_vehicle(id: String, xf: Transform3D) -> void:

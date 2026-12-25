@@ -4,7 +4,7 @@ extends RefCounted
 ## view has been drawn once (so that no shader is left to translate on the road), and the frames have been
 ## coming evenly for about a second. It never waits for ever.
 
-const LONGEST := 40.0 # seconds, after which the drive begins whatever is missing
+const LONGEST := 40.0 # seconds, after which the drive begins whatever is missing, but for the ground round the car
 const EVEN_FRAMES := 50
 const PATIENCE := 3.5 # seconds given to that: a busy or modest computer may never run evenly, and all is there by now
 ## What is said while each part is still missing, and how much of the bar it is worth.
@@ -76,7 +76,8 @@ func wait(session: DriveSession, told: Callable) -> void:
 				since_quiet = Time.get_ticks_msec()
 		else:
 			quiet = 0
-		if quiet >= 30 or (quiet >= 6 and Time.get_ticks_msec() - since_quiet > 700) or _over(began):
+		var calm := quiet >= 30 or (quiet >= 6 and Time.get_ticks_msec() - since_quiet > 700)
+		if (calm or _over(began)) and (world.ground_finished(session.vehicle.global_position) or Time.get_ticks_msec() - began > 2500.0 * LONGEST):
 			break
 		await tree.process_frame
 		if not is_instance_valid(session) or not session.is_inside_tree():

@@ -5,6 +5,8 @@ extends Node3D
 ## by moving the scene's origin along with the player.
 
 const SHIFT := 1024.0
+const CLEAR_BEHIND := 17.0 # metres between a junction and a vehicle that is set down on a road: a lorry has its trailer behind it
+const CLEAR_AHEAD := 13.0
 const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["people", "res://game/people/people.gd"], ["animals", "res://game/people/animals.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["bridges", "res://game/world/bridges.gd"], ["landmarks", "res://game/world/landmarks.gd"], ["sights", "res://game/world/sights.gd"]]
 const BIOME_NAMES := ["Hills", "Forest", "Mountains", "Desert", "Coast", "Farmland", "Town"]
 
@@ -172,6 +174,14 @@ func nearly_ready() -> bool:
 	return true
 
 
+## Whether the ground, roads and streets drawn round a place in the scene are the final ones. Without that no
+## dark picture may be lifted, however long it has lasted: the car would stand in grass up to its roof.
+func ground_finished(pos: Vector3, reach: float = 320.0) -> bool:
+	var wx := pos.x + origin_x
+	var wz := pos.z + origin_z
+	return terrain.finished(wx, wz, reach) and roads.finished(wx, wz, reach)
+
+
 func _land_ready() -> float:
 	return terrain.ready_share()
 
@@ -228,6 +238,26 @@ func to_local_pos(wx: float, wy: float, wz: float) -> Vector3:
 	return Vector3(wx - origin_x, wy, wz - origin_z)
 
 
+## Takes away the cars and the people that are where a vehicle has just been set down, and the cars that would run into
+## it from behind. Only for behind a black picture.
+func make_room(v: Vehicle) -> void:
+	var half := float(v.spec["length"]) * 0.5
+	if traffic != null:
+		for car: TrafficCar in (traffic.get("cars") as Array).duplicate():
+			var at := v.to_local(car.global_position)
+			var close := absf(at.x) < 2.4 and absf(at.z) < half + car.length * 0.5 + 3.0
+			if car.temporary and absf(at.x) < 2.4 and at.z > 0.0 and at.z < 60.0 and car.is_moving_traffic() or close:
+				traffic.call("remove", car)
+	if people != null:
+		for who: Person in (people.get("folk") as Dictionary).values():
+			if who.job or who.vehicle != null:
+				continue
+			var at := who.place()
+			var here := v.to_local(to_local_pos(at[0], at[1], at[2]))
+			if absf(here.x) < 2.0 and absf(here.z) < half + 5.0:
+				people.call("_drop", who)
+
+
 func set_player(v: Vehicle, d: PlayerDriver) -> void:
 	knock.vehicle = v
 	player = v
@@ -240,18 +270,59 @@ func set_player(v: Vehicle, d: PlayerDriver) -> void:
 			part.set_player(v, d)
 
 
+## A place in a driving lane near a point on a road, facing as asked or as the road allows, and clear of junctions:
+## a roundabout's island or the middle of a crossing is no place to set a vehicle down.
 func _road_spot(hit: Dictionary, facing: Vector3) -> Dictionary:
-	var tangent := Vector3(float(hit["tx"]), 0.0, float(hit["tz"]))
-	if facing.length() > 0.01 and facing.dot(tangent) < 0.0:
-		tangent = -tangent
-	elif facing.length() <= 0.01 and Args.has("reverse"):
-		tangent = -tangent # start facing the other way along the road
-	var right := Vector3(-tangent.z, 0.0, tangent.x)
-	# Sit in the right-hand lane for the direction faced.
-	var lane := float(hit["half_width"]) * 0.5 * RoadCursor.side
-	var wx := float(hit["x"]) + right.x * lane
-	var wz := float(hit["z"]) + right.z * lane
-	return {"x": wx, "z": wz, "facing": tangent, "road": true, "lift": 0.57}
+	var spot := _lane_spot(hit, facing)
+	if float(spot["short"]) <= 0.0:
+		return spot
+	# This road is too short to stand clear of both its ends: take the nearest one that is not.
+	var tried := {hit["key"]: true}
+	for reach: float in [50.0, 100.0, 170.0, 260.0, 400.0]:
+		var best := {}
+		var nearest := INF
+		for i in 12:
+			var way := Vector2.from_angle(TAU * i / 12.0) * reach
+			var other := gen.nearest_road(float(hit["x"]) + way.x, float(hit["z"]) + way.y, reach * 0.6)
+			if not other.get("found", false) or tried.has(other["key"]):
+				continue
+			tried[other["key"]] = true
+			var there := _lane_spot(other, facing)
+			var far := Vector2(float(there["x"]) - float(hit["x"]), float(there["z"]) - float(hit["z"])).length()
+			if float(there["short"]) <= 0.0 and far < nearest:
+				nearest = far
+				best = there
+		if not best.is_empty():
+			return best
+	return spot
+
+
+## The same on one road only. "short" says by how many metres the road is too short to stand clear of its ends.
+func _lane_spot(hit: Dictionary, facing: Vector3) -> Dictionary:
+	var road := gen.get_road(int(hit["ci"]), int(hit["cj"]), int(hit["dir"]))
+	var pts: PackedFloat64Array = road["points"]
+	var along := PackedFloat64Array([0.0])
+	for i in range(1, pts.size() / 2):
+		along.append(along[i - 1] + Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]).length())
+	var at := lerpf(along[int(hit["index"])], along[int(hit["index"]) + 1], float(hit["t"]))
+	var forward := not Args.has("reverse")
+	if bool(road["one_way"]):
+		forward = RoadCursor.side > 0.0
+	elif facing.length() > 0.01:
+		forward = facing.dot(Vector3(float(hit["tx"]), 0.0, float(hit["tz"]))) >= 0.0
+	var from: float = float(road["a_radius"]) + (CLEAR_BEHIND if forward else CLEAR_AHEAD)
+	var to: float = along[-1] - float(road["b_radius"]) - (CLEAR_AHEAD if forward else CLEAR_BEHIND)
+	at = clampf(at, from, to) if from <= to else (from + to) * 0.5
+	var k := clampi(along.bsearch(at) - 1, 0, along.size() - 2)
+	var a := Vector2(pts[k * 2], pts[k * 2 + 1])
+	var b := Vector2(pts[k * 2 + 2], pts[k * 2 + 3])
+	var t := clampf((at - along[k]) / maxf(along[k + 1] - along[k], 0.01), 0.0, 1.0)
+	# Round a bend the way turns from one piece of the road to the next.
+	var next := clampi(k + (1 if t > 0.5 else -1), 0, along.size() - 2)
+	var other := Vector2(pts[next * 2 + 2] - pts[next * 2], pts[next * 2 + 3] - pts[next * 2 + 1]).normalized()
+	var way := other.lerp((b - a).normalized(), 0.5 + minf(t, 1.0 - t)).normalized() * (1.0 if forward else -1.0)
+	var lane := RoadCursor.lane_of(road)
+	return {"x": lerpf(pts[k * 2], pts[k * 2 + 2], t) - way.y * lane, "z": lerpf(pts[k * 2 + 1], pts[k * 2 + 3], t) + way.x * lane, "facing": Vector3(way.x, 0.0, way.y), "road": true, "lift": 0.57, "short": from - to}
 
 
 ## Makes the ground and roads round a place at once.

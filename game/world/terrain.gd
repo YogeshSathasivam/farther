@@ -224,6 +224,28 @@ func has_near(fx: float, fz: float) -> bool:
 	return true
 
 
+## Whether the land that is drawn within reach of a place is the final one. The pieces being there is not
+## enough: an old, coarse one stays on top of them until all that replace it have come.
+func finished(fx: float, fz: float, reach: float) -> bool:
+	if _wanted.is_empty() or Vector2(fx, fz).distance_to(_last_focus) > 40.0:
+		return false
+	for key: Vector3i in chunks:
+		if not _wanted.has(key):
+			if int(chunks[key]["state"]) == 1 and _within(key, fx, fz, reach):
+				return false
+	for key: Vector3i in _wanted:
+		if _within(key, fx, fz, reach):
+			var c: Dictionary = chunks.get(key, {})
+			if int(c.get("state", 0)) != 1 or not (c["node"] as Node3D).visible:
+				return false
+	return true
+
+
+static func _within(key: Vector3i, fx: float, fz: float, reach: float) -> bool:
+	var size := BASE * float(1 << key.x)
+	return Rect2(key.y * size, key.z * size, size, size).grow(reach).has_point(Vector2(fx, fz))
+
+
 ## Builds one piece of the land under and round a place at once, the nearest first. True when all are there.
 func prime_step(fx: float, fz: float) -> bool:
 	var ix := int(floor(fx / BASE))

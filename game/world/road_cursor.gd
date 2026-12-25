@@ -64,9 +64,13 @@ func built_up() -> bool:
 ## A lane as a distance to the right of the centre line. Lane 0 is nearest the middle;
 ## -1 is the one to drive in, which is the one nearest the edge.
 func lane_offset(i: int = -1) -> float:
-	var d := data()
-	if road_class() == 2:
-		return side * half_width() * 0.46
+	return lane_of(data(), i)
+
+
+## The same for the data of any road, as WorldGen.get_road() gives it.
+static func lane_of(d: Dictionary, i: int = -1) -> float:
+	if int(d["cls"]) == 2:
+		return side * float(d["half_width"]) * 0.46
 	var lanes := int(d["lanes"])
 	if i < 0 or i >= lanes:
 		i = lanes - 1

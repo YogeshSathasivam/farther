@@ -150,6 +150,26 @@ func ready_share() -> float:
 	return float(n) / cells.size()
 
 
+## Whether every road and street within reach of a place is drawn as it should be from there.
+func finished(fx: float, fz: float, reach: float) -> bool:
+	if not has_near(fx, fz):
+		return false
+	var at := Vector2(fx, fz)
+	for key: Vector3i in _open:
+		var road: Dictionary = roads[key]
+		var mids: PackedFloat64Array = road["mids"]
+		for s: int in road["count"]:
+			if Vector2(mids[s * 2], mids[s * 2 + 1]).distance_to(at) < reach + 100.0: # half a section
+				var sec: Dictionary = (road["sections"] as Dictionary).get(s, {})
+				if int(sec.get("lod", -1)) < 0 or sec.has("pending"):
+					return false
+	for id: Vector4i in _tiles:
+		var tile: Dictionary = _tiles[id]
+		if (tile["area"] as Rect2).grow(reach).has_point(at) and (int(tile["lod"]) < 0 or tile.has("pending")):
+			return false
+	return true
+
+
 func update(fx: float, fz: float, dt: float) -> void:
 	_timer -= dt
 	if _timer > 0.0:
@@ -263,6 +283,7 @@ func _accept_section(result: Dictionary, key: Vector3i, s: int, lod: int) -> voi
 		return
 	sec.erase("pending")
 	if result.is_empty():
+		sec["lod"] = lod # nothing to draw, and no need to ask again
 		return
 	if sec.get("node") != null:
 		sec["node"].queue_free()
