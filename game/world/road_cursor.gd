@@ -253,6 +253,8 @@ func _take_junction() -> bool:
 			var score := straight
 			if wander > 0.0:
 				score = lerpf(straight, float(hash(Vector2i(h, k.x * 7 + k.y * 13 + k.z)) % 1000) / 500.0 - 1.0, wander)
+				# Most of the traffic in a town keeps to its main streets.
+				score -= 0.12 * maxf(0.0, float(int(roads.roads[k]["data"]["rank"]) - int(data()["rank"])))
 			# Prefer not to leave a main road for a track.
 			var d: Dictionary = roads.roads[k]["data"]
 			score -= 0.25 * maxf(0.0, float(int(d["cls"]) - road_class()))

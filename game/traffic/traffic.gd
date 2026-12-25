@@ -11,6 +11,7 @@ const PRESETS := {
 	"chaos": {"traffic/density": 0.8, "traffic/speed": 1.25, "traffic/aggression": 1.0, "traffic/law_abiding": 0.25, "traffic/trucks": 0.2, "traffic/parked": 0.6, "traffic/breakdowns": 0.4, "traffic/roadworks": 0.3},
 }
 const MAX_CARS := 40
+const SIGHT := 450.0 # from here on a car is a few pixels wide, and may come and go
 const MIN_GREEN := 5.0
 const MAX_GREEN := 18.0
 const AMBER := 2.5
@@ -207,14 +208,23 @@ func moving_count() -> int:
 
 var filling := false # behind the loading screen, when cars may appear close by
 var _fill_tries := 0
+var _in_town := false # or just about to drive into one
+var _filled_at := Vector2.INF # where that was, in the world
 
 
 ## Fills the roads while nobody is looking, and says how full they are, 0 to 1.
 func ready_share() -> float:
 	if player == null or not is_instance_valid(player):
 		return 0.0
+	var here := Vector2(player.global_position.x + world.origin_x, player.global_position.z + world.origin_z)
+	if here.distance_to(_filled_at) > 250.0:
+		_filled_at = here
+		_fill_tries = 0
+	# Without the roads there is nowhere to put anyone, and the tries would be over before the first street is there.
+	if world.roads.ready_share() < 1.0:
+		return 0.0
 	var want := _target_count()
-	if moving_count() >= want or _fill_tries >= 60:
+	if moving_count() >= want or _fill_tries >= 90:
 		return 1.0
 	_fill_tries += 1
 	filling = true
@@ -521,7 +531,7 @@ func _update_roadworks(ppos: Vector3) -> void:
 				ok = false
 		if ok:
 			var pts: PackedFloat64Array = d["points"]
-			_works[key] = {"idx": idx, "forward": (h / 7) % 2 == 0, "x": pts[idx * 2], "z": pts[idx * 2 + 1], "node": null, "truck": null, "along": 0.0, "turn": 0, "since": 0.0, "holders": [], "player_in": false, "player_against": false, "player_wait_at": -10.0}
+			_works[key] = {"idx": idx, "forward": (h / 7) % 2 == 0, "x": pts[idx * 2], "z": pts[idx * 2 + 1], "node": null, "truck": null, "along": 0.0, "turn": 0, "since": 0.0, "holders": [], "player_in": false, "player_against": false, "player_wait_at": -10.0, "player_open_at": -10.0}
 	for key: Vector3i in _works.keys():
 		if not world.roads.roads.has(key):
 			_drop_works(key)
@@ -624,7 +634,7 @@ func _run_works(key: Vector3i, site: Dictionary) -> void:
 				site["player_against"] = true
 	var closed_waiting := clock - float(site["player_wait_at"]) < 0.5
 	var closed_coming := false
-	var open_waiting := false
+	var open_waiting := clock - float(site["player_open_at"]) < 0.5
 	for o in cars:
 		if not o.is_moving_traffic() or o.cursor == null or o.cursor.key != key:
 			continue
@@ -637,9 +647,14 @@ func _run_works(key: Vector3i, site: Dictionary) -> void:
 					closed_coming = true
 		elif o.works_wait and o.speed < 1.0:
 			open_waiting = true
+	# A turn is counted from when the single lane is free of those who came through before. Counted from the change of
+	# lights, a long queue would hardly start before its turn is over, and could wait for ever.
+	if (int(site["turn"]) == 0 and not holders.is_empty()) or (int(site["turn"]) == 1 and holders.is_empty() and closed_waiting and not _works_clear(key, site)):
+		site["since"] = clock
 	var lasted := clock - float(site["since"])
 	if int(site["turn"]) == 0:
-		if closed_waiting and (lasted > 18.0 or _works_clear(key, site)):
+		# Those who stand at the line need a moment to get going: until then the lane only looks as if nobody wanted it.
+		if closed_waiting and (lasted > 18.0 or (lasted > 5.0 and not open_waiting and _works_clear(key, site))):
 			site["turn"] = 1
 			site["since"] = clock
 	elif (holders.is_empty() and not closed_waiting and not closed_coming and lasted > 2.0) or (lasted > 16.0 and open_waiting):
@@ -740,8 +755,11 @@ func _build_works(key: Vector3i, site: Dictionary) -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = _cone_mesh
 	mm.instance_count = places.size()
-	for i in places.size():
-		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, places[i] - origin))
+	var row := PackedFloat32Array()
+	for p in places:
+		var at := p - origin
+		row.append_array([1.0, 0.0, 0.0, at.x, 0.0, 1.0, 0.0, at.y, 0.0, 0.0, 1.0, at.z])
+	mm.buffer = row
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	node.add_child(mmi)
@@ -750,7 +768,7 @@ func _build_works(key: Vector3i, site: Dictionary) -> void:
 	board.transform = Transform3D(Basis.looking_at(board_dir, Vector3.UP), board_at + Vector3(0.0, 0.85, 0.0) - origin)
 	node.add_child(board)
 	if world.knock != null:
-		world.knock.add_multimesh(mmi, 0.16, 0.55, 3.0)
+		world.knock.add_multimesh(mmi, 0.16, 0.55, 3.0, row)
 	site["node"] = node
 	site["along"] = probe.along()
 	site["turn"] = 0
@@ -832,6 +850,51 @@ func _junction(node_id: Vector3i) -> Dictionary:
 	return junctions[node_id]
 
 
+## The road it takes at the next junction, as [road, forward], or nothing.
+func _next_road(c: RoadCursor) -> Array:
+	var probe := c.copy()
+	return [probe.key, probe.forward] if probe.advance(c.to_junction() + 0.5) else []
+
+
+## Whether a road, as [road, forward], may be driven in that direction.
+func _may_enter(way: Array) -> bool:
+	var d := world.roads.get_data(way[0])
+	return not d.is_empty() and (not bool(d["one_way"]) or bool(way[1]) == (RoadCursor.side > 0.0))
+
+
+## Whether someone from another road has waited much longer to get into the same one. Where a queue only moves up now
+## and then, those with the right of way would otherwise take every gap.
+func _others_first(car: TrafficCar, node_id: Vector3i) -> bool:
+	var way: Array = []
+	for o in cars:
+		if o == car or not o.waiting or o.stopped_for < maxf(car.stopped_for + 6.0, 15.0) or o.cursor == null or o.cursor.key == car.cursor.key or o.cursor.junction_ahead() != node_id:
+			continue
+		if way.is_empty():
+			way = _next_road(car.cursor)
+		if _next_road(o.cursor) == way:
+			return true
+	if _player_still > maxf(car.stopped_for + 6.0, 15.0) and _player_still < 40.0 and driver != null and driver.autodrive_on and _player_cursor.valid() and _player_cursor.key != car.cursor.key and _player_cursor.to_junction() < 40.0 and _player_cursor.junction_ahead() == node_id:
+		return _next_road(driver.autodrive.cursor) == _next_road(car.cursor)
+	return false
+
+
+## Whether there is room for all of a vehicle on the road it takes, beyond the junction. Whoever drives in without it
+## stands in everyone's way, and a few of them are enough to bring a whole town to a halt.
+func _way_out_free(way: Array, node_id: Vector3i, long: float, who: Object) -> bool:
+	if way.is_empty() or not world.roads.roads.has(way[0]):
+		return true
+	var info: Dictionary = world.roads.nodes.get(node_id, {})
+	var room := float(info.get("radius", 12.0)) + long + 4.0
+	for o in cars:
+		if o == who or o.speed > 2.5 or not o.is_moving_traffic() or o.passing or o.cursor == null or o.cursor.key != way[0] or o.cursor.forward != way[1]:
+			continue
+		if o.cursor.length() - o.cursor.to_junction() - o.length * 0.5 - o.tail < room:
+			return false
+	if who != player and _player_cursor.valid() and _player_cursor.key == way[0] and _player_cursor.forward == way[1] and absf(player.speed) < 2.0:
+		return _player_cursor.length() - _player_cursor.to_junction() - _player_length * 0.5 - _player_tail >= room
+	return true
+
+
 func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 	var j := _junction(node_id)
 	var holders: Array = j["holders"]
@@ -850,6 +913,16 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 	if sig == SIG_AMBER and line > car.speed * car.speed / 6.0:
 		return false
 	if _player_claims(node_id, car, line):
+		return false
+	if not _way_out_free(_next_road(car.cursor), node_id, car.length + car.tail, car):
+		# Never into a junction that cannot be left. After a fair wait, another way will do.
+		if car.stopped_for > 20.0 and car.cursor.plan.is_empty():
+			for o: Array in world.roads.roads_at(node_id):
+				if o[0] != car.cursor.key and _may_enter(o) and _way_out_free(o, node_id, car.length + car.tail, car):
+					car.cursor.choices[node_id] = [o[0], o[1]]
+					break
+		return false
+	if _others_first(car, node_id):
 		return false
 	if sig >= 0:
 		# On a green, everyone from this road goes, once the last road's stragglers are clear.
@@ -1184,6 +1257,8 @@ func obstacle_for(v: Vehicle) -> Array:
 						best_speed = 0.0
 		elif int(site["turn"]) == 1 or not (site["holders"] as Array).is_empty():
 			var line := s - _player_length * 0.5 - WORKS_FAR
+			if line > -1.0 and line < 14.0 and absf(v.speed) < 1.5:
+				site["player_open_at"] = clock
 			if line > -1.0 and line > v.speed * v.speed / 14.0 - 2.0 and line + 5.0 < best:
 				best = line + 5.0
 				best_speed = 0.0
@@ -1194,6 +1269,12 @@ func obstacle_for(v: Vehicle) -> Array:
 		var info: Dictionary = world.roads.nodes.get(node_id, {})
 		var line := c.to_junction() - float(info.get("radius", 12.0)) - 3.5 - _player_length * 0.5
 		if line > -2.0 and line < best and not (sig == SIG_AMBER and line < v.speed * v.speed / 7.0):
+			best = line + 5.0
+			best_speed = 0.0
+	elif sig < 0 and c.to_junction() < 60.0 and _player_still < 40.0:
+		var info: Dictionary = world.roads.nodes.get(node_id, {})
+		var line := c.to_junction() - float(info.get("radius", 12.0)) - 3.5 - _player_length * 0.5
+		if line > 0.0 and line + 5.0 < best and not _way_out_free(_next_road(c), node_id, _player_length + _player_tail, player):
 			best = line + 5.0
 			best_speed = 0.0
 	if is_inf(best):
@@ -1291,8 +1372,8 @@ func _target_count() -> int:
 	n *= 1.0 - 0.4 * float(world.snow_cover)
 	if bool(Settings.v("traffic/adapt_to_place")) and _player_cursor.valid():
 		var cls := _player_cursor.road_class()
-		if _player_cursor.built_up():
-			n *= 1.3
+		if _in_town:
+			n *= 1.7 if GraphicsControl.level() > 0 else 1.2
 		else:
 			n *= 0.45 if cls == 2 else (1.15 if cls == 0 else 0.85)
 	return mini(int(round(n)), MAX_CARS)
@@ -1300,7 +1381,10 @@ func _target_count() -> int:
 
 func _manage() -> void:
 	var ppos := player.global_position
+	var town := _in_town
 	var far := 760.0 + absf(player.speed) * 4.0
+	if town:
+		far = 480.0 # a town is full of roads: keep its traffic where it can be met
 	for i in range(cars.size() - 1, -1, -1):
 		var c := cars[i]
 		if not c.temporary:
@@ -1314,18 +1398,19 @@ func _manage() -> void:
 				pass
 			elif c.rest_time > 45.0 and c.wreck_time > 60.0 and (d > 60.0 or absf(player.speed) < 0.5):
 				remove(c) # on its roof or off in a field: cleared away
-		elif d > far or (c.cursor != null and not c.cursor.valid()):
+		elif (d > far and (d > SIGHT or _out_of_sight(c.global_position))) or (c.cursor != null and not c.cursor.valid()):
 			remove(c)
 			stats["removed_far"] += 1
-		elif c.is_moving_traffic() and not c.works_wait and c.stopped_for > 60.0 and d > 80.0 and signal_state(c.cursor.junction_ahead(), c.cursor.key) < 0:
+		elif c.is_moving_traffic() and not c.works_wait and c.stopped_for > 60.0 and d > 80.0 and _out_of_sight(c.global_position) and signal_state(c.cursor.junction_ahead(), c.cursor.key) < 0:
 			remove(c)
 			stats["removed_stuck"] += 1
 	var heading := -player.global_transform.basis.z
 	_player_cursor.seat(ppos, heading, 60.0)
+	_in_town = _player_cursor.valid() and (_player_cursor.built_up() or _town_ahead())
 	_judge_player(ppos, heading)
 	var want := _target_count()
 	var have := moving_count()
-	for k in 3:
+	for k in 12 if filling else 3:
 		if have >= want:
 			break
 		if _spawn_one(ppos, heading):
@@ -1337,18 +1422,22 @@ func _manage() -> void:
 func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	var c := RoadCursor.new()
 	c.roads = world.roads
+	var town := _in_town
+	var reach := 400.0 if town else 740.0
 	var near_limit := 250.0 + absf(player.speed) * 4.0
 	if filling:
-		near_limit = 60.0
+		near_limit = 45.0
+	elif town:
+		near_limit = 100.0 # out of sight, that is far enough
 	if _debug_near:
 		near_limit = 45.0
 	var behind := false
-	if _rng.randf() < 0.6 and _player_cursor.valid():
+	if _rng.randf() < 0.65 and _player_cursor.valid():
 		c.key = _player_cursor.key
 		c.forward = _player_cursor.forward
 		c.idx = _player_cursor.idx
 		c.choices = {}
-		c.wander = 0.4
+		c.wander = 0.15 if town else 0.4
 		c.seed_value = _rng.randi()
 		if _rng.randf() < 0.15:
 			behind = true
@@ -1357,31 +1446,35 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 				return false
 			c.forward = not c.forward
 		else:
-			if not c.advance(_rng.randf_range(near_limit, near_limit + 380.0)):
+			# Behind the loading screen most of them close by, where the player will look first.
+			var away := _rng.randf()
+			if not c.advance(near_limit + (away * away if filling else away) * (minf(380.0, reach + 60.0 - near_limit) if town else 380.0)):
 				return false
 			if _rng.randf() < float(Settings.v("traffic/oncoming")):
 				c.forward = not c.forward
 		c.choices = {}
 	else:
-		var keys: Array = world.roads.roads.keys()
-		if keys.is_empty():
+		# Any road near a spot somewhere round about.
+		var way := Vector2.from_angle(_rng.randf() * TAU) * _rng.randf_range(70.0 if town else near_limit, reach)
+		if not c.seat(ppos + Vector3(way.x, 0.0, way.y), Vector3(way.y, 0.0, way.x) * (1.0 if _rng.randf() < 0.5 else -1.0), 70.0):
 			return false
-		var key: Vector3i = keys[_rng.randi() % keys.size()]
-		var n := int(world.roads.roads[key]["n"])
-		if n < 40:
-			return false
-		c.key = key
-		c.forward = _rng.randf() < 0.5
-		c.idx = _rng.randf_range(10.0, n - 11.0)
-	if not c.valid() or c.to_junction() < 50.0 or c.length() - c.to_junction() < 30.0:
+		c.seed_value = _rng.randi()
+	if not c.valid() or c.to_junction() < (34.0 if town else 50.0) or c.length() - c.to_junction() < (34.0 if town else 30.0):
 		return false
+	if town and int(c.data()["rank"]) == 4 and _rng.randf() < 0.6:
+		return false # little goes on in the lanes
+	if bool(c.data()["one_way"]):
+		c.forward = RoadCursor.side > 0.0
 	var lane := c.lane_offset()
 	var p := c.lane_point(lane)
 	var d := p.distance_to(ppos)
-	if d > 740.0 or (d < near_limit * 0.85 and not behind) or (behind and d < 120.0):
+	if d > 740.0 or (behind and d < 120.0) or (filling and d < near_limit * 0.85):
+		return false
+	# While someone is watching, only where they cannot see it: round a corner, over a hill, or very far off.
+	if not filling and not _debug_near and (d < 70.0 or (d < SIGHT and not _out_of_sight(p))):
 		return false
 	# Not where the player is looking from close by.
-	if not behind and d < near_limit * 1.3 and (p - ppos).normalized().dot(heading) < -0.2 and d < 200.0:
+	if not behind and not town and d < near_limit * 1.3 and (p - ppos).normalized().dot(heading) < -0.2 and d < 200.0:
 		return false
 	for o in cars:
 		if o.global_position.distance_squared_to(p) < (900.0 if o.is_moving_traffic() else 36.0):
@@ -1416,7 +1509,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	var car := TrafficCar.new()
 	car.setup(self, id, colour, bool(Settings.v("traffic/collisions")))
 	car.cursor = c
-	c.wander = 0.55
+	c.wander = 0.4 if town else 0.55
 	c.long = car.trailer != null or car.length > 8.0
 	c.seed_value = _rng.randi()
 	var aggression := float(Settings.v("traffic/aggression"))
@@ -1447,6 +1540,36 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	if not is_inf(car.lead_gap) or not is_inf(car.stop_gap):
 		car.speed = 0.0
 	car.snap()
+	return true
+
+
+## Whether the way ahead leads into a town. Its streets fill before the player gets there.
+func _town_ahead() -> bool:
+	var c := _player_cursor.copy()
+	c.wander = 0.0
+	c.choices = {}
+	for k in 3:
+		if not c.advance(120.0):
+			return false
+		if c.built_up():
+			return true
+	return false
+
+
+## Whether houses or a hill hide a spot from where the player is looking.
+func _out_of_sight(p: Vector3) -> bool:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return true
+	var eye := camera.global_position
+	var to := p + Vector3(0.0, 1.8, 0.0) - eye
+	if to.dot(-camera.global_transform.basis.z) < 0.0:
+		return true
+	# Its roof, and what shows under the trees.
+	var space := get_world_3d().direct_space_state
+	for up: float in [0.0, -1.2]:
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, eye + to + Vector3(0.0, up, 0.0), 1 | 4)).is_empty():
+			return false
 	return true
 
 

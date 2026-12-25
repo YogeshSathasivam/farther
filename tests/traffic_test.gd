@@ -20,6 +20,37 @@ func check(ok: bool, what: String) -> void:
 		failures += 1
 
 
+## Everyone on a road with works on it, for finding out who waits for whom.
+func _tell_works(traffic: Traffic, who: TrafficCar) -> void:
+	var site: Dictionary = traffic._works[who.cursor.key]
+	print("  works on %s: turn %d for %.0f s, %d going round, player in %s, against %s, clear %s, room beyond %s" % [who.cursor.key, site["turn"], traffic.clock - float(site["since"]), (site["holders"] as Array).size(), site["player_in"], site["player_against"], traffic._works_clear(who.cursor.key, site), traffic._works_exit_free(who.cursor.key, site)])
+	var pc := traffic._player_cursor
+	if pc.valid() and pc.key == who.cursor.key:
+		print("      player at %.0f, closed side %s, %.0f km/h, %.0f m to the junction" % [traffic._works_s(site, pc.along()), pc.forward == bool(site["forward"]), traffic.player.speed * 3.6, pc.to_junction()])
+	for o in traffic.cars:
+		if o.is_moving_traffic() and o.cursor != null and o.cursor.key == who.cursor.key:
+			print("      %s at %.0f, closed side %s, %.0f km/h, stopped %.0f s, waits %s, passing %s, at the line %s, %.0f m to the junction, gap %.1f" % [o.spec_id, traffic._works_s(site, o.cursor.along()), o.cursor.forward == bool(site["forward"]), o.speed * 3.6, o.stopped_for, o.works_wait, o.passing, o.waiting, o.cursor.to_junction(), o.lead_gap])
+
+
+## Twice a second, what autodrive is up to: --trace=80 begins at 80 s and goes on for 45.
+func _trace(session: DriveSession, traffic: Traffic, t: float) -> void:
+	var v := session.vehicle
+	var au: Autodrive = session.driver.autodrive
+	var line := "  t=%.1f %.0f km/h, pedals %.2f %.2f, steer %.2f, wants %.0f km/h, off centre %.1f, facing %.2f, pass shift %.1f, hold %s, backing %.1f, to junction %.0f, ahead %s;" % [t, v.speed_kmh(), v.in_throttle, v.in_brake, v.in_steer, au.target_speed * 3.6, float(world_surface(session)[2]), (-v.global_transform.basis.z).dot(au.cursor.tangent()) if au.cursor.valid() else 0.0, au.pass_shift, au.hold_lateral, au._backing, au.cursor.to_junction() if au.cursor.valid() else -1.0, str(traffic.obstacle_for(v))]
+	var around: Array = traffic.cars.duplicate()
+	around.sort_custom(func(x: TrafficCar, y: TrafficCar) -> bool: return x.global_position.distance_squared_to(v.global_position) < y.global_position.distance_squared_to(v.global_position))
+	for k in mini(3, around.size()):
+		var o: TrafficCar = around[k]
+		var rel := v.global_transform.affine_inverse() * o.global_position
+		line += " %s(%d) %.1f ahead %.1f right facing %.1f %.0f km/h;" % [o.spec_id, o.state, -rel.z, rel.x, o.heading.dot(-v.global_transform.basis.z), o.speed * 3.6]
+	print(line)
+
+
+func world_surface(session: DriveSession) -> PackedFloat32Array:
+	var world: World = session.world
+	return world.gen.surface_at(session.vehicle.global_position.x + world.origin_x, session.vehicle.global_position.z + world.origin_z)
+
+
 func _run() -> void:
 	await get_tree().process_frame
 	var minutes := Args.number("minutes", 5.0)
@@ -80,6 +111,7 @@ func _run() -> void:
 	var worst_works := 0.0
 	var most := 0
 	var player_stuck := 0.0
+	var anchor := Vector2.INF
 	var player_worst := 0.0
 	var recoveries := 0
 	var ticks := int(minutes * 60.0 * 120.0)
@@ -91,14 +123,21 @@ func _run() -> void:
 		v = session.vehicle
 		var dt := 1.0 / 120.0
 		total += absf(v.speed) * dt
+		if Args.has("trace") and i % 60 == 0 and i / 120.0 >= Args.number("trace", 0.0) and i / 120.0 < Args.number("trace", 0.0) + 45.0:
+			_trace(session, traffic, i / 120.0)
 		if not stand:
-			if absf(v.speed) < 0.5:
+			# Creeping to and fro on the spot is no better than standing.
+			var spot := Vector2(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
+			if spot.distance_to(anchor) > 5.0:
+				anchor = spot
+				player_stuck = 0.0
+			else:
 				player_stuck += dt
 				player_worst = maxf(player_worst, player_stuck)
 				if Args.has("verbose") and player_stuck > 10.0 and fmod(player_stuck, 10.0) < dt:
 					var ob: Array = traffic.obstacle_for(v)
 					var au: Autodrive = session.driver.autodrive
-					print("  player stopped %.0f s at t=%.0f: obstacle %s, pass shift %.1f, wants %.0f km/h, %.1f m from the centre, upright %.2f" % [player_stuck, i / 120.0, str(ob), au.pass_shift, au.target_speed * 3.6, float(world.gen.surface_at(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)[2]), v.global_transform.basis.y.y])
+					print("  player stopped %.0f s at t=%.0f: obstacle %s, pass shift %.1f, wants %.0f km/h, %.1f m from the centre, upright %.2f, %.1f km/h, pedals %.2f %.2f, steer %.2f, road %s %s at %.0f of %.0f m, at %v" % [player_stuck, i / 120.0, str(ob), au.pass_shift, au.target_speed * 3.6, float(world.gen.surface_at(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)[2]), v.global_transform.basis.y.y, v.speed_kmh(), v.in_throttle, v.in_brake, v.in_steer, au.cursor.key, au.cursor.forward, au.cursor.along(), au.cursor.length(), v.global_position + Vector3(world.origin_x, 0.0, world.origin_z)])
 					var around: Array = traffic.cars.duplicate()
 					around.sort_custom(func(x: TrafficCar, y: TrafficCar) -> bool: return x.global_position.distance_squared_to(v.global_position) < y.global_position.distance_squared_to(v.global_position))
 					for k in mini(int(Args.number("around", 4.0)), around.size()):
@@ -111,8 +150,6 @@ func _run() -> void:
 						print("  player stuck at t=%.0f, %s" % [i / 120.0, world.describe(v.global_position)])
 					session.driver.recover()
 					player_stuck = 0.0
-			else:
-				player_stuck = 0.0
 		if i % 60 == 0:
 			var moving := 0
 			var n := 0
@@ -134,6 +171,8 @@ func _run() -> void:
 					elif c.lead is TrafficCar:
 						lead_name = "%s (state %d, %.0f km/h, waiting %s)" % [c.lead.spec_id, c.lead.state, c.lead.speed * 3.6, c.lead.waiting]
 					print(("blocked by %s, lane %.1f>%.1f; " % ["player" if c.blocked_by == session.vehicle else ("wreck" if c.blocked_by != null else "-"), c.lane, c.lane_target]) + "  stopped %.0f s at t=%.0f: %s on class %d, %.0f m from the player, junction in %.0f m (type %d, signal %d), waiting %s, has lock %s, holders %d, behind %s at %.1f m, stop gap %.1f, allowed %.1f, passing %s" % [c.stopped_for, i / 120.0, c.spec_id, c.cursor.road_class(), c.global_position.distance_to(v.global_position), c.cursor.to_junction(), int(world.roads.nodes.get(c.cursor.junction_ahead(), {}).get("type", -1)), traffic.signal_state(c.cursor.junction_ahead(), c.cursor.key), c.waiting, c.has_lock, (j.get("holders", []) as Array).size(), lead_name, c.lead_gap, c.stop_gap, c.allowed, c.passing])
+				if Args.has("verbose") and c.works_wait and c.stopped_for > 40.0 and fmod(c.stopped_for, 20.0) < 0.5:
+					_tell_works(traffic, c)
 				if c.works_wait:
 					worst_works = maxf(worst_works, c.stopped_for)
 				elif traffic.signal_state(c.cursor.junction_ahead(), c.cursor.key) < 0:
