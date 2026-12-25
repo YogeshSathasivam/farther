@@ -8,6 +8,7 @@ extends Node3D
 ## at night (level 2). What comes and what goes fades across, so that nothing pops.
 
 const GROUP := 4 # squares along the side of a group
+const SIGNS := 260.0 # how far off signs are put up, metres
 const KEEP := 1.14 # how much further something must be to go than it was when it came
 const FADE_TIME := 0.45
 const PARK_NEAR := 380.0
@@ -125,7 +126,7 @@ func _sorted(result: Dictionary, cell: Vector2i) -> void:
 			var corner := Vector2(id.z, id.w) * TownPlan.TILE * GROUP
 			groups[id] = {"x": corner.x, "z": corner.y, "squares": {}, "node": null, "asked": false, "near": false}
 			cells[cell].append(id)
-		groups[id]["squares"][at] = {"what": result[at], "lod": -1, "asked": -1, "node": null, "lights": PackedFloat32Array(), "cars": {}, "x": (at.x + 0.5) * TownPlan.TILE, "z": (at.y + 0.5) * TownPlan.TILE}
+		groups[id]["squares"][at] = {"what": result[at], "lod": -1, "asked": -1, "node": null, "signs": null, "lights": PackedFloat32Array(), "cars": {}, "x": (at.x + 0.5) * TownPlan.TILE, "z": (at.y + 0.5) * TownPlan.TILE}
 	_timer = 0.0
 
 
@@ -139,6 +140,8 @@ func _on_cell_removed(cell: Vector2i) -> void:
 		for at: Vector2i in group["squares"]:
 			var square: Dictionary = group["squares"][at]
 			_drop(square["node"], false)
+			if square["signs"] != null:
+				(square["signs"] as Node3D).queue_free()
 			_empty_cars(square)
 		groups.erase(id)
 	cells.erase(cell)
@@ -150,6 +153,7 @@ func _on_shift(delta: Vector3) -> void:
 		_replace(group["node"])
 		for at: Vector2i in group["squares"]:
 			_replace(group["squares"][at]["node"])
+			_replace(group["squares"][at]["signs"])
 	for f: Dictionary in _fades:
 		if is_instance_valid(f["node"]):
 			_replace(f["node"])
@@ -230,6 +234,11 @@ func _choose(id: Vector4i, group: Dictionary, near: float, middle: float) -> voi
 			want = 1
 		if now < 0:
 			complete = false
+		if square["signs"] == null and dist < SIGNS:
+			square["signs"] = _put_up_signs(square)
+		elif square["signs"] != null and dist > SIGNS * KEEP:
+			(square["signs"] as Node3D).queue_free()
+			square["signs"] = null
 		if want != now and square["asked"] != want:
 			square["asked"] = want
 			world.jobs.add(dist + (0.0 if want == 0 else 150.0), TownPieces.build.bind([square["what"]], float(square["x"]), float(square["z"]), want), _deliver.bind(id, at, want))
@@ -254,6 +263,26 @@ func _leave(group: Dictionary) -> void:
 		square["lod"] = -1
 		square["asked"] = -1
 		square["lights"] = PackedFloat32Array()
+		if square["signs"] != null:
+			(square["signs"] as Node3D).queue_free()
+			square["signs"] = null
+
+
+## Speed limits and street names of a square. They stay as they are when the square is drawn finer or plainer,
+## so that one that was run down stays down.
+func _put_up_signs(square: Dictionary) -> Node3D:
+	var node := Node3D.new()
+	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	node.set_meta("at", Vector2(float(square["x"]), float(square["z"])))
+	_replace(node)
+	add_child(node)
+	for s: Array in TownPieces.signs([square["what"]], float(square["x"]), float(square["z"])):
+		var limit := (s[2] as String).is_valid_int()
+		var sign_node := _make_sign(s[0], s[1], s[2]) if limit else _make_name(s[0], s[1], s[2])
+		node.add_child(sign_node)
+		if world.knock != null:
+			world.knock.add_node(sign_node, 0.1, 2.8 if limit else 1.1, 16.0)
+	return node
 
 
 func _deliver_group(result: Dictionary, id: Vector4i) -> void:
@@ -373,11 +402,6 @@ func _loose(node: Node3D, result: Dictionary) -> void:
 		node.add_child(mmi)
 		if world.knock != null:
 			world.knock.add_multimesh(mmi, PROPS[kind][0], PROPS[kind][1], PROPS[kind][2])
-	for s: Array in result["sign_places"]:
-		var sign_node := _make_sign(s[0], s[1], s[2]) if (s[2] as String).is_valid_int() else _make_name(s[0], s[1], s[2])
-		node.add_child(sign_node)
-		if world.knock != null:
-			world.knock.add_node(sign_node, 0.1, 2.8 if (s[2] as String).is_valid_int() else 1.1, 16.0)
 
 
 # --- Coming and going ---------------------------------------------------------

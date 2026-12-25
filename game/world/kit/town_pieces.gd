@@ -68,11 +68,11 @@ static func build(squares: Array, ox: float, oz: float, lod: int) -> Dictionary:
 			row.append_array([c, 0.0, s, props[i + 1], 0.0, 1.0, 0.0, props[i + 2], -s, 0.0, c, props[i + 3]])
 			rows[kind] = row
 		out["prop_rows"] = rows
-		out["sign_places"] = _signs(squares, ox, oz)
 	return out
 
 
-static func _signs(squares: Array, ox: float, oz: float) -> Array:
+## Signs of some squares: [where, which way it faces, what it says] each.
+static func signs(squares: Array, ox: float, oz: float) -> Array:
 	var list: Array = []
 	for what: Dictionary in squares:
 		for s: Array in what["signs"]:
