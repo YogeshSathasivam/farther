@@ -171,7 +171,7 @@ def classic(S):
         "wheel": {"sidewall": .100, "drum": True}, "spoiler": {"at": 3.02, "half": .42, "lip_mat": "paint"},
         "wipers": {"arms": (("wiper_l", -.33, .33, 84), ("wiper_r", .06, .33, 84)), "z": .945},
         "cabin_in": {"gear": "manual", "seats": "comfort", "seat_w": .215, "seat_tall": .50, "head": False, "visors": False, "rear": (.62, .0, .185, (-.225, .225)), "cabin_back": .98, "back_lean": -.45, "eye_drop": .655, "dash": .50, "dash_drop": .165, "dash_deep": .42,
-                     "door": .060, "round_vents": True, "vents": [(-.45, .028, .028, .150), (.45, .028, .028, .150)], "slats": 3, "screen": (0, -.058, .062, .040), "strip": .095, "strip_h": .034, "wheel_r": .194, "grip": .0162, "spokes": 2, "hub": .042, "flat_bottom": False,
+                     "door": .060, "arm_out": .022, "round_vents": True, "vents": [(-.45, .028, .028, .150), (.45, .028, .028, .150)], "slats": 3, "screen": (0, -.058, .062, .040), "strip": .095, "strip_h": .034, "wheel_r": .194, "grip": .0155, "spokes": 3, "hub": .042, "flat_bottom": False,
                      "paddles": False, "keys": False, "spoke_mat": "chrome", "wheel_tilt": 30, "wheel_fwd": .40, "hood_w": .125, "hood_h": .062, "cluster_h": .056, "console_w": .080, "console_up": -.09, "cups": [], "console_accent": False, "buttons": 0, "knobs": (-.135, -.105, .105, .135), "knob_z": .152,
                      "wrap": .5, "stack": .1, "knob": "gloss_black", "handbrake": True, "visor": -.02},
     }

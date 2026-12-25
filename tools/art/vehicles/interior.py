@@ -52,7 +52,7 @@ class Cabin:
         y0, y1 = s.ey - .22, s.yb + .05
         top = s.hip + s.o.get("arm", .20)
         k = step(y0 - .10, y0 + .04, y) * (1 - step(y1 - .02, y1 + .14, y))
-        stick = .070 * k + .020
+        stick = s.o.get("arm_out", .070) * k + .020
         d = smax(w - stick - ax, np.abs(z - top + .035) - .036 - .05 * (1 - k) * 0, .03)
         low = smax(w - .045 * k - ax, np.maximum(z - top + .20, s.floor + .06 - z), .05)
         return smin(d, low, .05)
