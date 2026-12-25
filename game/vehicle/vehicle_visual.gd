@@ -33,7 +33,7 @@ var screen: MeshInstance3D
 var plate_text := ""
 var ride := 0.0
 var is_player := false
-var driven := false ## someone sits at the wheel although it is not the player's car, as in the film behind the title
+var driven := false ## someone sits at the wheel although it is not the player's car
 var mirror: ShaderMaterial
 var glow: OmniLight3D
 var plate_lamp: OmniLight3D
