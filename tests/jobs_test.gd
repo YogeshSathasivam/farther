@@ -117,6 +117,7 @@ func _job(trade: String) -> void:
 	var calls := 0
 	var over_two := 0
 	var noise_over := 0
+	var replans := session.nav.replans
 	while t < limit and not over[0]:
 		await get_tree().physics_frame
 		var t0 := Time.get_ticks_usec()
@@ -145,6 +146,11 @@ func _job(trade: String) -> void:
 				duty.use()
 			if not session.driver.autodrive_on and duty.job != null and not (duty.job.step().get("do", "") in ["dock", "hitch"]):
 				session.driver.set_autodrive(true)
+		if session.nav.replans != replans:
+			replans = session.nav.replans
+			if Args.has("verbose"):
+				var ac := session.driver.autodrive.cursor
+				print("        new way at t=%d: %s; autodrive is on %s, %.1f m beside it, going %d km/h" % [int(t), session.nav.replan_reason, ac.key, ac.follow(session.vehicle.global_position) if ac.valid() else INF, int(session.vehicle.speed_kmh())])
 		if Args.has("verbose") and t - last > 15.0:
 			last = t
 			var a := session.driver.autodrive
