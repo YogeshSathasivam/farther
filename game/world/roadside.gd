@@ -269,7 +269,7 @@ func _fast(d: Dictionary, i0: int, i1: int, ox: float, oz: float, rails: PackedF
 
 
 ## The roads at the ends of a motorway or a slip road and at the ends of those, near one stretch of it: pieces of
-## [from, to, half the width, height]. A slip road may run beside a motorway that it only meets further on.
+## [from, to, half the width, height, paving to the left, paving to the right]. A slip road may run beside a motorway that it only meets further on.
 static func others(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Array:
 	var pts: PackedFloat64Array = d["points"]
 	var middle := Vector2(pts[i0 * 2] + pts[i1 * 2], pts[i0 * 2 + 1] + pts[i1 * 2 + 1]) * 0.5
@@ -292,18 +292,24 @@ static func others(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Array:
 					beyond.append(o["b_node"])
 				var line: PackedFloat64Array = o["points"]
 				var ys: PackedFloat32Array = o["y"]
+				var half := float(o["half_width"])
+				var left: PackedFloat32Array = o.get("left", PackedFloat32Array())
+				var right: PackedFloat32Array = o.get("right", PackedFloat32Array())
 				for i in line.size() / 2 - 1:
 					var a := Vector2(line[i * 2], line[i * 2 + 1])
 					if a.distance_to(middle) < reach:
-						out.append([a, Vector2(line[i * 2 + 2], line[i * 2 + 3]), float(o["half_width"]), ys[i]])
+						out.append([a, Vector2(line[i * 2 + 2], line[i * 2 + 3]), half, ys[i], minf(left[i], left[i + 1]) if left.size() > i + 1 else half, minf(right[i], right[i + 1]) if right.size() > i + 1 else half])
 		ends = beyond
 	return out
 
 
+## Whether something would stand on the lanes or the paving of one of them.
 static func on_lane(lanes: Array, p: Vector3) -> bool:
 	var at := Vector2(p.x, p.z)
 	for piece: Array in lanes:
-		if Geometry2D.get_closest_point_to_segment(at, piece[0], piece[1]).distance_to(at) < float(piece[2]) + 0.3 and absf(p.y - float(piece[3])) < 3.0:
+		var on_right := ((piece[1] as Vector2) - (piece[0] as Vector2)).cross(at - (piece[0] as Vector2)) > 0.0
+		var wide := maxf(float(piece[2]) + 0.3, float(piece[5] if on_right else piece[4]))
+		if Geometry2D.get_closest_point_to_segment(at, piece[0], piece[1]).distance_to(at) < wide and absf(p.y - float(piece[3])) < 3.0:
 			return true
 	return false
 

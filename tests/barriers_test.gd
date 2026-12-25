@@ -74,10 +74,14 @@ func _lay(key: Vector3i, d: Dictionary) -> void:
 	var pts: PackedFloat64Array = d["points"]
 	var ys: PackedFloat32Array = d["y"]
 	var half := float(d["half_width"])
+	var left: PackedFloat32Array = d.get("left", PackedFloat32Array())
+	var right: PackedFloat32Array = d.get("right", PackedFloat32Array())
 	for i in pts.size() / 2 - 1:
 		var a := Vector2(pts[i * 2], pts[i * 2 + 1])
 		var b := Vector2(pts[i * 2 + 2], pts[i * 2 + 3])
-		var piece := [a, b, half, ys[i], float(d["median"]) * 0.5 if float(d["median"]) > 1.0 else 0.0, key]
+		var piece := [a, b, half, ys[i], float(d["median"]) * 0.5 if float(d["median"]) > 1.0 else 0.0, key,
+			maxf(half, minf(left[i], left[i + 1])) if left.size() > i + 1 else half,
+			maxf(half, minf(right[i], right[i + 1])) if right.size() > i + 1 else half]
 		var square := Vector2i(((a + b) * 0.5 / NEAR).floor())
 		if not grid.has(square):
 			grid[square] = []
@@ -103,7 +107,7 @@ func _judge(p: Vector3, own: Vector3i, bad: Dictionary) -> void:
 				if along < 0.0 or along > 1.0:
 					continue # past its end, or nearer to its next piece
 				var far := on.distance_to(at)
-				if far < float(piece[2]) - 0.1 and far >= float(piece[4]) and absf(p.y - float(piece[3])) < 3.0:
+				if far < float(piece[7] if line.cross(at - (piece[0] as Vector2)) > 0.0 else piece[6]) - 0.1 and far >= float(piece[4]) and absf(p.y - float(piece[3])) < 3.0:
 					where = "%s on the road %s" % [own, piece[5]]
 	if where != "":
 		if not bad.has(where):
