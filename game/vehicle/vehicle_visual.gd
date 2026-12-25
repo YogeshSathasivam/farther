@@ -123,7 +123,7 @@ func _build_glow() -> void:
 	glow.position = Vector3(seat.x * 0.25, seat.y + 0.01, seat.z - 0.30)
 	glow.omni_range = 1.5
 	glow.omni_attenuation = 1.0
-	glow.light_energy = 0.42
+	glow.light_energy = 0.42 * float(spec.get("glow", 1.0)) # pale cabs need less of it
 	glow.light_color = Color(0.82, 0.90, 1.0)
 	glow.light_specular = 0.0
 	glow.visible = false
