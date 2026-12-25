@@ -147,12 +147,12 @@ func _doors(on: bool) -> void:
 	duty.door_sound(on)
 	if not on:
 		_aboard_wait = 1.2
+	elif step().has("n") and int(step()["n"]) < stops.size() - 1: # no long waits for the timetable
+		due[int(step()["n"])] = minf(due[int(step()["n"])], time + MOST_WAIT)
 
 
 func _during(s: Dictionary, dt: float) -> bool:
 	var n := int(s["n"])
-	if not open and _still > 0.0 and n < stops.size() - 1: # no long waits for the timetable
-		due[n] = minf(due[n], time + MOST_WAIT)
 	var early := due[n] - time
 	if _aboard_wait > 0.0:
 		_aboard_wait -= dt

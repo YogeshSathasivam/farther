@@ -69,6 +69,8 @@ func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null, leaving:
 	path.clear()
 	done = false
 	_with = v.trailer
+	if _with != null:
+		_with.max_contacts_reported = 6 # to be able to say what it touches
 	_wb = float(v.spec["wheelbase"])
 	_rear = _wb * 0.5
 	if v.spec.has("axles"):

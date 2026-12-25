@@ -39,6 +39,9 @@ var _think := 0.0
 var in_yard: YardDriver
 var gave_up := false # it could not get into the bay: the game's helper has to
 var tries := 0
+var _jammed := 0.0
+var _free_for := 0.0
+var _free_steer := 0.0
 var _pull_out := 0.0
 var _pulled_from := Vector3.ZERO
 var _after := 0.0
@@ -90,6 +93,18 @@ func step(dt: float) -> void:
 		return
 	if path.size() < 4 or not (job.step().get("do", "") in ["via", "stop"]):
 		_hold()
+		return
+	# Against something: a few metres back with the wheel the other way, then on.
+	var wants: bool = Controls.script_input.get("throttle", 0.0) > 0.15
+	_jammed = _jammed + dt if wants and absf(v.speed) < 0.15 else 0.0
+	if _jammed > 5.0 and _free_for <= 0.0:
+		print("        by hand, stands against something: ", where())
+		_free_for = 5.0
+		_free_steer = -signf(float(Controls.script_input.get("steer", 0.0)))
+	if _free_for > 0.0:
+		_free_for -= dt
+		_jammed = 0.0
+		Controls.script_input = {"throttle": 0.0, "brake": 0.55 if v.speed > -1.6 else 0.0, "steer": _free_steer * 0.7, "handbrake": 0.0}
 		return
 	_drive(dt, v, job)
 

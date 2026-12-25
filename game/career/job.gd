@@ -387,7 +387,7 @@ func _stop(s: Dictionary, dt: float) -> void:
 		# The world may have moved under it.
 		var w: Vector2 = _kerb["world"]
 		_kerb["at"] = Vector3(w.x - duty.world.origin_x, (_kerb["at"] as Vector3).y, w.y - duty.world.origin_z)
-	duty.halt({"key": spot["road"], "along": float(spot["along"]), "shift": float(_kerb["shift"])})
+	duty.halt({"key": spot["road"], "along": float(_kerb["along"]), "shift": float(_kerb["shift"])})
 	_room_wait -= dt
 	if _room_wait <= 0.0 and far > 6.0:
 		# Room to pull in, too: cars appear along the street as one comes near.

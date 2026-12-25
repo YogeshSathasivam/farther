@@ -38,6 +38,7 @@ func _reachable(f: Dictionary) -> bool:
 const STEEP := 0.13 # rise for each metre that a loaded lorry is still sent up
 
 
+const CLEAR := 13.0 # metres that a place at the kerb is kept from a junction
 const CORNER := 26.0 # metres that a gate must be away from a junction to send lorries there
 
 ## Yards with a fence and one gate: metres from the end of the front to the middle of the gate.
@@ -485,11 +486,16 @@ func kerb(s: Dictionary, forward: bool, width: float) -> Dictionary:
 	c.forward = forward
 	if not c.valid():
 		return {"ready": false}
-	c.set_along(clampf(float(s["along"]), 4.0, maxf(c.length() - 4.0, 4.0)))
+	# Not in the mouth of a junction, where nobody may stop and lights stand: a house on a corner is served from beside it.
+	var d := c.data()
+	var room := 4.0 if s.get("kind", "") == "bus_stop" else CLEAR
+	var from := float(d.get("a_radius", 0.0)) + room if room > 4.0 else room
+	var to := c.length() - (float(d.get("b_radius", 0.0)) + room if room > 4.0 else room)
+	c.set_along(clampf(float(s["along"]), from, to) if from < to else c.length() * 0.5)
 	var fwd := c.tangent()
 	var side := RoadCursor.side
 	var off := side * kerb_shift(c, width)
-	return {"ready": true, "at": c.lane_point(off), "fwd": fwd, "right": Vector3(-fwd.z, 0.0, fwd.x) * side, "edge": c.lane_point(side * (_edge(c) + 1.2)), "shift": off}
+	return {"ready": true, "at": c.lane_point(off), "fwd": fwd, "right": Vector3(-fwd.z, 0.0, fwd.x) * side, "edge": c.lane_point(side * (_edge(c) + 1.2)), "shift": off, "along": c.along()}
 
 
 ## From the middle of the road to the kerb, with the strip where cars park.

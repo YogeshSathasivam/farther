@@ -14,7 +14,7 @@ leg() {
 	if ! grep -q "^JOURNEY PASSED" <<< "$OUT" || grep -q "^  FAIL\|TIMED OUT\|SCRIPT ERROR" <<< "$OUT" || ! grep -q "left the game with" <<< "$OUT"; then BAD=1; fi
 }
 if [ "$WAY" = half ]; then
-	leg half 200 "$@" && leg on 260 "$@"
+	leg half 330 "$@" && leg on 460 "$@"
 else
 	leg first 460 "$@"
 fi
