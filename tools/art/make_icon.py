@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Paints the game's icon: the road of the logo, an F, that rises over evening hills and runs off to the horizon.
 
-The roads come from make_logo.py (MAIN and SIDE), where mark.svg has them too. Here they get a body: asphalt that
+The two roads are given below as knots. Once they have turned, their edges run dead straight to one point, as the
+edges of a straight road do, and the last bit is lost in the light. Then they get a body: asphalt that
 the sky shines in, kerbs that are warm where they face the sun, a side that shows their thickness, and shadows.
 There is no 3D program behind it: for every pixel the script works out where on the road it is (across, along and
 how wide the road is there) and lights it from that.
@@ -35,6 +36,34 @@ SKY = [(0, "#d93a4a"), (14, "#f4553f"), (34, "#ff8a3d"), (56, "#ffbb55"), (76, "
 HILLS = [(74.5, 3.0, 0.100, 0.3, "#f3795a", "#f7a56a"), (80.0, 3.6, 0.083, 2.4, "#c4437c", "#de667c"),
          (87.0, 4.2, 0.068, 4.6, "#5a2a86", "#93408f"), (95.0, 3.4, 0.060, 0.9, "#1f1552", "#402677")]
 
+# The two roads. near: where a road begins (across, down) and its width there; then the point where it begins to turn,
+# which way it goes there and its width; then the point where it is straight again, its width there, and the point
+# where its edges would meet. soft: how long it keeps its old way and how early it takes the new one.
+MAIN = dict(near=(23.3, 128, 34.8), turn=(29.4, 60, 25.0), way=(0.13, -1.0), arm=(55.5, 26.0, 15.4), far=(100.5, 30.2), soft=(27.0, 19.0))
+SIDE = dict(near=(26.0, 90, 17.0), turn=(30.2, 74, 17.0), way=(0.36, -1.0), arm=(51.5, 55.8, 12.0), far=(92.0, 54.6), soft=(10.0, 13.0))
+
+
+def road(r):
+    """The knots of a road: across, down, width, and how much it banks into the turn. Up to the turn and after it the
+    edges are straight; in the turn the middle and the width go over from one to the other without a corner."""
+    unit = lambda v: (v[0] / math.hypot(*v), v[1] / math.hypot(*v))
+    (x0, y0, w0), (x1, y1, w1), (x2, y2, w2), far = r["near"], r["turn"], r["arm"], r["far"]
+    out = [(x0 + (x1 - x0) * i / 4, y0 + (y1 - y0) * i / 4, w0 + (w1 - w0) * i / 4, 0.2 * (i / 4) ** 2) for i in range(4)]
+    u, v = unit(r["way"]), unit((far[0] - x2, far[1] - y2))
+    a, b = r["soft"]
+    c = [(x1, y1), (x1 + u[0] * a, y1 + u[1] * a), (x2 - v[0] * b, y2 - v[1] * b), (x2, y2)]
+    size = 1.15 * math.dist((x1, y1), (x2, y2))  # of the turn, for the slope of the width
+    into, away = (w1 - w0) / math.dist((x0, y0), (x1, y1)) * size, -w2 / math.dist((x2, y2), far) * size
+    for i in range(16):
+        t = i / 16
+        k = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3)
+        w = (2 * t ** 3 - 3 * t * t + 1) * w1 + (t ** 3 - 2 * t * t + t) * into + (3 * t * t - 2 * t ** 3) * w2 + (t ** 3 - t * t) * away
+        out.append((sum(m * p[0] for m, p in zip(k, c)), sum(m * p[1] for m, p in zip(k, c)), w, 0.2 + 0.75 * math.sin(t * math.pi * 0.62)))
+    for i in range(10):
+        t = 0.985 * i / 9
+        out.append((x2 + (far[0] - x2) * t, y2 + (far[1] - y2) * t, w2 * (1 - t), 0.90 * (1 - t) ** 1.5))
+    return out
+
 
 def rgb(text):
     return np.array([int(text[i:i + 2], 16) for i in (1, 3, 5)], float) / 255
@@ -51,19 +80,19 @@ def fade(stops, at):
 
 
 def detail(size):
-    """What a picture of this many pixels shows: how much wider the roads are, the share of the road inside the kerbs,
+    """What a picture of this many pixels shows: how much wider the roads are, from which width on they fade out, the share of the road inside the kerbs,
     the size of the dashes, which hills there are, whether there is a car, and how thick the road is."""
     if size <= 20:
-        return dict(fat=1.18, kerb=1.0, dash=0.0, hills=(2,), car=False, deep=0.0, bigger=1.10)
+        return dict(fat=1.18, lost=3.0, kerb=1.0, dash=0.0, hills=(2,), car=False, deep=0.0, bigger=1.10)
     if size <= 32:
-        return dict(fat=1.12, kerb=0.80, dash=0.0, hills=(1, 3), car=False, deep=0.0, bigger=1.06)
+        return dict(fat=1.12, lost=3.0, kerb=0.80, dash=0.0, hills=(1, 3), car=False, deep=0.0, bigger=1.06)
     if size <= 48:
-        return dict(fat=1.06, kerb=0.80, dash=1.7, hills=(1, 3), car=False, deep=0.10, bigger=1.03)
+        return dict(fat=1.06, lost=3.0, kerb=0.80, dash=1.7, hills=(1, 3), car=False, deep=0.10, bigger=1.03)
     if size <= 64:
-        return dict(fat=1.03, kerb=0.83, dash=1.35, hills=(0, 1, 2, 3), car=False, deep=0.14, bigger=1.0)
+        return dict(fat=1.03, lost=3.0, kerb=0.83, dash=1.35, hills=(0, 1, 2, 3), car=False, deep=0.14, bigger=1.0)
     if size <= 128:
-        return dict(fat=1.0, kerb=0.855, dash=1.15, hills=(0, 1, 2, 3), car=True, deep=0.17, bigger=1.0)
-    return dict(fat=1.0, kerb=0.875, dash=1.0, hills=(0, 1, 2, 3), car=True, deep=0.17, bigger=1.0)
+        return dict(fat=1.0, lost=5.4, kerb=0.855, dash=1.15, hills=(0, 1, 2, 3), car=True, deep=0.17, bigger=1.0)
+    return dict(fat=1.0, lost=5.4, kerb=0.875, dash=1.0, hills=(0, 1, 2, 3), car=True, deep=0.17, bigger=1.0)
 
 
 class Picture:
@@ -95,8 +124,8 @@ class Picture:
 
 def locate(pic, knots):
     """For every pixel its place on the road: a (across, -1 left kerb to 1 right kerb), run (along, in widths of the
-    road), half (half the width), t (the way the road goes, x and y), u (share of the way), bank, inside (is it beside it)."""
-    k = np.array(logo.smooth(knots, 40))
+    road), half (half the width), tx and ty (the way the road goes), bank, inside (is it beside it)."""
+    k = np.array(logo.smooth(knots, 14))
     p, w = k[:, :2], k[:, 2]
     t = np.gradient(p, axis=0)
     t /= np.linalg.norm(t, axis=1)[:, None]
@@ -114,7 +143,7 @@ def locate(pic, knots):
     past = ((b == 1) & (f <= -1)) | ((b == len(p) - 2) & (f >= 1))
     half = mix(w) / 2
     beside = beside.reshape(pic.x.shape)
-    return dict(a=beside / half, off=np.abs(beside), run=mix(run), half=half, tx=mix(t[:, 0]), ty=mix(t[:, 1]), u=mix(np.linspace(0, 1, len(p))),
+    return dict(a=beside / half, off=np.abs(beside), run=mix(run), half=half, tx=mix(t[:, 0]), ty=mix(t[:, 1]), 
                 bank=mix(k[:, 3]) if k.shape[1] > 3 else 0.0 * half, inside=~past.reshape(pic.x.shape), path=p, wide=w)
 
 
@@ -154,7 +183,8 @@ def paint_road(pic, knots, d, dark, first):
         path = [(p[0] + w * s * 0.28, p[1] + w * s) for p, w in zip(f["path"], f["wide"])]
         half_way = [w * 0.4925 for w in f["wide"]]
         side = np.maximum(side, pic.polygons([logo.along(path[j:j + 2], half_way[j:j + 2]) for j in range(0, len(path) - 1)]))
-    gone = 1 - step(0.86, 0.985, f["u"]) if pic.n > 200 else 1.0  # the far end melts into the sky
+    lost = d["lost"]
+    gone = step(lost * 0.35, lost, f["half"] * 2)  # the far end melts into the light
     side *= gone
     body = np.maximum(top, side) * gone
     if pic.n > 200:
@@ -164,9 +194,9 @@ def paint_road(pic, knots, d, dark, first):
     pic.put(side, fade([(0, "#ff9a5a"), (45, "#a8406c"), (100, "#2a1550")], np.hypot(x - sx, y - sy)))
     # Asphalt, with the evening in it where the road turns and towards the sun.
     colour = fade([(18, "#4c4680"), (45, "#33326a"), (75, "#21225a"), (100, "#171746")], y)
-    turn = np.exp(-((f["u"] - 0.45) / 0.11) ** 2) * f["bank"] * step(-1.1, 0.9, -a)
-    colour = colour + (turn * 0.40)[..., None] * rgb("#a58ee0")
-    glow = step(0.30, 1.0, f["u"]) * 0.42 * step(-1.0, 1.0, a)
+    turn = step(0.35, 0.95, f["bank"]) * step(-1.1, 0.9, -a)
+    colour = colour + (turn * (0.40 if pic.n > 600 else 0.25))[..., None] * rgb("#a58ee0")
+    glow = step(15.0, 3.0, f["half"] * 2) * 0.42 * step(-1.0, 1.0, a) * (f["tx"] > 0.7)
     colour = colour * (1 - glow[..., None]) + rgb("#ff8f58") * glow[..., None]
     if pic.n > 600:  # the grain of the stones
         grain = np.random.default_rng(4).normal(0, 1, (pic.n, pic.n))
@@ -187,14 +217,17 @@ def paint_road(pic, knots, d, dark, first):
         dash = step(-0.7 * soft, 0.7 * soft, at) * step(0.58 + 0.7 * soft, 0.58 - 0.7 * soft, at)
         dash *= step(px * 0.7, -px * 0.7, off - half * 0.088 * d["dash"]) * step(0.5, 0.9, half)
         colour = colour * (1 - dash[..., None]) + rgb("#ffc23c") * dash[..., None]
-    far = (step(0.74, 0.96, f["u"]) * 0.75)[..., None]  # it goes into the light
+    far = (step(7.0, 2.0, f["half"] * 2) * 0.75)[..., None]
+    if pic.n > 200:  # the light at the far end, on the sky behind the road
+        x1, y1 = [np.interp(-lost * 0.62, -f["wide"][-120:], f["path"][-120:, i]) for i in (0, 1)]
+        pic.put(np.exp(-(((x - x1) / 7.5) ** 2 + ((y - y1) / 3.6) ** 2)) * 0.62, rgb("#ffe9b0"))
     pic.put(top * gone, np.clip(colour * (1 - far) + rgb("#ffe7a8") * far, 0, 1))
     return f
 
 
-def paint_car(pic, f, share, d):
+def paint_car(pic, f, down):
     """A small red car in the right-hand lane, seen from above and behind, with its lamps on the road ahead."""
-    i = int(share * (len(f["path"]) - 1))
+    i = int(np.argmin(np.abs(f["path"][:, 1] - down)))
     p, w = f["path"][i], f["wide"][i]
     t = f["path"][i + 1] - f["path"][i - 1]
     t = t / np.linalg.norm(t)
@@ -230,7 +263,11 @@ def paint_car(pic, f, share, d):
     pic.put(pic.polygons([place([(-0.41, 0.52), (-0.36, 0.60), (0.36, 0.60), (0.41, 0.52), (0.36, -0.66), (0.31, -0.72), (-0.31, -0.72), (-0.36, -0.66)])]), glass)
     roof = pic.polygons([place(pill(-0.325, -0.50, 0.325, 0.24, 0.10))])
     pic.put(roof, fade([(-0.4, "#ff9468"), (0.0, "#f8463f"), (0.4, "#d02238")], beside + ahead * 0.25))
-    pic.put(pic.polygons(both(0.17, -1.01, 0.45, -0.90, 0.045)), rgb("#ffc08a" if pic.n > 400 else "#ff8a50"))
+    if pic.n > 600:  # the dark strip between and round the rear lamps
+        pic.put(pic.polygons([place(pill(-0.47, -1.01, 0.47, -0.86, 0.07))]), rgb("#4d0a24"))
+    pic.put(pic.polygons(both(0.15, -1.00, 0.46, -0.87, 0.05)), rgb("#ff2222"))
+    if pic.n > 600:
+        pic.put(pic.polygons(both(0.22, -0.95, 0.39, -0.915, 0.015)), rgb("#ff8076"))
 
 
 def plate(n, margin, corner):
@@ -264,10 +301,14 @@ def draw(size, mac):
     paint_back(pic, d)
     big = d["bigger"] * 1.03
     grow = lambda knots: [(50 + (k[0] - 50) * big, 53.5 + (k[1] - 56) * big, k[2] * big) + tuple(k[3:]) for k in knots]
-    paint_road(pic, grow(logo.SIDE), d, 0.22, 0.30)
-    f = paint_road(pic, grow(logo.MAIN), d, 0.40, 0.30)
+    main, side = dict(MAIN), dict(SIDE)
+    if size <= 48:  # arms that are thicker and get thin later, or there would be nothing left of them
+        main.update(arm=(55.5, 26.4, 17.0), far=(103.0, 29.8))
+        side.update(turn=(30.2, 76, 19.0), arm=(51.5, 55.0, 14.5), far=(91.0, 53.4))
+    paint_road(pic, grow(road(side)), d, 0.22, 0.38)
+    f = paint_road(pic, grow(road(main)), d, 0.40, 0.30)
     if d["car"]:
-        paint_car(pic, f, 0.27, d)
+        paint_car(pic, f, 64.5)
     img = Image.fromarray((np.clip(pic.at, 0, 1) * 255 + 0.5).astype("uint8"))
     corner = 0.225 if mac else 0.135
     shape = plate(n, (n - inner) / 2 / n, corner)
