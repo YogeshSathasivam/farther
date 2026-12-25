@@ -213,7 +213,7 @@ func _work(d: Dictionary, key: Vector3i, i0: int, i1: int) -> Dictionary:
 					last = b
 					# Not across another road, nor through deep cuttings and water.
 					var s := gen.surface_at(b.x + ox, b.z + oz)
-					if absf(b.y - a.y) > 1.4 or s[4] < offset - 0.6 or s[6] < 0.8 or s[9] > 0.5:
+					if absf(b.y - a.y) > 1.4 or s[4] < offset - 0.6 or s[6] < 0.8 or s[9] > 0.5 or int(s[0]) == 7:
 						last = Vector3.INF
 						continue
 					_place(out[FENCE], a, b, PANEL, -side)

@@ -537,6 +537,8 @@ func _update(dt: float) -> void:
 	if world != null:
 		RenderingServer.global_shader_parameter_set("wetness", float(world.get("wetness")))
 		RenderingServer.global_shader_parameter_set("snow_cover", float(world.get("snow_cover")))
+		if world is World:
+			(world as World).water.set_weather(rain, season == "winter", temperature, dt)
 	if player != null and is_instance_valid(player):
 		player.wind = wind
 		player.air_temp = temperature

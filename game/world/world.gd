@@ -5,7 +5,7 @@ extends Node3D
 ## by moving the scene's origin along with the player.
 
 const SHIFT := 1024.0
-const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["people", "res://game/people/people.gd"], ["animals", "res://game/people/animals.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["landmarks", "res://game/world/landmarks.gd"]]
+const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["people", "res://game/people/people.gd"], ["animals", "res://game/people/animals.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["bridges", "res://game/world/bridges.gd"], ["landmarks", "res://game/world/landmarks.gd"]]
 const BIOME_NAMES := ["Hills", "Forest", "Mountains", "Desert", "Coast", "Farmland", "Town"]
 
 var options: Dictionary = {}
@@ -23,6 +23,7 @@ var people: Node
 var animals: Node
 var roadside: Node
 var tunnels: Node
+var bridges: Node
 var landmarks: Node
 var knock: Knockables
 var origin_x := 0.0
@@ -178,17 +179,9 @@ func _apply_probe() -> void:
 
 
 func _build_water() -> void:
-	water = MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(60000.0, 60000.0)
-	plane.subdivide_width = 0
-	water.mesh = plane
-	var m := ShaderMaterial.new()
-	m.shader = load("res://game/shaders/water.gdshader")
-	water.material_override = m
-	water.position.y = -0.15
-	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	water.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	water = Waters.new()
+	water.name = "Waters"
+	water.world = self
 	add_child(water)
 
 
@@ -258,7 +251,7 @@ func _prime_steps(wx: float, wz: float) -> Array[Callable]:
 		roads.prime.bind(wx, wz)]
 	for i in TerrainStreamer.AROUND.size():
 		steps.append(terrain.prime_step.bind(wx, wz))
-	for part: Node in [tunnels, landmarks]:
+	for part: Node in [tunnels, bridges, landmarks]:
 		if part != null:
 			steps.append(part.refresh)
 	return steps
@@ -451,6 +444,7 @@ func _recentre(wx: float, wz: float) -> bool:
 	origin_z = nz
 	RenderingServer.global_shader_parameter_set("world_origin", Vector3(origin_x, 0.0, origin_z))
 	terrain.shift_origin()
+	water.shift_origin()
 	roads.shift_origin()
 	_shift_pending += delta
 	shifts += 1
@@ -481,7 +475,7 @@ func update_focus(pos: Vector3, vel: Vector3, dt: float) -> void:
 	focus_z = wz + vel.z * 1.2
 	terrain.update(focus_x, focus_z)
 	roads.update(focus_x, focus_z, dt)
-	water.position = Vector3(snappedf(pos.x, 64.0), -0.15, snappedf(pos.z, 64.0))
+	water.update(focus_x, focus_z)
 	# Safety net: never let the car fall through the world.
 	if player != null:
 		var ground := gen.surface_at(wx, wz)[6]
@@ -520,7 +514,8 @@ func _process(dt: float) -> void:
 func settle() -> void:
 	terrain.update(focus_x, focus_z)
 	roads.update(focus_x, focus_z, 1.0)
-	for part in [tunnels, landmarks]:
+	water.update(focus_x, focus_z)
+	for part in [tunnels, bridges, landmarks]:
 		if part != null:
 			part.refresh()
 	jobs.drain()
