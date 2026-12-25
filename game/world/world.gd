@@ -324,7 +324,12 @@ func _lane_spot(hit: Dictionary, facing: Vector3) -> Dictionary:
 	var other := Vector2(pts[next * 2 + 2] - pts[next * 2], pts[next * 2 + 3] - pts[next * 2 + 1]).normalized()
 	var way := other.lerp((b - a).normalized(), 0.5 + minf(t, 1.0 - t)).normalized() * (1.0 if forward else -1.0)
 	var lane := RoadCursor.lane_of(road)
-	return {"x": lerpf(pts[k * 2], pts[k * 2 + 2], t) - way.y * lane, "z": lerpf(pts[k * 2 + 1], pts[k * 2 + 3], t) + way.x * lane, "facing": Vector3(way.x, 0.0, way.y), "road": true, "lift": 0.57, "short": from - to}
+	var spot := {"x": lerpf(pts[k * 2], pts[k * 2 + 2], t) - way.y * lane, "z": lerpf(pts[k * 2 + 1], pts[k * 2 + 3], t) + way.x * lane, "facing": Vector3(way.x, 0.0, way.y), "road": true, "lift": 0.57, "short": from - to}
+	if road["bridge"][k] or road["bridge"][k + 1]:
+		# On a bridge it is the deck that carries the car, not the ground far below.
+		var lean := lerpf(road["bank"][k], road["bank"][k + 1], t) * (lane if forward else -lane)
+		spot["y"] = lerpf(road["y"][k], road["y"][k + 1], t) + lean - 0.12
+	return spot
 
 
 ## Makes the ground and roads round a place at once.

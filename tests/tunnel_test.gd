@@ -76,6 +76,7 @@ func _through(session: DriveSession, world: World, v: Vehicle, found: Array, way
 	var off := 0.0
 	var out := false
 	var slowest := 1e9
+	var slow_at := Vector3.ZERO
 	check(world.space_at(v.global_position) < 0.05, "in the open before the mouth")
 	for i in (int(found[2]) - int(found[1]) + 60) * 6 / 15 * Engine.physics_ticks_per_second:
 		# Held to the right-hand lane at 72 km/h, so that only the floor and walls are under test.
@@ -93,7 +94,9 @@ func _through(session: DriveSession, world: World, v: Vehicle, found: Array, way
 		v.linear_velocity = Vector3(0.0, v.linear_velocity.y, 0.0) + t * 20.0 + right * lane.dot(right) * 2.0
 		v.angular_velocity.y = v.global_basis.z.cross(-t).y * -4.0 * -1.0
 		await get_tree().physics_frame
-		slowest = minf(slowest, v.linear_velocity.length())
+		if v.linear_velocity.length() < slowest:
+			slowest = v.linear_velocity.length()
+			slow_at = Vector3(v.global_position.x + world.origin_x, v.global_position.y, v.global_position.z + world.origin_z)
 		var inside := world.space_at(v.global_position)
 		most = maxf(most, inside)
 		if inside > 0.2:
@@ -107,7 +110,7 @@ func _through(session: DriveSession, world: World, v: Vehicle, found: Array, way
 	check(world.space_at(v.global_position) < 0.05, "and in the open again after")
 	check(world.falls == falls, "never fell through the floor")
 	check(off < 1.6, "stayed on the floor (at most %.2f m above it)" % off)
-	check(slowest > 12.0, "nothing stood in the way (slowest %.0f km/h)" % (slowest * 3.6))
+	check(slowest > 12.0, "nothing stood in the way (slowest %.0f km/h, at %.1f, %.1f, %.1f)" % [slowest * 3.6, slow_at.x, slow_at.y, slow_at.z])
 
 
 ## Looks at the ground round every mouth near the middle of a world.
