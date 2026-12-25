@@ -6,6 +6,7 @@ extends RefCounted
 
 const LONGEST := 40.0 # seconds, after which the drive begins whatever is missing
 const EVEN_FRAMES := 50
+const PATIENCE := 3.5 # seconds given to that: a busy or modest computer may never run evenly, and all is there by now
 ## What is said while each part is still missing, and how much of the bar it is worth.
 const PARTS := {
 	"roads": ["Laying out the roads", 1.5], "land": ["Shaping the land", 2.5], "the rest": ["Building towns, planting trees", 4.0],
@@ -122,7 +123,9 @@ func wait(session: DriveSession, told: Callable) -> void:
 	var times: Array[float] = []
 	var last := Time.get_ticks_usec()
 	var even := 0
-	while even < EVEN_FRAMES and not _over(began):
+	var since := Time.get_ticks_msec()
+	var late := PackedStringArray() # work that was still going on at the end
+	while even < EVEN_FRAMES and Time.get_ticks_msec() - since < PATIENCE * 1000.0:
 		await tree.process_frame
 		if not is_instance_valid(session) or not session.is_inside_tree():
 			return
@@ -137,9 +140,10 @@ func wait(session: DriveSession, told: Callable) -> void:
 		even = even + 1 if times[-1] < maxf(usual * 1.7, usual + 7.0) else even / 3
 		if even >= EVEN_FRAMES and world != null and not world.is_ready():
 			even = EVEN_FRAMES - 1 # something was asked for in the meantime
+			late = world.jobs.names()
 		share = maxf(share, lerpf(from, 1.0, float(even) / EVEN_FRAMES))
 		told.call(share, "Steadying the picture")
-	Stages.mark("drive: steady")
+	Stages.mark("drive: steady" if even >= EVEN_FRAMES else "drive: not steady after %.1f s, at work on %s" % [PATIENCE, late])
 	waited = (Time.get_ticks_msec() - began) / 1000.0
 	compiled_at_lift = compilations()
 	if Args.has("warm-log"):
