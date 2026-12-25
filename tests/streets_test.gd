@@ -52,6 +52,33 @@ func _ride(line: PackedVector3Array, what: String, kicks: Array) -> Vector2i:
 	return Vector2i(felt, missing)
 
 
+func _tell() -> void:
+	_worst.sort_custom(func(m: Array, o: Array) -> bool: return m[0] > o[0])
+	var said := 0
+	var last := Vector2.INF
+	for w: Array in _worst:
+		var at := Vector2(w[1], w[2])
+		if at.distance_to(last) < 3.0:
+			continue
+		last = at
+		said += 1
+		if said > 9 or w[0] < 0.02:
+			break
+		var x := at.x - world.origin_x
+		var z := at.y - world.origin_z
+		var road := world.gen.surface_at(at.x, at.y)
+		var hits: Array = []
+		for off: float in [-0.5, -0.25, 0.0, 0.25, 0.5]:
+			var q := PhysicsRayQueryParameters3D.create(Vector3(x + off, road[6] + 1.0, z), Vector3(x + off, road[6] - 2.0, z), 1)
+			var h := world.get_world_3d().direct_space_state.intersect_ray(q)
+			if h.is_empty():
+				hits.append("none")
+				continue
+			var c: Node = h["collider"]
+			hits.append("%s/%s/%s#%d %+.3f" % [c.get_parent().get_parent().name, c.get_parent().name, c.name, h["shape"], h["position"].y - road[6]])
+		print("   KICK %.1f%% %s at %.1f %.1f: %s" % [w[0] * 100.0, w[3], at.x, at.y, hits])
+
+
 func _run() -> void:
 	world = World.new()
 	world.options = {"start": 7, "seed": int(Args.number("seed", 20261224.0))}
@@ -116,6 +143,7 @@ func _town(name_of: String, middle: Vector2) -> void:
 				s += 2.0
 			felt += _ride(line, "street %s" % key, kicks)
 	print("%s: %d streets, %.1f km felt" % [name_of, streets, felt.x * STEP / 1000.0])
+	_tell()
 	check(streets > 3, "there are streets to try")
 	_judge(kicks, felt, "streets", 0.02)
 

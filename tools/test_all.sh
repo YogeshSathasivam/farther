@@ -30,7 +30,6 @@ run "building kit: every use, style and distance" godot res://tests/kit_test.tsc
 run "smooth streets, junctions and roundabouts" godot res://tests/streets_test.tscn
 run "towns shared out and built" godot -s tests/towns_test.gd
 run "benches and doors for people" godot --fixed-fps 30 res://tests/benches_test.tscn
-run "smooth streets, junctions and roundabouts" godot res://tests/streets_test.tscn
 run "problem report" godot -s tests/report_test.gd
 run "sound" godot res://tests/audio_test.tscn
 run "closes while still loading" tools/godot_run.sh 90 --headless res://tests/quit_test.tscn
