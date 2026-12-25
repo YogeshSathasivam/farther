@@ -83,7 +83,7 @@ func _drive(kind: String) -> Dictionary:
 		var c := chase.camera.global_transform.basis.get_euler()
 		var body := (session.visual.global_transform.basis if session.visual.is_inside_tree() else v.global_transform.basis)
 		rows.append(Vector4(rad_to_deg(c.x), rad_to_deg(c.z), chase.camera.global_position.y, rad_to_deg(asin(clampf(-body.z.y, -1.0, 1.0))) - rad_to_deg(c.x)))
-	var out := {"nod": 0.0, "jolt": 0.0, "tilt": 0.0, "bob": 0.0, "dive": 0.0}
+	var out := {"nod": 0.0, "jolt": 0.0, "tilt": 0.0, "bob": 0.0, "dive": 0.0, "when": 0.0}
 	var from := int(fps * 0.5)
 	var least := rows[from].x
 	var most := least
@@ -93,7 +93,9 @@ func _drive(kind: String) -> Dictionary:
 		out["tilt"] = maxf(out["tilt"], absf(rows[i].y))
 		out["dive"] = maxf(out["dive"], absf(rows[i].w - rows[int(fps * 0.9)].w))
 		var bend := (rows[i] - rows[i - 1] * 2.0 + rows[i - 2]) * fps * fps
-		out["jolt"] = maxf(out["jolt"], absf(bend.x))
+		if absf(bend.x) > out["jolt"]:
+			out["jolt"] = absf(bend.x)
+			out["when"] = i / fps
 		out["bob"] = maxf(out["bob"], absf(bend.z))
 	out["nod"] = most - least
 	return out
@@ -120,6 +122,8 @@ func _run() -> void:
 		for kind: String in RUNS:
 			var r := await _drive(kind)
 			print("%-10s %-7s | %5.2f | %6.0f | %4.2f | %6.1f | %5.2f" % [id, kind, r["nod"], r["jolt"], r["tilt"], r["bob"], r["dive"]])
+			if Args.has("when"):
+				print("  the worst nod came %.2f s into the run" % r["when"])
 			if not Args.has("table"):
 				var limits: Array = LIMITS[kind]
 				check(r["nod"] < limits[0] and r["jolt"] < limits[1] and r["bob"] < limits[2] and r["tilt"] < 0.5, "%s, %s: the picture stays calm" % [id, kind])

@@ -29,11 +29,12 @@ var _yaw := 0.0
 var _yaw_speed := 0.0
 var _pitch := 0.0
 var _pitch_speed := 0.0
+var _give_speed := Vector2.ZERO # of _pull and _sway
 var _height := 0.0 # smoothed height of the car
 var _pull := 0.0 # how far the camera has been left behind by acceleration
 var _sway := 0.0
-var _arm := 6.0 # how far out the camera stands, and how fast that is changing
-var _arm_speed := 0.0
+var _short := 0.0 # how much a wall behind takes off the camera's arm, and how fast that is changing
+var _short_speed := 0.0
 var _tail := 0.0 # metres of trailer to keep in the picture
 var _lift := 0.0 # raised this much to stay above the ground
 # Looking round with the mouse, radians. The goal goes round and round without end; the view follows it.
@@ -308,6 +309,7 @@ func _chase(xf: Transform3D, speed: float, dt: float) -> float:
 		_height = xf.origin.y
 		_pull = 0.0
 		_sway = 0.0
+		_give_speed = Vector2.ZERO
 		_lift = 0.0
 		_behind = 1.0 if Controls.look_back else 0.0
 	# A critically damped spring turns the camera: it swings behind the car without ever overshooting.
@@ -322,8 +324,11 @@ func _chase(xf: Transform3D, speed: float, dt: float) -> float:
 	# Take the bounce of the springs out of the picture but never fall far behind on a hill.
 	_height = lerpf(_height, xf.origin.y, _ease(16.0, dt))
 	_height = clampf(_height, xf.origin.y - 0.35, xf.origin.y + 0.35)
-	_pull = lerpf(_pull, clampf(-_accel.z * 0.055, -0.45, 0.6), _ease(3.0, dt))
-	_sway = lerpf(_sway, clampf(_accel.x * 0.022, -0.28, 0.28), _ease(3.0, dt))
+	# Springs here too: with a plain lag the camera set off with a jerk in the very picture in which the brakes bit.
+	var given := Vector2(clampf(-_accel.z * 0.055, -0.45, 0.6), clampf(_accel.x * 0.022, -0.28, 0.28))
+	_give_speed += ((given - Vector2(_pull, _sway)) * 5.0 * 5.0 - 2.0 * 5.0 * _give_speed) * dt
+	_pull += _give_speed.x * dt
+	_sway += _give_speed.y * dt
 
 	var dist := (length * (1.75 if far else 1.02) + (2.0 if far else 1.05)) + maxf(height - 1.9, 0.0) * 1.5 + _pull + clampf(speed * 0.010, 0.0, 0.9) + _tail * (1.05 if far else 0.85)
 	var rise := height * (0.95 if far else 0.50) + (0.65 if far else 0.34) + _tail * 0.16
@@ -344,13 +349,17 @@ func _chase(xf: Transform3D, speed: float, dt: float) -> float:
 	var clear := _room(focus, arm)
 	for side: float in [-0.2, 0.2]:
 		clear = minf(clear, lerpf(full, _room(focus, arm.rotated(Vector3.UP, side)), 0.65))
+	# Only what a wall takes off the arm is on this spring, so that the arm itself may grow and shrink freely.
+	var short := full - clear
 	if _snap:
-		_arm = clear
-		_arm_speed = 0.0
-	var pace := 11.0 if clear < _arm else 2.4
-	_arm_speed += ((clear - _arm) * pace * pace - 2.0 * pace * _arm_speed) * dt
-	_arm = clampf(_arm + _arm_speed * dt, 1.2, full)
-	var place := focus + arm / full * _arm
+		_short = short
+		_short_speed = 0.0
+	var pace := 11.0 if short > _short else 2.4
+	_short_speed += ((short - _short) * pace * pace - 2.0 * pace * _short_speed) * dt
+	_short = maxf(_short + _short_speed * dt, 0.0)
+	if _short == 0.0:
+		_short_speed = 0.0
+	var place := focus + arm / full * maxf(full - _short, 1.2)
 	var need := maxf(_ground_height(place) + 0.4 - place.y, 0.0)
 	_lift = need if _snap else lerpf(_lift, need, _ease(16.0 if need > _lift else 4.0, dt))
 	place.y += maxf(_lift, need - 0.3) # never into the ground, however fast it comes
