@@ -22,6 +22,7 @@ var glass: Array[ShaderMaterial] = []
 var lamps := {}
 var own := {}
 var lights_on := false
+var _lamp_kind := -1 # whether the lamps have a shape and shadows; they are set up again when that changes
 var full_beam := false ## what the driver asked for; it shows only while the lights are on
 var headlights: Array[SpotLight3D] = []
 var steering_wheel: Node3D
@@ -189,8 +190,8 @@ func _build_lights() -> void:
 		l.shadow_blur = 1.5
 		add_child(l)
 		headlights.append(l)
-	Headlamps.dip(headlights[0], 1.0, false)
-	Headlamps.reach(headlights[1], false)
+	_lamp_kind = -1
+	_adapt_lamps()
 
 
 func _plates() -> void:
@@ -286,14 +287,21 @@ func set_lights(on: bool) -> void:
 	set_cabin_lamps(on)
 
 
-## Dims the lamps by day, and saves their shadow when nobody could see it.
+## Dims the lamps by day, and saves their shadow when nobody could see it. On Low nothing is drawn into the shadow,
+## which is there only because the picture of the beam needs one.
 func _adapt_lamps() -> void:
-	var shadow := lights_on and is_player and Headlamps.strength > 0.15 and GraphicsControl.level() > 0
-	if headlights[0].shadow_enabled != shadow:
-		Headlamps.dip(headlights[0], 1.0, shadow)
-		Headlamps.reach(headlights[1], shadow)
+	var shaped := lights_on and is_player and Headlamps.strength > 0.15
+	var casters := GraphicsControl.level() > 0
+	var kind := int(shaped) + 2 * int(casters)
+	if kind != _lamp_kind:
+		_lamp_kind = kind
+		Headlamps.dip(headlights[0], 1.0, shaped, casters)
+		Headlamps.reach(headlights[1], shaped and casters)
 	for l in headlights:
 		Headlamps.refresh(l)
+	if is_player and is_inside_tree():
+		var car := get_global_transform_interpolated()
+		Headlamps.shine_from(car * Transform3D(Basis.IDENTITY, headlights[0].position), Headlamps.strength if lights_on else 0.0, full_beam)
 
 
 func set_full_beam(on: bool) -> void:

@@ -549,10 +549,13 @@ func _make_sign(pos: Vector3, facing: Vector3, text: String) -> Node3D:
 			disc.bottom_radius = part[1]
 			disc.height = 0.02
 			disc.radial_segments = 28
-			var m := StandardMaterial3D.new()
-			m.albedo_color = part[2]
-			m.roughness = 0.45
-			disc.material = m
+			if part[0] == "back":
+				var m := StandardMaterial3D.new()
+				m.albedo_color = part[2]
+				m.roughness = 0.45
+				disc.material = m
+			else:
+				disc.material = Headlamps.sheeting(part[2])
 			sign_meshes[part[0]] = disc
 	var post_i := MeshInstance3D.new()
 	post_i.mesh = sign_meshes["post"]

@@ -90,13 +90,7 @@ func _build_meshes() -> void:
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.03, 0.03, 0.035)
 	dark.roughness = 0.5
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.75, 0.3, 0.05)
-	glass.roughness = 0.15
-	glass.metallic = 0.4
-	glass.emission_enabled = true
-	glass.emission = Color(1.0, 0.35, 0.04)
-	glass.emission_energy_multiplier = 0.25
+	var glass := Headlamps.sheeting(Color(0.95, 0.36, 0.05), 3.0)
 	var marker := _made([[Vector3(0.11, 1.2, 0.05), Vector3(0.0, 0.4, 0.0)]], white)
 	for part: Array in [[[Vector3(0.114, 0.24, 0.054), Vector3(0.0, 0.8, 0.0)], dark], [[Vector3(0.05, 0.16, 0.062), Vector3(0.0, 0.8, 0.0)], glass]]:
 		marker.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _made([part[0]], part[1]).surface_get_arrays(0))
