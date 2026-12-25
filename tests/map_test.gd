@@ -186,6 +186,42 @@ func _fingers(m: MapScreen) -> void:
 	check(absf(was / m.mpp - 1.25) < 0.01 and m.to_screen(place).distance_to(m._cross()) < 0.1, "opening them brings it closer about the pointer")
 
 
+## A click on country nobody has been to: nothing waits for it, and the way still ends on the road nearest to it.
+func _far(m: MapScreen, s: DriveSession, pace: float) -> void:
+	var gen: WorldGen = s.world.gen
+	var spot := Vector2.INF
+	for i in 48:
+		var p := m._me() + Vector2.from_angle(i * 0.7) * (26000.0 + 500.0 * i)
+		if gen.base_height(p.x, p.y) > 8.0 and not gen.ready_around(p.x, p.y, 300.0):
+			spot = p
+			break
+	if spot == Vector2.INF:
+		check(false, "there is a far place to click on that nobody knows yet")
+		return
+	m._put(spot)
+	var from := Time.get_ticks_usec()
+	var item := m._at_pointer(m._cross())
+	m._select(item)
+	m._accept()
+	var took := (Time.get_ticks_usec() - from) / 1000.0
+	check(not item.is_empty() and took < 16.0 * pace, "a click on a far place that nobody knows yet does not hold up the picture (%.1f ms)" % took)
+	from = Time.get_ticks_msec()
+	while s.nav.planning and Time.get_ticks_msec() - from < 30000.0 * pace:
+		await get_tree().process_frame
+	var known := gen.nearest_road(spot.x, spot.y, 3000.0)
+	var end := Vector2(s.nav.dest_x, s.nav.dest_z)
+	print("  far place %.0f km off: %s, way of %.1f km after %.1f s, asked for %s, ends %.0f m from it, nearest road %.0f m" % [m._me().distance_to(spot) / 1000.0, item.get("name", ""), s.nav.remaining / 1000.0, (Time.get_ticks_msec() - from) / 1000.0, s.nav.dest_name, end.distance_to(spot), float(known.get("dist", -1.0))])
+	if s.nav.has_route:
+		for i in 300:
+			await get_tree().process_frame
+			if m.route != null:
+				break
+		var last := m.route.at(m.route.length) if m.route != null else Vector2.INF
+		check(last.distance_to(spot) < 3000.0 and end.distance_to(spot) < 3000.0, "and the way ends near the far place (%.0f m)" % last.distance_to(spot))
+	else:
+		check(s.nav.failed != "" and not s.nav.planning, "and if no road leads there it says so: %s" % s.nav.failed)
+
+
 func _pan(m: MapScreen, at: Vector2, points: Vector2) -> void:
 	var to_window := m.get_viewport().get_final_transform()
 	var pan := InputEventPanGesture.new()
@@ -437,6 +473,8 @@ func _drive() -> void:
 	s.nav.clear_route()
 	await _fingers(m)
 	m.motion.stop()
+	await _far(m, s, pace)
+	s.nav.clear_route()
 	for click: Array in [[true, false], [false, false], [true, true], [false, false]]:
 		var e := InputEventMouseButton.new()
 		e.button_index = MOUSE_BUTTON_LEFT
