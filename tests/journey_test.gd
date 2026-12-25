@@ -152,6 +152,11 @@ func _licence() -> void:
 	check(await go_to(func(r: UiRow) -> bool: return r.title.begins_with(String(Economy.LICENCES[l]["name"]))), "the licence is on the first page")
 	await press("ui_accept")
 	check(career.has_licence(l) and career.money == before - int(Economy.LICENCES[l]["price"]), "and is bought for %s" % Economy.money(before - career.money))
+	# Work for a new licence is found when the page is opened again.
+	main.overlay.close()
+	check(await until(func() -> bool: return main.overlay == null, 10.0), "back to the main menu")
+	await wait(20)
+	await _open_from_menu()
 
 
 ## Chooses the job that is quickest done from the list of its trade, and begins it.
