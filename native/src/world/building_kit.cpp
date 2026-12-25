@@ -41,6 +41,9 @@ static void raise(Site &s, int use) {
 		case U_PARKING: build_parking(s); break;
 		case U_CAFE: build_cafe(s); break;
 		case U_SERVICES: build_services(s); break;
+		case U_LODGE: build_lodge(s); break;
+		case U_PITS: build_pits(s); break;
+		case U_SHED: build_shed(s); break;
 	}
 }
 
@@ -98,6 +101,34 @@ static PackedFloat32Array floats(const std::vector<float> &v) {
 	return a;
 }
 
+// The benches with nothing solid on them or right before them.
+static std::vector<float> free_benches(const Out &o) {
+	std::vector<float> list;
+	for (size_t i = 0; i + 3 < o.benches.size(); i += 4) {
+		const float *b = &o.benches[i];
+		bool ok = true;
+		for (size_t k = 0; k + 6 < o.boxes.size() && ok; k += 7) {
+			const float *x = &o.boxes[k];
+			float dx = b[0] - x[0], dz = b[2] - x[2];
+			if (dx * dx + dz * dz < 0.04f || x[1] + x[5] * 0.5f < b[1] + 0.3f || x[1] - x[5] * 0.5f > b[1] + 1.8f) {
+				continue; // its own box, or one that is too low or too high to matter
+			}
+			for (float ahead : { 0.0f, 0.75f }) {
+				float px = dx + std::sin(b[3]) * ahead, pz = dz + std::cos(b[3]) * ahead;
+				float c = std::cos(x[3]), s = std::sin(x[3]);
+				float room = ahead > 0.0f ? 0.25f : 0.05f;
+				if (std::fabs(px * c - pz * s) < x[4] * 0.5f + room && std::fabs(px * s + pz * c) < x[6] * 0.5f + room) {
+					ok = false;
+				}
+			}
+		}
+		if (ok) {
+			list.insert(list.end(), b, b + 4);
+		}
+	}
+	return list;
+}
+
 static Dictionary pack(const Out &o) {
 	Dictionary d;
 	d["solid"] = add_surface(Ref<ArrayMesh>(), o.solid);
@@ -105,9 +136,11 @@ static Dictionary pack(const Out &o) {
 	d["glass"] = add_surface(Ref<ArrayMesh>(), o.glass);
 	d["boxes"] = floats(o.boxes);
 	d["doors"] = floats(o.doors);
+	d["benches"] = floats(free_benches(o));
 	d["lights"] = floats(o.lights);
 	d["props"] = floats(o.props);
 	d["trees"] = floats(o.trees);
+	d["cars"] = floats(o.cars);
 	PackedVector3Array faces;
 	faces.resize(o.faces.size());
 	if (!o.faces.empty()) {
@@ -127,6 +160,11 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 	PackedFloat32Array extra = lot.get("extra", PackedFloat32Array());
 	s.extra.assign(extra.ptr(), extra.ptr() + extra.size());
 	s.foot = (float)(double)lot.get("foot", 0.0);
+	int use = (int)lot.get("use", 0), district = (int)lot.get("district", 0);
+	if (lod < 2 && district >= 2 && district <= 4 && use != U_PARK && use != U_HOUSE && use != U_SEMI && use != U_SQUARE && use != U_BUS_STOP && use != U_TAXI_RANK) {
+		// In the middle of a town the ground is paved from the street to the yard behind.
+		s.m.deck(f, -s.w * 0.5f - 0.3f, -s.d * 0.5f - 0.3f, s.w * 0.5f + 0.3f, s.d * 0.5f + 1.5f, 0.015f, Paint(PAVING, Color(0.82f, 0.86f, 0.92f)));
+	}
 	size_t first = out.boxes.size();
 	raise(s, (int)lot.get("use", 0));
 	if (s.foot > 0.0f) {

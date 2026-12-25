@@ -724,7 +724,7 @@ static void wire(Site &s, const Vector3 &a, const Vector3 &b, float sag) {
 
 void furnish_street(Site &s, const StreetSide &st) {
 	size_t count = st.kerb.size();
-	if (count < 2 || s.lod > 1) {
+	if (count < 2) {
 		return;
 	}
 	std::vector<float> at(count);
@@ -764,6 +764,25 @@ void furnish_street(Site &s, const StreetSide &st) {
 	float gap = look == 1 ? 24.0f : 30.0f;
 	bool avenue = st.pave > 2.7f && (centre || homes) && whole.chance(0.55f);
 	int tree_kind = s.style == 3 ? 3 : 1;
+	if (s.lod < 2 && st.district >= 2 && st.district <= 4) {
+		// Paved on from the back of the pavement to the walls, so that no bare earth shows between.
+		Paint slabs(PAVING, Color(0.82f, 0.86f, 0.92f));
+		float in = st.pave - 0.06f, out = st.pave + 2.7f;
+		for (size_t i = 1; i < count; i++) {
+			float a = std::fmax(at[i - 1], 9.0f), b = std::fmin(at[i], st.length - 9.0f);
+			if (b - a < 0.2f || !free_at((a + b) * 0.5f, (b - a) * 0.5f)) {
+				continue;
+			}
+			Frame p = frame(a, in), q = frame(b, in), p2 = frame(a, out), q2 = frame(b, out);
+			Vector3 low(0, -0.012f, 0), lower(0, -0.07f, 0);
+			Vector3 c0 = p.o + low, c1 = q.o + low, c2 = q2.o + lower, c3 = p2.o + lower;
+			if ((c1 - c0).cross(c3 - c0).y < 0.0f) {
+				s.m.quad(c1, c0, c3, c2, Vector2(b, in), Vector2(a, in), Vector2(a, out), Vector2(b, out), slabs);
+			} else {
+				s.m.quad(c0, c1, c2, c3, Vector2(a, in), Vector2(b, in), Vector2(b, out), Vector2(a, out), slabs);
+			}
+		}
+	}
 	// Lamps: opposite sides take turns.
 	float shift = st.side > 0 ? 0.0f : gap * 0.5f;
 	for (int k = (int)std::ceil((st.s0 - shift) / gap); k * gap + shift < s1; k++) {
@@ -772,12 +791,33 @@ void furnish_street(Site &s, const StreetSide &st) {
 			continue;
 		}
 		Frame w = frame(x, 0.45f);
+		Color warm = look == 1 || look == 2 ? Color(1.0f, 0.68f, 0.36f) : Color(1.0f, 0.8f, 0.56f);
+		{
+			// The light on the road, seen from far away.
+			Frame a = frame(x - 6.0f, 0.45f), b = frame(x + 6.0f, 0.45f);
+			Vector3 along = (b.o - a.o) * 0.5f, c = w.at(0, 0.03f, look == 1 ? 0.6f : 2.2f);
+			if (along.dot(w.r) < 0.0f) {
+				along = -along;
+			}
+			float wide = look == 1 ? 7.0f : 11.0f;
+			along = along.normalized() * wide;
+			Vector3 out = w.n * wide;
+			Paint light(PLAIN, warm);
+			light.mode = GLOW;
+			s.out.glass.quad(c - along + out, c + along + out, c + along - out, c - along - out, Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1), light);
+		}
+		if (s.lod > 1) {
+			continue;
+		}
 		street_lamp(s.out, w, look, high, 1.7f, s.lod);
 		s.light(w.at(0, high - 0.3f, look == 1 ? 0.0f : 1.3f), look == 1 || look == 2 ? Color(1.0f, 0.78f, 0.5f) : Color(1.0f, 0.87f, 0.68f), high * 2.6f);
 		s.solid_box(w, -0.09f, 0, -0.09f, 0.09f, high, 0.09f);
 		if (s.near() && centre && look != 1 && whole.chance(0.0f)) {
 			break;
 		}
+	}
+	if (s.lod > 1) {
+		return;
 	}
 	// Overhead wires on poles along one side.
 	bool wires = st.side > 0 && (st.district == VILLAGE || st.district == SUBURB || st.district == FARM || st.district == INDUSTRY) && s.style != 1 && s.style != 4 && whole.chance(0.55f);
@@ -856,6 +896,7 @@ void furnish_street(Site &s, const StreetSide &st) {
 			} else if (t < 0.2f && st.pave > 2.4f) {
 				Frame b = frame(x, 0.95f).turned(2);
 				bench(s.m, b, s.style == 4 ? 2 : 0);
+				s.seat(b);
 				s.solid_box(b, -0.9f, 0, -0.28f, 0.9f, 0.9f, 0.25f);
 			} else if (t < 0.32f) {
 				for (int j = -2; j <= 2; j++) {

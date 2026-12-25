@@ -9,6 +9,7 @@ const char *USE_NAMES[U_COUNT] = {
 	"house", "semi", "terrace", "flats", "shop", "office", "tower", "school", "church", "hospital", "station", "hotel", "hall",
 	"stadium", "factory", "warehouse", "barn", "park", "square", "car_park", "fuel", "bus_stop", "bus_depot", "taxi_rank",
 	"depot", "parking", "cafe", "services", "farmhouse",
+	"lodge", "pits", "shed",
 };
 
 static Paint glow(Color c, uint8_t power) {
@@ -143,8 +144,8 @@ void build_school(Site &s) {
 		s.light(q.at(c, 2.7f, 1.8f), Color(1.0f, 0.95f, 0.85f), 8.0f);
 	}
 	// Lawn in front, a fence with a gate, a flag, the playground behind.
-	s.m.box(s.f, -w * 0.5f, 0.0f, n1 + 1.8f, mid - 2.0f, 0.06f, street, Paint(GRASS), OPEN);
-	s.m.box(s.f, mid + 2.0f, 0.0f, n1 + 1.8f, w * 0.5f, 0.06f, street, Paint(GRASS), OPEN);
+	s.m.box(s.f, -w * 0.5f, 0.0f, n1 + 1.8f, mid - 2.0f, 0.06f, street, Paint(GRASS, Color(0.42f, 0.8f, 0.55f)), OPEN);
+	s.m.box(s.f, mid + 2.0f, 0.0f, n1 + 1.8f, w * 0.5f, 0.06f, street, Paint(GRASS, Color(0.42f, 0.8f, 0.55f)), OPEN);
 	Color iron = hex(0x24402f);
 	fence(s, s.f, -w * 0.5f + 0.1f, street - 0.15f, mid - 2.0f, street - 0.15f, 1.5f, 2, iron);
 	fence(s, s.f, mid + 2.0f, street - 0.15f, w * 0.5f - 0.1f, street - 0.15f, 1.5f, 2, iron);
@@ -219,8 +220,8 @@ static void tall_windows(Site &s, const Frame &w, float len, int n, float v0, fl
 
 void build_church(Site &s) {
 	Rng &r = s.rng;
-	const Frame &L = s.f;
 	Mesher &m = s.m;
+	const Frame &G = s.f; // the churchyard
 	Roof roof;
 	home_look(s, roof, true);
 	Paint wall_paint = s.style == 1 || s.style == 3 ? Paint(s.style == 1 ? RUBBLE_WARM : RENDER_ROUGH, s.style == 1 ? Color(0.52f, 0.5f, 0.48f) : hex(0xf4eede)) : s.style == 5 ? Paint(CLAPBOARD, hex(0xf2f0ea)) : s.style == 2 ? Paint(RENDER, hex(0xf4f0e6)) : s.style == 4 ? Paint(BRICK_YELLOW) : Paint(r.chance(0.5f) ? STONE_OLD : RUBBLE);
@@ -230,11 +231,13 @@ void build_church(Site &s) {
 	}
 	bool domed = s.style == 1 || s.style == 3;
 	if (roof.top.layer == SEAM || roof.top.layer == TILE) {
-		roof.top = Paint(SLATE);
+		roof.top = Paint(SLATE, Color(0.58f, 0.66f, 0.82f));
 	}
-	float len = std::fmin(s.d - 7.0f, r.f(20.0f, 28.0f)), wide = std::fmin(s.w * 0.55f, r.f(9.5f, 12.0f));
-	len = std::fmax(len, 10.0f);
-	float tw = wide * 0.52f, n1 = s.d * 0.5f - 3.5f - tw * 0.6f, n0 = n1 - len;
+	float wide = std::fmin(s.w * (domed ? 0.46f : 0.55f), r.f(9.5f, 12.0f)), len = r.f(20.0f, 28.0f);
+	float tw = wide * 0.52f, n1 = s.d * 0.5f - 3.5f - tw * 0.6f;
+	len = std::fmax(std::fmin(len, n1 + s.d * 0.5f - wide * 0.42f), 10.0f);
+	float n0 = n1 - len;
+	const Frame L = domed ? G.moved(-tw * 0.45f, 0.0f, 0.0f) : G; // with a tower at its side
 	float h = r.f(6.5f, 8.5f);
 	float hw = wide * 0.5f;
 	// The nave, with buttresses.
@@ -326,6 +329,22 @@ void build_church(Site &s) {
 		m.both(cap + Vector3(-0.5f, 1.0f, 0), cap + Vector3(0.5f, 1.0f, 0), cap + Vector3(0.35f, 1.35f, 0), cap + Vector3(-0.3f, 1.2f, 0), gold);
 	}
 	s.solid_box(L, ta, 0, t0, tb, th, t1);
+	if (domed && s.lod < 2) {
+		// A round window over the door, and a string course under the gable.
+		Frame g = side_of(L, -hw, n0, hw, n1, 0);
+		Vector3 eye = g.at(hw, h * 0.78f, 0.02f);
+		int around = s.near() ? 20 : 10;
+		for (int k = 0; k < around; k++) {
+			float g0 = 6.2832f * k / around, g1 = 6.2832f * (k + 1) / around;
+			auto rim = [&](float t, float rad, float out) { return eye + g.r * (std::cos(t) * rad) + Vector3(0, std::sin(t) * rad, 0) + g.n * out; };
+			m.tri(eye, rim(g0, 0.85f, 0), rim(g1, 0.85f, 0), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Paint(PLAIN, hex(0x1a2430), DARK_GLASS));
+			m.quad(rim(g0, 0.83f, 0.1f), rim(g0, 1.12f, 0.1f), rim(g1, 1.12f, 0.1f), rim(g1, 0.83f, 0.1f), trim);
+			m.quad(rim(g0, 1.12f, 0.1f), rim(g0, 1.12f, -0.02f), rim(g1, 1.12f, -0.02f), rim(g1, 1.12f, 0.1f), trim.shaded(0.8f));
+		}
+		m.box(g, 0, h - 0.12f, 0, hw * 2, h + 0.12f, 0.12f, trim, FRONT | TOP | BOTTOM);
+		m.box(g, 0, 0, 0, 0.5f, h, 0.14f, trim.shaded(0.94f), FRONT | LEFT | RIGHT);
+		m.box(g, hw * 2 - 0.5f, 0, 0, hw * 2, h, 0.14f, trim.shaded(0.94f), FRONT | LEFT | RIGHT);
+	}
 	// Doors, a path, a low wall, old trees.
 	Frame q = side_of(L, domed ? -hw : ta, t0, domed ? hw : tb, domed ? n1 : t1, 0);
 	float dc = domed ? hw : tw * 0.5f;
@@ -345,21 +364,23 @@ void build_church(Site &s) {
 	}
 	float street = s.d * 0.5f;
 	Vector3 dp = q.at(dc, 0, 0);
-	float du = (dp - L.o).dot(L.r), dn = (dp - L.o).dot(L.n);
-	m.box(L, du - 1.4f, -0.05f, dn, du + 1.4f, 0.03f, street, s.style == 1 || s.style == 3 ? Paint(COBBLE) : Paint(GRAVEL), OPEN);
+	float du = (dp - G.o).dot(G.r), dn = (dp - G.o).dot(G.n);
+	m.box(G, du - 1.4f, -0.05f, dn, du + 1.4f, 0.03f, street, s.style == 1 || s.style == 3 ? Paint(COBBLE) : Paint(GRAVEL), OPEN);
 	Paint cope;
 	Paint gw = s.style == 5 ? Paint(RUBBLE) : garden_wall_of(s, cope);
 	if (s.style == 5) {
 		cope = trim;
 	}
-	low_wall(s, L, -s.w * 0.5f + 0.1f, street - 0.4f, du - 1.6f, street - 0.1f, 0.9f, gw, cope);
-	low_wall(s, L, du + 1.6f, street - 0.4f, s.w * 0.5f - 0.1f, street - 0.1f, 0.9f, gw, cope);
+	low_wall(s, G, -s.w * 0.5f + 0.1f, street - 0.4f, du - 1.6f, street - 0.1f, 0.9f, gw, cope);
+	low_wall(s, G, du + 1.6f, street - 0.4f, s.w * 0.5f - 0.1f, street - 0.1f, 0.9f, gw, cope);
 	for (int k = 0; k < 5; k++) {
 		float u = (k % 2 ? 1 : -1) * s.w * r.f(0.36f, 0.44f);
-		s.tree(L.at(u, 0, street - 5.0f - s.d * 0.2f * k), r.f(0.4f, 0.65f), s.style == 1 || s.style == 3 ? 3 : 0);
+		s.tree(G.at(u, 0, street - 5.0f - s.d * 0.2f * k), r.f(0.4f, 0.65f), s.style == 1 || s.style == 3 ? 3 : 0);
 	}
 	if (s.near()) {
-		bench(m, L.moved(du + 3.0f, 0.0f, street - 2.4f), 0);
+		Frame b = G.moved(du + 3.0f, 0.0f, street - 2.4f);
+		bench(m, b, 0);
+		s.seat(b);
 	}
 }
 
@@ -567,7 +588,7 @@ void build_station(Site &s) {
 	home_look(s, roof, true);
 	roof.eave = 0.6f;
 	if (roof.top.layer == SEAM) {
-		roof.top = Paint(SLATE);
+		roof.top = Paint(SLATE, Color(0.58f, 0.66f, 0.82f));
 	}
 	for (int k = 0; k < 2; k++) {
 		float u0 = k ? mid : -hu, u1 = k ? hu : -mid;
@@ -655,6 +676,7 @@ void build_station(Site &s) {
 				}
 				m.box(L, -w * 0.4f, 4.6f, cn - 2.3f, w * 0.4f, 4.8f, cn + 2.3f, green, ALL);
 				if (s.near()) {
+					// No seat() for these: the way over is across the rails.
 					bench(m, L.moved(-w * 0.2f, 0.95f, cn + 0.4f), 0);
 					bench(m, L.moved(w * 0.2f, 0.95f, cn + 0.4f), 0);
 				}
@@ -894,7 +916,7 @@ void build_warehouse(Site &s) {
 	Rng &r = s.rng;
 	Color stripe;
 	Paint skin = skin_of(s, stripe);
-	yard(s, Paint(YARD, hex(0x8e8e8a)));
+	yard(s, Paint(YARD, hex(0x8e8e8a)).shaded(0.72f));
 	float hu = s.w * 0.5f - std::fmin(3.0f, s.w * 0.06f);
 	float n1 = s.d * 0.5f - std::fmin(15.0f, s.d * 0.38f), n0 = -s.d * 0.5f + 1.0f;
 	float h = r.f(7.0f, 10.0f);
@@ -923,7 +945,7 @@ void build_factory(Site &s) {
 		build_warehouse(s);
 		return;
 	}
-	yard(s, Paint(YARD, hex(0x8a8882)));
+	yard(s, Paint(YARD, hex(0x8a8882)).shaded(0.72f));
 	// Old works: brick walls, tall windows and a roof like the teeth of a saw.
 	Facade f = plain_facade(s, W_FACTORY);
 	f.wall = s.style == 3 ? Paint(RENDER_ROUGH, hex(0xd8c4a0)) : Paint(r.chance(0.5f) ? BRICK_OLD : BRICK_BROWN, Color(0.55f, 0.53f, 0.5f));
@@ -1001,7 +1023,7 @@ void build_depot(Site &s) {
 	Rng &r = s.rng;
 	Color stripe;
 	Paint skin = skin_of(s, stripe);
-	yard(s, Paint(YARD, hex(0x86878a)));
+	yard(s, Paint(YARD, hex(0x86878a)).shaded(0.72f));
 	float hu = s.w * 0.5f - 4.0f;
 	std::vector<float> at;
 	float face = -s.d * 0.5f + std::fmax(s.d * 0.38f, 18.0f);
@@ -1305,7 +1327,7 @@ void build_fuel(Site &s) {
 	static const uint32_t brands[] = { 0xc8321e, 0x1f6a3c, 0x1f4a9a, 0xe08a18 };
 	int brand = s.seed & 3;
 	Color c = hex(brands[brand]);
-	yard(s, Paint(YARD, hex(0x8c8c88)));
+	yard(s, Paint(YARD, hex(0x8c8c88)).shaded(0.72f));
 	float street = s.d * 0.5f;
 	// The shop at the back.
 	float sw = std::fmin(s.w * 0.55f, 17.0f), sd = std::fmin(9.0f, s.d * 0.32f), n0 = -street + 0.8f, n1 = n0 + sd;
@@ -1537,8 +1559,10 @@ void build_square(Site &s) {
 		Frame w = L.moved(u, 0.03f, n);
 		planter(s, w, 2.6f, 1.2f, 0.5f, stone);
 		if (s.near()) {
-			bench(s.m, L.moved(u, 0.03f, n + 1.4f), s.style == 4 ? 2 : 0);
-			bench(s.m, L.turned(2).moved(-u, 0.03f, -n + 1.4f), s.style == 4 ? 2 : 0);
+			for (const Frame &b : { L.moved(u, 0.03f, n + 1.4f), L.turned(2).moved(-u, 0.03f, -n + 1.4f) }) {
+				bench(s.m, b, s.style == 4 ? 2 : 0);
+				s.seat(b);
+			}
 		}
 	}
 	for (int k = 0; k < 8; k++) {
@@ -1568,7 +1592,7 @@ void build_park(Site &s) {
 	Rng &r = s.rng;
 	const Frame &L = s.f;
 	float hu = s.w * 0.5f, hn = s.d * 0.5f;
-	s.ground(L, -hu, -hn, hu, hn, 0.02f, Paint(GRASS));
+	s.ground(L, -hu, -hn, hu, hn, 0.02f, Paint(GRASS, Color(0.42f, 0.8f, 0.55f)));
 	Paint gravel = s.style == 3 ? Paint(YARD, hex(0xc8b088)) : r.chance(0.5f) ? Paint(GRAVEL) : Paint(ASPHALT, Color(0.7f, 0.68f, 0.66f));
 	// A pond off the middle and paths that go round it.
 	float pu = hu * r.f(-0.35f, 0.35f), pn = -hn * 0.18f, pr = std::fmin(hu, hn) * 0.3f;
@@ -1631,6 +1655,7 @@ void build_park(Site &s) {
 		Frame w{ L.at(p.x - o.x * 1.7f, 0.02f, p.y - o.y * 1.7f), Vector3(0, 1, 0).cross(face), L.up, face };
 		if (s.near()) {
 			bench(s.m, w, s.style == 4 ? 2 : 0);
+			s.seat(w);
 			s.solid_box(w, -0.9f, 0, -0.25f, 0.9f, 0.9f, 0.25f);
 			s.prop(P_BIN, w.at(1.4f, 0, 0), 0);
 		}
@@ -1664,6 +1689,64 @@ void build_park(Site &s) {
 }
 
 // --- Services by the motorway ------------------------------------------------
+
+// A small plain office on two floors that fills its lot: beside a runway, or at a works.
+void build_lodge(Site &s) {
+	Facade f = plain_facade(s, W_RIBBON);
+	f.wall = Paint(RENDER, hex(0xd8d6cc));
+	float a = s.w * 0.5f, b = s.d * 0.5f;
+	slab(s, s.f, -a, -b, a, b, 2, 3.2f, 3.0f, f);
+	if (s.lod > 1) {
+		return;
+	}
+	Frame q = side_of(s.f, -a, -b, a, b, 0);
+	one_window(s, q, { a - 0.95f, 0.1f, a + 0.95f, 2.4f }, -0.03f, W_TALL, F_DARK, 6);
+	s.m.box(q, a - 1.5f, 2.6f, 0, a + 1.5f, 2.78f, 1.3f, Paint(PLAIN, hex(0x34383c), GLOSS), ALL);
+	s.door(q, a);
+	s.light(q.at(a, 2.5f, 0.9f), Color(1.0f, 0.95f, 0.85f), 6.0f);
+}
+
+// Garages for racing cars, with rooms and a terrace above them.
+void build_pits(Site &s) {
+	Facade f = plain_facade(s, W_RIBBON);
+	f.wall = Paint(STONE_PANEL, hex(0xb6b8b4));
+	Mesher &m = s.m;
+	float a = s.w * 0.5f, b = s.d * 0.5f, up = 3.5f;
+	Frame q = side_of(s.f, -a, -b, a, b, 0);
+	Paint wall(CONCRETE, hex(0xaaaaa4));
+	for (int k = 0; k < 4; k++) {
+		m.panel(side_of(s.f, -a, -b, a, b, k), 0, -0.4f, k % 2 ? s.d : s.w, k ? up - 0.6f : up, wall, 0, 0.7f, 1.0f);
+	}
+	s.solid_box(s.f, -a, 0, -b, a, up, b);
+	int n = std::max(1, (int)(s.w / 6.0f));
+	static const uint32_t doors[] = { 0x8a1c16, 0xb8bab8, 0x1c3a6e };
+	for (int k = 0; k < n; k++) {
+		float c = s.w * (k + 0.5f) / n;
+		garage_door(s, q, { c - 2.45f, 0.04f, c + 2.45f, 2.95f }, hex(doors[k % 3]), true);
+		if (s.lod < 2) {
+			m.box(q, c - s.w / n * 0.5f - 0.16f, 0, 0, c - s.w / n * 0.5f + 0.16f, up, 0.14f, wall.shaded(0.85f), FRONT | LEFT | RIGHT);
+			if (k % 2 == 0) {
+				s.light(q.at(c, 3.2f, 1.2f), Color(1.0f, 0.97f, 0.9f), 8.0f);
+			}
+		}
+	}
+	// The floor above stands back behind a terrace over the pit lane.
+	slab(s, s.f, -a, -b, a, b - 1.6f, 1, 3.2f, 3.0f, f, up);
+	m.box(s.f, -a, up, b - 1.8f, a, up + 0.18f, b + 1.4f, Paint(CONCRETE, hex(0xb0b0aa)), ALL);
+	if (s.lod < 2) {
+		railing(s, q, 0.05f, s.w - 0.05f, up + 0.18f, 1.35f, 1.05f, 0, hex(0x9aa2a6));
+	}
+}
+
+// A tall shed of iron sheets over a machine.
+void build_shed(Site &s) {
+	float a = s.w * 0.5f, b = s.d * 0.5f, h = std::fmin(s.w, s.d) * 1.06f;
+	big_shed(s, -a, -b, a, b, h, Paint(CLADDING, hex(0x8a8478)), hex(0xb07a1c), false);
+	if (s.lod < 2) {
+		Frame q = side_of(s.f, -a, -b, a, b, 0);
+		garage_door(s, q, { a - 1.9f, 0.04f, a + 1.9f, 4.2f }, hex(0x5a6064), true);
+	}
+}
 
 void build_services(Site &s) {
 	Rng &r = s.rng;

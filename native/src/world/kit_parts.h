@@ -31,9 +31,11 @@ struct Out {
 	Mesher solid, cut, glass;
 	std::vector<float> boxes; // middle, turn, size: seven numbers each
 	std::vector<float> doors; // place and the way it faces: four
+	std::vector<float> benches; // the ground at the middle and the way a sitter faces: four
 	std::vector<float> lights; // place, colour, reach: seven
 	std::vector<float> props; // kind, place, turn, chance: six
 	std::vector<float> trees; // place, size, kind: five
+	std::vector<float> cars; // where one may be parked at home: place, turn, two chances: six
 	std::vector<Vector3> faces; // ground made for wheels
 };
 
@@ -45,6 +47,7 @@ struct Site {
 	float w, d;
 	int lod, style;
 	Rng rng;
+	Rng own; // for what must be the same at every distance
 	bool left = false, right = false; // a neighbour stands wall to wall there
 	uint8_t seed;
 	int use = 0;
@@ -52,7 +55,7 @@ struct Site {
 	std::vector<float> extra; // bays or spaces of a facility: x, y, z, yaw, w, d in the lot's own measure
 
 	Site(Out &o, const Frame &frame, float width, float depth, int p_lod, int p_style, uint64_t s) :
-			out(o), m(o.solid), cut(o.cut), f(frame), w(width), d(depth), lod(p_lod), style(p_style), rng(s) {
+			out(o), m(o.solid), cut(o.cut), f(frame), w(width), d(depth), lod(p_lod), style(p_style), rng(s), own(s ^ 0x5bd1e995u) {
 		seed = (uint8_t)(1 + rng.i(254));
 		m.seed = seed;
 		cut.seed = seed;
@@ -63,6 +66,7 @@ struct Site {
 	void prop(int kind, const Vector3 &at, float yaw);
 	void light(const Vector3 &at, Color c, float reach);
 	void door(const Frame &w, float u);
+	void seat(const Frame &w); // a bench that people can walk to
 	void tree(const Vector3 &at, float size, int kind);
 	// Ground for wheels: a level piece, drawn and solid.
 	void ground(const Frame &w, float u0, float n0, float u1, float n1, float v, const Paint &pt);
@@ -204,12 +208,15 @@ void furnish_street(Site &s, const StreetSide &st);
 enum Use {
 	U_HOUSE, U_SEMI, U_TERRACE, U_FLATS, U_SHOP, U_OFFICE, U_TOWER, U_SCHOOL, U_CHURCH, U_HOSPITAL, U_STATION, U_HOTEL, U_HALL,
 	U_STADIUM, U_FACTORY, U_WAREHOUSE, U_BARN, U_PARK, U_SQUARE, U_CAR_PARK, U_FUEL, U_BUS_STOP, U_BUS_DEPOT, U_TAXI_RANK,
-	U_DEPOT, U_PARKING, U_CAFE, U_SERVICES, U_FARMHOUSE, U_COUNT,
+	U_DEPOT, U_PARKING, U_CAFE, U_SERVICES, U_FARMHOUSE, U_LODGE, U_PITS, U_SHED, U_COUNT,
 };
 extern const char *USE_NAMES[U_COUNT];
 void build_house(Site &s, bool semi, bool farm);
 void build_terrace(Site &s);
 void build_barn(Site &s);
+void build_lodge(Site &s);
+void build_pits(Site &s);
+void build_shed(Site &s);
 void build_flats(Site &s);
 void build_shop(Site &s);
 void build_office(Site &s);

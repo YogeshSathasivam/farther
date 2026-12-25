@@ -52,6 +52,10 @@ void Site::door(const Frame &w, float u) {
 	out.doors.insert(out.doors.end(), { p.x, p.y, p.z, yaw_of(w.n) });
 }
 
+void Site::seat(const Frame &w) {
+	out.benches.insert(out.benches.end(), { w.o.x, w.o.y, w.o.z, yaw_of(w.n) });
+}
+
 void Site::tree(const Vector3 &at, float size, int kind) {
 	out.trees.insert(out.trees.end(), { at.x, at.y, at.z, size, (float)kind });
 }

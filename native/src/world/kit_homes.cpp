@@ -56,7 +56,7 @@ Facade home_look(Site &s, Roof &roof, bool rich) {
 			f.trim = Paint(CONCRETE, hex(0xd6cfbe));
 			f.win = r.chance(0.55f) ? W_SASH_SMALL : W_CASEMENT;
 			f.surround = f.wall.layer == RENDER ? 0 : r.chance(0.5f) ? 2 : 4;
-			roof.top = r.chance(0.6f) ? Paint(SLATE) : Paint(TILE);
+			roof.top = r.chance(0.6f) ? Paint(SLATE, Color(0.58f, 0.66f, 0.82f)) : Paint(TILE);
 			roof.pitch = r.f(0.7f, 0.9f);
 			break;
 		}
@@ -135,7 +135,7 @@ Facade home_look(Site &s, Roof &roof, bool rich) {
 			f.trim = Paint(PLAIN, hex(0xf4f2ec), GLOSS);
 			f.win = r.chance(0.7f) ? W_SASH_SMALL : W_CASEMENT;
 			f.surround = 1;
-			roof.top = r.chance(0.5f) ? Paint(SLATE) : r.chance(0.5f) ? Paint(SEAM, hex(0x5a666c)) : Paint(SHINGLE, Color(0.38f, 0.38f, 0.4f));
+			roof.top = r.chance(0.5f) ? Paint(SLATE, Color(0.58f, 0.66f, 0.82f)) : r.chance(0.5f) ? Paint(SEAM, hex(0x5a666c)) : Paint(SHINGLE, Color(0.38f, 0.38f, 0.4f));
 			roof.pitch = r.f(0.8f, 1.05f);
 			roof.edge = Paint(PLAIN, hex(0xf6f4ee), GLOSS);
 			roof.gutter = hex(0xe8e8e4);
@@ -547,6 +547,12 @@ void build_house(Site &s, bool semi, bool farm) {
 		Paint p = r.chance(0.35f) ? Paint(GRAVEL) : r.chance(0.5f) ? Paint(BLOCKS, r.chance(0.5f) ? Color(0.5f, 0.5f, 0.5f) : Color(0.75f, 0.52f, 0.42f)) : Paint(ASPHALT);
 		m.box(L, dc - 1.45f, -0.05f, from, dc + 1.45f, 0.035f, street, p, OPEN);
 		gaps.push_back(Vector2(dc - 1.6f, dc + 1.6f));
+		if (street - from > 5.2f) {
+			Vector3 at = L.at(dc, 0.04f, std::fmin(from + 2.8f, street - 2.4f));
+			float turn = std::atan2(L.n.x, L.n.z) + (s.own.chance(0.7f) ? 3.14159265f : 0.0f);
+			float often = s.own.f(), which = s.own.f();
+			s.out.cars.insert(s.out.cars.end(), { at.x, at.y, at.z, turn, often, which });
+		}
 	}
 
 	// The garden in front.
@@ -647,6 +653,13 @@ void build_terrace(Site &s) {
 		if (!q) {
 			wall(s, side_of(L, u0, n0, u1, n1, 1), hd, v0, floors, height + 0.15f / floors, 4.0f, g, 0.5f, r.chance(0.5f));
 		}
+		// Party walls, seen where the next building is lower or stands further back.
+		if (h == 0 && s.left) {
+			m.panel(side_of(L, u0, n0, u1, n1, 3), 0, -0.5f, hd, top, g.wall.shaded(0.92f));
+		}
+		if (h == n - 1 && s.right) {
+			m.panel(side_of(L, u0, n0, u1, n1, 1), 0, -0.5f, hd, top, g.wall.shaded(0.92f));
+		}
 		steps(s, front, d.at, 1.3f, v0, stone);
 		if (s.lod < 2 && s.style != 4) {
 			// A stone hood over the door.
@@ -735,7 +748,7 @@ void build_barn(Site &s) {
 	float h = kind == 1 ? r.f(4.6f, 5.6f) : r.f(3.4f, 4.4f);
 	Paint wall = kind == 1 ? Paint(CLADDING, r.chance(0.5f) ? hex(0x4a5a4c) : hex(0x8a9096)) : kind == 2 ? Paint(s.style == 3 ? RUBBLE_WARM : RUBBLE) : Paint(BARN, s.style == 5 ? hex(0xb04a3a, 1.6f) : r.chance(0.4f) ? hex(0x9a4a3a, 1.8f) : Color(0.6f, 0.55f, 0.5f));
 	Roof roof;
-	roof.top = kind == 1 ? Paint(CORRUGATED, hex(0x9aa0a0)) : s.style == 1 || s.style == 3 ? Paint(CLAY, Color(0.62f, 0.66f, 0.7f)) : r.chance(0.5f) ? Paint(CORRUGATED, hex(0x7a5a4a)) : Paint(SLATE);
+	roof.top = kind == 1 ? Paint(CORRUGATED, hex(0x9aa0a0)) : s.style == 1 || s.style == 3 ? Paint(CLAY, Color(0.62f, 0.66f, 0.7f)) : r.chance(0.5f) ? Paint(CORRUGATED, hex(0x7a5a4a)) : Paint(SLATE, Color(0.58f, 0.66f, 0.82f));
 	roof.pitch = kind == 1 ? 0.3f : 0.75f;
 	roof.eave = 0.35f;
 	roof.edge = Paint(PLAIN, hex(0x4a4a46));

@@ -247,10 +247,10 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 	roof.eave = 0.3f;
 	roof.verge = s.left || s.right ? 0.0f : 0.15f;
 	if (roof.top.layer == SEAM && s.style != 4) {
-		roof.top = Paint(SLATE);
+		roof.top = Paint(SLATE, Color(0.58f, 0.66f, 0.82f));
 	}
 	if (r.chance(manner == 0 ? 0.65f : 0.35f) && s.style != 1) {
-		roof.top = r.chance(0.7f) ? Paint(SLATE) : Paint(SEAM, hex(0x6a7e78));
+		roof.top = r.chance(0.7f) ? Paint(SLATE, Color(0.58f, 0.66f, 0.82f)) : Paint(SEAM, hex(0x6a7e78));
 		mansard_roof(s, L, b.u0, b.n0, b.u1, b.n1, top, roof, 2.7f, f, !s.left && !s.right);
 		return top + 2.7f;
 	}
@@ -567,6 +567,7 @@ void build_tower(Site &s) {
 	float bw = std::fmin(s.w - 3.0f, base * 1.25f), bd = std::fmin(s.d - 3.0f, base);
 	float storey_h = 3.9f;
 	int floors = 18 + r.i(26);
+	floors = std::max(9, std::min(floors, (int)(std::fmin(bw, bd) * 5.5f / storey_h))); // never a needle
 	int shape = r.i(4); // 0 plain shaft, 1 set back twice, 2 slab with a core, 3 stacked and shifted
 	Facade f;
 	bool dark = r.chance(0.45f);
