@@ -18,6 +18,10 @@ const TIPS := [
 	"Time trials start from {activities}. Your best time is kept for each road and vehicle.",
 	"If you end up on your roof, {reset} puts you back on the road.",
 	"Set up a steering wheel from the main menu before your first drive with it.",
+	"In the career {use} takes a job, opens the doors and calls for help. Hold it to say no, or to fill up.",
+	"Backing up with a trailer: turn the wheel the wrong way first, and only a little.",
+	"Passengers like it smooth. Brake early, and they tip better.",
+	"Let autodrive do the work and you get half the pay.",
 ]
 
 var start := -1

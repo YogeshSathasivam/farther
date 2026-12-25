@@ -141,8 +141,8 @@ func _draw_foot() -> void:
 
 func _draw_request(open: float) -> void:
 	var o := duty.asking
-	var w := 640.0 * _u
-	var h := 118.0 * _u
+	var w := 540.0 * _u # beside the clock
+	var h := 126.0 * _u
 	var y := -h * open
 	_plate(_foot, Rect2(-w * 0.5, y, w, h), open)
 	_foot.draw_rect(Rect2(-w * 0.5, y, 4.0 * _u, h), Color(UiKit.ACCENT, open))
@@ -158,10 +158,10 @@ func _draw_request(open: float) -> void:
 	UiKit.write_mid(_foot, "strong", x, y + 46.0 * _u, String(o["line"]), int(18.0 * _u), Color(UiKit.TEXT, open), HORIZONTAL_ALIGNMENT_LEFT, room)
 	UiKit.write_mid(_foot, "num", w * 0.5 - pw - 18.0 * _u, y + 30.0 * _u, pay, int(28.0 * _u), Color(UiKit.TEXT, open))
 	var far := "%s away, %s to drive" % [Activities.distance_text(float(o["away"])), Activities.distance_text(float(o["km"]) * 1000.0)]
-	UiKit.write_mid(_foot, "body", w * 0.5 - 18.0 * _u - 260.0 * _u, y + 88.0 * _u, far, int(14.0 * _u), Color(UiKit.DIM, open), HORIZONTAL_ALIGNMENT_RIGHT, 260.0 * _u)
+	UiKit.write_mid(_foot, "body", x, y + 68.0 * _u, far, int(14.0 * _u), Color(UiKit.DIM, open))
 	var bx := x
-	bx += _button(_foot, bx, y + 86.0 * _u, "Take it", false, open) + 28.0 * _u
-	_button(_foot, bx, y + 86.0 * _u, "No, thanks", true, open)
+	bx += _button(_foot, bx, y + 98.0 * _u, "Take it", false, open) + 28.0 * _u
+	_button(_foot, bx, y + 98.0 * _u, "No, thanks", true, open)
 	var left := clampf(duty.asking_left / Duty.ASK_TIME, 0.0, 1.0)
 	_foot.draw_rect(Rect2(-w * 0.5, -3.0 * _u, w * left, 3.0 * _u), Color(UiKit.ACCENT, open))
 

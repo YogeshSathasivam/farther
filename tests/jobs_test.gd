@@ -109,8 +109,21 @@ func _job(trade: String) -> void:
 	var t := 0.0
 	var limit := Args.number("minutes", 9.0) * 60.0
 	var last := 0.0
+	# What the career costs is measured by calling it from here.
+	duty.set_physics_process(false)
+	var spent := 0
+	var worst := 0
+	var calls := 0
+	var over_two := 0
 	while t < limit and not over[0]:
 		await get_tree().physics_frame
+		var t0 := Time.get_ticks_usec()
+		duty._physics_process(1.0 / Engine.physics_ticks_per_second)
+		var us := Time.get_ticks_usec() - t0
+		spent += us
+		worst = maxi(worst, us)
+		over_two += int(us > 2000)
+		calls += 1
 		t += 1.0 / Engine.physics_ticks_per_second
 		if duty.job != null:
 			var card := duty.job.card()
@@ -126,7 +139,14 @@ func _job(trade: String) -> void:
 				session.driver.set_autodrive(true)
 		if Args.has("verbose") and t - last > 15.0:
 			last = t
+			var a := session.driver.autodrive
+			var v := session.vehicle
+			if absf(v.speed) < 0.5 and duty.job != null and duty.job.step().get("do", "") in ["via", "stop"]:
+				var ob: Array = a.obstacle_ahead.call(v) if a.obstacle_ahead.is_valid() else []
+				print("        stands: throttle %.2f brake %.2f hand %.2f steer %.2f, %.1f m from the road, facing %.2f, ahead %s, halt %s, auto %s, frozen %s, up %.2f, touches %d" % [v.in_throttle, v.in_brake, v.in_handbrake, v.in_steer, a.cursor.follow(v.global_position) if a.cursor.valid() else INF, a.cursor.tangent().dot(-v.global_transform.basis.z) if a.cursor.valid() else 0.0, ob, a.halt, session.driver.autodrive_on, v.frozen_input, v.global_transform.basis.y.y, v.get_contact_count()])
 			print("      t=%d %.1f km to go, %s in %d m, %d km/h, step %d, kerb %.2f" % [int(t), session.nav.remaining / 1000.0, session.nav.turn, int(session.nav.turn_dist), int(session.vehicle.speed_kmh()), duty.job.at if duty.job != null else -1, session.driver.autodrive._kerb])
+	duty.set_physics_process(true)
+	print("    the career takes %.3f ms a step, %.1f ms at worst, over 2 ms %d times in %d" % [spent / 1000.0 / maxi(calls, 1), worst / 1000.0, over_two, calls])
 	check(over[0] and not (ended[0] as Dictionary).is_empty(), "it is done after %d s" % int(t))
 	if (ended[0] as Dictionary).is_empty():
 		return

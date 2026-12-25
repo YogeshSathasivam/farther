@@ -284,7 +284,7 @@ func _home() -> void:
 		var d: Dictionary = Economy.LICENCES[l]
 		var have := career.has_licence(l)
 		var words := "Yours" if have else ("From level %d" % int(d["level"]) if career.level() < int(d["level"]) else Economy.money(int(d["price"])))
-		_add(UiRow.action(String(d["name"]), String(d["about"]) + ("" if have else "  A vehicle for it is lent to you until you have your own."), words, func() -> void:
+		var r := _add(UiRow.action(String(d["name"]), String(d["about"]) + ("" if have else "  A vehicle for it is lent to you until you have your own."), words, func() -> void:
 			if have:
 				return
 			var wait := career.licence_wait(l)
@@ -295,6 +295,7 @@ func _home() -> void:
 			UiKit.sound("select")
 			_refresh()
 			_tell("You have the %s licence. There is work for it on the Jobs page." % String(d["name"]).to_lower())))
+		r.plain = not have
 	if duty == null:
 		_heading("THIS CAREER")
 		_add(UiRow.action("Start again", "A new career from the first day, with the old hatchback and %s. Money, vehicles, licences and the record are gone for good." % Economy.money(Economy.START_MONEY), "Start again", func() -> void:
@@ -416,7 +417,7 @@ func _mine() -> void:
 		if not career.owns(id):
 			continue
 		var v: Dictionary = career.vehicles[id]
-		var r := _add(UiRow.action(VehicleSpecs.get_spec(id)["name"], "%s driven with it. %s in the tank." % [Activities.distance_text(float(v["km"]) * 1000.0), "%d%%" % roundi(float(v["fuel"]) * 100.0)], "In use" if career.active == id else "Look", func() -> void:
+		var r := _add(UiRow.action(VehicleSpecs.get_spec(id)["name"], "%s %s in the tank." % ["%s driven with it." % Activities.distance_text(float(v["km"]) * 1000.0) if float(v["km"]) > 0.05 else "New to you.", "%d%%" % roundi(float(v["fuel"]) * 100.0)], "In use" if career.active == id else "Look", func() -> void:
 			_open = id
 			_refresh()
 			_choose_first.call_deferred()))
@@ -513,6 +514,14 @@ func _what_for(id: String) -> String:
 	if VehicleSpecs.get_spec(id).has("hitch"):
 		out = "Pulls trailers: heavy loads and long roads."
 	var why := career.buy_wait(id)
+	var m: Dictionary = VehicleSpecs.get_spec(id).get("measured", {})
+	if not m.is_empty():
+		var mph: bool = Settings.v("drive/units") == "mph"
+		var top := "%d mph" % roundi(float(m["top"]) * 0.6214) if mph else "%d km/h" % roundi(float(m["top"]))
+		out += "\nUp to %s" % top
+		if float(m.get("t100", 0.0)) > 0.0:
+			out += ", and %s in %.1f s" % ["62 mph" if mph else "100 km/h", float(m["t100"])]
+		out += ". It weighs %.1f t." % (float(VehicleSpecs.get_spec(id)["mass"]) / 1000.0)
 	return out + ("  " + why + "." if why != "" else "")
 
 
@@ -571,6 +580,7 @@ func _draw_side() -> void:
 	elif _offers.has(_row):
 		var o: Dictionary = _offers[_row]
 		if career.jobs_done(o["trade"]) > 0:
+			UiKit.write_mid(_side, "strong", 0.0, _side.size.y - 62.0, "Your rating", UiKit.fs(14), UiKit.DIM)
 			JobPanel.draw_stars(_side, Vector2(0, _side.size.y - 40.0), 22.0, career.rating(o["trade"]))
 	elif String(pages[page]) == "Record":
 		_draw_days(Rect2(0, _side.size.y - UiKit.px(170.0), w, UiKit.px(150.0)))

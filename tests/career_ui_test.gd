@@ -51,6 +51,44 @@ func to_page(name: String) -> void:
 	check(String(menu().pages[menu().page]) == name, "the %s page opens" % name)
 
 
+## The running job as the display, the sat-nav and the map read it.
+func _job_on_the_map(duty: Duty) -> void:
+	var acts: Activities = main.session.acts
+	var card := NavFace.job_card(acts)
+	check(acts.job == duty.job and card.get("title", "") != "" and card.get("line", "") != "" and UiIcons.ART.has(String(card.get("icon", ""))), "the sat-nav reads the job: %s | %s | %s" % [card.get("title"), card.get("line"), card.get("pay_text")])
+	var t: Dictionary = card.get("target", {})
+	var stops: Array = duty.job.steps.slice(maxi(duty.job.at, 0)).filter(func(one: Dictionary) -> bool: return one.has("spot"))
+	check(t.has("x") and not stops.is_empty() and is_equal_approx(float(t["x"]), float(stops[0]["spot"]["x"])) and is_equal_approx(float(t["z"]), float(stops[0]["spot"]["z"])), "and where it leads: %s" % t.get("name", "nowhere"))
+	var hud: Control = main.session.hud
+	check(String(hud._job.get("line", "")) == String(card["line"]), "the display shows the same")
+	check(acts.job_offers().is_empty(), "nothing else is offered meanwhile")
+	main.open_drive_screen("map")
+	await wait(40)
+	check(main.overlay is MapScreen, "the map opens with a job in hand")
+	await press("ui_cancel", 30)
+
+
+## Work on offer as the map lists it.
+func _offers_on_the_map(duty: Duty) -> void:
+	var list: Array = main.session.acts.job_offers()
+	var whole := not list.is_empty()
+	for o: Dictionary in list:
+		whole = whole and String(o.get("title", "")) != "" and String(o.get("line", "")) != "" and UiIcons.ART.has(String(o.get("icon", ""))) and o.get("x") is float and o.get("z") is float
+	check(whole, "%d jobs are offered to the map, each with title, line, icon and place" % list.size())
+	main.open_drive_screen("map")
+	await wait(40)
+	var m: MapScreen = main.overlay
+	for i in MapPanel.KINDS.size():
+		if MapPanel.KINDS[i][0] == "jobs":
+			m.panel.kind = i
+	m._fill()
+	check(m.panel.items.size() == list.size(), "and the map's work list has them all")
+	await press("ui_cancel", 30)
+	if main.overlay != null:
+		await press("ui_cancel", 30)
+	check(main.overlay == null and duty.job == null, "looking takes nothing")
+
+
 func _run() -> void:
 	Traffic.apply_preset("empty")
 	var c := Career.me()
@@ -64,10 +102,10 @@ func _run() -> void:
 	main.open_career()
 	await wait(20)
 	check(menu() != null, "the career opens")
-	for i in 3000:
-		if not menu()._looking:
-			break
+	var since := Time.get_ticks_msec()
+	while menu()._looking and Time.get_ticks_msec() - since < 90000:
 		await get_tree().process_frame
+	print("    found after %.1f s" % ((Time.get_ticks_msec() - since) / 1000.0))
 	check(not menu()._looking and not c.at.is_empty(), "work is found from the menu, and a place to begin")
 	var many := 0
 	for t: String in menu()._board:
@@ -130,6 +168,7 @@ func _run() -> void:
 	check(main.session.vehicle.spec_id == want and not duty.lent, "in the vehicle that is one's own")
 	check(duty.where().distance_to(Vector2(c.at["x"], c.at["z"])) < 500.0, "at the place where it was offered")
 
+	await _job_on_the_map(duty)
 	main._on_action("activities")
 	await wait(20)
 	check(menu() != null and get_tree().paused, "the job button opens the career over the drive")
@@ -154,6 +193,7 @@ func _run() -> void:
 		if not duty.board.is_empty():
 			break
 		await get_tree().process_frame
+	await _offers_on_the_map(duty)
 	main.open_drive_screen("jobs")
 	await wait(20)
 	check(menu() != null and menu().free and menu().pages.size() == 2, "jobs and parking can be done for fun")

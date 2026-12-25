@@ -93,6 +93,13 @@ run "cars on the streets of a town, none out of nowhere" godot --fixed-fps 30 re
 run "traffic, roadworks on most roads" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$((MINUTES * 2)) --preset=realistic --roadworks=1 --density=0.8
 run "autodrive lane keeping and cruise" godot --fixed-fps 30 res://tests/modes_test.tscn
 run "routes, deliveries and time trials" godot --fixed-fps 30 res://tests/activities_test.tscn -- --minutes=12
+run "the career's money, file and first hours" godot res://tests/career_test.tscn
+run "work on offer, and how parking is judged" godot res://tests/market_test.tscn
+run "the career's screens" godot --fixed-fps 60 res://tests/career_ui_test.tscn
+run "fuel and charge used" godot --fixed-fps 30 res://tests/fuel_test.tscn
+for t in taxi delivery truck bus; do
+	run "a whole job, $t" godot --fixed-fps 30 res://tests/jobs_test.tscn -- --only=$t
+done
 run "knock-over signs, fences and skid marks" godot --fixed-fps 30 res://tests/knock_test.tscn
 run "through a tunnel both ways" godot --fixed-fps 30 res://tests/tunnel_test.tscn
 run "steering wheel and hands, every vehicle" godot --fixed-fps 60 res://tests/hands_test.tscn

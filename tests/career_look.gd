@@ -1,0 +1,156 @@
+extends Node
+## Pictures of the career, to look at: its pages, a request, a bay from the driver's seat and from above, a stop, filling
+## up, and the summary. Needs a window.
+##   godot --windowed --resolution 1600x900 --path . res://tests/career_look.tscn -- --out=/folder [--time=21] [--weather=rain] [--only=pages,ask,dock]
+
+var out := ""
+var main: Node
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func _wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds, true).timeout
+
+
+func shot(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_jpg(out.path_join(name + ".jpg"), 0.9)
+	print("picture ", name)
+
+
+func _dress(c: Career) -> void:
+	c.start_again()
+	c.xp = Economy.xp_for(5) + 400
+	c.licences.append_array(["taxi", "truck"])
+	for d in 9:
+		c.day = d + 1
+		c.clock = 9.0 + d * 0.4
+		c.earn(500 + (d * 7919) % 1900, "Taxi: Trip to the station")
+		c.spend(90 + d * 13, "fuel", "Fuel")
+		c.today()["jobs"] = 2 + d % 4
+		c.today()["km"] = 20.0 + d * 3.0
+	c.money = 12840
+	c.ratings["taxi"] = [4.62, 21]
+	c.ratings["delivery"] = [4.1, 9]
+	c.stats["jobs"] = 30.0
+	c.stats["jobs_taxi"] = 21.0
+	c.stats["jobs_delivery"] = 9.0
+	c.medals["bay:car"] = [3, 91.0]
+	c.medals["parallel:car"] = [1, 60.0]
+	c.buy("coupe")
+	c.money = 12840
+
+
+func _run() -> void:
+	out = Args.text("out", "user://")
+	var only := Args.text("only", "pages,ask,dock,fill")
+	Traffic.apply_preset(Args.text("traffic", "relaxed"))
+	var c := Career.me()
+	_dress(c)
+	main = load("res://game/main.tscn").instantiate()
+	add_child(main)
+	while main.menu == null or main._moving:
+		await get_tree().process_frame
+	await _wait(1.0)
+	if only.contains("page"):
+		UiNav.press("ui_accept")
+		await _wait(1.0)
+		await shot("menu")
+		main.open_career()
+		var m: CareerMenu = main.overlay
+		while m._looking:
+			await get_tree().process_frame
+		for i in m.pages.size():
+			m.show_page(i)
+			await _wait(0.7)
+			if String(m.pages[i]) in ["Jobs", "Dealer", "Vehicles"]:
+				UiNav.press("ui_down")
+				UiNav.press("ui_down")
+				await _wait(0.4)
+			await shot("page_%s" % String(m.pages[i]).to_lower())
+			if String(m.pages[i]) == "Vehicles":
+				m._open = "coupe"
+				m._refresh()
+				await _wait(0.6)
+				await shot("page_vehicle")
+				m._open = ""
+		m.close()
+		await _wait(0.5)
+	if not (only.contains("park") or only.contains("ask") or only.contains("dock") or only.contains("fill")):
+		_end()
+		return
+	Settings.put("world/weather", Args.text("weather", "fair"))
+	main.start_drive({"scene": "world", "career": true, "vehicle": Args.text("vehicle", "truck"), "seed": int(Args.number("seed", 20261224)), "time": Args.number("time", 11.0), "weather": Args.text("weather", "fair"), "start": int(Args.number("start", 7))})
+	var s: DriveSession = main.session
+	var duty := s.acts.duty
+	duty.taking = false
+	await _wait(6.0)
+	while duty.board.is_empty():
+		await get_tree().process_frame
+	if only.contains("ask"):
+		var list: Array = duty.board.values().filter(func(l: Array) -> bool: return not l.is_empty())
+		duty.asking = list[0][0]
+		duty.asking_left = 14.0
+		s.driver.set_autodrive(true)
+		await _wait(3.0)
+		await shot("ask")
+		duty.asking = {}
+		s.driver.set_autodrive(false)
+	if only.contains("fill"):
+		s.vehicle.in_brake = 1.0
+		s.vehicle.fuel = 0.4
+		duty.filling = true
+		duty.fill_cost = 212.0
+		await shot("fill")
+		duty.filling = false
+		duty.result = {"trade": "taxi", "title": "Station run", "stars": 4.5, "words": [["A smooth ride", true], ["Kept to the rules", true], ["What Greta asked for: no rush", true], ["Touched something once", false]], "lines": [["Fare", 870], ["Tip", 96], ["Repairs", -40]], "total": 926, "xp": 118, "paid": true}
+		duty.result_left = 16.0
+		await _wait(2.8)
+		await shot("summary")
+		duty.result = {}
+	if only.contains("park"):
+		if duty.start({"trade": "parking", "kind": "parallel", "title": "Parallel parking", "line": "On this road", "id": "look", "seed": 5, "icon": "parking", "km": 0.0, "pay": 0, "x": duty.where().x, "z": duty.where().y, "away": 0.0}):
+			await _wait(3.5)
+			await shot("park")
+			duty.use()
+			await _wait(0.6)
+			await shot("park_above")
+			duty.use()
+			var there: Transform3D = duty.docking["goal"]
+			duty.put(there)
+			await _wait(3.0)
+			await shot("park_done")
+			duty.cancel()
+			await _wait(1.0)
+	if only.contains("dock"):
+		var o := {}
+		for t: Dictionary in duty.board["truck"]:
+			if String(t.get("trailer", "")) == "" and t.has("bay_from"):
+				o = t
+				break
+		if o.is_empty():
+			print("no bay near here")
+		else:
+			duty.start(o)
+			var place: Dictionary = o["bay_from"]
+			var yaw := float(place["yaw"])
+			var f := Vector2(sin(yaw), cos(yaw))
+			var spot := Vector2(float(place["x"]), float(place["z"])) + f * 17.0 + Vector2(-f.y, f.x) * 3.0
+			await s.take(func() -> Dictionary: return {"x": spot.x, "z": spot.y, "facing": Vector3(f.x, 0.0, f.y).rotated(Vector3.UP, 0.25), "lift": 0.6})
+			duty.job.next()
+			await _wait(4.0)
+			var g := duty.guide
+			print("picture facts: guide shown %s visible %s show %s at %s, ground %.2f, floor %.2f, truck %s, docking %s" % [g._shown, g.is_visible_in_tree(), g._mat.get_shader_parameter("show"), g.global_position, s.world.ground_at(g.global_position), g._floor(g.global_position), s.vehicle.global_position, duty.docking.get("far")])
+			await shot("dock")
+			duty.use()
+			await _wait(0.5)
+			await shot("dock_above")
+	_end()
+
+
+func _end() -> void:
+	Career.tidy_up()
+	get_tree().quit()
