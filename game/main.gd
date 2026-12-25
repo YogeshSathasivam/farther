@@ -366,6 +366,8 @@ func start_drive(opts: Dictionary) -> void:
 func _on_action(name: String) -> void:
 	if overlay != null or session == null or loading != null:
 		return
+	if name != "menu" and session.fader.dark(): # on the way to another place; Esc is remembered, see _pause
+		return
 	if name in ["map", "activities", "photo"]:
 		if not get_tree().paused:
 			open_drive_screen(name)
