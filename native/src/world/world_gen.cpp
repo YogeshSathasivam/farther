@@ -1106,7 +1106,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			hit.weight *= dry_weight(*land, x, z, hit.dist - (hit.road ? hit.road->wide() : 0.0) - 2.0 - widen);
 		}
 	}
-	under_deck = std::min(under_deck, hit.inside >= 0.0 || hit.junction ? INFINITY : under_road);
+	under_deck = std::min(under_deck, hit.inside >= 0.0 || owner == MAXR ? INFINITY : under_road);
 	if ((hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base) > under_deck) {
 		// An embankment ends in a round heap, which on a slope would stand up through the deck.
 		hit.weight = 1.0;

@@ -305,7 +305,7 @@ private:
 	void site_query(double x, double z, double base, double widen, bool road_owns, RoadHit &hit) const;
 	void ensure_cell_locked_free(int64_t ci, int64_t cj);
 	void index_cell(const Cell &made);
-	void unindex_cell(const Cell &made);
+	void unindex_cell(const Cell &made, std::unique_lock<std::shared_mutex> &lock);
 	template <typename Each>
 	void each_entry(const Cell &made, Each &&each);
 	template <typename Each>

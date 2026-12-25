@@ -766,9 +766,19 @@ void WorldGen::index_cell(const Cell &made) {
 	each_entry(made, [](auto &index, uint64_t k, auto entry) { index[k].push_back(entry); });
 }
 
-// Takes what a cell owns out of the spatial indexes. Caller holds the write lock.
-void WorldGen::unindex_cell(const Cell &made) {
-	each_entry(made, [](auto &index, uint64_t k, auto entry) {
+// Takes what a cell owns out of the spatial indexes, letting go of the write lock now and then: a city has
+// tens of thousands of entries. The cell must stay in memory until this is done.
+void WorldGen::unindex_cell(const Cell &made, std::unique_lock<std::shared_mutex> &lock) {
+	int done = 0;
+	auto breathe = [&]() {
+		if (++done % 256 == 0) {
+			lock.unlock();
+			std::this_thread::yield();
+			lock.lock();
+		}
+	};
+	each_entry(made, [&](auto &index, uint64_t k, auto entry) {
+		breathe();
 		auto it = index.find(k);
 		if (it == index.end()) {
 			return;
@@ -781,6 +791,7 @@ void WorldGen::unindex_cell(const Cell &made) {
 	});
 	auto forget_site = [&](const Site &s) {
 		each_site_bucket(s, [&](uint64_t k) {
+			breathe();
 			auto it = site_buckets.find(k);
 			if (it == site_buckets.end()) {
 				return;
@@ -844,9 +855,10 @@ int64_t WorldGen::evict_far(double x, double z, double radius) {
 			if (it == cells.end()) {
 				continue;
 			}
-			unindex_cell(it->second);
+			// Out of the list first, so that whoever asks for this cell meanwhile makes it afresh.
 			settled.erase(k);
 			gone = cells.extract(it);
+			unindex_cell(gone.mapped(), lock);
 		}
 		count++;
 		std::this_thread::yield(); // whoever waits for the ground goes first
