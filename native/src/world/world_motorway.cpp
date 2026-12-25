@@ -939,11 +939,8 @@ void WorldGen::plan_slips(const Motorway &m, double d, const NodeInfo ends[2], c
 		r->lane_width = LANE_WIDE;
 		r->half_width = SLIP_HALF;
 		r->speed_limit = 80.0f;
-		// It keeps to the level and the slope of the motorway while it runs beside it, and is then
-		// one even curve up or down to the roundabout.
-		const double u0 = 110.0, u1 = run - 40.0, reach = u1 - u0;
-		const CurvePoint leave = m.at(sm < sr ? sm + u0 : sm - u0);
-		const double y0 = leave.y + leave.bank * (far_side ? -beside : beside), g0 = (sm < sr ? leave.grade : -leave.grade) * reach;
+		// It keeps to the level of the motorway while it runs beside it. Then it goes up or down to the
+		// roundabout as it moves away, a little later than that, so that the two never stand apart like steps.
 		for (int i = 0; i < n; i++) {
 			const double u = run * i / (n - 1); // metres from the motorway's end
 			const CurvePoint c = m.at(sm < sr ? sm + u : sm - u);
@@ -953,8 +950,8 @@ void WorldGen::plan_slips(const Motorway &m, double d, const NodeInfo ends[2], c
 			r->x.push_back(c.x - c.tz * side);
 			r->z.push_back(c.z + c.tx * side);
 			const double k = smoothstep(110.0, run - 40.0, u);
-			const double t = clamp01((u - u0) / reach), t2 = t * t, t3 = t2 * t;
-			r->y.push_back((float)(u < u0 ? c.y + c.bank * side : y0 * (2.0 * t3 - 3.0 * t2 + 1.0) + g0 * (t3 - 2.0 * t2 + t) + (double)ring.y * (3.0 * t2 - 2.0 * t3)));
+			const double by = std::min(o, beside);
+			r->y.push_back((float)lerp(c.y + c.bank * (far_side ? -by : by), (double)ring.y, smoothstep(120.0, run - 40.0, u)));
 			r->bank.push_back((float)(c.bank * way * (1.0 - k)));
 			const double inner = o - edge; // how far it is paved on the side of the motorway
 			r->left.push_back((float)std::min(inner, SLIP_HALF + 0.6));
@@ -1113,6 +1110,51 @@ void WorldGen::finish_road(Road &made, const Motorway &m, int number, MotorwayPl
 	out.roads.push_back(std::move(r));
 }
 
+// Where a slip road and the motorway part, one is soon higher than the other: the verge of the slip road and
+// some grass for the slope come between it and the hard shoulder.
+void WorldGen::part_shoulders(MotorwayPlan &out) const {
+	for (const auto &m : out.roads) {
+		if (m->kind != 2) {
+			continue;
+		}
+		const size_t last = m->x.size() - 1;
+		for (const auto &r : out.roads) {
+			if (r->kind != 3) {
+				continue;
+			}
+			for (size_t i = 0; i < r->x.size(); i++) {
+				if (r->verge_l[i] <= 0.0f) {
+					continue; // paved together
+				}
+				// The points of both are evenly spaced, so the nearest is soon found.
+				size_t at = 0;
+				double least = 1e18;
+				for (size_t j = 0; j <= last;) {
+					const double far = std::hypot(m->x[j] - r->x[i], m->z[j] - r->z[i]);
+					if (far < least) {
+						least = far;
+						at = j;
+					}
+					j += std::max<size_t>(1, (size_t)((far - least) / (ROAD_STEP * 1.05)));
+				}
+				if (least > m->half_width + 20.0) {
+					continue;
+				}
+				const size_t a = at > 0 ? at - 1 : 0, b = std::min(at + 1, last);
+				const double dx = m->x[b] - m->x[a], dz = m->z[b] - m->z[a], l = std::hypot(dx, dz) + 1e-9;
+				const double off = ((r->z[i] - m->z[at]) * dx - (r->x[i] - m->x[at]) * dz) / l;
+				const double foot = std::fabs(off) - r->left[i] - r->verge_l[i]; // where the grass of the slip road ends
+				const double step = std::fabs(r->y[i] - m->y[at] - m->bank[at] * off);
+				const float most = (float)std::max(foot - std::max(2.5, step * 1.6), (double)m->half_width);
+				std::vector<float> &side = off > 0.0 ? m->right : m->left;
+				for (size_t j = a; j <= b; j++) {
+					side[j] = std::min(side[j], most);
+				}
+			}
+		}
+	}
+}
+
 // A length of the motorway itself. gaps: where slip roads run beside it, as {from, to, side}.
 void WorldGen::plan_piece(const Motorway &m, double d0, double d1, const NodeInfo &a, const NodeInfo &b, const std::vector<Lay> &lays, float limit, int number, MotorwayPlan &out) const {
 	Road r;
@@ -1152,7 +1194,7 @@ void WorldGen::plan_piece(const Motorway &m, double d0, double d1, const NodeInf
 			const double um = j.reach - std::fabs((d0 + d1) * 0.5 - j.d);
 			if (u >= -0.5 && um > 0.0 && u < j.reach - 20.0) {
 				const double o = lerp(beside, AWAY, smoothstep(110.0, j.reach - j.flat, u));
-				hard = std::min(hard, std::max(o - SLIP_HALF - 0.6 - edge, 0.0));
+				hard = std::min(hard, std::max(o - SLIP_HALF - 0.6 - edge, 0.0)); // more exactly in part_shoulders
 			}
 		}
 		r.left.push_back((float)(edge + hard));
@@ -1528,6 +1570,7 @@ void WorldGen::plan_motorway(int64_t si, int64_t sj, int dir, MotorwayPlan &out)
 		}
 		out.junctions.push_back(x);
 	}
+	part_shoulders(out);
 }
 
 // Where motorways meet.
@@ -1582,6 +1625,7 @@ void WorldGen::plan_hub(int64_t si, int64_t sj, MotorwayPlan &out) const {
 	}
 	plan_piece(m, 0.0, m.length, ends[0], ends[1], std::vector<Lay>{ Lay{ d, SLIP, 40.0 } }, 120.0f, 0, out);
 	plan_slips(m, d, ends, ring[0], ring[1], 1, out);
+	part_shoulders(out);
 	// The bridge from one roundabout to the other.
 	Road r;
 	r.kind = 0;

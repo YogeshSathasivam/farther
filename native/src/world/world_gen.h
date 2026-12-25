@@ -370,6 +370,7 @@ private:
 	void plan_motorway(int64_t si, int64_t sj, int dir, MotorwayPlan &out) const;
 	void plan_hub(int64_t si, int64_t sj, MotorwayPlan &out) const;
 	void plan_piece(const Motorway &m, double d0, double d1, const NodeInfo &a, const NodeInfo &b, const std::vector<Lay> &beside, float limit, int number, MotorwayPlan &out) const;
+	void part_shoulders(MotorwayPlan &out) const;
 	void plan_slips(const Motorway &m, double d, const NodeInfo ends[2], const NodeInfo &left, const NodeInfo &right, int number, MotorwayPlan &out) const;
 	void plan_services(const Motorway &m, double d, const NodeInfo &before, const NodeInfo &after, int number, MotorwayPlan &out) const;
 	void finish_road(Road &made, const Motorway &m, int number, MotorwayPlan &out) const;
