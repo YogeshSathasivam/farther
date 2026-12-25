@@ -528,7 +528,9 @@ void WorldGen::settle_ends(Road &r, double most) {
 	}
 	const double ya = r.a.level(r.x[ia], r.z[ia]), yb = r.b.level(r.x[ib], r.z[ib]);
 	const double gentle = r.in_town || r.cls == 0 ? 0.07 : (r.cls == 1 ? 0.095 : 0.13);
-	const double steepest = std::max(gentle, std::fabs(yb - ya) / std::max(at[ib] - at[ia], 1.0) * 1.12);
+	const double steepest = std::max(gentle, std::fabs(yb - ya) / std::max(at[ib] - at[ia], 1.0) * (r.in_town ? 1.12 : 1.35));
+	// In open country a road leaves the level of a junction gradually, as a wheel at speed needs it.
+	const double bow = r.in_town ? 0.0 : std::min(steepest / 0.0019, (at[ib] - at[ia]) * 0.2);
 	const double soft = most * 2.5; // how far from an end the profile may be changed
 	std::vector<double> spare(n, 0.0); // a bridge and its ramps may stand above an even climb
 	for (size_t i = 0; i < n; i++) {
@@ -545,7 +547,7 @@ void WorldGen::settle_ends(Road &r, double most) {
 			y[i] = r.b.level(r.x[i], r.z[i]);
 		} else {
 			// Further away the road keeps its own shape, so the limit opens out.
-			auto climb = [&](double d) { return steepest * d + 0.004 * std::max(0.0, d - soft * 0.4) * std::max(0.0, d - soft * 0.4); };
+			auto climb = [&](double d) { return (d < bow ? 0.5 * steepest * d * d / bow : steepest * (d - 0.5 * bow)) + (r.in_town ? 0.004 : 0.0006) * std::max(0.0, d - soft * 0.4) * std::max(0.0, d - soft * 0.4); };
 			double da = climb(at[i] - at[ia]), db = climb(at[ib] - at[i]);
 			y[i] = std::clamp((double)r.y[i], std::max(ya - da, yb - db), std::min(ya + da, yb + db) + spare[i]);
 		}
@@ -571,6 +573,30 @@ void WorldGen::settle_ends(Road &r, double most) {
 	// It leaves the even plane of each junction gradually: held to it and then let go, the profile
 	// would have a corner there which a wheel feels.
 	town::ease_profile(y, at, ia, ib);
+	// Whatever still bends more sharply than a wheel at speed should feel is drawn out longer.
+	// Each pass evens out the bending itself, so the slope at either end of the stretch stays.
+	const double curve = (r.cls == 2 ? 0.0032 : 0.0021) * ROAD_STEP * ROAD_STEP;
+	for (int pass = 0; !r.in_town && pass < 1600; pass++) {
+		if (pass % 16 == 0) {
+			std::fill(eased.begin(), eased.end(), 0);
+			bool any = false;
+			for (size_t i = ia + 1; i < ib; i++) {
+				if (std::fabs(y[i - 1] - 2.0 * y[i] + y[i + 1]) > curve) {
+					std::fill(eased.begin() + (int64_t)(i > 12 ? i - 12 : 0), eased.begin() + (int64_t)std::min(i + 13, n), 1);
+					any = true;
+				}
+			}
+			if (!any) {
+				break;
+			}
+		}
+		t = y;
+		for (size_t i = std::max(ia + 1, (size_t)2); i < ib && i + 2 < n; i++) {
+			if (eased[i]) {
+				y[i] -= 0.06 * (t[i - 2] - 4.0 * t[i - 1] + 6.0 * t[i] - 4.0 * t[i + 1] + t[i + 2]);
+			}
+		}
+	}
 	for (size_t i = 0; i < n; i++) {
 		// Across: from the lie of one junction to that of the other, and its own banking far from both.
 		const double over = smoothstep(ra, std::max(r.length - rb, ra + 1.0), at[i]), own = smoothstep(0.0, r.in_town ? 70.0 : most, std::min(at[i] - ra, r.length - rb - at[i]));

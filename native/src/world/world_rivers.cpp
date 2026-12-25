@@ -74,11 +74,12 @@ void cross_water(const Land &land, const std::vector<double> &x, const std::vect
 		if (need <= 0.0) {
 			continue;
 		}
-		for (size_t k = i; k < n && s[k] - s[i] < 120.0; k++) {
-			lift[k] = std::max(lift[k], need * (1.0 - smoothstep(12.0, 120.0, s[k] - s[i])));
+		const double ramp = std::clamp(need * 22.0, 120.0, 360.0); // the higher, the longer
+		for (size_t k = i; k < n && s[k] - s[i] < ramp; k++) {
+			lift[k] = std::max(lift[k], need * (1.0 - smoothstep(12.0, ramp, s[k] - s[i])));
 		}
-		for (size_t k = i; k-- > 0 && s[i] - s[k] < 120.0;) {
-			lift[k] = std::max(lift[k], need * (1.0 - smoothstep(12.0, 120.0, s[i] - s[k])));
+		for (size_t k = i; k-- > 0 && s[i] - s[k] < ramp;) {
+			lift[k] = std::max(lift[k], need * (1.0 - smoothstep(12.0, ramp, s[i] - s[k])));
 		}
 	}
 	// The strongest of several lifts has corners in it where one takes over from another.
