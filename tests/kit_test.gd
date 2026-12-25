@@ -8,7 +8,7 @@ const SIZES := { # use: smallest lot, usual lot
 	"farmhouse": [Vector2(18, 16), Vector2(26, 24)], "flats": [Vector2(16, 15), Vector2(26, 24)], "shop": [Vector2(5.5, 11), Vector2(9, 16)],
 	"office": [Vector2(14, 14), Vector2(26, 24)], "tower": [Vector2(24, 24), Vector2(36, 36)], "school": [Vector2(42, 36), Vector2(90, 70)],
 	"church": [Vector2(20, 32), Vector2(34, 48)], "hospital": [Vector2(50, 40), Vector2(90, 66)], "station": [Vector2(40, 26), Vector2(70, 34)],
-	"hotel": [Vector2(18, 16), Vector2(28, 24)], "hall": [Vector2(26, 24), Vector2(40, 32)], "stadium": [Vector2(120, 100), Vector2(170, 140)],
+	"hotel": [Vector2(18, 16), Vector2(28, 24)], "hall": [Vector2(26, 24), Vector2(40, 32)], "stadium": [Vector2(100, 80), Vector2(170, 140)],
 	"factory": [Vector2(40, 34), Vector2(80, 56)], "warehouse": [Vector2(28, 26), Vector2(50, 40)], "barn": [Vector2(14, 12), Vector2(24, 18)],
 	"park": [Vector2(30, 24), Vector2(80, 60)], "square": [Vector2(24, 20), Vector2(50, 40)], "car_park": [Vector2(40, 30), Vector2(62, 40)],
 	"fuel": [Vector2(32, 25), Vector2(40, 30)], "bus_stop": [Vector2(14, 2.5), Vector2(16, 3)], "bus_depot": [Vector2(60, 50), Vector2(90, 74)],

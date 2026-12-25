@@ -21,8 +21,15 @@ func _init() -> void:
 	var places := Places.new(gen)
 	if Args.has("speed"):
 		_speed()
-	for cell: Vector2i in [Vector2i(0, 1), Vector2i(-1, -1), Vector2i(2, 0)]:
-		_cell(gen, places, cell)
+	# The nearest city, town and village to the middle of the world.
+	for type: int in [3, 2, 1]:
+		var found: Array = []
+		for reach: float in [6000.0, 12000.0, 24000.0]:
+			if found.is_empty():
+				found = places.places_near(0.0, 0.0, reach).filter(func(p: Dictionary) -> bool: return int(p["type"]) == type)
+		if not found.is_empty():
+			print("%s, at %.0f, %.0f" % [found[0]["name"], float(found[0]["x"]), float(found[0]["z"])])
+			_cell(gen, places, Vector2i(int(floor(float(found[0]["x"]) / Places.CELL)), int(floor(float(found[0]["z"]) / Places.CELL))))
 	check(finished == 3, "%d of 3 places were tried to the end" % finished)
 	ended = true
 	print("%s" % ["PASSED" if failures == 0 else "FAILED (%d)" % failures])

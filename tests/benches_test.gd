@@ -3,7 +3,7 @@ extends Node
 ## ground with room in front of them, and do they stay where they are when the origin of the scene moves?
 ##   godot --headless --fixed-fps 30 --path . res://tests/benches_test.tscn
 
-const PLACES := {"city": Vector2(1546.0, 4358.0), "town": Vector2(-1992.0, -1931.0)}
+const KINDS := {"city": 3, "town": 2} # whatever the land looks like, the nearest of each to the middle of the world
 const REACH := 200.0
 
 var failures := 0
@@ -37,8 +37,16 @@ func _run() -> void:
 	world.sync_loading = true
 	session.driver.active = false
 	session.vehicle.in_handbrake = 1.0
-	for name: String in PLACES:
-		var at: Vector2 = PLACES[name]
+	for name: String in KINDS:
+		var found: Array = []
+		for reach: float in [6000.0, 12000.0, 24000.0]:
+			if found.is_empty():
+				found = world.places.places_near(0.0, 0.0, reach).filter(func(p: Dictionary) -> bool: return int(p["type"]) == int(KINDS[name]))
+		check(not found.is_empty(), "there is a %s to look at" % name)
+		if found.is_empty():
+			continue
+		var at := Vector2(float(found[0]["x"]), float(found[0]["z"]))
+		print("    %s, at %.0f, %.0f" % [found[0]["name"], at.x, at.y])
 		session.vehicle.place(world.teleport(at.x, at.y))
 		world.settle()
 		await _wait(60)
