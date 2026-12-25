@@ -84,6 +84,7 @@ run "open-road drive, hills" godot --fixed-fps 30 res://tests/drive_test.tscn --
 run "open-road drive, mountains in rain" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=2 --wet
 run "open-road drive, snow, pickup" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=5 --snow --vehicle=pickup
 run "town drive" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6
+run "town drive on a slow machine" godot --fixed-fps 13 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6 --late
 run "traffic, realistic" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=realistic
 run "traffic, rush hour in a city" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=rush_hour --start=7
 run "traffic, roadworks on most roads" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$((MINUTES * 2)) --preset=realistic --roadworks=1 --density=0.8

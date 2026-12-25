@@ -2,6 +2,7 @@ extends Node
 ## A long unattended drive through the open world on autodrive, faster than
 ## real time, checking that the car stays on the road and the world keeps up.
 ##   godot --headless --fixed-fps 30 --path . res://tests/drive_test.tscn -- --minutes=10 --vehicle=coupe
+## --late lets the world load while the car drives, as in the game; with --fixed-fps 13 it is a slow machine.
 
 var failures := 0
 
@@ -25,7 +26,7 @@ func _run() -> void:
 	get_tree().root.add_child(session)
 	session.start({"scene": "world", "vehicle": Args.text("vehicle", "coupe"), "seed": int(Args.number("seed", 20261224)), "start": int(Args.number("start", -1))})
 	var world: World = session.world
-	world.sync_loading = true
+	world.sync_loading = not Args.has("late")
 	session.driver.autodrive_on = true
 	# The weather has to be set, not just the road state, or the sky dries it out again.
 	if Args.has("wet") or Args.has("snow"):
@@ -45,6 +46,10 @@ func _run() -> void:
 	var flips := 0
 	var recoveries := 0
 	var max_lat := 0.0
+	var speeding := 0.0 # seconds well over the limit of the road that it is really on
+	var worst_over := ""
+	var on := RoadCursor.new()
+	on.roads = world.roads
 	var ticks := int(minutes * 60.0 * 120.0)
 	var last_report := 0
 	var t0 := Time.get_ticks_msec()
@@ -71,6 +76,11 @@ func _run() -> void:
 		if v.global_transform.basis.y.y < 0.3:
 			flips += 1
 			session.driver.recover()
+		if i % 24 == 0 and i > 240 and on.seat(v.global_position, -v.global_transform.basis.z, 20.0):
+			if v.speed_kmh() > on.speed_limit() * 1.2 + 5.0:
+				if speeding == 0.0:
+					worst_over = " first at %.0f s, (%.0f, %.0f): %.0f km/h where %.0f is allowed" % [i / 120.0, v.global_position.x + world.origin_x, v.global_position.z + world.origin_z, v.speed_kmh(), on.speed_limit()]
+				speeding += 0.2
 		if i % 12 == 0:
 			var s := world.gen.surface_at(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
 			if Args.has("trace") and i / 120.0 > Args.number("trace", 0.0) and i / 120.0 < Args.number("trace", 0.0) + 8.0:
@@ -97,6 +107,7 @@ func _run() -> void:
 	print("Road state at the end: wetness %.2f, snow %.2f" % [world.wetness, world.snow_cover])
 	check(recoveries == 0, "never got stuck (%d times, longest stop %.0f s)" % [recoveries, worst_stuck])
 	check(off_road < minutes * 60.0 * 0.02, "stayed on the road (%.0f s off it, furthest %.1f m past the edge)" % [off_road, max_lat])
+	check(speeding < 1.5, "keeps to the speed limit (%.1f s well over it%s)" % [speeding, worst_over])
 	check(world.shifts > 0 or total < 1500.0, "origin moved with the car (%d times)" % world.shifts)
 	check(watch.found.is_empty(), "nothing is smoothed twice%s" % ("" if watch.found.is_empty() else ": " + ", ".join(watch.found.keys())))
 	print("DRIVE TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
