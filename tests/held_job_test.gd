@@ -193,7 +193,6 @@ func _gone() -> void:
 		check(session.acts.duty.job == null and c.held.is_empty() and is_equal_approx(c.rating("delivery"), rating) and word.size() == 1, "%s: %s" % [how, word])
 
 
-## Whatever stands in the file, the career opens.
 ## Every place that a job can lead to is found again from what the file keeps of it, near and far, also where a town
 ## reaches over the edge of its cell of the world. The same for every yard one can stand in, and its bays.
 func _everywhere() -> void:
@@ -225,6 +224,7 @@ func _everywhere() -> void:
 	check(seen.size() > 300 and over > 10 and yards > 5 and bad.is_empty(), "%d places, %d of them over an edge, and %d yards are found again: %d missing %s" % [seen.size(), over, yards, bad.size(), bad.slice(0, 6)])
 
 
+## Whatever stands in the file, the career opens.
 func _nonsense() -> void:
 	print("files that make no sense")
 	var c := Career.new()
