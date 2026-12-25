@@ -57,6 +57,9 @@ var rest_time := 0.0
 var hazard := false
 var _turn_way := 0
 var lane_time := 0.0 # seconds since it last changed lanes
+var _lean := Vector2.ZERO # of the body on its springs: nose up, and to the left; radians
+var _lean_speed := Vector2.ZERO
+var _leant := Vector2.ZERO # what is drawn
 var _signal := 0
 var temporary := true # removed when far away; parked cars that belong to a town are not
 var world_pos := Vector3.ZERO # for standing cars: where they are in the world
@@ -344,8 +347,9 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 	if absf(jump) > most and absf(jump) < 0.5 and dist > 0.0:
 		fwd = fwd.rotated(Vector3.UP, signf(jump) * most - jump)
 		flat = Vector3(fwd.x, 0.0, fwd.z).normalized()
+	var swing := 0.0
 	if dist > 0.001:
-		var swing := Vector3(heading.x, 0.0, heading.z).normalized().signed_angle_to(flat, Vector3.UP)
+		swing = Vector3(heading.x, 0.0, heading.z).normalized().signed_angle_to(flat, Vector3.UP)
 		_steer = lerpf(_steer, clampf(atan(float(spec["wheelbase"]) * swing / dist), -0.6, 0.6), minf(dt * 8.0, 1.0))
 	heading = fwd
 	var xf := Transform3D(lying(fwd, bank), p)
@@ -366,6 +370,20 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		for i in wheels.size():
 			wheels[i].rotation = Vector3(-_spin, _steer if i < 2 else 0.0, 0.0)
 		_show_brake(accel < -0.9 or speed < 0.2)
+		_ride(speed * swing / dt if dt > 0.0 else 0.0, dt)
+
+
+## The body on its springs: the nose goes down when it brakes and comes back when it stands, and it leans out of a bend.
+## side is the pull to the left, m/s2.
+func _ride(side: float, dt: float) -> void:
+	var tall := 0.55 if float(spec["height"]) > 2.9 else 1.0 # stiff springs under the heavy ones
+	var aim := Vector2(clampf(accel if speed > 0.05 else 0.0, -7.0, 4.0) * 0.0052, -clampf(side, -6.0, 6.0) * 0.0070) * tall
+	var step := minf(dt, 0.04)
+	_lean_speed += ((aim - _lean) * 62.0 - _lean_speed * 7.0) * step
+	_lean += _lean_speed * step
+	if _lean.distance_squared_to(_leant) > 1e-8:
+		_leant = _lean
+		(visual["sprung"] as Node3D).rotation = Vector3(_lean.x, 0.0, _lean.y)
 
 
 ## Pointing that way on a road that rises to the right by "bank" for each metre.

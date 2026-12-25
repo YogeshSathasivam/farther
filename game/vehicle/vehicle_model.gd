@@ -500,7 +500,7 @@ static func _light_wheel(mesh: Mesh, id: String) -> MeshInstance3D:
 
 
 ## Builds the light copy of a vehicle: {"root", "wheels", "parts"}, where parts are its bodies (one, but a trailer may have
-## more), each {"body", "head", "tail", "brake", "indicators"}, the latter
+## more; "sprung" is what leans over the wheels), each {"body", "head", "tail", "brake", "indicators"}, the latter
 ## the numbers of its surfaces or -1. See show_brake(), show_signal(), lamps_out() and glow().
 static func light(id: String, colour: Color) -> Dictionary:
 	var meshes := _light_entry(id)
@@ -510,14 +510,16 @@ static func light(id: String, colour: Color) -> Dictionary:
 	var parts: Array[Dictionary] = [_light_body(meshes["lod_body"], id, colour, line)]
 	var body: MeshInstance3D = parts[0]["body"]
 	Fades.far(body, 900.0, 120.0)
-	root.add_child(body)
+	var sprung := Node3D.new() # all that rides on the springs
+	root.add_child(sprung)
+	sprung.add_child(body)
 	if meshes.has("lod_lines"):
 		var lines := MeshInstance3D.new()
 		lines.mesh = meshes["lod_lines"]
 		lines.material_override = light_material("line")
 		lines.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		lines.visibility_range_end = 45.0
-		root.add_child(lines)
+		sprung.add_child(lines)
 	root.add_child(ContactShadow.make(spec))
 	var wheels: Array[Node3D] = []
 	var axles := VehicleSpecs.axles(spec)
@@ -534,4 +536,4 @@ static func light(id: String, colour: Color) -> Dictionary:
 		if left:
 			w.rotation.y = PI
 		wheels.append(pivot)
-	return {"root": root, "wheels": wheels, "parts": parts}
+	return {"root": root, "sprung": sprung, "wheels": wheels, "parts": parts}

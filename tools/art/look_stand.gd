@@ -1,7 +1,7 @@
 extends Node
 ## Do the wheels stand on the road that is drawn? Measures the gap below every wheel in millimetres, standing and
 ## at speed, for the player's vehicle, traffic and trailers, and takes pictures from the side at wheel height.
-##   tools/godot_run.sh 300 --windowed --resolution 1100x620 res://tools/art/look_stand.tscn -- --quit=290 --out=/path/prefix [--vehicles=coupe,bus|all] [--in=noon,grey,rain,snow,night] [--start=5] [--no-pictures] [--preset=high] [--moving --seconds=60 --near=x,z --pictures=12]
+##   tools/godot_run.sh 300 --windowed --resolution 1100x620 res://tools/art/look_stand.tscn -- --quit=290 --out=/path/prefix [--vehicles=coupe,bus|all] [--in=noon,grey,rain,snow,night] [--start=5] [--no-pictures] [--preset=high] [--moving --seconds=60 --near=x,z --pictures=12 --lean]
 
 # hour, weather, wet, snow lying
 const KINDS := {
@@ -220,6 +220,8 @@ func _ride(session: DriveSession, id: String, home: Transform3D, cam: Camera3D) 
 func _moving() -> void:
 	var way: Array[float] = []
 	var turns: Array[float] = []
+	var noses: Array[float] = []
+	var sides: Array[float] = []
 	var cam := Camera3D.new()
 	cam.fov = 38.0
 	add_child(cam)
@@ -238,14 +240,21 @@ func _moving() -> void:
 				if not is_nan(g):
 					own.append(g)
 			(turns if turning else way).append_array(own)
-			if not turning or own.size() < 4 or not Args.has("out"):
+			var lean: Vector2 = c.get("_leant") if c.get("_leant") is Vector2 else Vector2.ZERO
+			if absf(lean.x) + absf(lean.y) > 0.0005:
+				noses.append(rad_to_deg(lean.x))
+				sides.append(rad_to_deg(lean.y))
+			if (not turning and not Args.has("lean")) or own.size() < 4 or not Args.has("out"):
 				continue
 			var at := Vector2(c.global_position.x + world.origin_x, c.global_position.z + world.origin_z)
 			var wanted: bool = own.min() < worst - 4.0 if near.is_empty() else at.distance_to(Vector2(near[0], near[1])) < 14.0
+			if Args.has("lean"): # the body over its springs instead: nose down, or out of a bend
+				wanted = lean.length() > 0.016
 			if not wanted or taken >= int(Args.number("pictures", 12)):
 				continue
 			worst = own.min()
 			taken += 1
+			print("lean %.1f nose, %.1f side" % [rad_to_deg(lean.x), rad_to_deg(lean.y)])
 			print("turn %d: %s at %.1f,%.1f heading %.2f, grade %.3f: %s mm" % [taken, c.spec_id, at.x, at.y, atan2(c.heading.x, c.heading.z), c.heading.y, own])
 			# the owner's view: from the side the wheels show, a little above
 			var side := Vector3(c.heading.z, 0.0, -c.heading.x).normalized()
@@ -259,6 +268,8 @@ func _moving() -> void:
 			get_tree().paused = false
 	_spread("traffic on its way", way)
 	_spread("traffic in turns", turns)
+	_degrees("nose up", noses)
+	_degrees("leaning left", sides)
 
 
 func _ticks(n: int) -> void:
@@ -346,6 +357,12 @@ func _traffic(home: Transform3D) -> void:
 	_spread("broken down at the edge", all)
 	stand.free()
 	car.queue_free()
+
+
+func _degrees(what: String, all: Array[float]) -> void:
+	all.sort()
+	if not all.is_empty():
+		print("%s, %d times: least %.2f, 5%% below %.2f, middle %.2f, 5%% above %.2f, most %.2f degrees" % [what, all.size(), all[0], all[all.size() / 20], all[all.size() / 2], all[all.size() * 19 / 20], all[-1]])
 
 
 func _spread(what: String, all: Array[float]) -> void:
