@@ -34,6 +34,11 @@ var _scan := 0.0
 var _turn := 0 # whose plans are looked at next
 var _threats: Array[Node3D] = []
 var _filling := true
+var _filling_since := 0.0
+var _streets := PackedInt32Array() # pavements within reach
+var _lengths := PackedFloat64Array()
+var _listed := -1
+var _listed_at := Vector2.INF
 var _by_tag := {}
 var _frames := {} # vehicle -> number of the frame its passengers ride in
 
@@ -178,12 +183,7 @@ func wanted() -> int:
 	var share := level()
 	if share <= 0.0:
 		return 0
-	var length := 0.0
-	for id: int in walkways.ways:
-		var w: Walkways.Way = walkways.ways[id]
-		if w.kind == Walkways.Kind.STREET:
-			length += minf(w.length, 2.0 * FAR) * w.lively
-	return roundi(minf(length / 13.0 * share, MOST) * busyness())
+	return roundi(minf(_lengths[-1] / 8.0 * share, MOST) * busyness()) if not _lengths.is_empty() else 0
 
 
 ## What the settings ask for: 0 nobody, 1 as many as there should be.
@@ -203,10 +203,32 @@ func busyness() -> float:
 	return out * (0.75 if float(a.get("temperature")) < 0.0 else 1.0)
 
 
+## The pavements within reach, with their lengths added up, each as much as it is lively. Made anew after a few steps.
+func _list_streets(here: Vector2) -> void:
+	if here.distance_to(_listed_at) > 150.0: # a jump to another place, or the first time
+		_filling = true
+		_filling_since = clock
+	elif here.distance_to(_listed_at) < 20.0 and _listed == walkways.version:
+		return
+	_listed_at = here
+	_listed = walkways.version
+	_streets.clear()
+	_lengths.clear()
+	var sum := 0.0
+	for id: int in walkways.ways:
+		var w: Walkways.Way = walkways.ways[id]
+		if w.kind == Walkways.Kind.CROSSING or w.length < 4.0 or w.mid.distance_to(here) - w.length * 0.5 > FAR - 15.0:
+			continue
+		sum += w.length * w.lively
+		_streets.append(id)
+		_lengths.append(sum)
+
+
 func _manage(cam: Camera3D) -> void:
 	var eye := cam.global_position
-	var aim := wanted()
 	var here := Vector2(eye.x + world.origin_x, eye.z + world.origin_z)
+	_list_streets(here)
+	var aim := wanted()
 	var loose := 0
 	for id: int in folk:
 		var p: Person = folk[id]
@@ -225,7 +247,8 @@ func _manage(cam: Camera3D) -> void:
 		tries -= 1
 		loose += _try_spawn(cam, here)
 	gatherings.update(clock, here, cam, _filling)
-	if not walkways.ways.is_empty() and loose >= aim * 0.8:
+	# Full once the streets are all there, too; but not for long after a jump, or people would appear in plain sight.
+	if not walkways.ways.is_empty() and loose >= aim * 0.8 and walkways.settled() or clock > _filling_since + 10.0 and world.is_ready():
 		_filling = false
 
 
@@ -234,11 +257,10 @@ func in_view(cam: Camera3D, p: Vector3) -> bool:
 
 
 func _try_spawn(cam: Camera3D, here: Vector2) -> int:
-	var ids := walkways.ways.keys()
-	if ids.is_empty():
+	if _streets.is_empty():
 		return 0
-	var w: Walkways.Way = walkways.ways[ids[_rng.randi() % ids.size()]]
-	if w.kind == Walkways.Kind.CROSSING or w.length < 4.0 or _rng.randf() > w.length / 200.0 * w.lively:
+	var w: Walkways.Way = walkways.ways.get(_streets[mini(_lengths.bsearch(_rng.randf() * _lengths[-1]), _streets.size() - 1)])
+	if w == null:
 		return 0
 	var along := _rng.randf_range(1.0, w.length - 1.0)
 	var s := Walkways.spot(w, along)

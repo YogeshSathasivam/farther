@@ -100,6 +100,7 @@ func _in_town() -> void:
 		await get_tree().process_frame
 		if world.is_ready() and people.walkways.ways.size() > 20 and not people._filling:
 			break
+	await _to_a_busy_corner(world, people, session)
 	var aim := people.wanted()
 	check(aim > 40, "the city wants %d people at one o'clock" % aim)
 	check(people.folk.size() >= aim * 0.75, "%d are about" % people.folk.size())
@@ -144,6 +145,8 @@ func _in_town() -> void:
 					print("    behind a wall: busy '%s', way kind %d, %.2f off, at %.0f %.0f" % [p.busy, (near[1] as Walkways.Way).kind, near[0], at[0], at[2]])
 	check(seen > 1000 and off < seen * 0.004, "%d of %d looks found somebody off the pavement" % [off, seen])
 	check(walls == 0, "%d were behind a wall" % walls)
+	var waiting := people.folk.values().filter(func(p: Person) -> bool: return p.gate_wait > 0.0).size()
+	print("  %d stand at a kerb, %d are about" % [waiting, people.folk.size()])
 	check(people.stats["crossed"] > 3 and red == 0, "%d crossings of the road, %d of them against the light" % [people.stats["crossed"], red])
 	print("  %.2f ms a frame for %d people (native %.2f)" % [ms / frames, people.folk.size(), people.crowd.sim.get_usec() / 1000.0])
 	check(ms / frames < 1.5, "time stays small even on a busy machine")
@@ -151,13 +154,37 @@ func _in_town() -> void:
 	print("  %d went into buildings" % people.stats["entered"])
 	await _boarding(world, people, session)
 	await _on_benches(world, people, session)
+	aim = people.wanted()
 	world.atmosphere.set("time_hours", 3.0)
-	check(people.wanted() < aim * 0.25, "at three at night only %d want to be out" % people.wanted())
+	check(aim > 20 and people.wanted() < aim * 0.25, "at three at night only %d want to be out" % people.wanted())
 	Settings.put("people/density", "off")
 	check(people.wanted() == 0, "with nobody chosen, nobody comes")
 	Settings.put("people/density", "normal")
 	session.queue_free()
 	await get_tree().process_frame
+
+
+## To the crossing with the most others near it: that is where a town is a town.
+func _to_a_busy_corner(world: World, people: People, session: DriveSession) -> void:
+	var over: Array = people.walkways.ways.values().filter(func(w: Walkways.Way) -> bool: return w.kind == Walkways.Kind.CROSSING)
+	var here := Vector2(world.focus_x, world.focus_z)
+	var by := over.map(func(w: Walkways.Way) -> int: return roundi(w.mid.distance_to(here)))
+	by.sort()
+	print("  the nearest crossing is %d m from the start, there are %d" % [by[0] if not by.is_empty() else -1, by.size()])
+	var best: Walkways.Way = null
+	var most := 0
+	for w: Walkways.Way in over:
+		var n := over.filter(func(o: Walkways.Way) -> bool: return o.mid.distance_to(w.mid) < 120.0).size()
+		if n > most:
+			most = n
+			best = w
+	if best == null:
+		return
+	session.vehicle.place(world.teleport(best.mid.x + 30.0, best.mid.y))
+	for i in 9000:
+		await get_tree().process_frame
+		if i > 60 and world.is_ready() and people.walkways.settled() and not people._filling:
+			break
 
 
 ## Distance to the nearest way, the way, and the point on it.
@@ -210,8 +237,26 @@ func _at_stops(world: World, people: People) -> void:
 
 ## In a part of the city with benches: does anybody sit down, and on the bench itself?
 func _on_benches(world: World, people: People, session: DriveSession) -> void:
-	session.vehicle.place(world.teleport(1546.0, 4358.0))
 	var sitting: Array = []
+	var seen := {}
+	# From street to street, until some of those near have benches.
+	for i in 14:
+		if world.towns.call("benches_near", world.focus_x, world.focus_z, 60.0).size() > 1:
+			break
+		var best: Walkways.Way = null
+		for id: int in people.walkways.ways:
+			var w: Walkways.Way = people.walkways.ways[id]
+			if w.kind != Walkways.Kind.STREET or seen.has(Vector2i(w.mid / 90.0)):
+				continue
+			if best == null or w.lively > best.lively + 0.01 or w.lively > best.lively - 0.01 and w.mid.distance_to(Vector2(world.focus_x, world.focus_z)) < best.mid.distance_to(Vector2(world.focus_x, world.focus_z)):
+				best = w
+		if best == null:
+			break
+		seen[Vector2i(best.mid / 90.0)] = true
+		session.vehicle.place(world.teleport(best.mid.x, best.mid.y))
+		for k in 60 * 6:
+			await get_tree().process_frame
+	print("  %d benches within 60 m after %d moves" % [world.towns.call("benches_near", world.focus_x, world.focus_z, 60.0).size(), seen.size()])
 	for i in 60 * 40:
 		await get_tree().process_frame
 		if i % 30 == 0 and world.is_ready():
