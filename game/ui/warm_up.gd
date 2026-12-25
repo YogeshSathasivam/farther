@@ -185,8 +185,8 @@ func _process(dt: float) -> void:
 	_logo.visible = not name_taken
 	if only_cover and _logo.t < 1.0:
 		_logo.t = ease(minf((Time.get_ticks_msec() - _began) / 1000.0 / DRAWN, 1.0), 0.6)
-	var wide := minf(size.x * 0.4, 635.0)
-	_line.position = Vector2((size.x - wide) * 0.5, size.y * 0.64 - 20.0)
+	var wide := size.x # right across, as on the loading screen
+	_line.position = Vector2(0.0, size.y * 0.64 - 20.0)
 	_line.size = Vector2(wide, 40.0)
 	# The shaders are the first part of the way, whatever is made afterwards the rest.
 	var warm := float(_done) / maxf(_count, 1.0)
