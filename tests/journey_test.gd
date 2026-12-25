@@ -15,6 +15,7 @@ var folder := ""
 var trade := ""
 var job_trade := "" # a lorry does the jobs of the truck trade that have a trailer
 var career: Career
+var own_knocks := 0 # of the driver of this test
 var ended := {}
 
 
@@ -242,6 +243,7 @@ func _drive(offer: Dictionary, half: bool) -> void:
 	var told := 0.0
 	var ways := session.nav.replans
 	ended = {}
+	own_knocks = 0
 	var hits := func(b: Node) -> void:
 		var v := session.vehicle
 		var other := b as RigidBody3D
@@ -260,6 +262,8 @@ func _drive(offer: Dictionary, half: bool) -> void:
 		for i in mini(state.get_contact_count(), 4):
 			var b := state.get_contact_collider_object(i) as Node
 			at.append("%s in %s at %s" % [b.name if b != null else "?", b.get_parent().name if b != null else "?", v.to_local(state.get_contact_local_position(i)).snappedf(0.1)])
+		if not v.not_mine:
+			own_knocks += 1
 		print("    knock %.1f at %d, %d, %d km/h: %s" % [strength, int(duty.where().x), int(duty.where().y), int(v._last_velocity.length() * 3.6), ", ".join(at)]))
 	while t < limit and duty.job != null:
 		await get_tree().physics_frame
@@ -310,7 +314,12 @@ func _drive(offer: Dictionary, half: bool) -> void:
 	check(int(ended["total"]) > 0 and career.money == money + int(ended["total"]), "%s are paid, and the money is there" % Economy.money(ended["total"]))
 	check(career.xp == xp + int(ended["xp"]) and career.jobs_done(job_trade) == jobs + 1, "with %d experience, and a rating of %.2f" % [ended["xp"], career.rating(job_trade)])
 	check(career.stat("km") > km + 0.2, "the way is in the record: %.1f km" % (career.stat("km") - km))
-	check(float(ended["stars"]) >= 4.7, "somebody who drives well gets full marks")
+	if own_knocks > 0 and Args.text("traffic", "empty") != "empty":
+		# The driver of this test is no master in traffic. Then the marks must tell of its knocks, and of nothing else.
+		var bad: Array = (ended["words"] as Array).filter(func(w: Array) -> bool: return not w[1])
+		check(float(ended["stars"]) < 4.95 and bad.size() == 1 and String(bad[0][0]).contains("knock"), "it ran into others %d times itself, and only that costs marks" % own_knocks)
+	else:
+		check(float(ended["stars"]) >= 4.7, "somebody who drives well gets full marks")
 	check(career.held.is_empty() and not session.nav.has_route and session.vehicle.trailer == null, "nothing is left over")
 	await wait(120)
 

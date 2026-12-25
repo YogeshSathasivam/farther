@@ -544,7 +544,6 @@ func _build(s: Dictionary) -> void:
 		_round(pts, 7.0)
 	var last_road := 0
 	for i in _route.size():
-		last_road = pts.size()
 		var leg: Dictionary = _route[i]
 		var k: Vector3i = leg["key"]
 		var d: Dictionary = gen.get_road(k.x, k.y, k.z)
@@ -565,6 +564,7 @@ func _build(s: Dictionary) -> void:
 		if i == 0 and not yard.is_empty():
 			_join(pts, {}, p[first], p[mini(first + 1, p.size() - 1)] - p[maxi(first - 1, 0)])
 			_slow(pts, 4.0)
+		last_road = pts.size() # not the junction before it, which may be nearer to a house on the corner
 		for j in range(first, p.size()):
 			_put(pts, p[j], lim[j])
 		if i < _route.size() - 1:
@@ -595,13 +595,20 @@ func _build(s: Dictionary) -> void:
 				var last := pts.size() - 1
 				var way := (pts[last] - pts[maxi(last - 3, 0)]).normalized()
 				var t := (g[1] - pts[last]).cross(out) / way.cross(out) if absf(way.cross(out)) > 0.3 else 0.0
-				_line(pts, pts[last] + way * maxf(t, 0.0), 5.0)
-				_line(pts, g[0] - out * 3.0, 3.0)
+				# With a trailer a little further, as it cuts the corner, and in along the far side of the gate.
+				var wide := 5.0 if v.trailer != null else 0.0
+				_line(pts, pts[last] + way * (maxf(t, 0.0) + wide), 5.0)
+				if wide > 0.0:
+					_line(pts, g[1] + way * 1.2, 3.0)
+				_line(pts, g[0] - out * 3.0 + way * wide * 0.24, 3.0)
 				_round(pts, 9.0, last)
 				_slow(pts, 3.5)
 				gate_at = pts.size() - 1
 		else:
-			end = mini(end + 6, pts.size() - 1)
+			var more := 0.0
+			while end < pts.size() - 1 and more < 45.0:
+				end += 1
+				more += pts[end].distance_to(pts[end - 1])
 			pts.resize(end + 1)
 			_limit.resize(end + 1)
 	_even(pts)
