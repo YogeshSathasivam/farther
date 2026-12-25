@@ -903,6 +903,9 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 					const bool with_a = q == 0 || q < along_a || (round && q < 3), with_b = q + 1 == line.size() || q >= along_b || (round && q + 3 >= line.size());
 					const bool past = turn > 2.2 && !round;
 					e.pave = room_for(e.p, off, e.pave, near, with_a || past ? a.road : nullptr, with_b || past ? b.road : nullptr);
+					if (round && line.size() == 2 && dot(off, right_of(p1 - p0)) > 0.0) {
+						e.pave = 0.0; // two roads side by side: what lies along the mouth of one would lie on the ring
+					}
 				}
 				e.s = gone;
 				rim.push_back(e);

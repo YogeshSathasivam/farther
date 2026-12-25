@@ -6,6 +6,8 @@ extends Node
 
 const STEP := 0.3 # metres between the points of a stone that are looked at
 const DEEP := 0.1 # metres that a stone may lie over the edge of the tarmac
+const OVER := 0.2 # and over the edge of the road as the plan has it, which is cut a little straighter at skewed corners
+const FLAT := 0.1 # width of pavement under which the kerb has sunk to 2 cm or less: where two roads part it ends in a point
 const SQUARE := 2.0
 const EARTH := 0.7 # COLOR.r of the bank behind a pavement, see world_streets.cpp
 
@@ -77,6 +79,7 @@ func _cell(cell: Vector2i) -> Array:
 	for s: Array in stones:
 		var v: PackedVector3Array = s[0]["vertices"]
 		var kind: PackedColorArray = s[0]["colors"]
+		var wide: PackedVector2Array = s[0]["uv2s"]
 		var at: PackedInt32Array = s[0]["indices"]
 		var off: Vector2 = s[1]
 		for k in range(0, at.size(), 3):
@@ -91,15 +94,19 @@ func _cell(cell: Vector2i) -> Array:
 			var nj := ceili(ac.length() / STEP)
 			for i in ni:
 				for j in maxi(ceili(nj * (1.0 - (i + 0.4) / ni) - 0.4), 0):
-					var p := a + ab * ((i + 0.33) / ni) + ac * ((j + 0.33) / nj)
+					var f := (i + 0.33) / ni
+					var g := (j + 0.33) / nj
+					var p := a + ab * f + ac * g
 					looked += 1
+					if wide[at[k]].x * (1.0 - f - g) + wide[at[k + 1]].x * f + wide[at[k + 2]].x * g < FLAT:
+						continue
 					if _on_tar(p) and not _on_isle(p) and _on_tar(p + Vector2(DEEP, 0.0)) and _on_tar(p - Vector2(DEEP, 0.0)) and _on_tar(p + Vector2(0.0, DEEP)) and _on_tar(p - Vector2(0.0, DEEP)):
 						hits.append(p)
 	# Tarmac also runs on under a pavement at a corner: only what the plan calls road counts, and traffic drives by the plan.
 	var ask := PackedFloat64Array()
 	for p: Vector2 in hits:
 		ask.append_array([p.x + mid.x, p.y + mid.y])
-	var planned := gen.on_tarmac(ask, -DEEP)
+	var planned := gen.on_tarmac(ask, -OVER)
 	var drawn := hits
 	hits = []
 	for i in drawn.size():
