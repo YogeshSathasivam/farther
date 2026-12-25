@@ -76,6 +76,10 @@ func apply_quality() -> void:
 		(mmi as MultiMeshInstance3D).visibility_range_end = near_range + SWAP_ROOM
 	for mmi: Node in get_tree().get_nodes_in_group("tree_far"):
 		(mmi as MultiMeshInstance3D).visibility_range_begin = maxf(near_range - TerrainStreamer.BASE * 0.72, 0.0)
+	for kind: String in LOW_RANGE:
+		Flora.material(kind).set_shader_parameter("small_until", float(LOW_RANGE[kind]) * low_far - 46.0)
+	for mmi: Node in get_tree().get_nodes_in_group("small_plants"):
+		(mmi as MultiMeshInstance3D).visibility_range_end = float(LOW_RANGE[mmi.get_meta("tally")]) * low_far
 	if Args.has("no-grass"):
 		grass_radius = 0.0
 	grass_material.set_shader_parameter("fade_start", grass_radius * 0.6)
@@ -221,7 +225,7 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 			holder.add_child(shade)
 		else:
 			mmi.visibility_range_end = float(LOW_RANGE[kind]) * low_far
-			mmi.set_instance_shader_parameter("small_until", float(LOW_RANGE[kind]) * low_far - 46.0)
+			mmi.add_to_group("small_plants")
 			var solid := kind in ["bush", "willow", "gorse"]
 			if solid:
 				bushes.append([mmi, rows])

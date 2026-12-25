@@ -23,7 +23,7 @@ uniform vec3 tint = vec3(1.0);
 uniform float alpha_cut = 0.4;
 uniform int bake = 0; // 1 colour only, 2 surface direction, 3 and 4 the same in winter; for making the far-away pictures
 uniform float sway_scale = 1.0;
-instance uniform float small_until = 0.0; // undergrowth shrinks away towards this distance
+uniform float small_until = 0.0; // undergrowth shrinks away towards this distance
 
 varying float shade;
 varying vec3 world_n;
