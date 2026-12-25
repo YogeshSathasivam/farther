@@ -2,7 +2,7 @@
 metres above the road, widths are from the middle. Shapes are original; nothing is copied."""
 import numpy as np
 from surf import *
-from body import sym
+from body import sym, tail_line
 from parts import tube, quad
 
 
@@ -80,12 +80,13 @@ def boot_cut(poly, y0, d_from):
     return lambda v: np.where(v[:, 1] < 0, np.maximum(outline_distance(poly, v[:, 0], v[:, 2]), v[:, 1] - (y0 - d_from)), .12)
 
 
-def cladding(S, front, sill, ring=.055, bumper=None):
+def cladding(S, front, sill, ring=.055, bumper=None, tall=.165):
     """Unpainted plastic round the arches and along the sills."""
     ax = (S["wheelbase"] / 2, -S["wheelbase"] / 2)
     R = S["wheel_radius"]
+    edge = tail_line(S, tall)[0]
     def fn(v):
-        d = v[:, 2] - sill
+        d = v[:, 2] - np.maximum(sill, edge(v[:, 1]) + .035)
         for a in ax:
             d = np.minimum(d, np.where(np.abs(v[:, 0]) > .5, np.sqrt((v[:, 1] - a) ** 2 + (v[:, 2] - R) ** 2) - (R + .05 + ring), .12))
         return d
@@ -198,7 +199,7 @@ def supercar(S):
         "head_in": [("ball", .665, .528, .017), ("ball", .745, .552, .017), ("ball", .815, .583, .015), ("bar", "drl", [(.535, .486), (.72, .511), (.84, .562)], .0042, .012), ("bar", "ind_r", [(.74, .572), (.84, .618)], .004, .014)],
         "tail_in": [("bar", "taillight", [(.40, .780), (.60, .785), (.84, .800)], .0045, .010), ("cells", "brake", .42, .72, .764, .776, 10, 1, .018), ("bar", "ind_r", [(.74, .782), (.84, .789)], .004, .012), ("bar", "reverse", [(.44, .7705), (.50, .7715)], .003, .010)],
         "handles": [], "mirror": {"at": 1.72, "rise": .095, "size": .95, "out": .05}, "exhausts": [(.13, .60, .052, 1.0, .02)],
-        "plate_rear": (.36, -14), "wheel": {"sidewall": .080, "disc": .86, "caliper": 1.15}, "spoiler": {"at": 4.42, "half": .80, "rise": .20, "wing_half": .86},
+        "plate_rear": (.455, -14), "wheel": {"sidewall": .080, "disc": .86, "caliper": 1.15}, "spoiler": {"at": 4.42, "half": .80, "rise": .20, "wing_half": .86},
         "wipers": {"arms": (("wiper_l", -.10, .72, 86),), "z": .765},
         "cabin_in": {"gear": "none", "seats": "sport", "cabin_back": .40, "back_lean": -.36, "eye_drop": .64, "dash": .60, "wheel_r": .176, "wheel_fwd": .45, "wheel_drop": .285, "console_up": .16, "stack": .5, "seat_w": .245,
                      "screen": (0, -.100, .070, .085, 22, 6), "vents": [(-.62, .050, .020), (.62, .050, .020), (-.145, .030, .030), (.145, .030, .030)], "buttons": 0, "knobs": (), "slats": 3, "console_accent": True, "cups": [(0, .20)], "rear": None},
@@ -215,7 +216,7 @@ def sedan_ev(S):
     low = sym(fillet([(0, .215, 0), (.52, .215, .03), (.62, .27, .03), (.54, .345, .04), (0, .355, 0)])[1:-1])
     duct = fillet([(.70, .30, .015), (.81, .33, .02), (.825, .50, .02), (.76, .47, .02)])
     tail = sym(fillet([(0, .872, 0), (.60, .868, .1), (.80, .845, .05), (.925, .872, .03), (.925, .925, .03), (.60, .908, .1), (0, .905, 0)])[1:-1])
-    diff = sym(fillet([(0, .08, 0), (.62, .08, 0), (.72, .33, .05), (.60, .385, .05), (0, .385, 0)])[1:-1])
+    diff = sym(fillet([(0, .08, 0), (.62, .08, 0), (.72, .46, .05), (.60, .515, .05), (0, .515, 0)])[1:-1])
     hood = sym(fillet([(0, .17, 0), (.54, .22, .08), (.70, .50, .2), (.73, .95, .2), (.685, 1.10, .04), (0, 1.145, 0)])[1:-1])
     boot = sym(fillet([(0, .575, 0), (.56, .585, .05), (.68, .78, .06), (.70, .98, .05), (.62, 1.5, .01), (0, 1.5, 0)])[1:-1])
     glass_roof = sym(fillet([(0, 2.22, 0), (.46, 2.27, .06), (.485, 3.30, .06), (0, 3.36, 0)])[1:-1])
@@ -267,7 +268,7 @@ def muscle(S):
     circle = lambda cx, cz, r: loop([(cx + r * np.cos(q), cz + r * np.sin(q)) for q in np.linspace(0, 2 * np.pi, 16, endpoint=False)])
     back = sym(fillet([(0, .725, 0), (.84, .735, .03), (.89, .79, .03), (.885, .905, .03), (0, .915, 0)])[1:-1])
     bars = [fillet([(x, .752, .012), (x + .125, .752, .012), (x + .135, .892, .012), (x + .01, .892, .012)]) for x in (.36, .51, .66)]
-    diff = sym(fillet([(0, .08, 0), (.66, .08, 0), (.74, .34, .04), (.64, .40, .05), (0, .40, 0)])[1:-1])
+    diff = sym(fillet([(0, .08, 0), (.66, .08, 0), (.74, .47, .04), (.64, .53, .05), (0, .53, 0)])[1:-1])
     hood = sym(fillet([(0, .13, 0), (.72, .19, .06), (.78, .6, .3), (.775, 1.35, .2), (.735, 1.62, .04), (0, 1.66, 0)])[1:-1])
     scoop = fillet([(.10, 1.02, .015), (.27, 1.02, .015), (.25, 1.13, .02), (.12, 1.13, .02)])
     boot = sym(fillet([(0, .62, 0), (.60, .63, .04), (.70, .72, .04), (.72, 1.02, .04), (.68, 1.5, .01), (0, 1.5, 0)])[1:-1])
@@ -414,7 +415,7 @@ def pickup(S):
         "head_in": [("ball", .70, .905, .046, .045), ("ball", .815, .905, .034, .045), ("bar", "drl", [(.625, .975), (.72, .985), (.86, .985)], .007, .014), ("bar", "ind_r", [(.64, .822), (.78, .826), (.86, .835)], .009, .016)],
         "tail_in": [("cells", "taillight", .80, .885, 1.02, 1.115, 2, 3, .018), ("cells", "brake", .80, .885, .925, 1.01, 2, 3, .018), ("cells", "ind_r", .80, .885, .87, .915, 2, 2, .018), ("cells", "reverse", .80, .885, .815, .86, 2, 2, .018)],
         "handles": [(2.64, 1.005, .085)], "handle_mat": "trim", "mirror": {"at": 1.86, "rise": .130, "size": 1.2, "tall": .098, "mat": "trim", "out": .03}, "exhausts": [],
-        "plate_front": (.60, 0), "plate_rear": (.57, 0), "fin": 3.02, "wheel": {"sidewall": .135, "blocky": True, "disc": .74}, "spoiler": {"at": 5.27, "half": .72},
+        "plate_front": (.60, 0), "plate_rear": (.645, 0), "fin": 3.02, "wheel": {"sidewall": .135, "blocky": True, "disc": .74}, "spoiler": {"at": 5.27, "half": .72},
         "tubes": [(.84, 1.62, .335, .84, 3.22, .335, .038, "frame"), (.70, 1.85, .40, .84, 1.85, .345, .022, "frame"), (.70, 3.0, .40, .84, 3.0, .345, .022, "frame"),
                   (.40, .06, .50, .40, .00, .50, .016, "red"), (.70, 3.52, 1.22, .62, 3.60, 1.80, .030, "frame"), (.0, 3.60, 1.80, .62, 3.60, 1.80, .030, "frame"), (.62, 3.60, 1.80, .70, 4.02, 1.22, .030, "frame")],
         "wipers": {"arms": (("wiper_l", -.56, .60, 85), ("wiper_r", .04, .56, 85)), "z": 1.225},

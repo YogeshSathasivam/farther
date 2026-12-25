@@ -30,7 +30,7 @@ def camper(S):
         c = [("ws", ws, "ws"), ("rear", rear_glass, "rw")] + [("side", p, "sw") for p in panes]
         c += [("ws", ws, "frit", {"ring": (0, .032), "only": "ws"}), ("rear", rear_glass, "frit", {"ring": (0, .030), "only": "rw"})] + [("side", p, "frit", {"ring": (0, .014 if k == 0 else .032), "only": "sw"}) for k, p in enumerate(panes)]
         c += [("front", sky, "sunroof"), ("front", gr, "grille"), ("front", low, "grille"), ("front", lamp, "head", {"back": (.60, 0)}), ("rear", tail, "tail", {"back": (5.74, 0)}),
-              (cladding(S, .95, .345, .045), None, "clad"),
+              (cladding(S, .95, .345, .045, tall=.12), None, "clad"),
               (ribbon(0, .050), None, "", {"suffix": "@stripe", "only": "body", "length": .016}), (ribbon(-.115, .010), None, "", {"suffix": "@stripe", "only": "body", "length": .016}),
               ("side", d1, "", {"suffix": ":d1", "only": "panels"})]
         if side == "r":
@@ -108,7 +108,7 @@ def camper(S):
         pieces.append(P)
 
     return {
-        "front": S["overhang"], "body_height": 2.64, "house_end": 0.0, "two_tone": False,
+        "front": S["overhang"], "tyre_seen": .12, "body_height": 2.64, "house_end": 0.0, "two_tone": False,
         "open": [dict(name="side", poly=slide, kind="slide", at=2.8, z=(.36, 2.1), sides=(1,))],
         "top": [(-.2, .84), (0, .93), (.12, .995), (.35, 1.07), (.65, 1.145), (.9, 1.195), (1.2, 1.21), (6.2, 1.21)], "crown": [(0, .035), (.7, .05), (1.2, .02), (6.2, .0)],
         "hump": [(-.1, .005), (.4, .022), (.85, .02), (1.3, 0), (6.2, 0)], "hump_x": .80, "hump_w": .22,
@@ -132,7 +132,7 @@ def camper(S):
         "head_in": [("ball", .720, .862, .044, .050), ("ball", .850, .885, .036, .050), ("bar", "drl", [(.64, .815), (.80, .790), (.915, .848), (.925, .96)], .0065, .012), ("bar", "ind_r", [(.70, .950), (.82, 1.005), (.90, 1.010)], .008, .014)],
         "tail_in": [("cells", "ind_r", .915, .975, 1.44, 1.53, 1, 2, .02), ("cells", "brake", .905, .975, 1.24, 1.42, 1, 3, .02), ("cells", "taillight", .905, .975, 1.04, 1.22, 1, 3, .02), ("cells", "reverse", .905, .975, .925, 1.015, 1, 2, .02)],
         "handles": [(1.95, 1.02, .085)], "handle_mat": "trim", "mirror": {"at": 1.24, "rise": .185, "size": 1.25, "tall": .118, "mat": "trim", "out": .035}, "exhausts": [(-.62, .27, .032, 1.0, .10)],
-        "plate_front": (.40, -2), "plate_rear": (.66, 0, .004), "fin": 2.95, "wheel": {"sidewall": .130}, "spoiler": {"at": 5.80, "half": .62},
+        "plate_front": (.40, -2), "plate_rear": (.80, 0, .004), "fin": 2.95, "wheel": {"sidewall": .130}, "spoiler": {"at": 5.80, "half": .62},
         "wipers": {"arms": (("wiper_l", -.70, .74, 85), ("wiper_r", .02, .66, 85)), "z": 1.215},
         "lined": .95, "cabin_in": {"gear": "none", "handbrake": False, "console": False, "seats": "comfort", "seat_w": .255, "seat_tall": .62, "cabin_back": 5.90 - y0 - S["seat"][2], "back_lean": 0.0, "floor": .66, "ceil": 2.55, "net": .022, "eye_drop": .73, "arm": -.02, "door": .075,
                      "walls": {"carpet": "bus_floor", "liner": "cab_lining"}, "dash": .62, "dash_drop": .30, "dash_deep": .95, "hood_h": .080, "hood_w": .205, "cluster_h": .064, "wheel_r": .192, "wheel_tilt": 32, "wheel_drop": .37, "wheel_fwd": .40, "flat_bottom": False, "spokes": 4, "paddles": False,

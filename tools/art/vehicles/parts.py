@@ -235,6 +235,8 @@ def quat(m):
 def exhausts(b, piece):
     for e in b.D.get("exhausts", []):
         x, z, r = e[:3]
+        if b.kick is not None and z < .5:  # a swept up tail takes its pipes with it: they show by more than half below it
+            z = max(z, float(b.kick[0](np.array([b.y1 + .08]))[0]) - .03 * (abs(x) < b.kick[1]) - r * .5)
         wide = e[3] if len(e) > 3 else 1.0
         y = on_front(b, x, z, False)[0] + (e[4] if len(e) > 4 else .0)
         prof = [(r - .004, .16), (r - .004, .004), (r - .002, .0), (r + .002, .0), (r + .004, .004), (r + .004, .12)]

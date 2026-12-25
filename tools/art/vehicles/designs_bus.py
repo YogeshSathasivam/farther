@@ -199,7 +199,7 @@ def bus(S):
         pieces.append(P)
 
     return {
-        "front": S["overhang"], "house_from": -.05, "house_end": 0.0, "body_height": 2.98, "two_tone": False, "net": .022, "light_h": .040, "light_open": True,
+        "front": S["overhang"], "tyre_seen": 0, "house_from": -.05, "house_end": 0.0, "body_height": 2.98, "two_tone": False, "net": .022, "light_h": .040, "light_open": True,
         "open": [dict(name=k, poly=p, kind="plug", at=float(p[:, 0].mean()), z=(.34, 2.44), sides=(1,), edge="gloss_black") for k, p in leaf.items()],
         "top": [(-.2, .945), (12.2, .945)], "crown": [(0, 0), (12.2, 0)],
         "plan": [(-.1, 1.245), (.4, 1.268), (1.0, 1.272), (11.2, 1.272), (12.1, 1.262)],

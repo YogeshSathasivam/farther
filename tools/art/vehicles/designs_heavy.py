@@ -112,7 +112,7 @@ def lorry(S):
         ch.axle(Q, S["wheelbase"] / 2, R - .06, .72, False, .06)
         # Behind the back axle.
         for s in (1, -1):
-            ch.flap(Q, s * .62, s * 1.22, yb + .13, .20, .72)
+            ch.flap(Q, s * .62, s * 1.22, yb + .13, .36, .72)
         quad(next(p for p in pieces if p.name == "extras"), "plate", (0, yb + .043, .80), (.26, 0, 0), (0, 0, .056))
         brick(Q, "trim", (-.275, yb + .046, .735), (.275, yb + .07, .865), .004)
         tube(Q, "metal_dark", [(0, yb + .10, .93), (0, yb + .015, .93)], .045, 16)

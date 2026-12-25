@@ -54,14 +54,19 @@ void fragment() {
 	}
 	// The floor of the body is a plate above the ground, its sides are walls.
 	float h = body.z;
+	int n = int(tyre.w);
+	float last = axles[0];
+	for (int i = 1; i < n; i++) {
+		last = max(last, axles[i]);
+	}
+	h += 0.45 * smoothstep(last + tyre.z * 0.6, size.z + body.y, p.z); // the tail sweeps up and lets light in
 	vec2 plate = 0.5 - 0.5 * out_by / sqrt(out_by * out_by + h * h);
 	float under = plate.x * plate.y;
 	float away = length(max(out_by, 0.0));
 	float tall = min(body.w, 1.6) * 0.5;
 	float wall = 0.5 * (1.0 - away / sqrt(away * away + tall * tall)) * smoothstep(1.0, 0.5, away);
-	float hidden = max(under * 0.92, wall * mix(0.75, 0.2, sun) * exp(-h * 1.2));
+	float hidden = max(under * mix(0.88, 0.70, sun), wall * mix(0.75, 0.2, sun) * exp(-h * 1.2));
 	float dark = 0.0;
-	int n = int(tyre.w);
 	// The tyre itself keeps its own light, so that it reads against the dark road.
 	if (p.y > 0.004 && abs(abs(p.x) - tyre.x) < tyre.y + 0.02) {
 		float drop = tyre.z - p.y;

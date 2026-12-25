@@ -8,6 +8,18 @@ from surf import *
 UP = A([0, 0, 1.0])
 
 
+def tail_line(S, tall):
+    """The lowest line the tail may have behind a rear tyre if the game's chase camera is to see that much of the tyre,
+    in metres, and how far from the middle it begins. The camera stands as in game/vehicle/camera_rig.gd."""
+    r, ya = S["wheel_radius"], -S["wheelbase"] / 2
+    mid = (S["length"] - S["wheelbase"]) / 2 - S["overhang"]
+    back = S["length"] * 1.02 + 1.05 + max(S["height"] - 1.9, 0) * 1.5 + mid
+    up = 1.12 * S["height"] + .34
+    d0 = -ya + np.sqrt(max(r ** 2 - (r - tall) ** 2, 0))  # where the tyre is that high above the road, behind
+    fall = (up - tall) / (back - d0)
+    return (lambda y: np.where(y < ya - .05, tall + .012 + fall * (-y - d0), -1.0)), S["track"] / 2 - S["wheel_width"] / 2 - .20
+
+
 class Body:
     """The outside surface of a car. All the shape functions take y (forward) or z (up)."""
 
@@ -35,6 +47,8 @@ class Body:
         s.waist = along("waist", [(0, 0), (s.L, 0)])  # hollow in the doors
         s.waist_z = D.get("waist_z", 0.5)
         s.bottom = along("bottom")
+        tall = D.get("tyre_seen", .165)
+        s.kick = tail_line(spec, tall) if tall else None
         s.nose = c("nose")  # (z, distance back from the very front)
         s.tail = c("tail")
         s.nose_r = Curve(D["nose_plan"])  # (x, distance back)
@@ -81,7 +95,11 @@ class Body:
         top = (z - s.deck(x, y)) / np.sqrt(1 + s.top.slope(y) ** 2)
         f = (y - (s.y0 - s.nose(z) - s.nose_r(ax))) / np.sqrt(1 + np.minimum(s.nose.slope(z) ** 2, 9) + np.minimum(s.nose_r.slope(ax) ** 2, 9))
         r = ((s.y1 + s.tail(z) + s.tail_r(ax)) - y) / np.sqrt(1 + np.minimum(s.tail.slope(z) ** 2, 9) + np.minimum(s.tail_r.slope(ax) ** 2, 9))
-        b = s.bottom(y) - z
+        low = s.bottom(y)
+        if s.kick is not None:  # the tail sweeps up, its corners most, so that the rear tyres show from behind
+            edge, x0 = s.kick
+            low = np.maximum(low, edge(y) - .03 * (1 - step(x0 - .06, x0 + .11, ax)))
+        b = low - z
         k = s.blend
         d = smax(side, f, s.D.get("k_front", 0.10))
         d = smax(d, r, s.D.get("k_rear", 0.09))
