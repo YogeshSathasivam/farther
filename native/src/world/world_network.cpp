@@ -158,6 +158,25 @@ std::shared_ptr<const WorldGen::Road> WorldGen::raw_road(int64_t ci, int64_t cj,
 	return made;
 }
 
+// Does several pieces of work that do not depend on each other, on up to four threads where there are cores to spare.
+void WorldGen::together(size_t count, const std::function<void(size_t)> &work) {
+	std::atomic<size_t> turn{ 0 };
+	auto run = [&]() {
+		for (size_t i = turn.fetch_add(1); i < count; i = turn.fetch_add(1)) {
+			work(i);
+		}
+	};
+	const size_t hands = count < 2 ? 0 : std::min<size_t>({ count - 1, std::max(1u, std::thread::hardware_concurrency() / 2) - 1, 3 });
+	std::vector<std::thread> help;
+	for (size_t t = 0; t < hands; t++) {
+		help.emplace_back(run);
+	}
+	run();
+	for (std::thread &t : help) {
+		t.join();
+	}
+}
+
 // Lays out several roads that are about to be needed, with other threads helping where there are cores to spare.
 void WorldGen::raw_ahead(std::vector<std::array<int64_t, 3>> want) const {
 	{
@@ -170,21 +189,7 @@ void WorldGen::raw_ahead(std::vector<std::array<int64_t, 3>> want) const {
 	if (want.size() < 2) {
 		return; // whoever wants it makes it
 	}
-	std::atomic<size_t> turn{ 0 };
-	auto work = [&]() {
-		for (size_t i = turn.fetch_add(1); i < want.size(); i = turn.fetch_add(1)) {
-			raw_road(want[i][0], want[i][1], (int)want[i][2]);
-		}
-	};
-	const size_t hands = std::min<size_t>({ want.size() - 1, std::max(1u, std::thread::hardware_concurrency() / 2) - 1, 3 });
-	std::vector<std::thread> help;
-	for (size_t t = 0; t < hands; t++) {
-		help.emplace_back(work);
-	}
-	work();
-	for (std::thread &t : help) {
-		t.join();
-	}
+	together(want.size(), [&](size_t i) { raw_road(want[i][0], want[i][1], (int)want[i][2]); });
 }
 
 WorldGen::RawRoads WorldGen::raw_roads(int64_t ci, int64_t cj) const {

@@ -148,7 +148,7 @@ std::shared_ptr<const WorldGen::RouteCell> WorldGen::route_cell(int64_t ci, int6
 // from, to: road keys. at, to_at: metres from the start of each. forward: the way the vehicle faces.
 // to_side: 0 either side of the road will do, 1 or -1 to arrive going forward or back along it.
 // to_node.z >= 0 asks for the way to a junction in place of a point on a road. profile: 0 car, 1 bus, 2 truck.
-Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i to, double to_at, int64_t to_side, Vector3i to_node, int64_t profile, double turn_cost, double drive_side) const {
+Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i to, double to_at, int64_t to_side, Vector3i to_node, int64_t profile, double turn_cost, double drive_side, Array tight) const {
 	Dictionary out;
 	typedef RouteCell::Edge Edge;
 	typedef RouteCell::Node Node;
@@ -190,6 +190,18 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 		}
 		return t;
 	};
+	// Turns the caller found too tight for its vehicle, each [road, driven forward, road after it, driven forward].
+	struct Tight {
+		Vector3i a, b;
+		bool a_fwd, b_fwd;
+	};
+	std::vector<Tight> narrow;
+	for (int64_t i = 0; i < tight.size(); i++) {
+		const Array t = tight[i];
+		if (t.size() == 4) {
+			narrow.push_back({ t[0], t[2], (bool)t[1], (bool)t[3] });
+		}
+	}
 	const Edge *first = edge(from.x, from.y, from.z);
 	if (!first) {
 		out["error"] = "Get onto a road first";
@@ -328,6 +340,11 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 					if (heavy && std::fabs(angle) > 1.9) {
 						wait += 60.0; // too sharp for a long vehicle
 					}
+				}
+			}
+			for (const Tight &t : narrow) {
+				if (t.a_fwd == s.fwd && t.b_fwd == arm.starts && t.a == Vector3i((int32_t)s.e->ci, (int32_t)s.e->cj, s.e->n) && t.b == Vector3i((int32_t)e->ci, (int32_t)e->cj, e->n)) {
+					wait += 900.0; // only where there is no other way
 				}
 			}
 			if (!by_node && e == last) {

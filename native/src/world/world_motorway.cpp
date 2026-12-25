@@ -815,6 +815,7 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 // Every motorway whose line may come into a box.
 std::vector<std::shared_ptr<const WorldGen::Motorway>> WorldGen::motorways_in(double minx, double minz, double maxx, double maxz) const {
 	std::vector<std::shared_ptr<const Motorway>> out;
+	std::vector<std::array<int64_t, 3>> near;
 	const double S = WIDE * CELL, SPREAD = 2700.0;
 	for (int64_t sj = ifloor((minz - SPREAD) / S) - 1; sj <= ifloor((maxz + SPREAD) / S); sj++) {
 		for (int64_t si = ifloor((minx - SPREAD) / S) - 1; si <= ifloor((maxx + SPREAD) / S); si++) {
@@ -829,16 +830,29 @@ std::vector<std::shared_ptr<const WorldGen::Motorway>> WorldGen::motorways_in(do
 				if (!motorway_wanted(si, sj, dir, a, b) || std::max(a.x, b.x) + SPREAD < minx || std::min(a.x, b.x) - SPREAD > maxx || std::max(a.z, b.z) + SPREAD < minz || std::min(a.z, b.z) - SPREAD > maxz) {
 					continue;
 				}
-				std::shared_ptr<const Motorway> m = motorway(si, sj, dir);
-				if (!m) {
-					continue;
-				}
-				for (size_t i = 0; i < m->x.size(); i += 8) {
-					if (m->x[i] > minx - 50.0 && m->x[i] < maxx + 50.0 && m->z[i] > minz - 50.0 && m->z[i] < maxz + 50.0) {
-						out.push_back(m);
-						break;
-					}
-				}
+				near.push_back({ si, sj, dir });
+			}
+		}
+	}
+	std::vector<std::array<int64_t, 3>> fresh;
+	{
+		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		for (const auto &q : near) {
+			if (motorway_cache.find(key(q[0] * 2 + q[2], q[1])) == motorway_cache.end()) {
+				fresh.push_back(q);
+			}
+		}
+	}
+	together(fresh.size(), [&](size_t i) { motorway(fresh[i][0], fresh[i][1], (int)fresh[i][2]); });
+	for (const auto &q : near) {
+		const std::shared_ptr<const Motorway> m = motorway(q[0], q[1], (int)q[2]);
+		if (!m) {
+			continue;
+		}
+		for (size_t i = 0; i < m->x.size(); i += 8) {
+			if (m->x[i] > minx - 50.0 && m->x[i] < maxx + 50.0 && m->z[i] > minz - 50.0 && m->z[i] < maxz + 50.0) {
+				out.push_back(m);
+				break;
 			}
 		}
 	}
@@ -848,6 +862,12 @@ std::vector<std::shared_ptr<const WorldGen::Motorway>> WorldGen::motorways_in(do
 // ---------------------------------------------------------------------------
 // Junctions, pieces and slip roads
 // ---------------------------------------------------------------------------
+
+// Lays out the motorways round a place before any cell there asks for them. Nothing changes but who waits for it.
+void WorldGen::motorways_ahead(double x, double z, double reach) const {
+	const std::vector<std::shared_ptr<const Motorway>> ways = motorways_in(x - reach, z - reach, x + reach, z + reach);
+	together(ways.size(), [&](size_t i) { motorway_plan(ways[i]->si, ways[i]->sj, ways[i]->dir); });
+}
 
 std::shared_ptr<const WorldGen::MotorwayPlan> WorldGen::motorway_plan(int64_t si, int64_t sj, int dir) const {
 	const uint64_t k = key(si * 3 + dir, sj);
@@ -928,7 +948,7 @@ void WorldGen::plan_slips(const Motorway &m, double d, const NodeInfo ends[2], c
 			const double u = run * i / (n - 1); // metres from the motorway's end
 			const CurvePoint c = m.at(sm < sr ? sm + u : sm - u);
 			double o = lerp(lane, beside, smoothstep(0.0, 75.0, u));
-			o = lerp(o, off, smoothstep(170.0, run - 40.0, u));
+			o = lerp(o, off, smoothstep(110.0, run - 40.0, u));
 			const double side = far_side ? -o : o;
 			r->x.push_back(c.x - c.tz * side);
 			r->z.push_back(c.z + c.tx * side);
@@ -938,6 +958,7 @@ void WorldGen::plan_slips(const Motorway &m, double d, const NodeInfo ends[2], c
 			r->bank.push_back((float)(c.bank * way * (1.0 - k)));
 			const double inner = o - edge; // how far it is paved on the side of the motorway
 			r->left.push_back((float)std::min(inner, SLIP_HALF + 0.6));
+			r->verge_l.push_back((float)std::clamp(inner - SLIP_HALF - 0.6, 0.0, 1.6)); // nothing of it may stand up in a lane of the motorway
 			r->right.push_back((float)std::max(SLIP_HALF + 0.9, edge + m.shoulder - o));
 			r->beside.push_back(inner < SLIP_HALF + 0.05 ? 1 : 0);
 		}
@@ -945,7 +966,7 @@ void WorldGen::plan_slips(const Motorway &m, double d, const NodeInfo ends[2], c
 			for (auto *v : { &r->x, &r->z }) {
 				std::reverse(v->begin(), v->end());
 			}
-			for (auto *v : { &r->y, &r->bank, &r->left, &r->right }) {
+			for (auto *v : { &r->y, &r->bank, &r->left, &r->right, &r->verge_l }) {
 				std::reverse(v->begin(), v->end());
 			}
 			std::reverse(r->beside.begin(), r->beside.end());
@@ -977,14 +998,15 @@ void WorldGen::plan_services(const Motorway &m, double d, const NodeInfo &before
 			const CurvePoint c = m.at(d + at);
 			const double u = SERVE - std::fabs(at);
 			double o = lerp(lane, beside, smoothstep(0.0, 75.0, u));
-			o = lerp(o, AWAY, smoothstep(170.0, SERVE - SERVE_FLAT, u));
-			const double side = hand * o, level = smoothstep(170.0, SERVE - SERVE_FLAT, u);
+			o = lerp(o, AWAY, smoothstep(110.0, SERVE - SERVE_FLAT, u));
+			const double side = hand * o, level = smoothstep(110.0, SERVE - SERVE_FLAT, u);
 			r.x.push_back(c.x - c.tz * side);
 			r.z.push_back(c.z + c.tx * side);
 			r.y.push_back((float)(c.y + c.bank * side * (1.0 - level)));
 			r.bank.push_back((float)(c.bank * hand * (1.0 - level)));
 			const double inner = o - edge;
 			r.left.push_back((float)std::min(inner, SLIP_HALF + 0.6));
+			r.verge_l.push_back((float)std::clamp(inner - SLIP_HALF - 0.6, 0.0, 1.6)); // nothing of it may stand up in a lane of the motorway
 			r.right.push_back((float)std::max(SLIP_HALF + 0.9, edge + m.shoulder - o));
 			r.beside.push_back(inner < SLIP_HALF + 0.05 ? 1 : 0);
 		}
@@ -1129,7 +1151,7 @@ void WorldGen::plan_piece(const Motorway &m, double d0, double d1, const NodeInf
 			// The middle of this piece decides on which side of the slip road's start it lies.
 			const double um = j.reach - std::fabs((d0 + d1) * 0.5 - j.d);
 			if (u >= -0.5 && um > 0.0 && u < j.reach - 20.0) {
-				const double o = lerp(beside, AWAY, smoothstep(170.0, j.reach - j.flat, u));
+				const double o = lerp(beside, AWAY, smoothstep(110.0, j.reach - j.flat, u));
 				hard = std::min(hard, std::max(o - SLIP_HALF - 0.6 - edge, 0.0));
 			}
 		}
@@ -1685,7 +1707,9 @@ void WorldGen::add_motorways(int64_t ci, int64_t cj, Cell &out) const {
 	const double x0 = ci * CELL - 1300.0, z0 = cj * CELL - 1300.0, x1 = (ci + 1) * CELL + 1300.0, z1 = (cj + 1) * CELL + 1300.0;
 	std::vector<std::shared_ptr<const MotorwayPlan>> plans;
 	std::vector<std::pair<int64_t, int64_t>> hubs;
-	for (const auto &m : motorways_in(x0, z0, x1, z1)) {
+	const std::vector<std::shared_ptr<const Motorway>> ways = motorways_in(x0, z0, x1, z1);
+	together(ways.size(), [&](size_t i) { motorway_plan(ways[i]->si, ways[i]->sj, ways[i]->dir); });
+	for (const auto &m : ways) {
 		plans.push_back(motorway_plan(m->si, m->sj, m->dir));
 		hubs.push_back({ m->si, m->sj });
 		hubs.push_back({ m->si + DI[m->dir], m->sj + DJ[m->dir] });

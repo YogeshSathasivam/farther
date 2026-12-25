@@ -10,6 +10,7 @@ signal places_found(list: Array)
 signal places_so_far(list: Array) # the nearest ones, while find_places is still looking further out
 signal landmarks_found(list: Array)
 
+const SNUG := 0.05 # least room to a kerb that will do for something long, metres
 const PROFILES := {"car": 0, "bus": 1, "truck": 2}
 
 var world: World
@@ -239,6 +240,8 @@ func nearest_node(wx: float, wz: float) -> Dictionary:
 	for j in range(-1, 2):
 		for i in range(-1, 2):
 			var cell := c + Vector2i(i, j)
+			if not world.gen.has_cell(cell.x, cell.y):
+				continue # not known yet, and nobody waits for it here
 			var n := world.gen.get_node(cell.x, cell.y)
 			if n.get("exists", false) and not (n["arms"] as Array).is_empty():
 				var d := Vector2(float(n["x"]) - wx, float(n["z"]) - wz).length()
@@ -304,18 +307,25 @@ func _as_dest(point: Dictionary) -> Dictionary:
 	if point.has("road") and point.has("along"):
 		d["road"] = point["road"]
 		d["along"] = float(point["along"])
-	else:
-		var hit := world.gen.nearest_road(float(d["x"]), float(d["z"]), 3000.0)
-		if not hit.get("found", false):
-			d["road"] = Vector3i(0, 0, -1)
-			d["along"] = 0.0
-			return d
-		d["road"] = hit["key"]
-		var pts: PackedFloat64Array = world.gen.get_road(d["road"].x, d["road"].y, d["road"].z)["points"]
-		var gone := 0.0
-		for i in int(hit["index"]):
-			gone += Vector2(pts[i * 2 + 2] - pts[i * 2], pts[i * 2 + 3] - pts[i * 2 + 1]).length()
-		d["along"] = gone + float(hit["t"]) * 6.0
+	return d
+
+
+## The road nearest to where a route is to end. It may be a place nobody has been to yet, whose roads take a moment to
+## lay out, so this runs on the worker thread.
+static func _find_road(gen: WorldGen, dest: Dictionary) -> Dictionary:
+	var d := dest.duplicate()
+	d["road"] = Vector3i(0, 0, -1)
+	d["along"] = 0.0
+	var hit := gen.nearest_road(float(d["x"]), float(d["z"]), 3000.0)
+	if not hit.get("found", false):
+		return d
+	var key: Vector3i = hit["key"]
+	var pts: PackedFloat64Array = gen.get_road(key.x, key.y, key.z)["points"]
+	var gone := 0.0
+	for i in int(hit["index"]):
+		gone += Vector2(pts[i * 2 + 2] - pts[i * 2], pts[i * 2 + 3] - pts[i * 2 + 1]).length()
+	d["road"] = key
+	d["along"] = gone + float(hit["t"]) * 6.0
 	return d
 
 
@@ -351,13 +361,24 @@ func _go(dest: Dictionary) -> void:
 	_leads_on = driver != null and driver.autodrive_on
 	var profile: int = PROFILES.get(dest["profile"], 0)
 	var side := RoadCursor.side
-	_task = WorkerThreadPool.add_task(func() -> void: _result = _plan(gen, places, key, at, forward, dest, profile, turn_cost, side))
+	var body := {}
+	if vehicle != null and (is_instance_valid(vehicle.trailer) or float(vehicle.spec["length"]) > 8.0):
+		var behind: Trailer = vehicle.trailer if is_instance_valid(vehicle.trailer) else null
+		body = TurnWay.body_of(vehicle.spec) if behind == null else TurnWay.body_of(vehicle.spec, behind.reach(), behind.overhang(), float(behind.spec["width"]))
+	_task = WorkerThreadPool.add_task(func() -> void: _result = _plan(gen, places, key, at, forward, dest, profile, turn_cost, side, body))
 	route_changed.emit()
 
 
 ## Runs on a worker thread: the way there, and what to say on the way.
-static func _plan(gen: WorldGen, places: Places, key: Vector3i, at: float, forward: bool, dest: Dictionary, profile: int, turn_cost: float, side: float) -> Dictionary:
-	var way := gen.plan_route(key, at, forward, dest["road"], float(dest["along"]), int(dest["side"]), dest["node"], profile, turn_cost, side)
+static func _plan(gen: WorldGen, places: Places, key: Vector3i, at: float, forward: bool, dest: Dictionary, profile: int, turn_cost: float, side: float, body: Dictionary = {}) -> Dictionary:
+	if not dest.has("road"):
+		dest = _find_road(gen, dest)
+	var way := {}
+	var tight: Array = []
+	for attempt in 5 if not body.is_empty() else 1:
+		way = gen.plan_route(key, at, forward, dest["road"], float(dest["along"]), int(dest["side"]), dest["node"], profile, turn_cost, side, tight)
+		if way.has("error") or body.is_empty() or _tight_turns(gen, way["legs"], body, side, tight) == 0:
+			break
 	if way.has("error"):
 		return way
 	if dest.has("x"):
@@ -418,6 +439,28 @@ static func _plan(gen: WorldGen, places: Places, key: Vector3i, at: float, forwa
 			line.append(Vector2(pts[q * 2] - base.x, pts[q * 2 + 1] - base.y))
 	way["line"] = line
 	return way
+
+
+## Adds the turns of a route that a long vehicle could not make without touching a kerb to a list for
+## WorldGen.plan_route, and says how many were new.
+static func _tight_turns(gen: WorldGen, legs: Array, body: Dictionary, side: float, tight: Array) -> int:
+	var found := 0
+	for i in legs.size() - 1:
+		var a: Dictionary = legs[i]
+		var b: Dictionary = legs[i + 1]
+		if int(a["arms"]) < 3 or int(a["control"]) == RoadStreamer.MERGE or a["key"] == b["key"]:
+			continue
+		var turn := [a["key"], a["forward"], b["key"], b["forward"]]
+		if tight.has(turn):
+			continue
+		# From the outer lane, as anything long takes its turns.
+		var ka: Vector3i = a["key"]
+		var kb: Vector3i = b["key"]
+		var plan := gen.plan_turn(ka, a["forward"], kb, b["forward"], RoadCursor.lane_of(gen.get_road(ka.x, ka.y, ka.z)), RoadCursor.lane_of(gen.get_road(kb.x, kb.y, kb.z)), body, side)
+		if not plan.is_empty() and float(plan["clear"]) < SNUG:
+			tight.append(turn)
+			found += 1
+	return found
 
 
 ## The ways there are out of the junction at the end of a leg: -1 left, 0 straight on, 1 right.

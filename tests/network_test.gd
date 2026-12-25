@@ -55,20 +55,32 @@ func _ready() -> void:
 	var nodes := {}
 	var worst := 0.0
 	var total := 0.0
+	var ahead := 0.0
+	var first := 0.0
 	for cj in range(-reach, reach + 1):
 		for ci in range(-reach, reach + 1):
+			# In the game this is done long before, in its own time: see RoadStreamer.update.
 			var t := Time.get_ticks_usec()
+			gen.motorways_ahead((ci + 0.5) * 3000.0, (cj + 0.5) * 3000.0, 3000.0)
+			ahead = maxf(ahead, (Time.get_ticks_usec() - t) / 1000.0)
+			t = Time.get_ticks_usec()
 			var c := places.cell(Vector2i(ci, cj))
 			var ms := (Time.get_ticks_usec() - t) / 1000.0
-			worst = maxf(worst, ms)
+			if cells.is_empty():
+				first = ms
+			else:
+				worst = maxf(worst, ms)
 			total += ms
 			cells[Vector2i(ci, cj)] = c
 			for n: Dictionary in c["nodes"]:
 				nodes[n["id"]] = n
 			for k: int in c["roads"]:
 				roads[Vector3i(ci, cj, k)] = gen.get_road(ci, cj, k)
-	print("World %d: %d roads, %d junctions; a cell takes %.1f ms, at most %.1f" % [world_seed, roads.size(), nodes.size(), total / cells.size(), worst])
-	check(worst < 400.0, "no cell takes long to work out")
+	print("World %d: %d roads, %d junctions; a cell takes %.1f ms, at most %.1f, the very first %.1f, and motorways before a cell at most %.1f" % [world_seed, roads.size(), nodes.size(), total / cells.size(), worst, first, ahead])
+	check(worst < 300.0, "no cell takes long to work out")
+	# With nothing known yet it has the hubs and the lines of all roads round about to lay out as well. That only happens
+	# behind the loading screen or in the dark of a jump, and on another thread.
+	check(first + ahead < 700.0, "the very first cell of a world, with its motorways, does not take too long either (%.0f ms)" % (first + ahead))
 
 	# Ends and arms agree.
 	var bad_ends := 0

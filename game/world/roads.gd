@@ -25,6 +25,7 @@ var owned: Dictionary = {} # Vector2i -> what get_cell gave, with "keys" of its 
 var _open: Dictionary = {} # keys of the roads that are drawn in sections
 var _tiles: Dictionary = {} # Vector4i(cell, square) -> how it is drawn now
 var _timer := 0.0
+var _ahead := Vector2i(1 << 30, 0) # the cell round which the motorways have been asked for
 var cell_added: Callable # told of each cell that arrives, and what it holds
 var cell_removed: Callable
 var revision := 0 # goes up whenever roads or junctions come or go
@@ -186,6 +187,10 @@ func update(fx: float, fz: float, dt: float) -> void:
 				cells[cell] = 0
 				var far := Vector2((cell.x + 0.5) * CELL - fx, (cell.y + 0.5) * CELL - fz).length()
 				jobs.add(far * 0.5, _load_cell.bind(cell), _accept_cell.bind(cell))
+	if c0 != _ahead:
+		# A motorway takes longer to lay out than all else in a cell, so that is done well before one needs it.
+		_ahead = c0
+		jobs.add(1.0e6, gen.motorways_ahead.bind((c0.x + 0.5) * CELL, (c0.y + 0.5) * CELL, CELL * 4.0), world.laid_ahead)
 	# Forget cells that are far behind.
 	var drop: Array[Vector2i] = []
 	for cell: Vector2i in cells:

@@ -1343,6 +1343,26 @@ void WorldGen::ensure_roads(double minx, double minz, double maxx, double maxz, 
 	}
 }
 
+// Whether the roads of a cell are known, so that asking for them costs nothing.
+bool WorldGen::has_cell(int64_t ci, int64_t cj) const {
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	return cells.count(key(ci, cj)) != 0;
+}
+
+// The same for everything that ensure_region would see to round a place. For the main thread, which must not wait.
+bool WorldGen::ready_around(double x, double z, double r) const {
+	const double reach = r + ROAD_MARGIN + 420.0;
+	std::shared_lock<std::shared_mutex> lock(mtx);
+	for (int64_t cj = ifloor((z - reach) / CELL) - 1; cj <= ifloor((z + reach) / CELL) + 1; cj++) {
+		for (int64_t ci = ifloor((x - reach) / CELL) - 1; ci <= ifloor((x + reach) / CELL); ci++) {
+			if (settled.count(key(ci, cj)) == 0) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 void WorldGen::ensure_region(double minx, double minz, double maxx, double maxz) {
 	// An airfield, quarry or circuit lies up to 310 m to the side of its road and shapes the ground 95 m further.
 	const double reach = ROAD_MARGIN + 420.0;
@@ -1916,8 +1936,8 @@ Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int
 		const double t = f - (double)i;
 		const double left = lerp((double)r->left[i], (double)r->left[i + 1], t), right = lerp((double)r->right[i], (double)r->right[i + 1], t);
 		// Where another road's paving lies against it there is no verge.
-		const bool shut = r->kind == 3 && (r->beside[i] || r->beside[i + 1]);
-		const double vl = shut ? 0.0 : 1.0;
+		const double vl = r->kind == 3 ? lerp((double)r->verge_l[i], (double)r->verge_l[i + 1], t) / 1.6 : 1.0;
+		const bool shut = vl < 0.03;
 		const double vr = 1.0;
 		int c = 0;
 		across[(size_t)c++] = { -(left + 1.6 * vl), -0.24 * vl, 0.17 * vl, shut };
@@ -2299,6 +2319,9 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("height", "x", "z"), &WorldGen::height);
 	ClassDB::bind_method(D_METHOD("biome_at", "x", "z"), &WorldGen::biome_at);
 	ClassDB::bind_method(D_METHOD("surface_at", "x", "z"), &WorldGen::surface_at);
+	ClassDB::bind_method(D_METHOD("has_cell", "ci", "cj"), &WorldGen::has_cell);
+	ClassDB::bind_method(D_METHOD("ready_around", "x", "z", "reach"), &WorldGen::ready_around);
+	ClassDB::bind_method(D_METHOD("motorways_ahead", "x", "z", "reach"), &WorldGen::motorways_ahead);
 	ClassDB::bind_method(D_METHOD("on_tarmac", "places", "margin", "own"), &WorldGen::on_tarmac, DEFVAL(Vector3i(0, 0, -1)));
 	ClassDB::bind_method(D_METHOD("get_node", "ci", "cj", "k"), &WorldGen::get_node, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("get_cell", "ci", "cj"), &WorldGen::get_cell);
@@ -2325,7 +2348,7 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_cached_cell_count"), &WorldGen::get_cached_cell_count);
 	ClassDB::bind_method(D_METHOD("get_place", "ci", "cj"), &WorldGen::get_place);
 	ClassDB::bind_method(D_METHOD("road_line", "ci", "cj", "dir"), &WorldGen::road_line);
-	ClassDB::bind_method(D_METHOD("plan_route", "from", "at", "forward", "to", "to_at", "to_side", "to_node", "profile", "turn_cost", "drive_side"), &WorldGen::plan_route);
+	ClassDB::bind_method(D_METHOD("plan_route", "from", "at", "forward", "to", "to_at", "to_side", "to_node", "profile", "turn_cost", "drive_side", "tight"), &WorldGen::plan_route, DEFVAL(Array()));
 	ClassDB::bind_method(D_METHOD("plan_turn", "from", "from_forward", "to", "to_forward", "lane_in", "lane_out", "body", "drive_side"), &WorldGen::plan_turn);
 	ClassDB::bind_method(D_METHOD("turn_room", "node", "x", "z"), &WorldGen::turn_room);
 	ClassDB::bind_method(D_METHOD("plan_shunt", "node", "start", "facing", "gate", "out", "body", "room"), &WorldGen::plan_shunt);

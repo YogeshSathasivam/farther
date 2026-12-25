@@ -152,6 +152,43 @@ func _init() -> void:
 						if gap < low:
 							low = gap
 							low_at = hit
+	# Nothing of a slip road may stand up in a lane of the motorway it leaves.
+	var pokes := 0
+	var looked := 0
+	for key: Vector3i in roads:
+		if int(roads[key]["kind"]) != 3:
+			continue
+		for from in range(0, (roads[key]["y"] as PackedFloat32Array).size() - 1, 32):
+			var made := gen.build_road_section(key.x, key.y, key.z, from, from + 32, 1)
+			if not made.has("vertices"):
+				continue
+			for v: Vector3 in made["vertices"]:
+				var x := v.x + float(made["origin_x"])
+				var z := v.z + float(made["origin_z"])
+				var near: Array = []
+				for q in 9:
+					near.append_array(squares.get(Vector2i(int(floor(x / 64.0)) + q % 3 - 1, int(floor(z / 64.0)) + q / 3 - 1), []))
+				for o: Array in near:
+					var m: Dictionary = roads[o[0]]
+					if int(m["kind"]) != 2:
+						continue
+					var mp: PackedFloat64Array = m["points"]
+					var i: int = o[1]
+					var a := Vector2(mp[i * 2], mp[i * 2 + 1])
+					var way := Vector2(mp[i * 2 + 2], mp[i * 2 + 3]) - a
+					var t := (Vector2(x, z) - a).dot(way) / way.length_squared()
+					var off := (Vector2(x, z) - a).cross(way.normalized()) * -1.0
+					if t < 0.0 or t > 1.0 or absf(off) > float(m["half_width"]) + 2.0:
+						continue
+					looked += 1
+					var level := lerpf(m["y"][i], m["y"][i + 1], t) + lerpf(m["bank"][i], m["bank"][i + 1], t) * off
+					# At the edge itself a low step will do, as at a kerb. In a lane there must be none.
+					if v.y > level + (0.04 if absf(off) < float(m["half_width"]) - 0.1 else 0.16):
+						pokes += 1
+						if pokes < 4:
+							_note(key, "%.2f m above the motorway %.1f m from its middle" % [v.y - level, off], from, (roads[key]["y"] as PackedFloat32Array).size(), Vector2(x, z))
+	check(looked > 0, "slip roads were looked at where they lie against a motorway (%d points)" % looked)
+	check(pokes == 0, "no slip road stands up in a lane of the motorway (%d of %d points do)" % [pokes, looked])
 	check(crossings > 0 and low > 5.2, "roads that cross pass well over or under (%d, the closest %.1f m, at %v)" % [crossings, low, low_at])
 
 	# Up one slip road, along and off again.

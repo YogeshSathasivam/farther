@@ -538,6 +538,11 @@ func describe(pos: Vector3) -> String:
 	return "Hills"
 
 
+## What was worked out ahead of need is kept by the generator. Nobody waits for it, see JobQueue.PASSING.
+func laid_ahead(_nothing: Variant) -> void:
+	pass
+
+
 func _recentre(wx: float, wz: float) -> bool:
 	var nx: float = snappedf(wx, SHIFT)
 	var nz: float = snappedf(wz, SHIFT)

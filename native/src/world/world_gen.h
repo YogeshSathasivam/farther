@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <shared_mutex>
 #include <unordered_map>
@@ -117,6 +118,7 @@ public:
 		int64_t from_ci = 0, from_cj = 0; // motorways: that of a place the other way
 		double shoulder = 0.0; // motorways: the hard shoulder beyond the lanes
 		std::vector<float> left, right; // motorways and slip roads: how far it is paved each side of the middle
+		std::vector<float> verge_l; // slip roads: how wide a verge has room between it and the motorway
 		std::vector<uint8_t> beside; // slip roads: 1 while it lies against the motorway, on its left
 		std::vector<Crossing> crossings;
 		int rank = 0; // streets: see town::Street
@@ -289,6 +291,9 @@ public:
 
 	Dictionary get_node(int64_t ci, int64_t cj, int64_t k = 0);
 	Dictionary get_cell(int64_t ci, int64_t cj);
+	void motorways_ahead(double x, double z, double reach) const;
+	bool has_cell(int64_t ci, int64_t cj) const;
+	bool ready_around(double x, double z, double reach) const;
 	bool has_road(int64_t ci, int64_t cj, int64_t dir) const;
 	Dictionary get_road(int64_t ci, int64_t cj, int64_t dir);
 	Dictionary get_site(int64_t ci, int64_t cj, int64_t dir);
@@ -312,7 +317,7 @@ public:
 	Dictionary map_tile(double x0, double z0, double step, int64_t n) const;
 	Dictionary get_place(int64_t ci, int64_t cj) const;
 	PackedFloat64Array road_line(int64_t ci, int64_t cj, int64_t dir) const;
-	Dictionary plan_route(Vector3i from, double at, bool forward, Vector3i to, double to_at, int64_t to_side, Vector3i to_node, int64_t profile, double turn_cost, double drive_side) const;
+	Dictionary plan_route(Vector3i from, double at, bool forward, Vector3i to, double to_at, int64_t to_side, Vector3i to_node, int64_t profile, double turn_cost, double drive_side, Array tight = Array()) const;
 	Dictionary plan_turn(Vector3i from, bool from_forward, Vector3i to, bool to_forward, double lane_in, double lane_out, const Dictionary &body, double drive_side);
 	double turn_room(Vector3i node, double x, double z) const;
 	PackedFloat64Array plan_shunt(Vector3i node, Vector2 start, Vector2 facing, Vector2 gate, Vector2 out, const Dictionary &body, double room) const;
@@ -388,6 +393,7 @@ private:
 	double place_radius(int64_t ci, int64_t cj, const NodeInfo &n) const;
 	int road_class(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const;
 	bool is_wet(double x, double z, double h) const;
+	static void together(size_t count, const std::function<void(size_t)> &work);
 	void raw_ahead(std::vector<std::array<int64_t, 3>> want) const;
 	RawRoads raw_roads(int64_t ci, int64_t cj) const;
 	std::shared_ptr<const Road> raw_road(int64_t ci, int64_t cj, int dir) const;

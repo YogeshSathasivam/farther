@@ -29,6 +29,7 @@ run "same world from the same number" godot -s tests/determinism_test.gd
 run "forgetting far roads is never felt" godot -s tests/forget_test.gd
 run "streets, lots and junctions fit together" godot res://tests/network_test.tscn
 run "every place can be reached by road" godot res://tests/route_test.tscn
+run "limits as on the signs, and free ways into yards" godot res://tests/limits_test.tscn
 run "motorways: gentle, joined up and clear of other roads" godot -s tests/motorway_test.gd
 run "direction signs: in sight, off the road and right" godot res://tests/direction_signs_test.tscn
 run "land without steps, rivers running downhill" godot -s tests/land_test.gd
@@ -98,6 +99,7 @@ run "open-road drive, snow, pickup" godot --fixed-fps 30 res://tests/drive_test.
 run "town drive" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6
 run "town drive on a slow machine" godot --fixed-fps 13 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6 --late
 run "traffic, realistic" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=realistic
+run "traffic on a motorway, past its slip roads in the outer lane" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=2 --preset=realistic --start=12
 run "traffic, rush hour in a city" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=rush_hour --start=7
 run "autodrive on a motorway, through services and off it" godot --fixed-fps 30 res://tests/motorway_drive_test.tscn
 run "cars on the streets of a town, none out of nowhere" godot --fixed-fps 30 res://tests/busy_streets_test.tscn

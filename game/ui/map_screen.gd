@@ -463,7 +463,8 @@ func _at_pointer(at: Vector2) -> Dictionary:
 		if place.is_empty():
 			return {}
 		return _place_item(int(place["type"]), place["name"] if Navigator.is_place(int(place["type"])) else "Junction", float(place["x"]), float(place["z"]), place)
-	var near := world.gen.nearest_road(w.x, w.y, maxf(40.0, 30.0 * mpp))
+	var reach := maxf(40.0, 30.0 * mpp)
+	var near := world.gen.nearest_road(w.x, w.y, reach) if world.gen.ready_around(w.x, w.y, reach) else {} # never wait for it here
 	if near.get("found", false):
 		var key: Vector3i = near["key"]
 		var road := String(world.gen.get_road(key.x, key.y, key.z).get("name", ""))
