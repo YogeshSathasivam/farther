@@ -2,6 +2,7 @@ shader_type spatial;
 // Far-away trees: a picture of the tree on one upright card that turns to face the
 // eye, lit using a second picture that records which way each part of the tree faces.
 render_mode cull_disabled, depth_draw_opaque;
+#include "res://game/shaders/tree_fade.gdshaderinc"
 global uniform vec3 wind_vector;
 global uniform vec3 season_tint;
 global uniform float season_now;
@@ -22,6 +23,7 @@ uniform float evergreen[10];
 
 varying flat vec4 vary; // brightness, warmth, dryness, 1 for evergreens
 varying flat float fade;
+varying vec2 piece; // for the hand-over
 varying vec3 up_vs;
 
 void vertex() {
@@ -53,6 +55,7 @@ void vertex() {
 		float h = max(at.y / max(scale.y, 0.01), 0.0);
 		float gust = sin(TIME * 0.9 + place.x * 0.05 + place.y * 0.07) * 0.5 + sin(TIME * 0.37 + place.x * 0.013) * 0.5;
 		vec3 world = origin + right * at.x + up * at.y + vec3(wdir.x, 0.0, wdir.y) * h * h * 0.00045 * strength * (1.0 + 0.7 * gust);
+		piece = tree_piece(origin + right * at.x + up * at.y, origin, eye_pos, tree_swap);
 		VERTEX = (inverse(MODEL_MATRIX) * vec4(world, 1.0)).xyz;
 		NORMAL = normalize(vec3(to.x, 0.0, to.y) * mat3(MODEL_MATRIX));
 		TANGENT = normalize(right * mat3(MODEL_MATRIX));
@@ -82,7 +85,7 @@ void fragment() {
 		discard;
 	}
 	if (fade < 1.0) {
-		float grain = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
+		float grain = tree_grain(piece);
 		if (grain >= fade) {
 			discard;
 		}

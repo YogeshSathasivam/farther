@@ -5,6 +5,7 @@ shader_type spatial;
 // which way each leaf tilts and how much light gets in to it.
 render_mode cull_disabled, depth_draw_opaque;
 #include "res://game/shaders/car_box.gdshaderinc"
+#include "res://game/shaders/tree_fade.gdshaderinc"
 global uniform vec3 wind_vector;
 global uniform vec3 season_tint;
 global uniform float season_now; // 0 spring, 1 summer, 2 autumn, 3 winter
@@ -31,6 +32,7 @@ varying vec3 car_at;
 varying vec3 world_n;
 varying vec3 vary; // brightness, warmth, dryness of this one tree
 varying flat float fade;
+varying vec2 piece; // for the hand-over
 varying float pale;
 varying flat float bark_layer;
 varying flat float leafless;
@@ -99,6 +101,7 @@ void vertex() {
 			offs += vec3(sin(t * 7.0 + h * 3.1 + ph * 20.0), sin(t * 8.3 + wpos.z * 2.7), cos(t * 6.1 + h * 3.3)) * flutter;
 		}
 		// Back into the tree's own frame (it is only turned and scaled).
+		piece = tree_piece(wpos, origin, eye_pos, tree_swap);
 		VERTEX += offs * mat3(MODEL_MATRIX) / dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz);
 		car_at = in_car((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 		if (small_until > 0.0) {
@@ -125,8 +128,8 @@ void fragment() {
 		}
 	}
 	if (fade > 0.0) {
-		// Hand over to the far-away picture a few pixels at a time.
-		float grain = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
+		// Hand over to the far-away picture a few leaves at a time.
+		float grain = tree_grain(piece);
 		if (grain < fade) {
 			discard;
 		}
