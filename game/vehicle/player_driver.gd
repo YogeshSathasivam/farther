@@ -727,7 +727,7 @@ static var settle := [[0.08, 0.08, 0.08, 0.09, 0.11, 0.13], [0.13, 0.13, 0.13, 0
 static var settle_back := [[0.07, 0.07, 0.06, 0.06, 0.07, 0.08], [0.11, 0.11, 0.10, 0.10, 0.14, 0.15]]
 ## Share of the lock a key asks for the moment it goes down, and the seconds until it asks for all of it.
 static var TAP := [1.0, 1.0, 0.75, 0.45, 0.35, 0.30]
-static var GROW := [0.10, 0.15, 0.30, 0.50, 0.52, 0.58]
+static var GROW := [0.10, 0.15, 0.30, 0.60, 0.48, 0.53]
 
 
 static func _along(list: Array, v: float) -> float:
@@ -745,10 +745,10 @@ func _wind_wheel(dt: float, target: float, v: float, quick: float, hurry: float,
 	var top := lerpf(_along(wind[0], v), _along(wind[1], v), weight) * quick * (1.0 + hurry)
 	var soft: Array = settle_back if let_go else settle
 	# A slow rack is work for arms, not for a key: every car's wheel gets to the same place in about the same time.
-	top *= lerpf(1.0, clampf(half * 2.0 / RACK, 0.8, 2.0), RACK_SHARE * (0.4 if let_go else 1.0))
+	top *= lerpf(1.0, clampf(half * 2.0 / RACK, 0.8, 2.0), RACK_SHARE * (0.7 if let_go else 1.0))
 	if not let_go and target * steer < 0.0:
 		top *= ACROSS # the other way is asked for: no time to lose getting out of this one
-	top = minf(top, lerpf(1400.0, 430.0, smoothstep(8.0, 16.0, v)) * maxf(quick, 1.0) * (1.0 + hurry)) # on the open road no faster than hands
+	top = minf(top, lerpf(1400.0, 445.0, smoothstep(8.0, 16.0, v)) * maxf(quick, 1.0) * (1.0 + hurry)) # on the open road no faster than hands
 	if let_go:
 		top *= lerpf(1.25, 1.0, smoothstep(8.0, 20.0, v)) # by itself it runs back faster than arms wind it
 	var gather := lerpf(_along(soft[0], v), _along(soft[1], v), weight) / clampf(quick, 0.6, 1.6) * (1.0 - 0.6 * hurry)

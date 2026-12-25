@@ -237,7 +237,7 @@ const SPECS: Dictionary = {
 		"doors": [{"name": "driver", "pos": Vector3(-0.71, 0.27, 0.0), "step": Vector3(-1.26, 0.0, 0.0), "side": -1, "kind": "hinged"}, {"name": "passenger", "pos": Vector3(0.71, 0.27, 0.0), "step": Vector3(1.26, 0.0, 0.0), "side": 1, "kind": "hinged"}],
 		"fuel": "petrol", "tank": 32.0, "price": 9500, "licence": "car", "overhang": 0.62,
 		"mass": 735.0, "wheelbase": 2.08, "track": 1.22, "com_height": 0.50, "front_weight": 0.54,
-		"length": 3.32, "width": 1.44, "height": 1.36, "clearance": 0.165,
+		"length": 3.32, "width": 1.44, "height": 1.36, "clearance": 0.165, "rake": 0.08,
 		"drive": "RWD", "wheel_radius": 0.268, "wheel_width": 0.150, "wheel_inertia": 0.6,
 		"torque_curve": [900, 58, 1600, 76, 2600, 88, 3600, 87, 4800, 78, 5600, 66, 6200, 52],
 		"idle_rpm": 850.0, "redline_rpm": 6000.0, "engine_inertia": 0.09, "engine_friction": 9.0, "engine_friction_per_krpm": 4.0,
