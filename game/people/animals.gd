@@ -255,11 +255,11 @@ func _live(b: Beast, dt: float, ex: float, ez: float) -> void:
 	var dx := b.x - ex
 	var dz := b.z - ez
 	var far := dx * dx + dz * dz
-	if far > SHOWN * SHOWN and b.herd != null and not b.herd.is_empty():
-		return
 	var what: Dictionary = SPECIES[b.kind]
-	if player != null and is_instance_valid(player) and b.kind != "dog":
-		_mind_car(b, what)
+	# The car comes first, even when the camera is somewhere else.
+	var warned := player != null and is_instance_valid(player) and b.kind != "dog" and _mind_car(b, what)
+	if far > SHOWN * SHOWN and not warned and b.herd != null and not b.herd.is_empty():
+		return
 	if b.owner != null:
 		_heel(b, dt)
 	elif b.doing == Do.FLY:
@@ -338,22 +338,22 @@ func _open(x: float, z: float) -> bool:
 	return s[4] > s[3] + 14.0 and s[6] > 0.5
 
 
-## Away from the player's car in good time, and never under it.
-func _mind_car(b: Beast, what: Dictionary) -> void:
+## Away from the player's car in good time, and never under it. Says whether the car is anywhere near.
+func _mind_car(b: Beast, what: Dictionary) -> bool:
 	var px := player.global_position.x + world.origin_x
 	var pz := player.global_position.z + world.origin_z
 	var dx := b.x - px
 	var dz := b.z - pz
 	var d2 := dx * dx + dz * dz
 	if d2 > 14400.0:
-		return
+		return false
 	var v := player.linear_velocity
 	var speed := Vector2(v.x, v.z).length()
 	var d := sqrt(d2)
 	if b.kind == "bird":
 		if b.doing != Do.FLY and d < 9.0 + speed * 1.1 and (speed > 1.0 or d < 4.0):
 			_take_off(b, dx / maxf(d, 0.1), dz / maxf(d, 0.1))
-		return
+		return true
 	var shy := 60.0 if b.kind == "doe" or b.kind == "stag" else 9.0
 	var closing := (v.x * dx + v.z * dz) / maxf(d, 0.1)
 	var scared := d < shy and (speed > 1.5 or d < shy * 0.4) or closing > 3.0 and d < closing * 2.6 and absf(v.x * dz - v.z * dx) / maxf(speed, 0.1) < 5.0 and d < 60.0
@@ -391,6 +391,7 @@ func _mind_car(b: Beast, what: Dictionary) -> void:
 			if absf(push) > 0.6:
 				b.shown = 0.0
 				stats["vanished"] += 1
+	return true
 
 
 # --- Birds ---

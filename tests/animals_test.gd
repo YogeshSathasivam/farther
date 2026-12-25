@@ -84,6 +84,9 @@ func _run() -> void:
 					var out := maxf(absf(d.dot(way)) - float(car.spec["length"]) * 0.5, absf(d.dot(way.orthogonal())) - float(car.spec["width"]) * 0.5)
 					nearest = minf(nearest, out)
 					if out < 0.12:
+						if touched == 0:
+							var cam := get_viewport().get_camera_3d().global_position
+							print("  touched a %s at %d km/h, %.0f m from the camera, %.1f m above it" % [b.kind, kmh, Vector2(cam.x + world.origin_x - b.x, cam.z + world.origin_z - b.z).length(), car.global_position.y - b.y])
 						touched += 1
 	check(runs > 5 and touched == 0, "the car touched none of them in %d runs at 10 to 120 km/h (nearest %.2f m)" % [runs, nearest])
 	check(animals.stats["fled"] > runs, "they ran off %d times; %d were taken away" % [animals.stats["fled"], animals.stats["vanished"]])
