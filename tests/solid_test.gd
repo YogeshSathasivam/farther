@@ -207,7 +207,12 @@ func _drive(from: Transform3D, seconds: float, pick: int) -> void:
 		if i + int(LOOK / 2.0) + 1 >= path_x.size():
 			break
 		var way := Vector3(path_x[i + 1] - path_x[i], 0.0, path_z[i + 1] - path_z[i]).normalized()
+		var shifts := world.shifts
 		world.update_focus(Vector3(path_x[i] - world.origin_x, path_y[i], path_z[i] - world.origin_z), way * speed, dt)
+		if world.shifts != shifts:
+			# Physics hears of moved things only at the end of a frame, and the ray is sent at once (see World._go).
+			for body: CollisionObject3D in world.find_children("*", "CollisionObject3D", true, false):
+				body.force_update_transform()
 		var here := _road_at(i)
 		if here >= 0:
 			felt += 1
