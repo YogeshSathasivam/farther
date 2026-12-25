@@ -14,7 +14,7 @@ var _open := -1
 
 
 func _backdrop() -> void:
-	add_child(UiKit.frost(0.8, 3.4))
+	add_child(UiKit.frost(0.8))
 
 
 func _build() -> void:

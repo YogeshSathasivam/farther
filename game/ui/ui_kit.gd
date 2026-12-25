@@ -243,14 +243,16 @@ static func shade(a: Color, b: Color, from: Vector2, to: Vector2) -> TextureRect
 	return r
 
 
-## Darkens and softens whatever is behind: the paused drive, or the showroom.
-static func frost(amount: float = 0.72, blur: float = 3.0) -> ColorRect:
-	var r := ColorRect.new()
-	var m := ShaderMaterial.new()
-	m.shader = load("res://game/ui/shaders/frost.gdshader")
-	m.set_shader_parameter("amount", amount)
-	m.set_shader_parameter("blur", blur)
-	r.material = m
+## The name of the game as large as fits a box, in its own shape.
+static func logo_size(box: Vector2) -> Vector2:
+	var s := (load("res://assets/ui/logo.svg") as Texture2D).get_size()
+	return s * minf(box.x / s.x, box.y / s.y)
+
+
+## The back of a page: a soft, darkened picture that stands still. amount is how dark.
+static func frost(amount: float = 0.72) -> Still:
+	var r := Still.new()
+	r.amount = amount
 	fill(r)
 	return r
 

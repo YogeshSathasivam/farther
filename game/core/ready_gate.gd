@@ -83,6 +83,28 @@ func wait(session: DriveSession, told: Callable) -> void:
 	if not is_instance_valid(session) or not session.is_inside_tree():
 		return
 	Stages.mark("drive: every view drawn")
+	if graphics != null and graphics.unmeasured():
+		# The first drive on this computer: Medium is timed on the finished world, out of sight, and the level
+		# picked decides what grows where, so the country is finished once more.
+		var told_level := func() -> void: told.call(share, "Finding the best picture quality for this computer")
+		tree.process_frame.connect(told_level)
+		await graphics.measure(session.get_viewport().get_viewport_rid())
+		tree.process_frame.disconnect(told_level)
+		if not is_instance_valid(session) or not session.is_inside_tree():
+			return
+		if world != null:
+			world.jobs.hurry = true
+			quiet = 0
+			while quiet < 30 and not _over(began):
+				await tree.process_frame
+				if not is_instance_valid(session) or not session.is_inside_tree():
+					return
+				quiet = quiet + 1 if world.is_ready() else 0
+			world.jobs.hurry = false
+		await _look_everywhere(session, func(_u: float) -> void: told.call(share, "Trying every view"))
+		if not is_instance_valid(session) or not session.is_inside_tree():
+			return
+		Stages.mark("drive: quality chosen")
 	if graphics != null:
 		var view := session.get_viewport().get_viewport_rid()
 		var costs: Array[float] = []

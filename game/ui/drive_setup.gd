@@ -19,7 +19,6 @@ var _seed: UiRow
 var _go: UiButton
 var _car := Control.new()
 var _car_hover := false
-var _time := 0.0
 
 
 func _build() -> void:
@@ -154,15 +153,19 @@ func _light() -> Color:
 
 
 func _process(dt: float) -> void:
-	_time += dt
+	var want := _light()
 	_mix = minf(1.0, _mix + dt * 3.0)
-	_tint = _tint.lerp(_light(), 1.0 - exp(-dt * 6.0))
+	_tint = _tint.lerp(want, 1.0 - exp(-dt * 6.0))
+	if _mix >= 1.0 and absf(_tint.r - want.r) + absf(_tint.g - want.g) + absf(_tint.b - want.b) < 0.004:
+		if _tint == want:
+			return # nothing moves, so nothing is drawn
+		_tint = want
 	queue_redraw()
 
 
 func _draw() -> void:
 	var full := Rect2(Vector2.ZERO, size)
-	var zoom := 1.03 + 0.02 * sin(_time * 0.12)
+	var zoom := 1.03
 	draw_rect(full, UiKit.INK)
 	if _mix < 1.0 and _old_photo != null:
 		UiPictures.cover(self, _old_photo, full, _tint, zoom)

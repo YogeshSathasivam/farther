@@ -7,18 +7,18 @@ extends Node3D
 ## Framings. yaw is degrees round from the nose (positive is the car's right), pitch is up.
 ## rect is the part of the screen, as fractions, that the vehicle (or the part) should fill.
 const SHOTS := {
-	"title": {"yaw": 24.0, "pitch": 3.5, "fov": 26.0, "rect": Rect2(0.47, 0.30, 0.55, 0.50), "drift": 5.0},
-	"title_b": {"yaw": 152.0, "pitch": 5.0, "fov": 26.0, "rect": Rect2(0.47, 0.30, 0.54, 0.52), "drift": 5.0},
-	"title_c": {"yaw": 62.0, "pitch": 2.5, "fov": 24.0, "rect": Rect2(0.44, 0.32, 0.54, 0.50), "drift": 5.0},
-	"main": {"yaw": 33.0, "pitch": 5.5, "fov": 28.0, "rect": Rect2(0.36, 0.20, 0.58, 0.42), "drift": 3.0},
-	"garage": {"yaw": 38.0, "pitch": 6.0, "fov": 27.0, "rect": Rect2(0.38, 0.21, 0.58, 0.45), "drift": 3.0},
-	"paint": {"yaw": 52.0, "pitch": 9.0, "fov": 28.0, "rect": Rect2(0.39, 0.22, 0.57, 0.52), "drift": 4.0},
-	"wheels": {"yaw": 58.0, "pitch": 5.0, "fov": 24.0, "rect": Rect2(0.47, 0.20, 0.42, 0.56), "part": "wheel", "drift": 3.0},
-	"body": {"yaw": 146.0, "pitch": 10.0, "fov": 28.0, "rect": Rect2(0.40, 0.20, 0.56, 0.52), "drift": 4.0},
-	"roof": {"yaw": 40.0, "pitch": 24.0, "fov": 28.0, "rect": Rect2(0.38, 0.18, 0.58, 0.56), "drift": 4.0},
-	"interior": {"inside": true, "fov": 64.0, "drift": 2.0},
-	"back": {"yaw": 118.0, "pitch": 6.0, "fov": 30.0, "rect": Rect2(0.40, 0.22, 0.57, 0.46), "drift": 5.0},
-	"loading": {"yaw": 18.0, "pitch": 3.0, "fov": 26.0, "rect": Rect2(0.42, 0.26, 0.54, 0.46), "drift": 5.0},
+	"title": {"yaw": 24.0, "pitch": 3.5, "fov": 26.0, "rect": Rect2(0.47, 0.30, 0.55, 0.50)},
+	"title_b": {"yaw": 152.0, "pitch": 5.0, "fov": 26.0, "rect": Rect2(0.47, 0.30, 0.54, 0.52)},
+	"title_c": {"yaw": 62.0, "pitch": 2.5, "fov": 24.0, "rect": Rect2(0.44, 0.32, 0.54, 0.50)},
+	"main": {"yaw": 33.0, "pitch": 5.5, "fov": 28.0, "rect": Rect2(0.36, 0.20, 0.58, 0.42)},
+	"garage": {"yaw": 38.0, "pitch": 6.0, "fov": 27.0, "rect": Rect2(0.38, 0.21, 0.58, 0.45)},
+	"paint": {"yaw": 52.0, "pitch": 9.0, "fov": 28.0, "rect": Rect2(0.39, 0.22, 0.57, 0.52)},
+	"wheels": {"yaw": 58.0, "pitch": 5.0, "fov": 24.0, "rect": Rect2(0.47, 0.20, 0.42, 0.56), "part": "wheel"},
+	"body": {"yaw": 146.0, "pitch": 10.0, "fov": 28.0, "rect": Rect2(0.40, 0.20, 0.56, 0.52)},
+	"roof": {"yaw": 40.0, "pitch": 24.0, "fov": 28.0, "rect": Rect2(0.38, 0.18, 0.58, 0.56)},
+	"interior": {"inside": true, "fov": 64.0},
+	"back": {"yaw": 118.0, "pitch": 6.0, "fov": 30.0, "rect": Rect2(0.40, 0.22, 0.57, 0.46)},
+	"loading": {"yaw": 18.0, "pitch": 3.0, "fov": 26.0, "rect": Rect2(0.42, 0.26, 0.54, 0.46)},
 }
 const DAWN := Color(1.0, 0.42, 0.12)
 const FLOOR_LAYER := 1 << 9
@@ -44,6 +44,7 @@ var _next := "" # the vehicle that appears once the lights have gone down
 var _power := 0.0
 var _want_power := 1.0
 var _time := 0.0
+var _awake := 1.0 # seconds the picture is still drawn after the last change
 var _orbit := Vector2.ZERO # the player's own turn of the view, in degrees
 var _sequence: Array = []
 var _sequence_time := 0.0
@@ -210,6 +211,7 @@ func _on_resize() -> void:
 	var window := Vector2(get_window().size)
 	var k: float = [0.35, 0.5, 0.6, 0.75, 1.0][clampi(GraphicsControl.level(), 0, 4)]
 	_mirror.size = Vector2i((window * k).max(Vector2(64, 64)))
+	_stir()
 	if s.x > 0.0 and not _aim.is_empty():
 		_aim = _solve(shot)
 
@@ -235,6 +237,7 @@ func show_vehicle(id: String, colour: Color = Color(-1, 0, 0), dip: bool = false
 
 func _place(id: String) -> void:
 	_shown = id
+	_stir()
 	_next = ""
 	if vehicle != null:
 		vehicle.queue_free()
@@ -272,6 +275,7 @@ func _dress() -> void:
 func refresh_options() -> void:
 	if visual == null:
 		return
+	_stir()
 	visual.apply_options()
 	_colour = VehicleSpecs.paint_colour(_shown)
 	_dress()
@@ -298,6 +302,7 @@ func _go(name: String, instant: bool) -> void:
 	shot = name
 	_light_for(inside)
 	_orbit = Vector2.ZERO
+	_stir()
 	_aim = _solve(name)
 	if instant or _now.is_empty():
 		_now = _aim.duplicate()
@@ -312,6 +317,7 @@ func play(names: Array, seconds: float = 9.0) -> void:
 
 ## Turns the view by the player's hand.
 func turn(by: Vector2) -> void:
+	_stir()
 	_orbit.x = wrapf(_orbit.x + by.x, -180.0, 180.0)
 	_orbit.y = clampf(_orbit.y + by.y, -4.0 - float(_aim.get("pitch", 5.0)) + 2.0, 40.0)
 
@@ -388,10 +394,32 @@ func _solve(name: String) -> Dictionary:
 	return {"inside": false, "fov": s["fov"], "yaw": float(s["yaw"]), "pitch": float(s["pitch"]), "dist": dist, "target": c, "shift": shift}
 
 
+## Keeps the picture coming for a moment longer: something is about to look different.
+func _stir() -> void:
+	_awake = 0.6
+
+
+## Whether anything still moves. Once all is still the camera is left alone, and no new picture is drawn.
+func _moving() -> bool:
+	if _power != _want_power or _curtain.color.a != _curtain_want or _next != "" or _after_curtain != "" or not _sequence.is_empty() or _now.is_empty():
+		return true
+	if bool(_now["inside"]) != bool(_aim["inside"]):
+		return true
+	for key: String in ["yaw", "pitch", "dist", "fov"]:
+		if absf(wrapf(float(_aim[key]) - float(_now[key]), -180.0, 180.0)) > 0.004:
+			return true
+	return not (_now["target"] as Vector3).is_equal_approx(_aim["target"]) and (_now["target"] as Vector3).distance_to(_aim["target"]) > 0.0005
+
+
 func _process(dt: float) -> void:
 	dt = minf(dt, 0.1)
 	_time += dt
 	if vehicle == null or _aim.is_empty():
+		return
+	if _moving():
+		_stir()
+	_awake -= dt
+	if _awake <= 0.0:
 		return
 	if not _sequence.is_empty():
 		_sequence_time -= dt
@@ -450,21 +478,18 @@ func _move(dt: float) -> void:
 			_now[key] = lerpf(float(_now[key]), float(_aim[key]), k)
 		_now["target"] = (_now["target"] as Vector3).lerp(_aim["target"], k)
 		_now["shift"] = (_now["shift"] as Vector2).lerp(_aim["shift"], k)
-	var drift := float(SHOTS[shot].get("drift", 3.0))
-	var t := _time * (0.16 if _sequence.is_empty() else 0.3)
-	var sway := Vector2(sin(t) * drift, sin(t * 0.7 + 1.0) * drift * 0.12)
 	camera.fov = _now["fov"]
 	var lens: CameraAttributesPractical = camera.attributes
 	if _now["inside"]:
 		var seat: Vector3 = vehicle.spec["seat"]
 		var eye := seat + Vector3(absf(seat.x), 0.05, 0.30 if _shown in ["supercar", "truck", "lorry", "bus", "classic"] else 0.55)
-		var look := Vector3(deg_to_rad(-21.0 + sway.y + _orbit.y * 0.5), deg_to_rad(4.0 - sway.x - _orbit.x), 0.0)
+		var look := Vector3(deg_to_rad(-21.0 + _orbit.y * 0.5), deg_to_rad(4.0 - _orbit.x), 0.0)
 		camera.global_transform = Transform3D(Basis.from_euler(look, EULER_ORDER_YXZ), eye)
 		lens.dof_blur_far_distance = 4.0
 		lens.dof_blur_far_transition = 6.0
 	else:
-		var yaw := deg_to_rad(float(_now["yaw"]) + sway.x + _orbit.x)
-		var pitch := deg_to_rad(maxf(float(_now["pitch"]) + sway.y + _orbit.y, 1.0))
+		var yaw := deg_to_rad(float(_now["yaw"]) + _orbit.x)
+		var pitch := deg_to_rad(maxf(float(_now["pitch"]) + _orbit.y, 1.0))
 		var d := Vector3(sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
 		var b := Basis.looking_at(-d, Vector3.UP)
 		var shift: Vector2 = _now["shift"]

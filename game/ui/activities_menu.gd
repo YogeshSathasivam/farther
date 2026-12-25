@@ -18,7 +18,7 @@ var _state := "Looking for places nearby"
 
 
 func _backdrop() -> void:
-	add_child(UiKit.frost(0.7, 3.2))
+	add_child(UiKit.frost(0.7))
 
 
 func _build() -> void:

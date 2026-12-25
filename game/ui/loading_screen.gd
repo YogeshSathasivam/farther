@@ -1,7 +1,7 @@
 class_name LoadingScreen
 extends Control
-## Between the menu and the road: a photograph of the kind of place the drive starts in, drifting slowly as the
-## films behind the menu do, a tip, and the sun moving along the horizon as the world is made ready.
+## Between the menu and the road: a photograph of the kind of place the drive starts in, drifting slowly,
+## a tip, and the sun moving along the horizon as the world is made ready.
 
 const TIPS := [
 	"Autodrive follows the road, or your route if you have set one. {autodrive} switches it on and off.",
@@ -95,8 +95,7 @@ func _draw() -> void:
 	var ink := Color(UiKit.TEXT, e)
 	var x := maxf(UiScreen.EDGE, (size.x - UiScreen.WIDEST) * 0.5)
 	var logo: Texture2D = load("res://assets/ui/logo.svg")
-	var w := MainMenu.LOGO_WIDE
-	draw_texture_rect(logo, Rect2(x - w * 0.002, 46.0, w, w * logo.get_height() / logo.get_width()), false, Color(1, 1, 1, e))
+	draw_texture_rect(logo, Rect2(Vector2(x, 46.0), UiKit.logo_size(MainMenu.LOGO_BOX)), false, Color(1, 1, 1, e))
 	var info: Array = UiPictures.PLACES.get(start, UiPictures.PLACES[-1])
 	var name: String = "PROVING GROUND" if is_track else info[1]
 	var line := "Flat, dry and empty. Find out what the car does." if is_track else String(info[2])

@@ -12,7 +12,7 @@ var music: MusicPlayer
 var showroom: Showroom
 var graphics: GraphicsControl
 var loading: LoadingScreen
-var landing: Landing # the country behind the title and the main menu
+var slides: Slides # the photographs behind the title and the main menu
 var fader := Fader.new()
 var _behind := CanvasLayer.new()
 var _moving := false # between two screens: nothing else may be opened
@@ -61,8 +61,7 @@ func _ready() -> void:
 		var want := Args.text("menu", "wheel" if Args.has("wheel-test") else "title")
 		var warm: WarmUp = null
 		if DisplayServer.get_name() != "headless":
-			if want in ["title", "main"] or Args.has("behind"):
-				Landing.look_ahead()
+			_show_slides()
 			warm = WarmUp.new()
 			ui.add_child(warm)
 			await warm.finished
@@ -70,14 +69,14 @@ func _ready() -> void:
 		add_child(director)
 		if want in ["title", "main"]:
 			show_menu(want == "title", warm)
-		elif Args.has("behind"): # with the country behind it, as when coming from the menu
+		elif Args.has("behind"): # by way of the main menu
 			director.begin(self)
 			await show_menu(false, warm)
 			await get_tree().create_timer(2.0).timeout
 			_open_named(want)
 			return
 		else:
-			# Straight to a screen, for checks: without the country behind the menu.
+			# Straight to a screen, for checks: without the opening.
 			_make_menu(false)
 			if warm != null:
 				ui.move_child(warm, -1)
@@ -91,7 +90,7 @@ func _ready() -> void:
 
 
 ## For checks: --menu=title, main, garage, customise:wheels, setup, settings:Traffic, wheel,
-## loading or pause (with --behind also the country behind the menu), and begin, which starts a drive the way the menus do, opens straight at that screen.
+## loading or pause (with --behind by way of the main menu), and begin, which starts a drive the way the menus do, opens straight at that screen.
 func _open_named(want: String) -> void:
 	var part := want.get_slice(":", 1) if want.contains(":") else ""
 	match want.get_slice(":", 0):
@@ -123,7 +122,7 @@ func _open_named(want: String) -> void:
 
 
 ## Back to the menus. at_title starts with the name of the game and waits for a button.
-## A dark screen with the name covers everything until the country behind the menu is ready to be seen.
+## A dark screen with the name covers everything until the last drive is put away and the first picture is there.
 func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 	_close_pause()
 	graphics.active = false
@@ -140,10 +139,10 @@ func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 		_make_menu(at_title)
 		return
 	_moving = true
-	Landing.look_ahead()
 	if cover == null:
 		cover = WarmUp.new()
 		cover.only_cover = true
+		cover.saying = "Putting the car away"
 		ui.add_child(cover)
 		cover.modulate.a = 0.0
 		var t := create_tween()
@@ -162,14 +161,11 @@ func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 	_make_menu(at_title, 1.0)
 	Stages.mark("menu made")
 	cover.name_taken = true
-	await get_tree().process_frame # the menu and the film are both work enough for a frame of their own
-	if menu != null and loading == null:
-		_make_landing()
-	while landing != null and not landing.ready_to_show: # gone when a drive has begun meanwhile
-		cover.progress = landing.share
-		cover.saying = "Finding the best picture quality for this computer" if landing.measuring else ""
+	_show_slides()
+	while slides != null and not slides.ready_to_show and loading == null:
 		await get_tree().process_frame
-	cover.vanish(1.4)
+	cover.progress = 1.0
+	cover.vanish(0.9)
 	if menu != null:
 		menu.reveal()
 	_moving = false
@@ -191,23 +187,29 @@ func _make_menu(at_title: bool, intro: float = 0.0) -> void:
 	menu.quit.connect(quit_game)
 
 
-func _make_landing() -> void:
-	if landing == null and DisplayServer.get_name() != "headless":
-		landing = Landing.new()
-		landing.graphics = graphics
-		_behind.add_child(landing)
-		get_viewport().disable_3d = true # the landing has a view of its own
-	if menu != null:
-		menu.landing = landing
+## The photographs behind the menus. Nothing 3D is drawn while they are there, and nothing at all while nothing moves.
+func _show_slides() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if slides == null:
+		slides = Slides.new()
+		_behind.add_child(slides)
+	get_viewport().disable_3d = true
+	_rest(true)
 
 
-## The studio, for the garage; the country stands still meanwhile.
+## At rest the game draws a new picture only when something on it has changed.
+func _rest(on: bool) -> void:
+	OS.low_processor_usage_mode = on and (not Args.has("bench") or Args.has("paced"))
+
+
+## The studio, for the garage; the photographs wait meanwhile.
 func _open_studio() -> void:
 	if DisplayServer.get_name() == "headless" or showroom != null:
 		return
 	await fader.close()
-	if landing != null:
-		landing.set_running(false)
+	if slides != null:
+		slides.hold(true)
 	get_viewport().disable_3d = false
 	showroom = Showroom.new()
 	add_child(showroom)
@@ -222,14 +224,8 @@ func _close_studio() -> void:
 	await fader.close()
 	showroom.queue_free()
 	showroom = null
-	if landing != null:
-		get_viewport().disable_3d = true
-		landing.dress_again()
-		landing.set_running(true)
-	else:
-		_make_landing()
-		while landing != null and not landing.ready_to_show:
-			await get_tree().process_frame
+	_show_slides()
+	slides.hold(false)
 	for i in 4:
 		await get_tree().process_frame
 	fader.open(0.4)
@@ -309,10 +305,10 @@ func _leave_menus() -> void:
 		menu = null
 	get_tree().paused = false
 	await get_tree().process_frame
-	if landing != null:
-		var country := landing
-		landing = null
-		await country.put_away()
+	if slides != null:
+		slides.queue_free()
+		slides = null
+	_rest(false)
 	get_viewport().disable_3d = false
 	if showroom != null:
 		var room := showroom
@@ -346,9 +342,10 @@ func start_drive(opts: Dictionary) -> void:
 	if showroom != null:
 		showroom.queue_free()
 		showroom = null
-	if landing != null:
-		landing.queue_free()
-		landing = null
+	if slides != null:
+		slides.queue_free()
+		slides = null
+	_rest(false)
 	get_viewport().disable_3d = false
 	Stock.wait()
 	session = _new_session()
@@ -380,6 +377,7 @@ func _pause() -> void:
 	session.driver.ffb.release(Controls.wheel)
 	Controls.enabled = false
 	get_tree().paused = true
+	_still_road()
 	pause = PauseMenu.new()
 	if session.acts != null:
 		pause.trip_lines = session.acts.trip_lines()
@@ -402,8 +400,21 @@ func _close_pause() -> void:
 		pause = null
 
 
+## Under the pages over a drive the road is one still picture, and nothing 3D is drawn.
+func _still_road() -> void:
+	Still.take(get_viewport())
+	get_viewport().disable_3d = true
+	_rest(true)
+
+
+func _live_road() -> void:
+	get_viewport().disable_3d = false
+	_rest(false)
+
+
 func _resume() -> void:
 	_close_pause()
+	_live_road()
 	Controls.enabled = true
 	get_tree().paused = false
 
@@ -457,13 +468,21 @@ func open_drive_screen(kind: String) -> void:
 	session.driver.ffb.release(Controls.wheel)
 	Controls.enabled = false
 	get_tree().paused = true
+	if kind == "photo": # shows the road itself
+		_live_road()
+	elif pause == null:
+		_still_road()
 	overlay = screen
 	ui.add_child(screen)
 	_set_under_overlay(false)
 	screen.connect("closed", func() -> void:
 		overlay = null
+		if pause != null and kind == "photo":
+			get_viewport().disable_3d = true # the picture taken before is still good
+			_rest(true)
 		_set_under_overlay(true)
 		if pause == null:
+			_live_road()
 			Controls.enabled = true
 			get_tree().paused = false)
 
@@ -547,6 +566,7 @@ func _apply_display(key: String = "") -> void:
 		var now := DisplayServer.window_get_mode()
 		if full != (now == DisplayServer.WINDOW_MODE_FULLSCREEN or now == DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN):
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
+	unattended = unattended and not Args.has("paced")
 	if key == "" or key == "graphics/vsync":
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if Settings.v("graphics/vsync") and not unattended else DisplayServer.VSYNC_DISABLED)
 	if key == "" or key == "graphics/max_fps":
@@ -559,6 +579,8 @@ func _set_under_overlay(shown: bool) -> void:
 		if shown:
 			pause.come_back()
 	elif menu != null and session == null:
+		if slides != null:
+			slides.hold(not shown)
 		if shown:
 			menu.come_back()
 		else:
@@ -574,7 +596,6 @@ func quit_game() -> void:
 
 
 func _exit_tree() -> void:
-	Landing.stop()
 	Stock.stop()
 
 

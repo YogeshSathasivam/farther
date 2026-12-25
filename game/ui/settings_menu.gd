@@ -248,9 +248,9 @@ func _page_traffic() -> void:
 func _page_graphics() -> void:
 	_heading("PICTURE")
 	_add(UiRow.setting("Quality", "graphics/preset", [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"], ["cinematic", "Cinematic"]], "Low suits laptops with built-in graphics. Cinematic is for photos."))
-	_add(UiRow.action("Choose for me", "Measures this computer again the next time the game starts, before the menu, and picks the quality it can hold.", "Measure", func() -> void:
+	_add(UiRow.action("Choose for me", "Measures this computer again while the next drive loads, and picks the quality it can hold.", "Measure", func() -> void:
 		Settings.put_base("graphics/chosen", false)
-		_said = "The quality will be measured when the game next starts."
+		_said = "The quality will be measured when the next drive loads."
 		_side.queue_redraw()))
 	_heading("SCREEN")
 	_add(UiRow.toggle("Full screen", "graphics/fullscreen"))

@@ -7,9 +7,9 @@ extends Control
 
 signal finished
 
-const SHOW_AFTER := 0.9 # seconds before it is worth telling anyone
+const SLOW := 3.6 # seconds after which it is worth explaining
 
-## Only the dark picture with the name and the line: for when the menu's country is made again after a drive.
+## Only the dark picture with the name and the line: for when a drive is put away.
 var only_cover := false
 ## The menu draws the name itself from here on.
 var name_taken := false
@@ -42,7 +42,6 @@ func _ready() -> void:
 	_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	add_child(_logo)
 	_line.spread = 1.6
-	_line.modulate.a = 0.0
 	add_child(_line)
 	_began = Time.get_ticks_msec()
 	Stages.mark("dark picture")
@@ -56,8 +55,8 @@ func _ready() -> void:
 ## (tools/art/make_logo.py, splash), here, and in the menu before it slides to the side.
 static func logo_box(screen: Vector2) -> Rect2:
 	var u := minf(screen.x / 1600.0, screen.y / 900.0)
-	var s := Vector2(635.0, 100.0) * u
-	return Rect2(Vector2((screen.x - s.x) * 0.5, screen.y * 0.5 - 80.0 * u), s)
+	var s := UiKit.logo_size(Vector2(720.0, 200.0) * u)
+	return Rect2(Vector2(screen.x * 0.5, screen.y * 400.0 / 900.0) - s * 0.5, s)
 
 
 ## A tiny scene lit as the game is: a sun with shadows, a lamp, and one thing in it at a time.
@@ -150,7 +149,7 @@ func _run() -> void:
 		_done += 1
 		if Args.has("warm-log"):
 			print("warm %2d of %d: %5d ms" % [_done, _steps.size(), Time.get_ticks_msec() - from])
-		if not _seen and Time.get_ticks_msec() - _began > SHOW_AFTER * 4000.0:
+		if not _seen and Time.get_ticks_msec() - _began > SLOW * 1000.0:
 			_seen = true
 	if Args.has("warm-log"):
 		print("warm up took %d ms, from %d ms after the start" % [Time.get_ticks_msec() - _began, _began])
@@ -176,23 +175,29 @@ func _process(dt: float) -> void:
 	_logo.size = box.size
 	_logo.position = box.position
 	_logo.visible = not name_taken
-	_line.position = Vector2(box.position.x, size.y * 0.5 + 60.0)
-	_line.size = Vector2(box.size.x, 40.0)
+	var wide := minf(size.x * 0.4, 635.0)
+	_line.position = Vector2((size.x - wide) * 0.5, size.y * 0.64 - 20.0)
+	_line.size = Vector2(wide, 40.0)
 	# The shaders are the first part of the way, whatever is made afterwards the rest.
 	var warm := float(_done) / maxf(_count, 1.0)
-	var want := warm if progress < 0.0 and _seen else (warm * 0.2 if progress < 0.0 else lerpf(0.2, 1.0, progress))
-	_shown = maxf(_shown, lerpf(_shown, want, 1.0 - exp(-minf(dt, 0.05) * 4.0)))
-	_line.go(_line.size.x * lerpf(0.02, 0.98, _shown), true)
-	var late := Time.get_ticks_msec() - _began > 500
-	_line.modulate.a = move_toward(_line.modulate.a, 1.0 if late else 0.0, dt * 2.0)
+	var want := warm * 0.8 if progress < 0.0 else lerpf(0.8, 1.0, progress)
+	_shown = maxf(_shown, lerpf(_shown, want, 1.0 - exp(-minf(dt, 0.05) * 5.0)))
+	_line.go(wide * lerpf(0.02, 0.98, _shown), true)
 	queue_redraw()
 
 
+## From the first picture on it says what is going on, how far it is, and something moves.
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.022, 0.027, 0.035))
-	if saying != "":
-		UiKit.write_mid(self, "strong", 0.0, size.y * 0.5 + 130.0, saying, UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
-	elif _seen and progress < 0.0 and not only_cover:
-		var y := size.y * 0.5 + 130.0
-		UiKit.write_mid(self, "strong", 0.0, y, "Getting the graphics ready for this computer", UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
-		UiKit.write_mid(self, "body", 0.0, y + UiKit.px(30.0), "This happens once, and can take a couple of minutes.", UiKit.fs(16), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+	var y := size.y * 0.64 + 46.0
+	var say := saying
+	if say == "":
+		say = "Starting the engine" if _count == 0 else ("Getting the graphics ready, %d of %d" % [mini(_done + 1, _count), _count] if progress < 0.0 else "Nearly there")
+	UiKit.write_mid(self, "strong", 0.0, y, say, UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+	if _seen and progress < 0.0 and not only_cover:
+		UiKit.write_mid(self, "body", 0.0, y + UiKit.px(30.0), "The first start on a computer can take a couple of minutes. Later ones take seconds.", UiKit.fs(16), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+	# Three dots that take turns, for as long as it lasts.
+	var t := (Time.get_ticks_msec() - _began) / 1000.0
+	for i in 3:
+		var glow := pow(maxf(sin(t * 4.2 - i * 0.8), 0.0), 2.0)
+		draw_circle(Vector2(size.x * 0.5 + (i - 1) * 18.0, y + UiKit.px(66.0)), 3.6 + glow * 1.6, Color(UiKit.ACCENT, 0.25 + 0.75 * glow))

@@ -23,7 +23,7 @@ var _said := "" # an answer from an action, such as where a file was saved
 
 
 func _backdrop() -> void:
-	add_child(UiKit.frost(0.78, 3.4))
+	add_child(UiKit.frost(0.78))
 
 
 func _build() -> void:

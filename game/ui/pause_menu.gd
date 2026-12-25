@@ -24,7 +24,7 @@ var _last := 0
 
 
 func _backdrop() -> void:
-	add_child(UiKit.frost(0.58, 3.2))
+	add_child(UiKit.frost(0.58))
 	add_child(UiKit.shade(Color(UiKit.INK, 0.75), Color(UiKit.INK, 0.0), Vector2(0, 0), Vector2(0.55, 0)))
 
 

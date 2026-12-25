@@ -5,6 +5,8 @@ extends Node
 ##   --drive=straight|circle|slalom|brake   scripted inputs through the keyboard path
 ##   --shots=2,5,9 --out=tests/output       save a picture at these seconds
 ##   --quit=12                              leave after this many seconds
+##   --paced=6                              hold the pace a player gets, and say at the end what a picture costs
+##                                          and how many were drawn from that second on
 ##   --gaps=250                             print every frame that took longer than this many ms
 ##   --material-kinds=file                  on leaving, add the kinds of material in use to a list
 ##   --camera=3  --inputs                   start camera, show the input display
@@ -17,6 +19,8 @@ var out_dir := "tests/output"
 var quit_at := -1.0
 var _gap_from := 0.0
 var drive := ""
+var _cost_from := 0
+var _drawn_from := 0
 var shot_index := 0
 var label := "shot"
 var bench_from := -1.0 # --bench=5: measure frame times from this second until quitting
@@ -165,6 +169,9 @@ func _process(_dt: float) -> void:
 		if quit_at >= 0.0 and time >= quit_at and not _frames.is_empty():
 			_report_bench()
 			bench_from = -1.0
+	if Args.has("paced") and _cost_from == 0 and time >= Args.number("paced", 1.0):
+		_cost_from = Time.get_ticks_usec()
+		_drawn_from = Engine.get_frames_drawn()
 	if shot_index < shots.size() and time >= shots[shot_index]:
 		shot_index += 1
 		_save_shot(shot_index)
@@ -174,6 +181,9 @@ func _process(_dt: float) -> void:
 			print("shaders since the drive was shown: ", ReadyGate.since_lift())
 		if Args.has("material-kinds"):
 			MaterialKinds.gather(get_tree().root, Args.text("material-kinds"))
+		if Args.has("paced"):
+			var took := (Time.get_ticks_usec() - _cost_from) / 1000000.0
+			print("cost: %.1f pictures a second, video memory %d MB (pictures %d MB), other memory %d MB, %d nodes, graphics %.2f ms and processor %.2f ms for the 3D of one picture" % [(Engine.get_frames_drawn() - _drawn_from) / maxf(took, 0.01), Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0, OS.get_static_memory_usage() / 1048576.0, Performance.get_monitor(Performance.OBJECT_NODE_COUNT), RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid()), RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid())])
 		get_tree().quit()
 
 
@@ -225,7 +235,8 @@ func _postcard() -> void:
 ## window is not drawn by itself, and waiting for its next frame would wait for ever, so it is drawn on demand.
 ## That may not be done just anywhere in a frame: the engine puts the car in its new place before the scripts run
 ## and the camera only after them, and in between the camera is a whole frame behind the car.
-static func picture_ready(tree: SceneTree, frames: int, covered := not DisplayServer.window_can_draw()) -> void:
+## The same goes for a page at rest: where nothing moves, the next frame may never come.
+static func picture_ready(tree: SceneTree, frames: int, covered := not DisplayServer.window_can_draw() or OS.low_processor_usage_mode) -> void:
 	if not covered:
 		for i in frames:
 			await RenderingServer.frame_post_draw
@@ -236,7 +247,7 @@ static func picture_ready(tree: SceneTree, frames: int, covered := not DisplaySe
 
 
 func _save_shot(n: int) -> void:
-	await picture_ready(get_tree(), 1 if DisplayServer.window_can_draw() else 4)
+	await picture_ready(get_tree(), 4 if not DisplayServer.window_can_draw() or OS.low_processor_usage_mode else 1)
 	var img := get_viewport().get_texture().get_image()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://" + out_dir))
 	var path := "res://%s/%s_%02d.png" % [out_dir, label, n]

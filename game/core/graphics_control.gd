@@ -125,7 +125,7 @@ func _beats() -> float:
 
 
 func _pace_is_ours() -> bool:
-	return Settings.v("graphics/vsync") and int(Settings.v("graphics/max_fps")) == 0 and not Args.has("bench") and not Args.has("shots") and not Args.has("quit")
+	return Settings.v("graphics/vsync") and int(Settings.v("graphics/max_fps")) == 0 and (Args.has("paced") or not Args.has("bench") and not Args.has("shots") and not Args.has("quit"))
 
 
 ## Frames only look smooth when each stays on screen equally long. On a 120 Hz screen a game managing 80

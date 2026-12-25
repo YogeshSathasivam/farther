@@ -38,7 +38,7 @@ var _settle := 0.0
 
 
 func _backdrop() -> void:
-	add_child(UiKit.frost(0.86, 3.4))
+	add_child(UiKit.frost(0.86))
 
 
 func _build() -> void:

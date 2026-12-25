@@ -1,6 +1,6 @@
 class_name MainMenu
 extends UiScreen
-## The title and the main menu over the landing scene: the name of the game, then the choices along the
+## The title and the main menu over the photographs of Slides: the name of the game, then the choices along the
 ## bottom, Career and Free drive first, with the sun on the horizon above the chosen one.
 
 signal drive(opts: Dictionary)
@@ -11,17 +11,16 @@ signal career
 signal garage
 signal quit
 
-var landing: Landing
 var at_title := true
-var intro := 0.0 # 1 while the country behind is made ready: only the name shows, in the middle
+var intro := 0.0 # 1 while the opening screen is up: only the name shows, in the middle
 var _wants_in := false # a button was pressed during the intro
 var _logo := TextureRect.new()
 var _tiles: Array[UiTile] = []
 var _line := UiHorizon.new()
 var _shade: TextureRect
 var _top_shade: TextureRect
+var _side_shade: TextureRect # under the words of the title, whatever photograph is behind them
 var _open := 0.0 # 0 at the title, 1 at the menu
-var _time := 0.0
 var _last := 0
 var _homes: Array[Vector2] = []
 var _soft: TextureRect
@@ -30,7 +29,7 @@ var _soft: TextureRect
 const SHARES := [2.2, 2.2, 1.6, 1.35, 1.2]
 
 
-const LOGO_WIDE := 330.0 # in the menu, and on the loading screen
+const LOGO_BOX := Vector2(330.0, 72.0) # it fits in this in the menu, and on the loading screen
 const CAREER := 0
 const FREE := 1
 const GARAGE := 2
@@ -39,6 +38,8 @@ const GARAGE := 2
 func _backdrop() -> void:
 	_top_shade = UiKit.shade(Color(UiKit.INK, 0.55), Color(UiKit.INK, 0.0), Vector2(0, 0.2), Vector2(0.58, 0.42))
 	add_child(_top_shade)
+	_side_shade = UiKit.shade(Color(UiKit.INK, 0.72), Color(UiKit.INK, 0.0), Vector2(0, 0.42), Vector2(0.6, 0.42))
+	add_child(_side_shade)
 	_shade = UiKit.shade(Color(UiKit.INK, 0.0), Color(UiKit.INK, 0.82), Vector2(0, 0.58), Vector2(0, 1))
 	add_child(_shade)
 
@@ -152,8 +153,7 @@ func _place() -> void:
 func _apply_open() -> void:
 	var e := smoothstep(0.0, 1.0, _open)
 	var aspect := _logo.texture.get_size().y / _logo.texture.get_size().x
-	var big := minf(size.x * 0.40, 760.0)
-	var w := lerpf(big, LOGO_WIDE, e)
+	var w := lerpf(_title_width(), UiKit.logo_size(LOGO_BOX).x, e)
 	var at := Vector2(edge() - w * 0.002, lerpf(size.y * 0.36 - w * aspect * 0.5, 46.0, e))
 	if intro > 0.0: # where the start-up picture has it (WarmUp.logo_box)
 		var k := smoothstep(0.0, 1.0, intro)
@@ -176,6 +176,10 @@ func _apply_open() -> void:
 	queue_redraw()
 
 
+func _title_width() -> float:
+	return UiKit.logo_size(Vector2(minf(size.x * 0.40, 760.0), size.y * 0.24)).x
+
+
 ## From the title to the menu.
 func enter() -> void:
 	if not at_title:
@@ -194,7 +198,7 @@ func come_back() -> void:
 	_tiles[_last].grab_focus.call_deferred()
 
 
-## The country behind is ready: the name moves from the middle to its place at the side.
+## The opening screen goes: the name moves from the middle to its place at the side.
 func reveal() -> void:
 	var t := create_tween()
 	t.tween_method(func(v: float) -> void:
@@ -209,16 +213,12 @@ func reveal() -> void:
 
 
 func _process(dt: float) -> void:
-	_time += dt
-	if landing != null and is_instance_valid(landing):
-		landing.where = Vector2(0.69, 0.60).lerp(Vector2(0.62, 0.44), smoothstep(0.0, 1.0, _open))
 	_top_shade.modulate.a = 1.0 - intro
+	_side_shade.modulate.a = (1.0 - intro) * (1.0 - smoothstep(0.0, 1.0, _open))
 	_shade.modulate.a = (1.0 - intro) * lerpf(0.35, 1.0, smoothstep(0.0, 1.0, _open)) # there are tiles to read only in the menu
 	if intro > 0.0:
 		return
-	if at_title:
-		queue_redraw()
-	elif _open < 1.0:
+	if not at_title and _open < 1.0:
 		_open = minf(1.0, _open + dt * 1.7)
 		_apply_open()
 		if _open > 0.3 and get_viewport().gui_get_focus_owner() == null:
@@ -230,11 +230,10 @@ func _draw() -> void:
 		return
 	# The start line under the name.
 	var a := (1.0 - smoothstep(0.0, 0.4, _open)) * (1.0 - smoothstep(0.0, 0.4, intro))
-	var y := size.y * 0.36 + minf(size.x * 0.40, 760.0) * 0.08 + 96.0
+	var y := size.y * 0.36 + _title_width() * _logo.texture.get_height() / _logo.texture.get_width() * 0.5 + 92.0
 	var x := edge() + 4.0
-	var pulse := 0.82 + 0.18 * sin(_time * 2.6)
 	draw_line(Vector2(x, y - 34.0), Vector2(x + 60.0, y - 34.0), Color(UiKit.ACCENT, a), 3.0)
-	UiKit.write_mid(self, "bold", x, y, "PRESS ANY BUTTON", UiKit.fs(24), Color(UiKit.PLATE, a * pulse))
+	UiKit.write_mid(self, "bold", x, y, "PRESS ANY BUTTON", UiKit.fs(24), Color(UiKit.PLATE, a))
 	UiKit.write_mid(self, "body", x, y + 34.0, "An endless road, yours to drive.", UiKit.fs(17), Color(UiKit.TEXT, a * 0.92))
 
 
