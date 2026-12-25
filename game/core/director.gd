@@ -380,6 +380,22 @@ func _goto(what: String) -> void:
 				xf = world.teleport(pts[j * 2], pts[j * 2 + 1], Vector3(pts[i * 2] - pts[j * 2], 0.0, pts[i * 2 + 1] - pts[j * 2 + 1]))
 		if is_inf(best):
 			print("goto: no roadworks within reach")
+	elif what == "downtown":
+		# A street near the middle of the nearest city.
+		var best := INF
+		var middle := {}
+		for i in range(-20, 21):
+			for j in range(-20, 21):
+				var place: Dictionary = world.gen.get_place(i, j)
+				if int(place.get("type", 0)) == 3: # a city
+					var d := Vector2(float(place["x"]) - wx, float(place["z"]) - wz).length()
+					if d < best:
+						best = d
+						middle = place
+		if middle.is_empty():
+			print("goto: no city within reach")
+		else:
+			xf = world.teleport(float(middle["x"]) + Args.number("off", 60.0), float(middle["z"]))
 	elif what.contains(","):
 		var parts := what.split(",")
 		xf = world.teleport(float(parts[0]), float(parts[1]), Vector3.ZERO, float(parts[2]) if parts.size() > 2 else 300.0)

@@ -25,7 +25,7 @@ take() { # name vehicle start seed hour season weather height,pitch,fov,side,beh
 	[ -f "$OUT/$NAME.webp.import" ] || printf '[remap]\n\nimporter="image"\n' > "$OUT/$NAME.webp.import"
 }
 
-# (TRAFFIC=0.5; take ...) lets other cars into that picture. --goto=city, town or village stands in the middle of one.
+# (TRAFFIC=0.5; take ...) lets other cars into that picture. --goto=downtown stands in the middle of a city (--off=metres moves it).
 # start: 0 hills, 1 forest, 2 mountains, 3 desert, 4 coast, 5 farmland, 6 town, 7 city, 8 village, 9 race circuit
 take mountain_dawn suv 2 4242 6.6 summer fair 1.5,1,44,-3.0,8.5
 take coast supercar 4 77 18.4 summer fair 1.2,1,42,-2.8,7.5
@@ -33,7 +33,7 @@ take rain hatchback 1 20261224 11 autumn rain 1.1,2,42,-2.6,7.0
 take snow pickup 2 20261224 9.5 winter snow 1.5,1,44,-3.0,8.5
 (TRAFFIC=0.5; take motorway lorry 0 20261224 17.6 summer fair 2.0,3,46,-5.5,-15)
 take village classic 8 20261224 17.2 autumn fair 1.2,1,42,-2.6,7.0
-take city_night coupe 7 20261224 20.6 summer rain 1.1,2,42,-2.6,7.5 --goto=city
+take city_night coupe 7 20261224 20.6 summer rain 1.1,2,42,-2.6,7.5 --goto=downtown
 take fields muscle 5 20261224 18.0 summer clear 1.1,1,42,-2.6,-7.0
 take desert pickup 3 11 18.2 summer clear 1.3,1,42,-2.9,8.0
 take bus bus 6 20261224 16.6 spring fair 1.9,2,46,-5.0,-14
