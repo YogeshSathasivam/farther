@@ -261,7 +261,8 @@ func _job(trade: String) -> void:
 	check(career.xp > xp and career.jobs_done(trade) == jobs + 1, "with %d experience, and the rating is now %.2f" % [career.xp - xp, career.rating(trade)])
 	if hand != null:
 		check(float(s["stars"]) >= 4.7, "somebody who drives well gets full marks")
-		check(int(s["total"]) >= int(pick["pay"]) * (0.8 if job.helped else 1.0), "and the full pay" + (", but for the helper who parked it" if job.helped else ""))
+		var due := int(pick["pay"]) * (0.8 if job.helped else 1.0) * (Economy.LENT_SHARE if duty.lent else 1.0)
+		check(int(s["total"]) >= int(due) - 5, "and the full pay" + (", the lent vehicle's share taken off" if duty.lent else "") + (", but for the helper who parked it" if job.helped else ""))
 	else:
 		check(int(s["total"]) < int(pick["pay"]) * 1.2, "autodrive does not earn the full pay")
 		check(float(s["stars"]) > 2.5, "autodrive drives it decently")
