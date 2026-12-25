@@ -4,6 +4,7 @@ extends Node
 ## the way and the ground is whole and smooth.
 ##   godot --headless --fixed-fps 30 --path . res://tests/landmark_test.tscn
 ## --laps with --vehicle=ID only has autodrive lap the circuit in that vehicle.
+## --seed=N looks at another world, --gates only at the ways in, up to --gates=N of each kind.
 
 var failures := 0
 
@@ -40,9 +41,12 @@ func _run() -> void:
 	Traffic.apply_preset("empty")
 	var session := DriveSession.new()
 	get_tree().root.add_child(session)
-	session.start({"scene": "world", "vehicle": Args.text("vehicle", "coupe"), "seed": 20261224, "start": 0})
+	session.start({"scene": "world", "vehicle": Args.text("vehicle", "coupe"), "seed": int(Args.number("seed", 20261224.0)), "start": 0})
 	var world: World = session.world
 	world.sync_loading = true
+	if Args.has("gates"):
+		await _gates(session, world)
+		return
 	var found := _find(world.gen)
 	for kind: int in Landmarks.NAMES:
 		check(found.has(kind), "found one: %s" % Landmarks.NAMES[kind])
@@ -52,6 +56,35 @@ func _run() -> void:
 			await _by_itself(session, world, found[kind])
 	print("LANDMARK TEST PASSED" if failures == 0 else "LANDMARK TEST FAILED (%d)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+## The way in to every site near the middle of the world.
+func _gates(session: DriveSession, world: World) -> void:
+	var seen := {}
+	var most := maxi(int(Args.number("gates", 3.0)), 1)
+	for cj in range(-7, 8):
+		for ci in range(-7, 8):
+			for dir in 4:
+				var s := world.gen.get_site(ci, cj, dir) if world.gen.has_road(ci, cj, dir) else {}
+				if s.is_empty() or int(seen.get(s["kind"], 0)) >= most:
+					continue
+				seen[s["kind"]] = int(seen.get(s["kind"], 0)) + 1
+				await _way_in(session, world, s, "%s %d, %d, %d, the way in" % [Landmarks.NAMES[s["kind"]], ci, cj, dir])
+	for kind: int in Landmarks.NAMES:
+		check(seen.has(kind), "found one: %s" % Landmarks.NAMES[kind])
+	print("LANDMARK TEST PASSED" if failures == 0 else "LANDMARK TEST FAILED (%d)" % failures)
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _way_in(session: DriveSession, world: World, s: Dictionary, what: String) -> void:
+	var x := Vector3(float(s["ux"]), 0.0, float(s["uz"])) * Landmarks._hand(s)
+	var z := Vector3(float(s["vx"]), 0.0, float(s["vz"]))
+	var gate := float(s["road_v"]) - 2.0
+	session.vehicle.place(world.teleport(float(s["x"]) + z.x * gate, float(s["z"]) + z.z * gate, z))
+	world.settle()
+	session.driver.active = false
+	session.vehicle.in_handbrake = 0.0
+	await _follow(world, session.vehicle, s, x, z, PackedVector3Array([Vector3(0.0, 0.0, gate), Vector3(0.0, 0.0, -float(s["half_v"]) + 8.0)]), 14.0, 2.6, what)
 
 
 func _visit(session: DriveSession, world: World, s: Dictionary) -> void:
@@ -144,7 +177,7 @@ func _same_from_nothing(s: Dictionary) -> void:
 	var worst := 0.0
 	for q: Vector2 in [Vector2(-0.95, 0.95), Vector2(0.95, 0.95), Vector2(-0.95, -0.95), Vector2(0.95, -0.95), Vector2(0.0, 0.95)]:
 		var gen := WorldGen.new()
-		gen.set_seed(20261224)
+		gen.set_seed(int(Args.number("seed", 20261224.0)))
 		var u := float(s["half_u"]) * q.x
 		var v := float(s["half_v"]) * q.y
 		var h := gen.height(float(s["x"]) + float(s["ux"]) * u + float(s["vx"]) * v, float(s["z"]) + float(s["uz"]) * u + float(s["vz"]) * v)

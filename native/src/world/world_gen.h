@@ -85,7 +85,8 @@ public:
 		double half_u = 0.0, half_v = 0.0;
 		double gate_u = 0.0; // where its drive comes in
 		double road_v = 0.0; // v of the edge of the road
-		double road_y = 0.0;
+		double road_y = 0.0; // the road's own edge there
+		double road_slope = 0.0; // and how it climbs, per metre of u
 		bool flip = false; // mirrored end for end
 		uint64_t salt = 0;
 	};

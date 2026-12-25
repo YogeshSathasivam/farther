@@ -277,10 +277,10 @@ class Kit:
 			pave([Vector3(a, y, z0), Vector3(b, y, z0), Vector3(b, y, z1), Vector3(a, y, z1)], [z0 - zm, z0 - zm, z1 - zm, z1 - zm], [a, b, b, a], kind, half)
 			for s: float in [-1.0, 1.0]:
 				var z := z0 if s < 0.0 else z1
-				pave([Vector3(a, y, z), Vector3(b, y, z), Vector3(b, y - 0.25, z + 0.8 * s), Vector3(a, y - 0.25, z + 0.8 * s)], [z - zm, z - zm, z - zm + 0.8 * s, z - zm + 0.8 * s], [a, b, b, a], PLAIN if kind == RUNWAY else kind, half)
+				pave([Vector3(a, y, z), Vector3(b, y, z), Vector3(b, y - 0.25, z + 1.4 * s), Vector3(a, y - 0.25, z + 1.4 * s)], [z - zm, z - zm, z - zm + 1.4 * s, z - zm + 1.4 * s], [a, b, b, a], PLAIN if kind == RUNWAY else kind, half)
 		for s: float in [-1.0, 1.0]:
 			var x := x0 if s < 0.0 else x1
-			pave([Vector3(x, y, z0), Vector3(x, y, z1), Vector3(x + 0.8 * s, y - 0.25, z1), Vector3(x + 0.8 * s, y - 0.25, z0)], [z0 - zm, z1 - zm, z1 - zm, z0 - zm], [x, x, x, x], PLAIN if kind == RUNWAY else kind, half)
+			pave([Vector3(x, y, z0), Vector3(x, y, z1), Vector3(x + 1.4 * s, y - 0.25, z1), Vector3(x + 1.4 * s, y - 0.25, z0)], [z0 - zm, z1 - zm, z1 - zm, z0 - zm], [x, x, x, x], PLAIN if kind == RUNWAY else kind, half)
 
 	func block(st: SurfaceTool, at: Transform3D, size: Vector3, color: Color, solid: bool = false) -> void:
 		var h := size * 0.5
@@ -357,6 +357,7 @@ func _work(s: Dictionary) -> Dictionary:
 	var z0 := float(s["road_v"]) - 0.4
 	var z1 := -float(s["half_v"]) + (4.0 if int(s["kind"]) == AIRFIELD else (0.0 if int(s["kind"]) == CIRCUIT else 2.0))
 	var y0 := float(s["road_y"]) - float(s["y"]) - 0.03
+	var climb := float(s["road_slope"]) * _hand(s) # the road runs up or down past the gate
 	var kind := TRAP if int(s["kind"]) == QUARRY else PLAIN
 	var foot := -float(s["half_v"])
 	for k in 5:
@@ -364,13 +365,14 @@ func _work(s: Dictionary) -> Dictionary:
 		var b := lerpf(z0, foot, (k + 1) / 4.0) if k < 4 else z1
 		if b <= a:
 			break
-		var ya := lerpf(y0, 0.0, minf(k / 4.0, 1.0))
-		var yb := lerpf(y0, 0.0, minf((k + 1) / 4.0, 1.0))
+		var ta := minf(k / 4.0, 1.0)
+		var tb := minf((k + 1) / 4.0, 1.0)
 		# Wider where it meets the road.
 		var wa := 5.0 + (3.0 if k == 0 else 0.0)
-		kit.pave([Vector3(-wa, ya, a), Vector3(wa, ya, a), Vector3(5.0, yb, b), Vector3(-5.0, yb, b)], [-wa, wa, 5.0, -5.0], [a, a, b, b], kind, 5.0)
+		var at := func(x: float, t: float, down: float, z: float) -> Vector3: return Vector3(x, lerpf(y0 + climb * x, 0.0, t) - down, z)
+		kit.pave([at.call(-wa, ta, 0.0, a), at.call(wa, ta, 0.0, a), at.call(5.0, tb, 0.0, b), at.call(-5.0, tb, 0.0, b)], [-wa, wa, 5.0, -5.0], [a, a, b, b], kind, 5.0)
 		for side: float in [-1.0, 1.0]:
-			kit.pave([Vector3(wa * side, ya, a), Vector3(5.0 * side, yb, b), Vector3(5.9 * side, yb - 0.25, b), Vector3((wa + 0.9) * side, ya - 0.25, a)], [wa, 5.0, 5.9, wa + 0.9], [a, b, b, a], kind, 5.0)
+			kit.pave([at.call(wa * side, ta, 0.0, a), at.call(5.0 * side, tb, 0.0, b), at.call(6.4 * side, tb, 0.25, b), at.call((wa + 1.4) * side, ta, 0.25, a)], [wa, 5.0, 6.4, wa + 1.4], [a, b, b, a], kind, 5.0)
 	match int(s["kind"]):
 		AIRFIELD:
 			_airfield(kit, s)

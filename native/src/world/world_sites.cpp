@@ -457,6 +457,28 @@ bool WorldGen::site_is_free(const Road &road, const Site &s) const {
 	return true;
 }
 
+// The drive meets the road as it was built in the end, with its banking and its climb.
+static void meet_road(const WorldGen::Road &r, WorldGen::Site &s) {
+	const double gx = s.x + s.ux * s.gate_u + s.vx * s.road_v, gz = s.z + s.uz * s.gate_u + s.vz * s.road_v;
+	const size_t n = r.x.size();
+	size_t at = 1;
+	double best = 1e18, share = 0.0;
+	for (size_t i = 1; i + 2 < n; i++) {
+		const double ax = r.x[i + 1] - r.x[i], az = r.z[i + 1] - r.z[i];
+		const double t = clamp01(((gx - r.x[i]) * ax + (gz - r.z[i]) * az) / std::max(ax * ax + az * az, 1e-9));
+		const double ox = gx - r.x[i] - ax * t, oz = gz - r.z[i] - az * t, q = ox * ox + oz * oz;
+		if (q < best) {
+			best = q;
+			at = i;
+			share = t;
+		}
+	}
+	const double dx = r.x[at + 1] - r.x[at], dz = r.z[at + 1] - r.z[at], len = std::hypot(dx, dz) + 1e-9;
+	const double lat = std::clamp(((gx - r.x[at]) * -dz + (gz - r.z[at]) * dx) / len, -r.half_width, r.half_width);
+	s.road_y = lerp((double)r.y[at], (double)r.y[at + 1], share) + lerp((double)r.bank[at], (double)r.bank[at + 1], share) * lat;
+	s.road_slope = (r.y[at + 2] - r.y[at - 1]) / (3.0 * len) * (dx * s.ux + dz * s.uz > 0.0 ? 1.0 : -1.0);
+}
+
 void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 	const uint64_t k = key(ci, cj);
 	while (true) {
@@ -498,13 +520,15 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 				}
 			}
 			r->spots.swap(stay);
-			for (const Site &p : r->spots) {
+			for (Site &p : r->spots) {
+				meet_road(*r, p);
 				index_site(p);
 			}
 			if (r->site.kind == 0) {
 				continue;
 			}
 			if (site_is_free(*r, r->site)) {
+				meet_road(*r, r->site);
 				index_site(r->site);
 			} else {
 				r->site.kind = 0;
@@ -555,14 +579,17 @@ void WorldGen::site_query(double x, double z, double base, double widen, bool ro
 			cur = out <= 0.0 ? plane : lerp(cur, plane, 1.0 - smoothstep(0.0, blend, out));
 		}
 		// The drive from the road.
-		double t = clamp01((v - s.road_v) / (-s.half_v - s.road_v));
-		double drive = lerp(s.road_y - 0.12, s.y - 0.12, t) - widen * 0.04;
-		double blend = std::clamp(std::fabs(drive - cur) * 2.2, 5.0, 30.0);
-		cur = gate <= 0.0 ? drive : lerp(cur, drive, 1.0 - smoothstep(0.0, blend, gate));
-		// Beside a road the digging starts gradually, or its edge would be a ledge.
+		double t = clamp01((v - s.road_v - 1.6) / (-s.half_v - s.road_v - 1.6));
+		const double edge_y = s.road_y + s.road_slope * (std::clamp(u, s.gate_u - GATE_HALF - 3.0, s.gate_u + GATE_HALF + 3.0) - s.gate_u);
+		double drive = lerp(edge_y - 0.12, s.y - 0.12, t) - widen * 0.04;
+		// Beside a road the digging starts gradually, or its edge would be a ledge. The drive
+		// itself begins level with the road and needs no such care.
 		const double beside = hit.road ? smoothstep(0.0, 10.0, hit.dist - hit.road->half_width - 1.6 - widen) : 1.0;
+		cur = lerp(before, cur, beside);
+		double blend = std::clamp(std::fabs(drive - cur) * 2.2, 5.0, 30.0);
 		hit.weight = 1.0;
-		hit.target = lerp(before, cur, beside);
+		// Only at the gate itself does it touch the road: further along, the road's edge is left alone.
+		hit.target = gate <= 0.0 ? drive : lerp(cur, drive, (1.0 - smoothstep(0.0, blend, gate)) * std::max(beside, 1.0 - smoothstep(0.0, 4.0, gate)));
 	}
 }
 
@@ -581,6 +608,7 @@ static Dictionary tell_site(const WorldGen::Site &s) {
 	d["gate_u"] = s.gate_u;
 	d["road_v"] = s.road_v;
 	d["road_y"] = s.road_y;
+	d["road_slope"] = s.road_slope;
 	d["flip"] = s.flip;
 	d["salt"] = (int64_t)(s.salt >> 1);
 	return d;
