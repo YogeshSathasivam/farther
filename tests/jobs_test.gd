@@ -122,7 +122,11 @@ func _job(trade: String) -> void:
 				names.append("%s in %s" % [b.name, b.get_parent().name])
 			var c: RoadCursor = session.driver.autodrive.cursor
 			print("        hits with %.1f at t=%d: %s; %.1f m beside road %s (half %.1f), %.0f m along of %.0f, at %.0f, %.0f" % [strength, int(session.acts.duty.job.time) if session.acts.duty.job != null else -1, names, c.follow(v.global_position) if c.valid() else INF, c.key, c.half_width() if c.valid() else 0.0, c.along() if c.valid() else 0.0, c.length() if c.valid() else 0.0, v.global_position.x + session.world.origin_x, v.global_position.z + session.world.origin_z])
+			if hand != null:
+				print("        " + hand.where())
 		session.vehicle.impact.connect(hit)
+		job.score.noticed.connect(func(what: String, _words: String) -> void:
+			print("        noticed %s at t=%d on %s: junction %s, %.1f m to it, line %.1f, red for %.1f; %s" % [what, int(job.time), session.nav.cursor.key, job.score._node, job.score._to_node, job.score._line, job.score._red_for, hand.where() if hand != null else ""]))
 	while t < limit and not over[0]:
 		await get_tree().physics_frame
 		if hand != null:

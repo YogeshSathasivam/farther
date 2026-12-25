@@ -279,7 +279,7 @@ func _stop(s: Dictionary, dt: float) -> void:
 		next()
 	elif _still > 2.5 and far < 70.0 and not there and _told != "closer":
 		_told = "closer"
-		duty.say("Stop inside the marked place" + (", a little further on" if float(c["ahead"]) < -long else ""), 4.0)
+		duty.say("Stop inside the marked place" + (", a little further on" if float(c["ahead"]) < -long else (", a little further back" if float(c["ahead"]) > long else "")), 4.0)
 	elif float(c["ahead"]) > 45.0 and absf(float(c["side"])) < 30.0 and duty.nav.cursor.key == spot["road"] and _told != "past" and v.speed > 3.0:
 		_told = "past"
 		duty.say("You have gone past. Turn round when you can.", 4.0)

@@ -60,6 +60,17 @@ func step(dt: float) -> void:
 	_drive(dt, v, job)
 
 
+## Where it is on its way, for the log.
+func where() -> String:
+	if path.is_empty():
+		return "no way"
+	var way := PackedStringArray()
+	for i in range(maxi(at - 24, 0), mini(at + 16, path.size()), 3):
+		way.append("%.0f,%.0f" % [path[i].x, path[i].y])
+	var next := lights.filter(func(l: Dictionary) -> bool: return absi(int(l["at"]) - at) < 40).map(func(l: Dictionary) -> String: return "%s from %s in %d points, lamp %d" % [l["node"], l["key"], int(l["at"]) - at, session.acts.duty.link.light(l["node"], l["key"])])
+	return "by hand at %.0f, %.0f, point %d of %d, the way: %s; junctions %s" % [session.vehicle.global_position.x + session.world.origin_x, session.vehicle.global_position.z + session.world.origin_z, at, path.size(), " ".join(way), next]
+
+
 func _hold() -> void:
 	_pedal = 0.0
 	Controls.script_input = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": 1.0}
@@ -85,7 +96,7 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 			best = d
 			at = i
 	var beside := absf((me - path[at]).dot(_right(at)))
-	if beside > 4.0 and at > 20 and not _lost:
+	if beside > 2.5 and not _lost:
 		_lost = true
 		var way := PackedStringArray()
 		for i in range(maxi(at - 24, 0), mini(at + 16, path.size()), 3):
@@ -140,7 +151,12 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 		_hold()
 		return
 	var pull := clampf((want - v.speed) * 0.9, -2.1, 1.4)
-	_pedal = clampf(_pedal + (pull - _pull) * dt * 0.55, -0.7, 1.0)
+	if v.speed > 1.0 and left < 90.0:
+		# What it takes to stand still at the place, whatever the plan was.
+		var need := v.speed * v.speed / (2.0 * maxf(left, 0.5))
+		if need > EASY - 0.4:
+			pull = minf(pull, -minf(need, 2.8))
+	_pedal = clampf(_pedal + (pull - _pull) * dt * (0.55 if pull > _pull else 0.9), -0.8, 1.0)
 	if v.speed < 0.6 and want > 0.5:
 		_pedal = maxf(_pedal, 0.2)
 	Controls.script_input = {"throttle": maxf(_pedal, 0.0), "brake": maxf(-_pedal, 0.0), "steer": steer, "handbrake": 0.0}
@@ -208,13 +224,16 @@ func _build(s: Dictionary) -> void:
 		var nose := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
 		var g := link.gate(yard)
 		var long := float(v.spec["length"])
+		var out := (g[2] - g[1]).normalized()
 		_put(pts, me, 3.0)
-		_put(pts, me + nose * (long * 0.5 + 3.0), 3.0)
-		if me.distance_to(g[1]) > long + 14.0:
-			_join(pts, {}, g[0], g[1] - g[0])
-			_slow(pts, 3.0)
-		_put(pts, g[1], 3.5)
-		_put(pts, g[2], 3.5)
+		var clear := me + nose * (long * 0.5 + 4.0)
+		var inside := g[1] - out * (17.0 if float(yard["d"]) > 61.0 else 9.0)
+		if (g[1] - me).dot(out) > long:
+			_line(pts, clear, 3.0)
+			_line(pts, inside, 3.0)
+		_line(pts, g[1], 3.0)
+		_line(pts, g[2], 3.5)
+		_round(pts, 7.0)
 	for i in _route.size():
 		var leg: Dictionary = _route[i]
 		var k: Vector3i = leg["key"]
@@ -261,15 +280,15 @@ func _build(s: Dictionary) -> void:
 			_limit.resize(end + 1)
 			if not f.is_empty():
 				var g := WorldLink.gate(f)
-				if float(v.spec["wheelbase"]) > 4.0:
-					# Something long goes a little wide first.
-					var out := (g[2] - g[1]).normalized()
-					for j in range(maxi(pts.size() - 9, 0), pts.size()):
-						pts[j] += out * 2.2 * float(j - pts.size() + 10) / 9.0
-				_join(pts, {}, g[1], g[0] - g[1])
-				_slow(pts, 4.0)
-				_put(pts, g[1], 3.5)
-				_put(pts, g[0], 3.5)
+				# Along the lane until level with the gate, then round into it.
+				var out := (g[2] - g[1]).normalized()
+				var last := pts.size() - 1
+				var way := (pts[last] - pts[maxi(last - 3, 0)]).normalized()
+				var t := (g[1] - pts[last]).cross(out) / way.cross(out) if absf(way.cross(out)) > 0.3 else 0.0
+				_line(pts, pts[last] + way * maxf(t, 0.0), 5.0)
+				_line(pts, g[0] - out * 3.0, 3.0)
+				_round(pts, 9.0, last)
+				_slow(pts, 3.5)
 				gate_at = pts.size() - 1
 		else:
 			end = mini(end + 6, pts.size() - 1)
@@ -287,6 +306,28 @@ func _build(s: Dictionary) -> void:
 	_pedal = 0.0
 	var fwd := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
 	_turning = 0 if yard.is_empty() and fwd.dot(_way(at)) < -0.4 else -1
+
+
+## Straight on to a point, a point every metre.
+func _line(pts: PackedVector2Array, to: Vector2, fast: float) -> void:
+	var from := pts[pts.size() - 1]
+	var n := maxi(int(from.distance_to(to)), 1)
+	for i in range(1, n + 1):
+		_put(pts, from.lerp(to, float(i) / n), fast)
+
+
+## Takes the corners off a line of points a metre apart, cut metres before and after each.
+func _round(pts: PackedVector2Array, cut: float, from: int = 0) -> void:
+	var old := pts.duplicate()
+	var r := int(cut * 0.5)
+	for again in 2:
+		for i in range(maxi(from, 1), pts.size() - 1):
+			var sum := Vector2.ZERO
+			var reach := mini(r, mini(i, pts.size() - 1 - i))
+			for k in range(-reach, reach + 1):
+				sum += old[i + k]
+			pts[i] = sum / (reach * 2 + 1)
+		old = pts.duplicate()
 
 
 ## The last dozen points no faster than this.
