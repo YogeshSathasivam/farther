@@ -199,7 +199,7 @@ def bus(S):
         pieces.append(P)
 
     return {
-        "front": S["overhang"], "house_from": -.05, "house_end": 0.0, "body_height": 2.98, "two_tone": False, "net": .022, "light_h": .044,
+        "front": S["overhang"], "house_from": -.05, "house_end": 0.0, "body_height": 2.98, "two_tone": False, "net": .022, "light_h": .040, "light_open": True,
         "open": [dict(name=k, poly=p, kind="plug", at=float(p[:, 0].mean()), z=(.34, 2.44), sides=(1,), edge="gloss_black") for k, p in leaf.items()],
         "top": [(-.2, .945), (12.2, .945)], "crown": [(0, 0), (12.2, 0)],
         "plan": [(-.1, 1.245), (.4, 1.268), (1.0, 1.272), (11.2, 1.272), (12.1, 1.262)],
@@ -221,7 +221,7 @@ def bus(S):
         "tail_in": [("ball", 1.135, 1.50, .046, .018, "ind_r"), ("ball", 1.135, 1.36, .046, .018, "taillight"), ("ball", 1.130, 1.22, .046, .018, "brake"), ("ball", 1.125, 1.08, .046, .018, "taillight"), ("ball", 1.120, .94, .046, .018, "reverse")],
         "handles": [], "mirror": None, "exhausts": [], "plate_front": (.31, 0), "plate_rear": (1.20, 0, .004), "wheel": {"sidewall": .205, "blocky": True, "drum": True}, "spoiler": {"at": 11.0, "half": .8},
         "wipers": {"arms": (("wiper_l", -1.00, .98, 86), ("wiper_r", .02, .94, 86)), "z": 1.03},
-        "lined": True, "cabin_in": {"gear": "none", "handbrake": False, "console": False, "visors": False, "inner_mirror": False, "passenger": False, "trim": False, "keys": False,
+        "lined": .95, "cabin_in": {"gear": "none", "handbrake": False, "console": False, "visors": False, "inner_mirror": False, "passenger": False, "trim": False, "keys": False,
                      "floor": .34, "feet": .80, "rise": [(7.35, .36)], "ceil": 2.70, "net": .030, "door": .070, "cabin_back": 11.15 - y0 - S["seat"][2], "back_lean": 0.0,
                      "walls": {"body": "bus_panel", "liner": "bus_ceiling", "carpet": "bus_floor"},
                      "seats": "comfort", "seat_w": .255, "seat_tall": .64, "eye_drop": .74, "dash": .52, "dash_z": 1.52, "dash_deep": .66, "dash_tall": .40, "dash_span": (-1.30, -.22), "wrap": .35,

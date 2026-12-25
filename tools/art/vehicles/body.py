@@ -363,13 +363,10 @@ def finish_shell(b, sk, pieces, side=None):
         frit = sk.t[np.isin(sk.lab, [i for i in glass_ids if sk.names[i].split(":")[0] == "frit"])]
         if len(frit):
             out["body"].add("frit", sk.v - n * 0.005, -n, frit[:, ::-1], None, None)
-    # Tall raked screens are seen from low down inside, past the edge of the lining: panel backs near glass are lined too.
-    if len(clear) and b.D.get("lined"):
-        key = lambda q: ((np.floor(q / .06).astype(np.int64) + 1000) * [1, 4000, 16000000]).sum(1)
-        near = np.unique(sk.v[np.unique(e[~mid])], axis=0)
-        cells = np.unique(np.concatenate([key(near + A(o) * .06) for o in np.ndindex(3, 3, 3)] + [key(near - A(o) * .06) for o in np.ndindex(3, 3, 3)]))
+    # In tall cabs the driver sees past the edge of the lining, so the backs of the panels are lined too ("lined": from which height up).
+    if "lined" in b.D:
         t = sk.t[np.isin(sk.lab, [i for (m, how, nm), (opt, ids) in groups.items() if how == "panel" for i in ids])]
-        t = t[np.isin(key(sk.v[t].mean(1)), cells)]
+        t = t[sk.v[t].mean(1)[:, 2] > b.D["lined"]]
         out["body"].add("in_black", sk.v - n * .007, -n, t[:, ::-1], None, None)
     for p in out.values():
         sided(p, side)
@@ -437,6 +434,8 @@ def light_half(b, pieces, side=None):
         nm = tidy(nm)
         base = nm.split("@")[0]
         mat, how, _ = material_of(b, base)
+        if mat == "under" and b.D.get("light_open"):  # nobody sees the flat underside of something this low and long
+            t = t[n[t].mean(1)[:, 2] > -.8]
         if "@" in nm:
             mat = "paint_" + nm.split("@")[1]
         if how == "glass":

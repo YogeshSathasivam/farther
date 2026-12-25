@@ -134,8 +134,8 @@ def camper(S):
         "handles": [(1.95, 1.02, .085)], "handle_mat": "trim", "mirror": {"at": 1.24, "rise": .185, "size": 1.25, "tall": .118, "mat": "trim", "out": .035}, "exhausts": [(-.62, .27, .032, 1.0, .10)],
         "plate_front": (.40, -2), "plate_rear": (.66, 0, .004), "fin": 2.95, "wheel": {"sidewall": .130}, "spoiler": {"at": 5.80, "half": .62},
         "wipers": {"arms": (("wiper_l", -.70, .74, 85), ("wiper_r", .02, .66, 85)), "z": 1.215},
-        "lined": True, "cabin_in": {"gear": "none", "handbrake": False, "console": False, "seats": "comfort", "seat_w": .255, "seat_tall": .62, "cabin_back": 5.90 - y0 - S["seat"][2], "back_lean": 0.0, "floor": .66, "ceil": 2.55, "net": .022, "eye_drop": .73, "arm": -.02, "door": .075,
-                     "walls": {"carpet": "bus_floor"}, "dash": .62, "dash_drop": .30, "dash_deep": .95, "hood_h": .080, "hood_w": .205, "cluster_h": .064, "wheel_r": .192, "wheel_tilt": 32, "wheel_drop": .37, "wheel_fwd": .40, "flat_bottom": False, "spokes": 4, "paddles": False,
+        "lined": .95, "cabin_in": {"gear": "none", "handbrake": False, "console": False, "seats": "comfort", "seat_w": .255, "seat_tall": .62, "cabin_back": 5.90 - y0 - S["seat"][2], "back_lean": 0.0, "floor": .66, "ceil": 2.55, "net": .022, "eye_drop": .73, "arm": -.02, "door": .075,
+                     "walls": {"carpet": "bus_floor", "liner": "cab_lining"}, "dash": .62, "dash_drop": .30, "dash_deep": .95, "hood_h": .080, "hood_w": .205, "cluster_h": .064, "wheel_r": .192, "wheel_tilt": 32, "wheel_drop": .37, "wheel_fwd": .40, "flat_bottom": False, "spokes": 4, "paddles": False,
                      "screen": (0.02, .000, .130, .078, 8, 9), "strip": .150, "strip_h": .016, "vents": [(-.80, .050, .028), (.80, .050, .028), (-.075, .062, .020, .175), (.095, .062, .020, .175)], "knob_z": .225, "buttons": .262, "visor": -.02, "inner_mirror": True, "fit": camper_fit},
     }
 

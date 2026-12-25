@@ -10,7 +10,7 @@ extends RefCounted
 ## "axles", for those with more than two or with two tyres a side: see axles() below.
 
 ## The camper, bus and lorry below join this list when their models are finished.
-const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "classic", "taxi", "truck", "bus", "lorry"]
+const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "classic", "camper", "taxi", "truck", "bus", "lorry"]
 
 const SPECS: Dictionary = {
 	"hatchback": {
