@@ -47,7 +47,7 @@ func needed(v: Vehicle) -> bool:
 
 ## The yard that a place is on, with the middle of its way in: {gate, out}, or {}.
 func _yard_at(x: float, z: float) -> Dictionary:
-	if world.places == null:
+	if world.places == null or not world.places.ready_around(x, z, 90.0): # looking it up would hold up the drive
 		return {}
 	for d in world.places._around(x, z, 90.0):
 		for group: String in ["facilities", "lots"]:

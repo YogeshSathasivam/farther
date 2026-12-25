@@ -70,6 +70,7 @@ func _run() -> void:
 	for trade in Args.text("only", "taxi,delivery,truck,lorry,bus,rest").replace("+", ",").split(","):
 		if trade == "rest":
 			await _gone()
+			await _at_once()
 			_everywhere()
 			_nonsense()
 		else:
@@ -215,6 +216,7 @@ func _everywhere() -> void:
 			if s["kind"] == "depot":
 				yards += 1
 				var f := link.places.facility(s["id"])
+				link.know_yards(float(f["x"]), float(f["z"])) # far from the vehicle nobody has looked yet
 				if link.yard_at(float(f["x"]), float(f["z"])).get("id") != s["id"]:
 					bad.append("the yard of %s %s" % [s["name"], s["id"]])
 				for b: Dictionary in f.get("bays", []):
@@ -222,6 +224,44 @@ func _everywhere() -> void:
 						bad.append("a bay of %s %s" % [s["name"], s["id"]])
 						break
 	check(seen.size() > 300 and over > 10 and yards > 5 and bad.is_empty(), "%d places, %d of them over an edge, and %d yards are found again: %d missing %s" % [seen.size(), over, yards, bad.size(), bad.slice(0, 6)])
+
+
+## Asking for a yard far away, of which nothing is known, never holds up the drive: the answer comes a moment later.
+func _at_once() -> void:
+	var link: WorldLink = session.acts.duty.link
+	var yard := {}
+	var worst := 0.0
+	var asked := 0
+	for k in 8:
+		var at := Vector2(150000.0 + k * 7000.0, -120000.0)
+		if link.yards_known(at.x, at.y):
+			continue
+		var t := Time.get_ticks_usec()
+		link.yard_at(at.x, at.y)
+		worst = maxf(worst, (Time.get_ticks_usec() - t) / 1000.0)
+		asked += 1
+	check(asked > 5 and worst < 5.0, "%d questions about yards in places not known are answered at once: %.2f ms at the most" % [asked, worst])
+	# And one that is there is found as soon as the thread is done.
+	for n in range(4, 30):
+		var other := WorldLink.new(link.gen) # knows nothing of what this one does, and may wait
+		for f: Dictionary in other.places.facilities_near(n * 30000.0, 90000.0, 6000.0, ["depot"]):
+			if not link.yards_known(float(f["x"]), float(f["z"])):
+				yard = f
+				break
+		if not yard.is_empty():
+			break
+	if yard.is_empty():
+		check(false, "there is a yard far away to try this with")
+		return
+	var x := float(yard["x"])
+	var z := float(yard["z"])
+	var first := link.yard_at(x, z).is_empty()
+	var found := false
+	var since := Time.get_ticks_msec() # by the clock on the wall, which the thread goes by
+	while not found and Time.get_ticks_msec() - since < 60000:
+		await get_tree().physics_frame
+		found = link.yard_at(x, z).get("id") == yard["id"]
+	check(first and found, "a yard far away is not known at first, and found a moment later")
 
 
 ## Whatever stands in the file, the career opens.

@@ -308,7 +308,7 @@ func _guide(spot: Dictionary, dt: float) -> bool:
 	if _asked <= 0.0 and not nav.on_road:
 		_asked = 1.0
 		var w := duty.where()
-		if duty.link.yard_at(w.x, w.y).is_empty():
+		if duty.link.yard_at(w.x, w.y).is_empty(): # or not known yet, then it is asked again in a second
 			return true
 	elif _asked > 0.0:
 		return true

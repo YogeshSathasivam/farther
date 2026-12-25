@@ -16,8 +16,8 @@ leg() {
 if [ "$WAY" = half ]; then
 	leg half 330 "$@" && leg on 460 "$@"
 else
-	leg first 460 "$@"
+	leg first "${LIMIT:-460}" "$@" # a lorry's way may be long: LIMIT=560 AGAIN=no, so that it still fits into ten minutes
 fi
-leg again 110 "$@"
+[ "$AGAIN" = no ] || leg again 110 "$@"
 [ "$BAD" = 0 ] && echo "PASSED: $TRADE, $WAY" || echo "FAILED: $TRADE, $WAY"
 exit $BAD

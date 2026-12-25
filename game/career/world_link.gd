@@ -63,6 +63,12 @@ func _yards_near(x: float, z: float) -> Array:
 	_lock.unlock()
 	if known != null:
 		return known
+	if _must_not_wait() and not places.ready_around((square.x + 0.5) * 200.0, (square.y + 0.5) * 200.0, 275.0):
+		# Not yet: a thread looks it up, and whoever asked asks again.
+		if not _asking.has(square):
+			_asking[square] = true
+			world.jobs.add(-1e6, _yards_near.bind(x, z), func(_r: Variant) -> void: _asking.erase(square))
+		return []
 	var list := places.facilities_near((square.x + 0.5) * 200.0, (square.y + 0.5) * 200.0, 275.0, GATED.keys())
 	_lock.lock()
 	if _yards.size() > 4000:
@@ -70,6 +76,22 @@ func _yards_near(x: float, z: float) -> Array:
 	_yards[square] = list
 	_lock.unlock()
 	return list
+
+
+var _asking := {} # squares that a thread is looking up for the main one
+
+
+func _must_not_wait() -> bool:
+	return world != null and world.jobs != null and OS.get_thread_caller_id() == OS.get_main_thread_id()
+
+
+## Whether yard_at can tell about a place. While it cannot, it says that there is no yard.
+func yards_known(x: float, z: float) -> bool:
+	var square := Vector2i(int(floor(x / 200.0)), int(floor(z / 200.0)))
+	_lock.lock()
+	var there := _yards.has(square)
+	_lock.unlock()
+	return there or places.ready_around((square.x + 0.5) * 200.0, (square.y + 0.5) * 200.0, 275.0)
 
 
 ## Looks up the yards round a place ahead of time. For a thread of its own.
@@ -90,7 +112,8 @@ func look_round(x: float, z: float) -> void:
 		world.jobs.add(3000.0, know_yards.bind(x, z), func(_r: Variant) -> void: pass)
 
 
-## The yard that a point is in, or {}. past: metres that still count in front of its gate.
+## The yard that a point is in, or {}. past: metres that still count in front of its gate. Never holds up the main
+## thread: where nothing is known of a place it says {} and looks it up, see yards_known.
 func yard_at(x: float, z: float, past: float = 1.0) -> Dictionary:
 	for f: Dictionary in _yards_near(x, z):
 		var yaw := float(f["yaw"])

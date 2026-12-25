@@ -149,8 +149,11 @@ func _around(x: float, z: float, reach: float) -> Array[Dictionary]:
 	return out
 
 
-## Whether all cells within reach are known already, so that asking for them costs nothing.
+## Whether all that a search round a point needs is known already, so that asking for it costs nothing. If not, the
+## search takes up to half a second: then it is work for a thread, never for the main one.
 func ready_around(x: float, z: float, reach: float) -> bool:
+	if reach < 4000.0:
+		reach += SPILL
 	_lock.lock()
 	var all := true
 	for j in range(int(floor((z - reach) / CELL)), int(floor((z + reach) / CELL)) + 1):
