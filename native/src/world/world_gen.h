@@ -313,6 +313,7 @@ private:
 	static Dictionary node_dict(const NodeInfo &n);
 	std::unique_ptr<Road> way_out(const Settlement &s, size_t arm) const;
 	void settle_lots(Cell &out) const;
+	void lot_ground(double x, double z, double widen, bool road_owns, RoadHit &hit) const;
 	Dictionary lot_dict(const Settlement &s, const town::Lot &l, const Cell &cell, int64_t ci, int64_t cj, int64_t number) const;
 	bool edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const;
 	bool edge_wanted(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const;

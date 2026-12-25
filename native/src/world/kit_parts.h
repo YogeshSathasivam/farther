@@ -54,7 +54,7 @@ struct Site {
 	uint8_t seed;
 	int use = 0;
 	float foot = 0.0f; // stands alone on uneven ground: how far its foundations go down, and no garden
-	float fl = 0.0f, fr = 0.0f; // the pavement at its two front corners, against the level of the lot
+	float fl = 0.0f, fm = 0.0f, fr = 0.0f; // the pavement at its two front corners and between them, against the level of the lot
 	bool kerbside = false; // stands on the pavement itself
 	float face = -1e9f; // where the front of the building is: what lies before it follows the ground (see lie)
 	std::vector<float> extra; // bays or spaces of a facility: x, y, z, yaw, w, d in the lot's own measure
@@ -79,7 +79,7 @@ struct Site {
 	// How far the ground there is above the level of the lot: near the street it runs up or down to the pavement.
 	float lie(float u, float n) const;
 	float lie_at(const Vector3 &p) const { return lie((p - f.o).dot(f.r), (p - f.o).dot(f.n)); }
-	bool slopes() const { return std::fabs(fl) > 0.03f || std::fabs(fr) > 0.03f; }
+	bool slopes() const { return std::fabs(fl) > 0.03f || std::fabs(fm) > 0.03f || std::fabs(fr) > 0.03f; }
 	// A thin slab of paving from the building to the street, cut up where the ground bends.
 	void paving(float u0, float n0, float u1, float n1, float v, const Paint &pt);
 	// Ground for wheels: a level piece, drawn and solid.

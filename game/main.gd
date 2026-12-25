@@ -48,6 +48,9 @@ func _ready() -> void:
 	graphics = GraphicsControl.new()
 	graphics.name = "Graphics"
 	add_child(graphics)
+	graphics.eased.connect(func(level: String) -> void:
+		if session != null and session.hud != null:
+			session.hud.say("Picture quality is now %s, so that the drive runs smoothly" % level.capitalize(), 6.0))
 	Settings.changed.connect(func(key: String) -> void:
 		if key.begins_with("graphics/"):
 			_apply_display(key))
@@ -282,6 +285,7 @@ func begin_drive(opts: Dictionary) -> void:
 		here.stage = "Unpacking"
 		await get_tree().process_frame
 	Stages.mark("drive: stock ready")
+	graphics.before_drive()
 	session = _new_session()
 	Stages.mark("drive: session made")
 	here.stage = "Finding a road"

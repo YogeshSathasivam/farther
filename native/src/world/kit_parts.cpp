@@ -65,7 +65,7 @@ float Site::lie(float u, float n) const {
 	if (!slopes()) {
 		return 0.0f;
 	}
-	float t = std::fmin(std::fmax(u / w + 0.5f, 0.0f), 1.0f), front = fl + (fr - fl) * t, back = d * 0.5f - n;
+	float t = std::fmin(std::fmax(u / w + 0.5f, 0.0f), 1.0f), front = t < 0.5f ? fl + (fm - fl) * t * 2.0f : fm + (fr - fm) * (t * 2.0f - 1.0f), back = d * 0.5f - n;
 	if (kerbside) {
 		return front;
 	}
@@ -78,7 +78,7 @@ float Site::lie(float u, float n) const {
 static std::vector<float> cuts(const Site &s, float n0, float n1) {
 	std::vector<float> list = { n0 };
 	if (s.slopes() && !s.kerbside && s.lod < 2) {
-		float blend = std::fmin(std::fmax(std::fmax(std::fabs(s.fl), std::fabs(s.fr)) * 2.2f, 3.0f), 11.0f);
+		float blend = std::fmin(std::fmax(std::fmax(std::fabs(s.fm), std::fmax(std::fabs(s.fl), std::fabs(s.fr))) * 2.2f, 3.0f), 11.0f);
 		for (float t : { 1.0f, 0.75f, 0.5f, 0.25f, 0.0f }) {
 			float n = s.d * 0.5f - 0.4f - blend * t;
 			if (n > n0 + 0.15f && n < n1 - 0.15f) {
@@ -90,7 +90,17 @@ static std::vector<float> cuts(const Site &s, float n0, float n1) {
 	return list;
 }
 
+// Whether a piece has to be cut in two, because the pavement before it bends in the middle of the lot.
+static bool bends(const Site &s, float u0, float u1) {
+	return s.lod < 2 && u0 < -0.2f && u1 > 0.2f && std::fabs(s.fm - (s.fl + s.fr) * 0.5f) > 0.03f;
+}
+
 void Site::paving(float u0, float n0, float u1, float n1, float v, const Paint &pt) {
+	if (bends(*this, u0, u1)) {
+		paving(u0, n0, 0.0f, n1, v, pt);
+		paving(0.0f, n0, u1, n1, v, pt);
+		return;
+	}
 	std::vector<float> at = cuts(*this, n0, n1);
 	if (at.size() < 3) {
 		m.box(f, u0, -0.05f, n0, u1, v, n1, pt, OPEN);
@@ -103,6 +113,11 @@ void Site::paving(float u0, float n0, float u1, float n1, float v, const Paint &
 }
 
 void Site::ground(const Frame &w, float u0, float n0, float u1, float n1, float v, const Paint &pt) {
+	if (bends(*this, u0, u1) && (w.n - f.n).length_squared() < 1e-6f) {
+		ground(w, u0, n0, 0.0f, n1, v, pt);
+		ground(w, 0.0f, n0, u1, n1, v, pt);
+		return;
+	}
 	// Only a piece that lies as the lot does reaches the street.
 	std::vector<float> at = (w.n - f.n).length_squared() < 1e-6f ? cuts(*this, n0, n1) : std::vector<float>{ n0, n1 };
 	for (size_t i = 0; i + 1 < at.size(); i++) {

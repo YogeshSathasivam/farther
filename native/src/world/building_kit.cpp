@@ -248,6 +248,7 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 	s.foot = (float)(double)lot.get("foot", 0.0);
 	s.fl = (float)(double)lot.get("front_l", 0.0);
 	s.fr = (float)(double)lot.get("front_r", 0.0);
+	s.fm = (float)(double)lot.get("front_m", (s.fl + s.fr) * 0.5f);
 	const Marks before(out);
 	size_t first = out.boxes.size();
 	int use = (int)lot.get("use", 0), district = (int)lot.get("district", 0);

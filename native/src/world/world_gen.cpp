@@ -1566,6 +1566,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		hit.weight = std::max(1.0 - (1.0 - hit.share) * (1.0 - hit.weight), 0.02);
 		hit.target = natural + (h - natural) / hit.weight;
 	}
+	lot_ground(x, z, widen, owner >= 0, hit);
 	site_query(x, z, natural, widen, owner >= 0, hit);
 	if (hit.weight > 0.0 && lerp(natural, hit.target, hit.weight) > under_deck) {
 		hit.weight = 1.0; // a place beside a bridge does not reach through its deck

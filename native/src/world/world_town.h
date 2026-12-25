@@ -140,7 +140,7 @@ struct Piece {
 
 struct Lot {
 	double x = 0.0, z = 0.0, y = 0.0;
-	double front_l = 0.0, front_r = 0.0; // the pavement before its two front corners, against y: left and right seen from the street
+	double front_l = 0.0, front_m = 0.0, front_r = 0.0; // the pavement before its two front corners and its middle, against y: left and right seen from the street
 	double yaw = 0.0; // the way the front faces
 	double w = 10.0, d = 10.0;
 	int use = HOUSE;

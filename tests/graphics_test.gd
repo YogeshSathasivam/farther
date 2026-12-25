@@ -43,6 +43,13 @@ func play(g: GraphicsControl, fixed: float, pixels: float, load_at: Callable, mi
 	return {"worst": worst, "turns": turns, "last": g.scale_now, "late": late}
 
 
+## So many seconds of driving with frames of so many ms. Returns the level at the end.
+func slide_show(g: GraphicsControl, ms: float, seconds: float) -> String:
+	for i in int(seconds * 1000.0 / ms):
+		g.ease(ms / 1000.0, ms)
+	return Settings.v("graphics/preset")
+
+
 func _run() -> void:
 	Settings.sandbox = true
 	Settings.put_base("graphics/auto_scale", false)
@@ -67,5 +74,28 @@ func _run() -> void:
 	g.fit(28.0)
 	check(g.scale_now < 0.75, "behind the loading screen it goes straight to %.2f" % g.scale_now)
 	check(GraphicsControl.level_for(6.0) == "ultra" and GraphicsControl.level_for(12.0) == "high" and GraphicsControl.level_for(20.0) == "medium" and GraphicsControl.level_for(50.0) == "low", "levels for quick and slow computers")
+	# Computers too slow for their level.
+	Settings.put_base("graphics/preset", "high")
+	var said: Array[String] = []
+	g.eased.connect(func(level: String) -> void: said.append(level))
+	check(slide_show(g, 80.0, 4.0) == "high", "a few slow seconds change nothing")
+	check(slide_show(g, 80.0, 6.0) == "medium" and said == ["medium"], "a slide show takes the next lower level within ten seconds, and says so")
+	check(slide_show(g, 80.0, 40.0) == "low", "and the next, down to Low")
+	check(slide_show(g, 80.0, 60.0) == "low" and said.size() == 2, "below which there is none")
+	Settings.put_base("graphics/preset", "high")
+	g.drive_started()
+	g.scale_now = 1.0
+	check(slide_show(g, 24.0, 300.0) == "high", "40 frames a second leave the level alone on the road")
+	g.scale_now = 0.4
+	slide_show(g, 24.0, 130.0)
+	g.before_drive()
+	check(Settings.v("graphics/preset") == "medium", "but when less sharpness did not help either, the next drive is lighter")
+	g.before_drive()
+	check(Settings.v("graphics/preset") == "medium", "once, not again and again")
+	Settings.put_base("graphics/preset", "high")
+	Settings.put_base("graphics/auto_adapt", false)
+	slide_show(g, 24.0, 130.0)
+	g.before_drive()
+	check(Settings.v("graphics/preset") == "high", "whoever turned this off keeps the chosen level")
 	print("graphics test: %s" % ("PASSED" if failures == 0 else "%d FAILED" % failures))
 	get_tree().quit(1 if failures > 0 else 0)

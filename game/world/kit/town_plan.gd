@@ -50,7 +50,7 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 			var h := absi(int(l["seed"]))
 			if name == "house" and float(l["w"]) > 14.5 and h % 100 < 34 and int(l["district"]) == 6:
 				name = "semi"
-			var lot := {"x": float(l["x"]), "z": float(l["z"]), "y": float(l["y"]), "yaw": float(l["yaw"]), "w": float(l["w"]), "d": float(l["d"]), "use": number_of(name), "name": name, "seed": h, "district": int(l["district"]), "style": style_at(cell, float(l["x"]), float(l["z"])), "left": false, "right": false, "front_l": float(l.get("front_l", 0.0)), "front_r": float(l.get("front_r", 0.0))}
+			var lot := {"x": float(l["x"]), "z": float(l["z"]), "y": float(l["y"]), "yaw": float(l["yaw"]), "w": float(l["w"]), "d": float(l["d"]), "use": number_of(name), "name": name, "seed": h, "district": int(l["district"]), "style": style_at(cell, float(l["x"]), float(l["z"])), "left": false, "right": false, "front_l": float(l.get("front_l", 0.0)), "front_r": float(l.get("front_r", 0.0)), "front_m": float(l.get("front_m", 0.0))}
 			_own_things(lot, l)
 			made.append(lot)
 			if l.has("road"):

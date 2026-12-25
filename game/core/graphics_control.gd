@@ -4,6 +4,10 @@ extends Node
 ## and suiting both to the computer. Big changes are made only where nobody sees them: the quality
 ## level is measured at the first start (measure) and the sharpness is fitted while a drive loads (fit).
 ## On the road the sharpness only creeps, a step so small that it cannot be seen, seconds apart.
+## A computer that is still too slow gets the next lower level: before the next drive if it can wait
+## (before_drive), and at once if the drive has become a slide show (ease).
+
+signal eased(level: String) # the level was lowered while driving
 
 const LEVELS := ["low", "medium", "high", "ultra", "cinematic"]
 
@@ -28,11 +32,26 @@ var _tried := 0 # steps down since the picture last kept up
 var _cost_before := 0.0 # what a frame cost before them, to see whether they help
 var _pace_share := 0 # show a new frame every this many beats of the screen
 var _pace_late := 0.0
+const SHOW := 50.0 # ms a frame: worse than this is a slide show
+const POOR := 30.5 # ms a frame: worse than this is not steady at 30
+var _poor := 0.0 # seconds of it
+var _tired := 0.0 # seconds of driving, all in all, in which 60 or the chosen limit was far off and nothing helped
 var _hold := 0.0 # seconds during which sharpness is left alone because lowering it did not help
+
+
+var main_ms := 0.0 # what scripts and physics take of a frame, smoothed
+var _main_from := 0 # when the first script of this frame began, 0 before it
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	for last: bool in [false, true]:
+		var bell := Bell.new()
+		bell.process_priority = 1000000 if last else -1000000
+		bell.process_physics_priority = -1000000
+		bell.set_physics_process(not last)
+		bell.rung.connect(_last_script if last else _first_script)
+		add_child(bell)
 	if DisplayServer.get_name() == "headless":
 		set_process(false)
 		return
@@ -143,7 +162,8 @@ func _pace_down(dt: float) -> void:
 	if not _pace_is_ours() or _pace_share <= 0:
 		return
 	var hz := _beats()
-	if hz < 75.0 or hz / (_pace_share + 1) < 38.0:
+	# An even 40 or 30 looks better than anything between; 30 only when more is out of reach.
+	if hz / (_pace_share + 1) < (38.0 if _frame_ms < 1000.0 / 42.0 else 28.0):
 		return
 	var can_help: bool = Settings.v("graphics/auto_adapt") and _hold <= 0.0 and scale_now > _lowest() + 0.011
 	if _frame_ms > 1000.0 / hz * _pace_share * 1.15 and not can_help:
@@ -167,6 +187,7 @@ func _set_share(share: int, hz: float) -> void:
 func drive_started() -> void:
 	_settle = 4.0
 	_slow = 0.0
+	_poor = 0.0
 	_spare = 0.0
 	_tried = 0
 	_hold = 0.0
@@ -177,8 +198,19 @@ func drive_started() -> void:
 
 ## What the last frame of a view took to make, in ms, waiting left out.
 func cost_of(view: RID) -> float:
-	# The rest: scripts, physics, and the small view cars mirror.
-	return RenderingServer.viewport_get_measured_render_time_cpu(view) + RenderingServer.viewport_get_measured_render_time_gpu(view) + RenderingServer.get_frame_setup_time_cpu() + (3.2 if level() >= 2 else 2.0)
+	# The rest: scripts, physics, and the small view cars mirror. A quick processor needs no more than the figures here.
+	return RenderingServer.viewport_get_measured_render_time_cpu(view) + RenderingServer.viewport_get_measured_render_time_gpu(view) + RenderingServer.get_frame_setup_time_cpu() + maxf(3.2 if level() >= 2 else 2.0, main_ms)
+
+
+func _first_script() -> void:
+	if _main_from == 0:
+		_main_from = Time.get_ticks_usec()
+
+
+func _last_script() -> void:
+	if _main_from > 0:
+		main_ms = lerpf(main_ms, minf((Time.get_ticks_usec() - _main_from) / 1000.0, 100.0), 0.05)
+	_main_from = 0
 
 
 func _lowest() -> float:
@@ -207,6 +239,42 @@ func _process(dt: float) -> void:
 	_pace_down(dt)
 	if Settings.v("graphics/auto_adapt") and not Args.has("bench"):
 		creep(dt, _frame_ms, _cost_ms)
+		ease(dt, _frame_ms)
+
+
+## Lowers the level on the road, but only out of a drive that is hardly one: this rebuilds what is around, which
+## can be seen. What is merely slow is remembered for the next drive.
+func ease(dt: float, frame_ms: float) -> void:
+	dt = minf(dt, 0.25) # one long wait is not a slow computer
+	var no_help := _hold > 0.0 or scale_now <= _lowest() + 0.011
+	if frame_ms > 1000.0 / target_fps() * 1.25 and no_help:
+		_tired += dt
+	else:
+		_tired = maxf(0.0, _tired - dt)
+	if frame_ms > SHOW or frame_ms > POOR and no_help:
+		_poor += dt
+	else:
+		_poor = maxf(0.0, _poor - dt * 0.5)
+	if _poor > (5.0 if frame_ms > SHOW else 12.0) and lower():
+		eased.emit(String(Settings.base("graphics/preset")))
+
+
+## Takes the next lower level. False on Low, where there is none.
+func lower() -> bool:
+	_poor = 0.0
+	_tired = 0.0
+	if level() == 0:
+		return false
+	Settings.put_base("graphics/preset", LEVELS[level() - 1])
+	drive_started()
+	_settle = 12.0 # until the country around has been made anew
+	return true
+
+
+## Called before a drive is built: if the last one was slow for two minutes and nothing helped, this one is lighter.
+func before_drive() -> void:
+	if _tired > 120.0 and Settings.v("graphics/auto_adapt") and not Args.has("bench"):
+		lower()
 
 
 ## Down a little when frames have been late for a while, up a little when there has been room for long.
@@ -310,3 +378,17 @@ func measure(view: RID) -> void:
 	measuring = false
 	if Args.has("verbose") or Args.has("warm-log"):
 		print("graphics: %.1f ms a frame on Medium, chose %s" % [ms, pick])
+
+
+## Tells when it is its turn among the scripts of a frame.
+class Bell extends Node:
+	signal rung
+
+	func _init() -> void:
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func _process(_dt: float) -> void:
+		rung.emit()
+
+	func _physics_process(_dt: float) -> void:
+		rung.emit()

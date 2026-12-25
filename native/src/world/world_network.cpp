@@ -849,6 +849,40 @@ void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
 	index_cell(cells[k] = std::move(made));
 }
 
+// Lots that are covered from side to side, so that any ground rising into them would stand up through the paving.
+static bool paved_over(const town::Lot &l) {
+	switch (l.use) {
+		case town::HOUSE:
+		case town::CHURCH:
+		case town::BARN:
+		case town::BUS_STOP:
+		case town::TAXI_RANK:
+		case town::GARDEN:
+		case town::WOOD:
+			return false;
+		case town::TERRACE:
+			return l.district == town::TOWN_CENTRE || l.district == town::CITY_CENTRE || l.district == town::OLD;
+		default:
+			return true;
+	}
+}
+static constexpr double PAVED_BANK = 6.0; // the widest bank between a paved lot and the ground round it
+
+// The ground under a paved lot follows the paving, which runs level from the back and up or down to the pavement before
+// it: the same curve as Site::lie in kit_parts.cpp. Not where a road claims the ground (road_owns).
+void WorldGen::lot_ground(double x, double z, double widen, bool road_owns, RoadHit &hit) const {
+	if (!hit.lot || road_owns || !paved_over(*hit.lot)) {
+		return;
+	}
+	const town::Lot &l = *hit.lot;
+	const double dx = x - l.x, dz = z - l.z, fx = std::sin(l.yaw), fz = std::cos(l.yaw);
+	const double t = clamp01((dx * fz - dz * fx) / l.w + 0.5), back = l.d * 0.5 - (dx * fx + dz * fz);
+	const double front = t < 0.5 ? lerp(l.front_l, l.front_m, t * 2.0) : lerp(l.front_m, l.front_r, t * 2.0 - 1.0);
+	const double g = clamp01((back - 0.4) / std::clamp(std::fabs(front) * 2.2, 3.0, 11.0));
+	hit.weight = 1.0;
+	hit.target = l.y + front * (1.0 - g * g * (3.0 - 2.0 * g)) - 0.05 - widen * 0.04;
+}
+
 // ---------------------------------------------------------------------------
 // Finding things by place
 // ---------------------------------------------------------------------------
@@ -890,7 +924,7 @@ void WorldGen::each_entry(const Cell &made, Each &&each) {
 				if (l.use == town::BUS_STOP || l.use == town::TAXI_RANK) {
 					continue;
 				}
-				double reach = std::hypot(l.w, l.d) * 0.5;
+				double reach = std::hypot(l.w, l.d) * 0.5 + (paved_over(l) ? PAVED_BANK : 0.0);
 				over(l.x - reach, l.x + reach, l.z - reach, l.z + reach, BUCKET, [&](uint64_t k) { each(lot_buckets, k, &l); });
 			}
 		}
@@ -1055,16 +1089,41 @@ void WorldGen::place_query(double x, double z, double base, double widen, RoadHi
 	if (lit == lot_buckets.end()) {
 		return;
 	}
+	double keep = 1.0, sum = 0.0, all = 0.0;
 	for (const town::Lot *l : lit->second) {
 		double dx = x - l->x, dz = z - l->z, fx = std::sin(l->yaw), fz = std::cos(l->yaw);
 		double inside = std::min(l->w * 0.5 - std::fabs(dx * -fz + dz * fx), l->d * 0.5 - std::fabs(dx * fx + dz * fz));
 		if (inside > 0.0) {
-			hit.lot = l;
+			if (!hit.lot) {
+				hit.lot = l;
+			}
+		} else if (inside > -PAVED_BANK && paved_over(*l)) {
+			// A paved lot is level to its very edge, and the ground round it takes up the difference.
+			const double level = l->y - widen * 0.04;
+			const double w = hit.share * (1.0 - smoothstep(0.0, std::clamp(std::fabs(level - land) * 1.8, 1.0, PAVED_BANK), -inside));
+			if (w > 0.0) {
+				keep *= 1.0 - w;
+				sum += level * w * w / (1.001 - w);
+				all += w * w / (1.001 - w);
+			}
+		}
+	}
+	{
+		const town::Lot *l = hit.lot;
+		if (l && paved_over(*l)) {
+			land = l->y - widen * 0.04;
+			return;
+		}
+		if (all > 0.0) {
+			land = lerp(sum / all, land, keep);
+		}
+		if (l) {
+			const double dx = x - l->x, dz = z - l->z, fx = std::sin(l->yaw), fz = std::cos(l->yaw);
+			const double inside = std::min(l->w * 0.5 - std::fabs(dx * -fz + dz * fx), l->d * 0.5 - std::fabs(dx * fx + dz * fz));
 			// Level under the building; where the lot is cut into a slope, the garden takes up the difference.
 			const double level = l->y - widen * 0.04;
 			const double edge = std::clamp(std::fabs(level - land) * 1.8, 1.5, std::max(1.5, std::min(l->w, l->d) * 0.22));
 			land = lerp(land, level, smoothstep(0.0, edge, inside));
-			return;
 		}
 	}
 }
@@ -1369,6 +1428,7 @@ void WorldGen::settle_lots(Cell &out) const {
 				}
 				l.front_l = std::clamp(front[0] - l.y, -4.0, 4.0);
 				l.front_r = std::clamp(front[2] - l.y, -4.0, 4.0);
+				l.front_m = std::clamp(front[1] - l.y, -4.0, 4.0);
 			}
 		}
 	}
@@ -1431,6 +1491,7 @@ Dictionary WorldGen::lot_dict(const Settlement &s, const town::Lot &l, const Cel
 	d["district"] = l.district;
 	d["front_l"] = l.front_l;
 	d["front_r"] = l.front_r;
+	d["front_m"] = l.front_m;
 	if (l.kind < 0) {
 		return d;
 	}
