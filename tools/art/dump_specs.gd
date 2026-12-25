@@ -20,6 +20,11 @@ func _initialize() -> void:
 		d["axles"] = spec.get("axles", [])
 		if spec.has("hitch"):
 			d["hitch"] = [spec["hitch"].x, spec["hitch"].y, spec["hitch"].z]
+		var look := {}
+		for key: String in ["rim", "rim_rear", "sidewall"]:
+			if (spec["look"] as Dictionary).has(key):
+				look[key] = spec["look"][key]
+		d["look"] = look
 		d["electric"] = bool(spec.get("electric", false))
 		out[id] = d
 	var towed := {}

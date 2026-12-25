@@ -1434,6 +1434,12 @@ func _update_lamps(ppos: Vector3) -> void:
 		_dark = dark
 		VehicleModel.light_material("headlight").emission_energy_multiplier = 5.0 if dark else 0.0
 		VehicleModel.light_material("taillight").emission_energy_multiplier = 1.2 if dark else 0.0
+	if dark:
+		var glow := VehicleModel.glow_material()
+		glow.set_shader_parameter("power", lerpf(0.35, 1.0, Headlamps.strength))
+		glow.set_shader_parameter("mist", world.atmosphere.env.fog_density)
+	for c in cars:
+		c.show_glow(dark and c.is_moving_traffic())
 	VehicleModel.light_material("blink").emission_energy_multiplier = 7.0 if fmod(clock, 0.72) < 0.36 else 0.0
 	var budget := (2 if GraphicsControl.level() == 0 else 5) if dark and Headlamps.strength > 0.15 else 0 # by day they only glow
 	var order: Array = []

@@ -3,6 +3,7 @@ turns them into the shell with real shut lines, recessed grilles, lamps with dep
 painted border, and the cabin lining behind it."""
 import re
 import numpy as np
+import surf
 from surf import *
 
 UP = A([0, 0, 1.0])
@@ -413,6 +414,69 @@ def build_light(b, pieces):
     b.D["cuts"] = keep
     for m, i in other[0].parts.items():
         pieces[0].parts.setdefault(m, []).extend(i)
+
+
+def build_near(b, pieces):
+    """The copy for traffic within a few metres: clean outlines, sunk lamps and grilles, mirrors and handles, dark windows."""
+    import parts
+    p = Piece("near_body")
+    if "cuts_left" not in b.D:
+        near_half(b, p)
+    else:
+        keep = b.D["cuts"]
+        near_half(b, p, "r")
+        b.D["cuts"] = b.D["cuts_left"]
+        near_half(b, p, "l")
+        b.D["cuts"] = keep
+    small = surf.SMALL, parts.SMALL
+    surf.SMALL = parts.SMALL = .0011
+    for add in (parts.lamps, parts.mirrors, parts.handles, parts.exhausts, parts.plates, parts.fin, parts.rails):
+        add(b, p)
+    surf.SMALL, parts.SMALL = small
+    pieces.append(p)
+
+
+def near_half(b, into, side=None):
+    sk = build_shell(b, b.D.get("near_h", .022), 1.6)
+    sk.simplify(None, .0011, .32, 16.0, .16, times=40)
+    n = unit(gradient(b, sk.v, .004))
+    n[sk.v[:, 0] == 0, 0] = 0
+    n = unit(n)
+    v = sk.v
+    ao = shade(lambda x, y, z: np.minimum(b(x, y, z), z), v, n)
+    names = [tidy(nm) for nm in sk.names]
+    p = Piece("half")
+    # A lamp or grille cut in several patches is still one hole.
+    holes = {}
+    for i, nm in enumerate(names):
+        t = sk.t[sk.lab == i]
+        base = nm.split("@")[0]
+        mat, how, opt = material_of(b, base)
+        if len(t) == 0:
+            continue
+        if how in ("lamp", "grille"):
+            holes.setdefault(base, (mat, how, opt, []))[3].append(t)
+            continue
+        if mat == "under":
+            t = t[n[t].mean(1)[:, 2] > -.8]
+        if "@" in nm:
+            mat = "paint_" + nm.split("@")[1]
+        p.add("glass_dark" if how == "glass" else mat, v, n, t, None, ao)
+        if how == "panel":
+            e, w = rim(v, t, n)
+            e = e[~((v[e[:, 0], 0] == 0) & (v[e[:, 1], 0] == 0))]
+            strip(p, "gap", e, [(v + n * .0015, n), (v + n * .0015 - w * .0032, n)], [1.0, 1.0])
+    for base, (mat, how, opt, ts) in holes.items():
+        t = np.concatenate(ts)
+        push = np.tile(A(opt.get("push", (0, -.035, 0) if how == "grille" else (0, -.06, 0)), float), (len(v), 1))
+        if how == "grille":
+            sunk(p, mat, v, n, t, np.stack([v[:, 0], v[:, 2]], 1), ao * .8, push, opt.get("wall", "trim"), (.8, .35))
+        else:
+            red = mat.endswith("red") or opt.get("lens", "lens") == "lens_red" or base.startswith("tail")
+            sunk(p, "lens_dark" if red else "lamp_dark", v, n, t, None, np.full(len(v), .7), push, "lens_dark" if red else "lamp_dark", (.9, .6))
+    sided(p, side)
+    for m, i in p.parts.items():
+        into.parts.setdefault(m, []).extend(i)
 
 
 def light_half(b, pieces, side=None):

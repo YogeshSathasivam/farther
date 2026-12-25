@@ -200,6 +200,46 @@ def build_wheel(S, D, pieces):
     pieces.append(p)
 
 
+def near_rim(style, seg=36):
+    """A rim for traffic close by: the real design, with a fraction of the points."""
+    p = Piece("rim")
+    f, o = rim_field(style), STYLES[style]
+    m = mesh(f, (o.get("low", -.015), -RR - .012, -RR - .012), (HW + .012, RR + .012, RR + .012), .0080, relax=1)
+    m.simplify(None, .0011, .12, 24.0, .30, times=34)
+    n = unit(gradient(f, m.v, .0015))
+    p.add("rim", m.v, n, m.t, None, shade(f, m.v, n, (.006, .02, .05), .3))
+    v, nn, t, uv = lathe([(RR + .004, -HW), (RR - .018, -HW * .6), (RR - .022, HW * .3), (RR - .007, HW * .92)], seg)
+    if (nn[:, 1] * v[:, 1]).sum() > 0:
+        nn, t = -nn, t[:, ::-1]
+    p.add("gap", v, nn, t, uv, np.full(len(v), .55))
+    v, nn, t, uv = lathe([(0, -HW * .3), (RR - .02, -HW * .3)][::-1], seg) # dark behind the spokes
+    if nn[:, 0].sum() < 0:
+        nn, t = -nn, t[:, ::-1]
+    p.add("gap", v, nn, t, uv, np.full(len(v), .5))
+    return p
+
+
+def build_near_wheel(S, D, pieces):
+    R, h = S["wheel_radius"], S["wheel_width"] / 2
+    look = S["look"]
+    Rr = R - look.get("sidewall", D.get("wheel", {}).get("sidewall", .095))
+    v, n, t, uv = lathe([(Rr - .006, -h * .82), (Rr + .010, -h * .95), (Rr + (R - Rr) * .5, -h * 1.02), (R - .022, -h * .97), (R - .004, -h * .80), (R, -h * .5),
+        (R, h * .5), (R - .004, h * .80), (R - .022, h * .97), (Rr + (R - Rr) * .5, h * 1.02), (Rr + .010, h * .95), (Rr - .006, h * .82)], 40)
+    if (n[:, 1] * v[:, 1] + n[:, 2] * v[:, 2]).sum() < 0:
+        n, t = -n, t[:, ::-1]
+    grow = A([h / HW * .97, Rr / RR, Rr / RR])
+    duals = any(x.get("dual") for x in S.get("axles", []))
+    for name, style, offs in [("near_tyre", look["rim"], [0.0])] + ([("near_tyre_dual", look.get("rim_rear", look["rim"]), [h * 1.12, -h * 1.12])] if duals else []):
+        p, rm = Piece(name), near_rim(style.removeprefix("rim_"))
+        for k, off in enumerate(offs):
+            p.add("tyre", v + [off, 0, 0], n, t, uv)
+            if k == 0:
+                for mat, items in rm.parts.items():
+                    for rv, rn, ruv, ao, rt in items:
+                        p.add(mat, rv * grow + [off, 0, 0], unit(rn / grow), rt, ruv, ao)
+        pieces.append(p)
+
+
 def build_light_wheel(S, D, pieces):
     R, h = S["wheel_radius"], S["wheel_width"] / 2
     Rr = R - D.get("wheel", {}).get("sidewall", .095)

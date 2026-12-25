@@ -239,6 +239,10 @@ static func _on_holder(mi: MeshInstance3D) -> Node3D:
 
 static var _light := {}
 static var _light_meshes := {}
+static var _glows := {} # body mesh -> the glow of its lamps
+
+## Within this many metres traffic wears its close-up copy (not on Low, where the light one always does).
+const NEAR := 26.0
 
 
 static func light_material(mat_name: String, colour: Color = Color.WHITE) -> Material:
@@ -255,6 +259,9 @@ static func light_material(mat_name: String, colour: Color = Color.WHITE) -> Mat
 				m.emission_energy_multiplier = 5.0
 		"paint_stripe": m = VehicleMaterials.paint(Color(0.02, 0.02, 0.022), 0)
 		"taxi_sign": m = VehicleMaterials.make("taxi_sign")
+		"brake_off": m = VehicleMaterials.lamp("brake")
+		"headlight_off", "taillight_off": m = VehicleMaterials.lamp(mat_name.trim_suffix("_off"))
+		"lens_dark": m = VehicleMaterials.plain(Color(0.075, 0.004, 0.005), 0.12, 0.0, 1.0)
 		"rim": m = VehicleMaterials.plain(Color(0.4, 0.41, 0.42), 0.3, 1.0)
 		"tyre": m = VehicleMaterials.plain(Color(0.017, 0.017, 0.018), 0.85)
 		_: m = VehicleMaterials.get_shared(mat_name)
@@ -273,57 +280,180 @@ static func _stripe(id: String, look: Dictionary) -> Material:
 	return _light[key]
 
 
-## Builds the light copy of a vehicle. Returns the node, its wheels, the body mesh and which
-## of its surfaces is the tail lamps (-1 if none).
-static func light(id: String, colour: Color) -> Dictionary:
-	if not _light_meshes.has(id):
-		var src := open(id + "_lod")
-		var entry := {}
+static func _light_entry(id: String) -> Dictionary:
+	if _light_meshes.has(id):
+		return _light_meshes[id]
+	var entry := {}
+	for kind: String in ["_lod", "_near"]:
+		var src := open(id + kind)
+		if src == null:
+			continue
 		for node: Node in src.find_children("*", "MeshInstance3D", true, false):
 			entry[String(node.name)] = (node as MeshInstance3D).mesh
 		src.free()
-		_light_meshes[id] = entry
-	var meshes: Dictionary = _light_meshes[id]
+	_light_meshes[id] = entry
+	return entry
+
+
+## One body for traffic: its materials, and which of its surfaces are lamps that change.
+static func _light_body(mesh: Mesh, id: String, colour: Color, line: Array) -> Dictionary:
+	var body := MeshInstance3D.new()
+	body.mesh = mesh
+	var out := {"body": body, "head": -1, "tail": -1, "brake": -1, "indicators": {}}
+	for s in mesh.get_surface_count():
+		var src := mesh.surface_get_material(s)
+		var n: String = src.resource_name if src != null else ""
+		if n == "display": # a bus going somewhere
+			body.set_surface_override_material(s, LedBoard.route(Vector2i(128, 16), line[0], line[1]))
+		elif n == "paint_stripe" and (VehicleSpecs.SPECS[id]["look"] as Dictionary).has("stripe"):
+			body.set_surface_override_material(s, _stripe(id, VehicleSpecs.SPECS[id]["look"]))
+		else:
+			body.set_surface_override_material(s, light_material("brake_off" if n == "brake" else n, colour))
+		match n:
+			"headlight": out["head"] = s
+			"taillight": out["tail"] = s
+			"brake": out["brake"] = s
+			"ind_l": out["indicators"][-1] = s
+			"ind_r": out["indicators"][1] = s
+	return out
+
+
+## Lights the brake lamps of a light copy, near and far alike, or puts them out.
+static func show_brake(copy: Dictionary, on: bool) -> void:
+	for part: Dictionary in copy["parts"]:
+		var body: MeshInstance3D = part["body"]
+		if int(part["brake"]) >= 0:
+			body.set_surface_override_material(int(part["brake"]), light_material("brake" if on else "brake_off"))
+		elif int(part["tail"]) >= 0:
+			body.set_surface_override_material(int(part["tail"]), light_material("brake" if on else "taillight"))
+
+
+## A light copy that nobody sits in shows dark lamps, whatever the time of day.
+static func lamps_out(copy: Dictionary) -> void:
+	for part: Dictionary in copy["parts"]:
+		for lamp: String in ["head", "tail"]:
+			if int(part[lamp]) >= 0:
+				(part["body"] as MeshInstance3D).set_surface_override_material(int(part[lamp]), light_material(lamp + "light_off"))
+
+
+## The glow of a light copy's lamps, which makes them seen from afar at night. Hidden until the lamps are on.
+static func glow(copy: Dictionary) -> MeshInstance3D:
+	var body: Mesh = (copy["parts"][0]["body"] as MeshInstance3D).mesh
+	if not _glows.has(body):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for lamp: String in ["head", "tail"]:
+			var s := int(copy["parts"][0][lamp])
+			if s < 0:
+				continue
+			var points: PackedVector3Array = body.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+			var way := -1.0 if lamp == "head" else 1.0
+			var wide := 0.0
+			for p in points:
+				wide = maxf(wide, p.x)
+			var sum := Vector3.ZERO
+			var n := 0
+			var out := -INF
+			for p in points:
+				if p.x > wide * 0.6:
+					sum += p
+					n += 1
+					out = maxf(out, p.z * way)
+			if n == 0:
+				continue
+			var tint := Color(1.0, 0.95, 0.86, 1.0) if lamp == "head" else Color(1.0, 0.05, 0.03, 0.3)
+			for side: float in [-1.0, 1.0]:
+				for corner: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+					st.set_color(tint)
+					st.set_uv(corner)
+					st.set_normal(Vector3(0.0, 0.0, way))
+					st.add_vertex(Vector3(sum.x / n * side, sum.y / n, out * way))
+		_glows[body] = st.commit()
+	var mi := MeshInstance3D.new()
+	mi.mesh = _glows[body]
+	mi.material_override = glow_material()
+	mi.extra_cull_margin = 4.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	mi.visible = false
+	return mi
+
+
+static func glow_material() -> ShaderMaterial:
+	if not _light.has("glow"):
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://game/shaders/lamp_glow.gdshader")
+		_light["glow"] = m
+	return _light["glow"]
+
+
+## Which indicators of a light copy blink: -1 left, 1 right, 2 both, 0 none.
+static func show_signal(copy: Dictionary, way: int) -> void:
+	for part: Dictionary in copy["parts"]:
+		for side: int in part["indicators"]:
+			(part["body"] as MeshInstance3D).set_surface_override_material(int(part["indicators"][side]), light_material("blink" if way == side or way == 2 else ("ind_l" if side < 0 else "ind_r")))
+
+
+## Hands over between a close-up part and a light one at NEAR metres, a few metres apart either way so that it never flickers.
+static func _hand_over(near: GeometryInstance3D, light_one: GeometryInstance3D) -> void:
+	near.visibility_range_end = NEAR
+	near.visibility_range_end_margin = 2.0
+	light_one.visibility_range_begin = NEAR
+	light_one.visibility_range_begin_margin = 2.0
+
+
+static func _light_wheel(mesh: Mesh, id: String, close: bool) -> MeshInstance3D:
+	var w := MeshInstance3D.new()
+	w.mesh = mesh
+	for s in mesh.get_surface_count():
+		var src := mesh.surface_get_material(s)
+		var n: String = src.resource_name if src != null else ""
+		if close and n == "rim":
+			var key := "rim_" + id
+			if not _light.has(key):
+				_light[key] = VehicleMaterials.shiny(VehicleSpecs.SPECS[id]["look"].get("rim_colour", Color(0.4, 0.41, 0.42)), 0.22, 1.0)
+			w.set_surface_override_material(s, _light[key])
+		else:
+			w.set_surface_override_material(s, light_material(n))
+	w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return w
+
+
+## Builds the light copy of a vehicle: {"root", "wheels", "parts"}, where parts are its bodies, the light one and,
+## above Low, the close-up one, each {"body", "head", "tail", "brake", "indicators"}, the latter
+## the numbers of its surfaces or -1. See show_brake(), show_signal(), lamps_out() and glow().
+static func light(id: String, colour: Color) -> Dictionary:
+	var meshes := _light_entry(id)
 	var spec: Dictionary = VehicleSpecs.SPECS[id]
 	var root := Node3D.new()
-	var body := MeshInstance3D.new()
-	body.mesh = meshes["lod_body"]
-	var tail := -1
-	var ind := {}
-	for s in body.mesh.get_surface_count():
-		var src_mat := body.mesh.surface_get_material(s)
-		var mat_name: String = src_mat.resource_name if src_mat != null else ""
-		if mat_name == "display": # a bus going somewhere
-			var line: Array = LINES[randi() % LINES.size()]
-			body.set_surface_override_material(s, LedBoard.route(Vector2i(128, 16), line[0], line[1]))
-		elif mat_name == "paint_stripe" and (spec["look"] as Dictionary).has("stripe"):
-			body.set_surface_override_material(s, _stripe(id, spec["look"]))
-		else:
-			body.set_surface_override_material(s, light_material(mat_name, colour))
-		if mat_name == "taillight":
-			tail = s
-		elif mat_name == "ind_l" or mat_name == "ind_r":
-			ind[-1 if mat_name == "ind_l" else 1] = s
+	var line: Array = LINES[randi() % LINES.size()]
+	var parts: Array[Dictionary] = [_light_body(meshes["lod_body"], id, colour, line)]
+	var body: MeshInstance3D = parts[0]["body"]
 	Fades.far(body, 900.0, 120.0)
 	root.add_child(body)
+	var close: bool = meshes.has("near_body") and GraphicsControl.level() > 0
+	if close:
+		parts.append(_light_body(meshes["near_body"], id, colour, line))
+		_hand_over(parts[1]["body"], body)
+		root.add_child(parts[1]["body"])
 	var wheels: Array[Node3D] = []
 	var axles := VehicleSpecs.axles(spec)
 	for i in axles.size() * 2:
 		var left := i % 2 == 0
 		var axle: Dictionary = axles[i / 2]
-		var wheel_mesh: Mesh = meshes["lod_tyre_dual"] if axle["dual"] and meshes.has("lod_tyre_dual") else meshes["lod_tyre"]
+		var kind := "tyre_dual" if axle["dual"] and meshes.has("lod_tyre_dual") else "tyre"
 		var pivot := Node3D.new()
 		pivot.position = Vector3(float(axle["track"]) * (-0.5 if left else 0.5), float(spec["wheel_radius"]), axle["z"])
 		root.add_child(pivot)
-		var w := MeshInstance3D.new()
-		w.mesh = wheel_mesh
-		for s in wheel_mesh.get_surface_count():
-			var src_mat := wheel_mesh.surface_get_material(s)
-			w.set_surface_override_material(s, light_material(src_mat.resource_name if src_mat != null else ""))
-		if left:
-			w.rotation.y = PI
+		var w := _light_wheel(meshes["lod_" + kind], id, false)
 		Fades.far(w, 260.0, 50.0)
-		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		pivot.add_child(w)
+		if close:
+			var n := _light_wheel(meshes["near_" + kind], id, true)
+			_hand_over(n, w)
+			pivot.add_child(n)
+		if left:
+			for one: Node3D in pivot.get_children():
+				one.rotation.y = PI
 		wheels.append(pivot)
-	return {"root": root, "wheels": wheels, "body": body, "tail": tail, "indicators": ind}
+	return {"root": root, "wheels": wheels, "parts": parts}

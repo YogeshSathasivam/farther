@@ -101,9 +101,32 @@ func _vehicle(id: String) -> void:
 	var root: Node3D = light["root"]
 	add_child(root)
 	var full := triangles(visual)
-	var far := triangles(root)
+	var parts: Array = light["parts"]
+	check(parts.size() == 2, id + ": traffic has a close-up copy too")
+	var near := 0
+	if parts.size() == 2:
+		var a: MeshInstance3D = parts[0]["body"]
+		var b: MeshInstance3D = parts[1]["body"]
+		check(b.visibility_range_end > 0.0 and is_equal_approx(a.visibility_range_begin, b.visibility_range_end), id + ": the close-up copy hands over to the light one")
+		check(a.get_aabb().size.distance_to(b.get_aabb().size) < 0.55, "%s: both copies are the same size (%s, %s)" % [id, a.get_aabb().size, b.get_aabb().size])
+		VehicleModel.show_brake(light, true)
+		for part: Dictionary in parts:
+			var lit := int(part["brake"]) if int(part["brake"]) >= 0 else int(part["tail"])
+			check(lit >= 0 and (part["body"] as MeshInstance3D).get_surface_override_material(lit) == VehicleModel.light_material("brake"), id + ": both copies show the brakes")
+			check((part["indicators"] as Dictionary).size() == 2, id + ": both copies have indicators")
+		var glow := VehicleModel.glow(light)
+		check(triangles(glow) == 8, "%s: its two headlamps and two rear lamps glow from afar" % id)
+		var ahead := glow.get_aabb()
+		check(absf(ahead.size.z - float(spec["length"])) < 0.9 and absf(ahead.get_center().x) < 0.01, "%s: the glow sits on the lamps (%s)" % [id, ahead])
+		glow.free()
+		for n: Node in root.find_children("*", "MeshInstance3D", true, false):
+			var one := n as MeshInstance3D
+			if one.visibility_range_end > 0.0 and one.visibility_range_end <= VehicleModel.NEAR:
+				near += triangles(one)
+		check(near < 45000, "%s: the close-up copy is not heavy (%d triangles)" % [id, near])
+	var far := triangles(root) - near
 	check(far > 300 and far < 30000, "%s: the copy for traffic is light (%d triangles)" % [id, far])
-	print("%-10s %7d triangles, %5d in traffic" % [id, full, far])
+	print("%-10s %7d triangles, %5d in traffic, %5d close up" % [id, full, far, near])
 	root.queue_free()
 	car.queue_free()
 	await get_tree().process_frame
@@ -148,6 +171,7 @@ func _headlamps(id: String, visual: VehicleVisual) -> void:
 	check(visual.headlights[1].visible, id + ": full beam comes on")
 	visual.full_beam = false
 	visual.set_lights(false)
+	check(visual.headlights.size() == 2, id + ": two lamps, one of them for full beam only")
 	check(not visual.headlights[0].visible and not visual.headlights[1].visible, id + ": the headlamps go off")
 	Headlamps.strength = 1.0
 
@@ -239,7 +263,7 @@ func _trailer(id: String) -> void:
 		check(load_name == "" or look.parts.has("load_" + load_name), "trailer %s: it can carry %s" % [id, load_name])
 		var light := TrailerVisual.light(id, 1, load_name)
 		add_child(light["root"])
-		check(int(light["tail"]) >= 0, "trailer %s: the copy for traffic has lamps" % id)
+		check(int(light["parts"][0]["tail"]) >= 0, "trailer %s: the copy for traffic has lamps" % id)
 		print("%-10s %7d triangles, %5d in traffic  %s" % [id, triangles(look), triangles(light["root"]), load_name])
 		(light["root"] as Node).queue_free()
 		look.queue_free()

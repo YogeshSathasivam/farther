@@ -164,7 +164,7 @@ func set_lamp(n: String, energy: float) -> void:
 	(lamps[n] as StandardMaterial3D).emission_energy_multiplier = energy
 
 
-## The light copy for traffic: {"root", "wheels", "body", "tail", "indicators"}, as VehicleModel.light() gives.
+## The light copy for traffic: {"root", "wheels", "parts"}, as VehicleModel.light() gives.
 static func light(id: String, its_look: int = 0, load_name: String = "") -> Dictionary:
 	var meshes := _load(id + "_lod")
 	var spec := TrailerSpecs.get_spec(id)
@@ -206,7 +206,7 @@ static func light(id: String, its_look: int = 0, load_name: String = "") -> Dict
 			w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			pivot.add_child(w)
 			rolling.append(pivot)
-	return {"root": root, "wheels": rolling, "body": body, "tail": tail, "indicators": ind}
+	return {"root": root, "wheels": rolling, "parts": [{"body": body, "head": -1, "tail": tail, "brake": -1, "indicators": ind}]}
 
 
 static func _light_paint(colour: Color) -> Material:

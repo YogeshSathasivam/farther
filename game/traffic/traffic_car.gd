@@ -55,6 +55,7 @@ var lamp: SpotLight3D
 var trailer: TrafficTrailer
 var tail := 0.0 # how far its trailer reaches back behind it
 var _spin := 0.0
+var _glow: Array[MeshInstance3D] = []
 var _brake_shown := false
 var _blend := 1.0
 var _from := Transform3D()
@@ -99,6 +100,18 @@ func setup(owner_traffic: Node, id: String, colour: Color, solid: bool) -> void:
 		tail = trailer.tail
 
 
+## The glow of its lamps, and of its trailer's.
+func show_glow(on: bool) -> void:
+	if on and _glow.is_empty():
+		_glow.append(VehicleModel.glow(visual))
+		add_child(_glow[0])
+		if trailer != null:
+			_glow.append(VehicleModel.glow(trailer.visual))
+			trailer.add_child(_glow[1])
+	for g in _glow:
+		g.visible = on
+
+
 func is_moving_traffic() -> bool:
 	return state == State.DRIVING or state == State.RECOVERING
 
@@ -131,13 +144,12 @@ func _show_indicator() -> void:
 		way = _turn_way
 	elif absf(lane_target - lane) > 0.6:
 		way = 1 if lane_target > lane else -1
-	if way == _signal or (visual["indicators"] as Dictionary).is_empty():
+	if way == _signal:
 		return
 	_signal = way
 	if trailer != null:
 		trailer.signal_way(way)
-	for side: int in [-1, 1]:
-		(visual["body"] as MeshInstance3D).set_surface_override_material(int(visual["indicators"][side]), VehicleModel.light_material("blink" if way == side or way == 2 else ("ind_l" if side < 0 else "ind_r")))
+	VehicleModel.show_signal(visual, way)
 
 
 func _drive(dt: float, near: bool) -> void:
@@ -290,10 +302,10 @@ func _begin_turn(jd: float) -> void:
 
 
 func _show_brake(on: bool) -> void:
-	if on == _brake_shown or int(visual["tail"]) < 0:
+	if on == _brake_shown:
 		return
 	_brake_shown = on
-	(visual["body"] as MeshInstance3D).set_surface_override_material(int(visual["tail"]), VehicleModel.light_material("brake" if on else "taillight"))
+	VehicleModel.show_brake(visual, on)
 
 
 ## Puts the car where its cursor says, with no easing from where it was.
@@ -309,6 +321,7 @@ func snap() -> void:
 ## Leaves it standing still at a place in the world.
 func park(world_position: Vector3, basis: Basis, origin: Vector3) -> void:
 	state = State.PARKED
+	VehicleModel.lamps_out(visual)
 	world_pos = world_position
 	freeze = true
 	global_transform = Transform3D(basis, world_position - origin)

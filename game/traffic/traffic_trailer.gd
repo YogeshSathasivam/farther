@@ -88,15 +88,14 @@ func follow(moved: Vector3, dt: float, near: bool) -> void:
 		for w: Node3D in visual["wheels"]:
 			w.rotation.x = -_spin
 		var on := car.accel < -0.9 or car.speed < 0.2
-		if on != _brake and int(visual["tail"]) >= 0:
+		if on != _brake:
 			_brake = on
-			(visual["body"] as MeshInstance3D).set_surface_override_material(int(visual["tail"]), VehicleModel.light_material("brake" if on else "taillight"))
+			VehicleModel.show_brake(visual, on)
 
 
 ## The same turn signals as the lorry: -1 left, 1 right, 2 both, 0 none.
 func signal_way(way: int) -> void:
-	for side: int in visual["indicators"]:
-		(visual["body"] as MeshInstance3D).set_surface_override_material(int(visual["indicators"][side]), VehicleModel.light_material("blink" if way == side or way == 2 else ("ind_l" if side < 0 else "ind_r")))
+	VehicleModel.show_signal(visual, way)
 
 
 ## Its axles come to the height that the lorry had one trailer's length ago.

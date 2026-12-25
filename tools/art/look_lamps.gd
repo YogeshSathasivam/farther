@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of what the headlamps light: people, a white wall and a sign 3, 10, 25 and 60 m ahead.
-##   tools/godot_run.sh 400 --windowed --resolution 800x450 res://tools/art/look_lamps.tscn -- --quit=390 --out=/path/prefix [--start=7] [--vehicles=coupe,bus|all] [--in=noon,rain,dusk,night,wet,fog,snow,full] [--bare] [--signs] [--list] [--traffic] [--preset=low]
+##   tools/godot_run.sh 400 --windowed --resolution 800x450 res://tools/art/look_lamps.tscn -- --quit=390 --out=/path/prefix [--start=7] [--vehicles=coupe,bus|all] [--in=noon,rain,dusk,night,wet,fog,snow,full] [--bare] [--signs|--oncoming] [--list] [--traffic] [--preset=low]
 
 const FAR := [3.0, 10.0, 25.0, 60.0]
 # name: hour, weather, wet, snow lying, full beam
@@ -43,7 +43,7 @@ func _run() -> void:
 			await get_tree().process_frame
 		session.vehicle.freeze = true
 		var nose := VehicleSpecs.body_middle(session.vehicle.spec) - float(session.vehicle.spec["length"]) * 0.5
-		var props := [] if Args.has("bare") else _stage(world, at, nose)
+		var props := [] if Args.has("bare") else (_oncoming(world, at, nose) if Args.has("oncoming") else _stage(world, at, nose))
 		for kind: String in Args.text("in", "noon,rain,dusk,night,wet,fog,snow,full").split(","):
 			var k: Array = KINDS[kind]
 			a.time_hours = k[0]
@@ -86,6 +86,35 @@ func _list(session: DriveSession, title: String) -> void:
 			print("   strength %.3f, reach %.1f, %.1f m away at %s, layers %x, up by %.1f degrees, %s" % [l.light_energy, reach, far, session.vehicle.to_local(l.global_position).snappedf(0.1), l.light_cull_mask, rad_to_deg(asin(clampf(-l.global_basis.z.normalized().y, -1.0, 1.0))), l.get_parent().get("spec_id") if l.get_parent() is Node3D and l.get_parent().get("spec_id") != null else l.get_parent().name])
 
 
+## A row of cars that come the other way, with their lamps on.
+func _oncoming(world: World, at: Transform3D, nose: float) -> Array:
+	var made := []
+	var b := at.basis.orthonormalized()
+	VehicleModel.light_material("headlight").emission_energy_multiplier = 5.0
+	var ids := ["sedan_ev", "suv", "lorry", "hatchback"]
+	for i in 4:
+		var d: float = [15.0, 60.0, 200.0, 500.0][i]
+		var copy := VehicleModel.light(ids[i], Color(0.5, 0.05, 0.04))
+		var car: Node3D = copy["root"]
+		var glow := VehicleModel.glow(copy)
+		glow.visible = true
+		car.add_child(glow)
+		VehicleModel.glow_material().set_shader_parameter("power", lerpf(0.35, 1.0, Headlamps.strength))
+		VehicleModel.glow_material().set_shader_parameter("mist", world.atmosphere.env.fog_density)
+		var p: Vector3 = at.origin + b.z * (nose - d) + b.x * (-3.6)
+		p.y = float(world.gen.surface_at(p.x + world.origin_x, p.z + world.origin_z)[6])
+		world.add_child(car)
+		car.global_transform = Transform3D(b * Basis(Vector3.UP, PI), p)
+		var lamp := SpotLight3D.new()
+		lamp.position = Vector3(0.0, 0.7, -float(VehicleSpecs.SPECS[ids[i]]["length"]) * 0.5 + 0.1)
+		car.add_child(lamp)
+		Headlamps.dip(lamp, 0.8, false)
+		lamp.spot_range = 60.0
+		lamp.light_cull_mask = 0xFFFFFFFF & ~(1 << (CarProbe.CAR_LAYER - 1))
+		made.append(car)
+	return made
+
+
 ## Puts a person, a white wall and a round white sign at each distance from the vehicle's nose.
 func _stage(world: World, at: Transform3D, nose: float) -> Array:
 	var made := []
@@ -115,7 +144,7 @@ func _stage(world: World, at: Transform3D, nose: float) -> Array:
 		disc.bottom_radius = 0.375
 		disc.height = 0.03
 		plate.mesh = disc
-		plate.material_override = white
+		plate.material_override = Headlamps.sheeting(Color(0.93, 0.93, 0.92))
 		world.add_child(plate)
 		plate.global_transform = Transform3D(b * Basis(Vector3.RIGHT, PI * 0.5), on.call(2.4 + 1.5 * i) + Vector3.UP * 2.5)
 		made += [wall, plate]
