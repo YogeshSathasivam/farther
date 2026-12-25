@@ -228,6 +228,10 @@ func _postcard() -> void:
 	if not with_car:
 		main.session.visual.visible = false
 		main.session.auto_lights = false
+	else:
+		# It stands there for its picture: no key moves it, and nobody pushes it.
+		main.session.driver.active = false
+		get_tree().create_timer(3.0).timeout.connect(func() -> void: main.session.vehicle.freeze = true)
 	var car: Transform3D = main.session.vehicle.global_transform
 	var cam := Camera3D.new()
 	main.session.add_child(cam)
