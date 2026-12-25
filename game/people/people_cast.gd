@@ -6,6 +6,7 @@ extends Resource
 @export var tall := PackedFloat32Array()
 @export var gender := PackedFloat32Array()
 @export var age := PackedFloat32Array()
+@export var fair := PackedFloat32Array() # above 0.9: hair may be light
 @export var tags: Array[PackedStringArray] = []
 @export var joints := PackedFloat32Array()
 @export var fix := PackedFloat32Array()

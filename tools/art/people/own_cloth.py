@@ -201,9 +201,23 @@ def make(name, v, floor, game, J, Part, sheet, page):
     mid = game[tights].mean(axis=1)
     armw = w[:, [mh.BONE_ID[b + s] for b in ("uarm", "farm", "twist", "hand") for s in "LR"]].sum(axis=1)
     arm_face = armw[tights].mean(axis=1) > 0.5
-    keep = (mid[:, 1] > waist - 0.07) & (mid[:, 1] < neck[1] + 0.035) & (np.abs(mid[:, 0]) < wrist - 0.015)
-    if not c["sleeves"]:
-        keep &= ~arm_face | (np.abs(mid[:, 0]) < shoulder + 0.012)
+    # Every face that reaches inside the cut, whose corners are then drawn back to it: straight cuffs and armholes.
+    axis = {s: (J[s + "-hand"] - J[s + "-shoulder"]) for s in "lr"}
+    long = {s: np.linalg.norm(a) for s, a in axis.items()}
+    end = 0.985 if c["sleeves"] else 0.085
+
+    def along_arm(q):
+        t = np.full(len(q), -1.0)
+        for s, k in (("l", -1), ("r", 1)):
+            m = q[:, 0] * k > 0
+            t[m] = (q[m] - J[s + "-shoulder"]) @ axis[s] / long[s] ** 2
+        return t
+
+    t = along_arm(game)
+    on_arm = armw > 0.35
+    top_y = neck[1] + 0.03
+    ok_point = (game[:, 1] > waist - 0.07) & (game[:, 1] < top_y) & (~on_arm | (t < end))
+    keep = ok_point[tights].any(axis=1) & (mid[:, 1] > waist - 0.10) & (mid[:, 1] < top_y + 0.02)
     top, arm_top = tights[keep], arm_face[keep] & (np.abs(mid[keep][:, 0]) > shoulder + 0.01)
     out = []
     thick = c["thick"]
@@ -211,6 +225,11 @@ def make(name, v, floor, game, J, Part, sheet, page):
     new = np.full(len(game), -1)
     new[used] = np.arange(len(used))
     p, f = game[used], new[top]
+    p = p.copy()
+    for s_, k in (("l", -1), ("r", 1)):
+        far = on_arm[used] & (p[:, 0] * k > 0) & (t[used] > end)
+        p[far] -= np.outer((t[used][far] - end), axis[s_])
+    p[:, 1] = np.minimum(p[:, 1], top_y + 0.004)
     p = _smooth(p, f, 6)
     p = p + _normals(p, f) * thick
     # The collar stands up a little.
@@ -291,7 +310,7 @@ def _cap(name, game, J, Part, sheet, page):
         line = eye[2] + 0.018 + np.clip((eye[1] + 0.03 - mid[:, 1]) * 0.25, 0.0, 0.05)
         sel = (mid[:, 1] > J["neck"][1] - 0.01) & ((mid[:, 2] > line) | (mid[:, 1] > eye[1] + 0.075)) & (np.abs(mid[:, 0]) < 0.13)
     else:
-        low = eye[1] + 0.042 - np.clip((mid[:, 2] - eye[2]) * 0.22, 0.0, 0.05)
+        low = eye[1] + 0.036 - np.clip((mid[:, 2] - eye[2]) * 0.55, 0.0, 0.055)
         sel = mid[:, 1] > low
     f = f[sel]
     used = np.unique(f)
@@ -321,14 +340,14 @@ def _scarf(game, J, Part, sheet, page):
     band = body[np.abs(body[:, 1] - neck[1] - 0.02) < 0.03]
     band = band[np.abs(band[:, 0]) < 0.12]
     cz = (band[:, 2].min() + band[:, 2].max()) * 0.5
-    rx, rz = np.abs(band[:, 0]).max() + 0.012, (band[:, 2].max() - band[:, 2].min()) * 0.5 + 0.014
+    rx, rz = np.abs(band[:, 0]).max() + 0.004, (band[:, 2].max() - band[:, 2].min()) * 0.5 + 0.008
     for i in range(rings):
         t = 2 * math.pi * i / rings
         o = np.array([math.sin(t), 0.0, -math.cos(t)])
         at = np.array([o[0] * rx, neck[1] + 0.022 + 0.018 * math.cos(t + math.pi) + 0.004 * math.sin(3 * t), cz + o[2] * rz])
         for k in range(sides):
             g = 2 * math.pi * k / sides
-            p.append(at + o * math.cos(g) * 0.017 + np.array([0, math.sin(g) * 0.036, 0]))
+            p.append(at + o * math.cos(g) * 0.012 + np.array([0, math.sin(g) * 0.030, 0]))
     for i in range(rings):
         for k in range(sides):
             a, b2, c, d = i * sides + k, i * sides + (k + 1) % sides, ((i + 1) % rings) * sides + k, ((i + 1) % rings) * sides + (k + 1) % sides

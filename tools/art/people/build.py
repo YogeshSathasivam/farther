@@ -349,7 +349,7 @@ def assemble(name):
     for n in wear:
         if n in wd.GARMENTS:
             small = wd.GARMENTS[n]["size"] == 4
-            near, mid = (900, 200) if small else (4300 // max(len(big), 1) + 300, 1150 // max(len(big), 1))
+            near, mid = (900, 200) if small else (3300 // max(len(big), 1) + 300, 1100 // max(len(big), 1))
             clothes.append(garment_part(n, v, floor, near, mid))
         else:
             clothes += own_cloth.make(n, v, floor, game, J, Part, CLOTH, PAGES)
@@ -385,10 +385,10 @@ def assemble(name):
     whole.normals()
     centre = game[f].mean(axis=1)
     # The inside of the mouth and what lies behind the eyes is never seen.
-    for sel, near, mid, label in ((centre[:, 1] > neck_y - 0.05, 3600, 760, "head"), (centre[:, 1] <= neck_y - 0.05, 2200, 420, "limbs")):
+    for sel, near, mid, label in ((centre[:, 1] > neck_y - 0.05, 3000, 700, "head"), (centre[:, 1] <= neck_y - 0.05, 2200, 420, "limbs")):
         if label == "limbs":
             hands = np.abs(centre[:, 0]) > abs(J["l-hand"][0]) - 0.03
-            groups = [(sel & hands, 1700, 260, "hands"), (sel & ~hands, 1300, 260, "limbs")]
+            groups = [(sel & hands, 1150, 220, "hands"), (sel & ~hands, 900, 220, "limbs")]
         else:
             groups = [(sel, near, mid, label)]
         for s, a, b, lab in groups:
@@ -669,6 +669,7 @@ def write(name, folder):
     shade(near)
     shade(mid, 20)
     head = {"name": name, "tags": cast.CAST[name].get("tags", []), "gender": cast.CAST[name]["look"]["gender"], "age": cast.CAST[name]["look"]["age"],
+            "fair": cast.CAST[name]["look"]["race"].get("caucasian", 0.0) / sum(cast.CAST[name]["look"]["race"].values()),
             "tall": float(max(c.p[:, 1].max() for c in near)), "joints": pos.tolist(), "fix": fix.tolist(), "arrays": [], "far": []}
     blob = b""
 

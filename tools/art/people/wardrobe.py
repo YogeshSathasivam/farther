@@ -26,13 +26,11 @@ GARMENTS = {
     "female_sportsuit01": dict(size=1, zones=[(0.0, 0.43, 0.76, 1.0, "bottom")], rest="top"),
     "toigo_fisherman_sweater": dict(size=1, zones=[], rest="top"),
     "toigo_wool_pants": dict(size=2, zones=[], rest="bottom"),
-    "cortu_cargo_pants": dict(size=2, zones=[], rest="bottom"),
     "namuhekam_male_polo_shirt": dict(size=2, zones=[], rest="top"),
     "toigo_basic_tucked_t-shirt": dict(size=2, zones=[], rest="top"),
-    "toigo_long_full_skirt": dict(size=2, zones=[], rest="bottom"),
+    "toigo_long_full_skirt": dict(size=2, zones=[], rest="bottom", plain=True),
     "toigo_shift_dress": dict(size=2, zones=[], rest="top"),
-    "toigo_camisole_dress_with_full_skirt": dict(size=1, zones=[], rest="top"),
-    "wdg_mycenaean_tunic": dict(size=2, zones=[], rest="top"),
+    "toigo_camisole_dress_with_full_skirt": dict(size=1, zones=[], rest="top", plain=True),
     "toigo_halter_dress_knee_length": dict(size=2, zones=[], rest="top"),
     "shoes01": dict(size=4, zones=[(0.82, 0.0, 1.0, 0.27, "keep")], rest="shoes"),
     "shoes03": dict(size=4, zones=[], rest="shoes"),
@@ -44,22 +42,18 @@ GARMENTS = {
     "toigo_ballet_flats": dict(size=4, zones=[], rest="shoes"),
     "toigo_mj_cloth_shoes": dict(size=4, zones=[], rest="shoes"),
     "fedora01": dict(size=4, zones=[], rest="accent"),
-    "jujube_newsboy_cap": dict(size=4, zones=[], rest="accent"),
-    "toigo_maga_hat": dict(size=4, zones=[], rest="accent", plain=True),  # only its shape: a plain peaked cap
     "aethelraed_unraed_cloche_hat": dict(size=4, zones=[], rest="accent", plain=True),
     "spamrakuen_tbm_glasses_frames_01": dict(size=4, zones=[], rest="keep"),
-    "kwnet_at_optical_glasses": dict(size=4, zones=[], rest="keep"),
 }
 
 HAIR = ["short01", "short02", "short03", "short04", "bob01", "bob02", "long01", "ponytail01", "afro01", "braid01",
-        "rehmanpolanski_hair_bun_brown", "culturalibre_hair_02", "o4saken_long01", "toigo_blunt_bob"]
+        "toigo_curled_under_bob", "toigo_inverted_bob", "toigo_curled_under_bob_with_bangs", "toigo_blunt_bob"]
 BROWS = ["eyebrow001", "eyebrow004", "eyebrow006", "eyebrow009"]
 LASHES = ["eyelashes01", "eyelashes02"]
 SKINS = ["young_caucasian_male", "young_caucasian_male2", "middleage_caucasian_male", "old_caucasian_male",
          "young_caucasian_female", "young_caucasian_female2", "middleage_caucasian_female", "old_caucasian_female",
          "young_african_male", "middleage_african_male", "old_african_male", "young_african_female", "middleage_african_female",
-         "young_asian_male", "middleage_asian_male", "old_asian_male", "young_asian_female", "old_asian_female",
-         "cutoff3d_indian_female_skin", "onlytheghosts_middle_aged_eurasian_female"]
+         "young_asian_male", "middleage_asian_male", "old_asian_male", "young_asian_female", "old_asian_female"]
 
 # Where the head sits in the originals' skin texture. It gets a page of its own.
 HEAD_BOX = (0.625, 0.165, 1.0, 0.865)

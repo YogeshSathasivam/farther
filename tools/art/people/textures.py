@@ -18,7 +18,7 @@ import wardrobe as wd  # noqa: E402
 OUT = os.path.join(mh.ROOT, "assets", "people")
 PAGE = 1024
 LEATHER = {"shoes01", "shoes03", "shoes04", "toigo_ankle_boots_male", "toigo_ankle_boots_female", "toigo_ballet_flats"}
-ROUGH = {"male_casualsuit05": 0.62, "male_elegantsuit01": 0.78, "spamrakuen_tbm_glasses_frames_01": 0.3, "kwnet_at_optical_glasses": 0.3}
+ROUGH = {"male_casualsuit05": 0.62, "male_elegantsuit01": 0.78, "spamrakuen_tbm_glasses_frames_01": 0.3}
 
 
 def lin(a):
@@ -202,6 +202,10 @@ def skin():
         page.paste(head.resize((PAGE, 560), Image.LANCZOS), (0, 0))
         page.paste(crop(0.0, 0.83, 0.76, 1.0).resize((PAGE, 160), Image.LANCZOS), (0, 560))
         page.paste(crop(0.0, 0.0, 0.64, 0.83).transpose(Image.ROTATE_270).resize((PAGE, 304), Image.LANCZOS), (0, 720))
+        # The strip beside the forehead has the maker's web address on it, outside every face: plain skin instead.
+        d = np.asarray(page).copy()
+        d[505:560, 0:190] = np.median(d[440:500, 200:320].reshape(-1, 3), axis=0)
+        page = Image.fromarray(d)
         a[(i // cols) * PAGE:(i // cols + 1) * PAGE, (i % cols) * PAGE:(i % cols + 1) * PAGE] = np.asarray(page)
     save(a, "skin", cols, rows, True)
 

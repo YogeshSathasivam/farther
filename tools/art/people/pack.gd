@@ -31,6 +31,7 @@ func _init() -> void:
 		folk.tall.append(float(head["tall"]))
 		folk.gender.append(float(head["gender"]))
 		folk.age.append(float(head["age"]))
+		folk.fair.append(float(head["fair"]))
 		folk.tags.append(PackedStringArray(head["tags"]))
 		for j: Array in head["joints"]:
 			for v: float in j:

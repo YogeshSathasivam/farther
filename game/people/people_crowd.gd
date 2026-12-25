@@ -16,6 +16,7 @@ enum Over {
 ## Things carried, in the order of tools/art/people/props.py: a person's set is the sum of 1 << each.
 enum Prop { UMBRELLA, STICK, HANDBAG, SHOPPING, BRIEFCASE, BACKPACK, PHONE, PRAM }
 
+const HAND_LEFT := 12 # the bone, for get_joint
 const PROP_REACH: Array[float] = [260.0, 60.0, 70.0, 90.0, 80.0, 120.0, 25.0, 200.0] # metres to which each is drawn
 const FOLDER := "res://assets/people/"
 const TOPS: Array[Color] = [
@@ -28,9 +29,10 @@ const BOTTOMS: Array[Color] = [
 const OUTERS: Array[Color] = [
 	Color("1f2227"), Color("2a3242"), Color("4b4f55"), Color("7d6a4d"), Color("3b4a3a"), Color("6b2f2b"), Color("8a8f94"), Color("a68f6a"), Color("27424f"),
 ]
-const SHOES: Array[Color] = [Color("1a1919"), Color("33261d"), Color("5c4330"), Color("d9d6cf"), Color("4a4d52")]
-const ACCENTS: Array[Color] = [Color("7c2b2f"), Color("2d4668"), Color("c2b280"), Color("3f5a48"), Color("20242b"), Color("a65f38")]
+const SHOES: Array[Color] = [Color("1a1919"), Color("33261d"), Color("5c4330"), Color("77736d"), Color("4a4d52")]
+const ACCENTS: Array[Color] = [Color("7c2b2f"), Color("2d4668"), Color("6d6a63"), Color("3f5a48"), Color("20242b"), Color("a65f38")]
 const HAIRS: Array[Color] = [Color("14110f"), Color("1d1714"), Color("2a201a"), Color("3a2c22"), Color("4d3b2c"), Color("6a5239"), Color("9a7f58"), Color("5c3a28")]
+const HIVIS: Array[Color] = [Color("c8e01e"), Color("ff6a13")]
 const GREYS: Array[Color] = [Color("8d8b88"), Color("b9b6b1"), Color("d8d6d2")]
 const IRISES: Array[Color] = [Color("3a2314"), Color("4b2f1a"), Color("5d4a2c"), Color("56694f"), Color("5f7f96"), Color("6d7680")]
 
@@ -94,7 +96,12 @@ func colours(who: int, rng: RandomNumberGenerator) -> PackedFloat32Array:
 	var tone := rng.randf_range(0.86, 1.1)
 	out.append_array([tone, tone * rng.randf_range(0.97, 1.01), tone * rng.randf_range(0.94, 1.01), -1.0])
 	var age := cast.age[who]
-	for list: Array[Color] in [TOPS, BOTTOMS, SHOES, OUTERS, ACCENTS, GREYS if rng.randf() < clampf((age - 42.0) / 24.0, 0.0, 1.0) else HAIRS, IRISES]:
+	var fair := cast.fair[who] > 0.9
+	var hair: Array[Color] = HAIRS if fair else HAIRS.slice(0, 3)
+	if rng.randf() < clampf((age - 42.0) / 24.0, 0.0, 1.0):
+		hair = GREYS
+	var outer := HIVIS if cast.tags[who].has("worker") else OUTERS
+	for list: Array[Color] in [TOPS, BOTTOMS, SHOES, outer, ACCENTS, hair, IRISES if fair else IRISES.slice(0, 2)]:
 		var c := list[rng.randi() % list.size()].srgb_to_linear()
 		var k := rng.randf_range(0.88, 1.12)
 		out.append_array([c.r * k, c.g * k, c.b * k, 0.0])

@@ -190,7 +190,7 @@ def body(look):
                         if h:
                             put("macrodetails/height/%s-%s-%s-%s-%s" % (g, a, m, w, h), k * wh)
                     for p, wp in props:
-                        if p and a in ("young", "old", "child", "baby"):
+                        if p and a in ("young", "old", "child"):  # none are drawn for the very youngest
                             put("macrodetails/proportions/%s-%s-%s-%s-%s" % (g, a, m, w, p), k * wp)
                     if g == "female" and a in ("young", "old") and "cup" in look:
                         for c, wc in _three(look["cup"], ("mincup", "averagecup", "maxcup")):
@@ -370,17 +370,34 @@ class Worn:
         return None
 
 
+def must_be_free(folder):
+    """Stops unless the item's own files say that it is CC0. The packs are published as CC0, but some files in them
+    name another licence, sometimes only in one of several files, and some say nothing at all: none of those are used."""
+    import licences
+    found = {}
+    for name in sorted(os.listdir(folder)):
+        if name.endswith(licences.TEXT):
+            found[name] = licences.says(os.path.join(folder, name))
+    for name, (free, line, _) in found.items():
+        if free is False:
+            raise PermissionError("%s/%s says: %s" % (os.path.basename(folder), name, line))
+    if not any(f[0] for f in found.values()):
+        raise PermissionError("%s does not say that it is CC0" % os.path.basename(folder))
+
+
 @functools.lru_cache(None)
 def worn(name):
     hits = glob.glob(os.path.join(SRC, "*", "*", name))
     hits = [h for h in hits if glob.glob(os.path.join(h, "*.mhclo"))]
     if not hits:
         raise FileNotFoundError(name)
+    must_be_free(sorted(hits)[0])
     return Worn(sorted(hits)[0])
 
 
 def skin_file(name):
     hits = sorted(glob.glob(os.path.join(SRC, "*", "skins", name)))
+    must_be_free(hits[0])
     for m in sorted(glob.glob(os.path.join(hits[0], "*.mhmat"))):
         with open(m, errors="ignore") as f:
             for line in f:
