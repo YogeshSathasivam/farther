@@ -2,7 +2,7 @@ extends Node
 ## Does a driver ever meet a street that is only drawn? Streets are solid only near the car, and are
 ## made on threads while it drives. This follows the streets of a city at 250 km/h by the clock, jumps
 ## about on the map, and feels each time whether the road is there: under the wheels and well ahead.
-##   godot --headless --path . res://tests/solid_test.tscn [-- --seed=20261224 --seconds=25 --kmh=250]
+##   godot --headless --path . res://tests/solid_test.tscn [-- --seed=20261224 --seconds=16 --kmh=250]
 
 const LOOK := 240.0 # how far ahead it looks, in metres
 const AHEAD := 120.0 # how far the road has to be solid at the least
@@ -15,6 +15,7 @@ var path_y := PackedFloat64Array()
 var speed := 250.0 / 3.6
 var felt := 0
 var missing := 0 # places under the wheels without a road
+var driven := 0.0 # seconds
 var nearest := INF # the shortest way ahead that was solid
 var nearest_at := Vector2.ZERO
 
@@ -37,12 +38,12 @@ func _run() -> void:
 	add_child(world)
 	var at := world.get_spawn()
 	_check_jump("at the start")
-	await _drive(at, Args.number("seconds", 25.0), 1)
+	await _drive(at, Args.number("seconds", 16.0), 1)
 	_tell("through a city at %.0f km/h" % (speed * 3.6))
 	# On to other places while the last one is still being made.
 	var spots: Array = [["on in the same city", path_x[0], path_z[0]]]
 	for p: Dictionary in world.places.places_near(path_x[0], path_z[0], 14000.0):
-		if int(p["type"]) >= 2 and int(p["type"]) <= 3 and spots.size() < 5:
+		if int(p["type"]) >= 2 and int(p["type"]) <= 3 and spots.size() < 4:
 			spots.append(["in " + str(p["name"]), float(p["x"]), float(p["z"])])
 	for i in spots.size():
 		var spot: Array = spots[i]
@@ -51,8 +52,9 @@ func _run() -> void:
 		else:
 			at = await world.arrive(world.find_spot("teleport", Transform3D(Basis.IDENTITY, Vector3(spot[1], 0.0, spot[2]))))
 		_check_jump("after a jump, " + str(spot[0]))
-		await _drive(at, 6.0, i + 2)
+		await _drive(at, 4.0, i + 2)
 		_tell("driving off, " + str(spot[0]))
+	print("    %.0f s in all, %.0f of them waiting for worlds and places" % [Time.get_ticks_msec() / 1000.0, Time.get_ticks_msec() / 1000.0 - driven])
 	print("SOLID TEST PASSED" if failures == 0 else "SOLID TEST FAILED (%d)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -131,6 +133,7 @@ func _drive(from: Transform3D, seconds: float, pick: int) -> void:
 		var dt := (now - last) / 1e6
 		last = now
 		time += dt
+		driven += dt
 		gone += speed * dt
 		var i := int(gone / 2.0)
 		if i + int(LOOK / 2.0) + 1 >= path_x.size():

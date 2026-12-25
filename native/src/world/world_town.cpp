@@ -1214,6 +1214,33 @@ struct Planner {
 				cul_de_sac(f, o, box, shape);
 			}
 		}
+		// On hilly or wet ground there may be no block left for a stadium: then it takes the place of a park.
+		for (Wish &w : wishes) {
+			if (w.face >= 0 || w.use != STADIUM) {
+				continue;
+			}
+			for (Wish &p : wishes) {
+				if (p.use != PARK || p.face < 0) {
+					continue;
+				}
+				std::vector<Corner> o = outline_of(map, p.face);
+				double least = 1e18;
+				Box box;
+				for (int k = 0; k < 12; k++) {
+					Box b = box_at(o, PI * 0.5 * k / 12.0);
+					if (b.l * b.w < least) {
+						least = b.l * b.w;
+						box = b;
+					}
+				}
+				if (box.l >= std::max(w.least_w, w.least_d) + 26.0 && box.w >= std::min(w.least_w, w.least_d) + 26.0) {
+					w.face = p.face;
+					map.faces[p.face].wish = (int)(&w - &wishes[0]);
+					p.face = -1;
+					break;
+				}
+			}
+		}
 	}
 
 	// A short street with houses round its end, into a deep block.
@@ -2232,7 +2259,11 @@ void Planner::make_lots() {
 	}
 	size_t from = 0;
 	for (Wish &w : wishes) {
-		for (int pass = 0; pass < 2 && !w.met; pass++) {
+		for (int pass = 0; pass < (w.use == STADIUM ? 3 : 2) && !w.met; pass++) {
+			if (pass == 2) { // a small ground, rather than none
+				w.least_w = 104.0;
+				w.least_d = 88.0;
+			}
 			for (size_t k = 0; k < order.size() && !w.met; k++) {
 				Site &s = sites[(size_t)order[(k + from) % order.size()]];
 				if (s.steep || s.box.l < w.least_w + 14.0 || s.box.w < w.least_d + 8.0) {
