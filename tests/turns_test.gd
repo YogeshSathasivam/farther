@@ -260,7 +260,7 @@ func _traffic(c: Dictionary, place: String, id: String) -> void:
 	var swing := 0.0
 	var t := 0.0
 	var was := car.heading
-	for k in 45 * 120:
+	for k in 90 * 120: # people who cross at the ways out may hold it up more than once
 		await get_tree().physics_frame
 		t = k / 120.0
 		if not is_instance_valid(car) or not traffic.cars.has(car):
@@ -270,6 +270,7 @@ func _traffic(c: Dictionary, place: String, id: String) -> void:
 		known = known or car.turn != null
 		if Args.has("trace") and k % 30 == 0:
 			print("      %.2f s (%.1f, %.1f) %.1f km/h, %s, lane %.1f, %.0f m to go on %s, waiting %s" % [t, car.global_position.x + world.origin_x, car.global_position.z + world.origin_z, car.speed * 3.6, "turn %.1f of %.1f" % [car.turn_s, car.turn.length] if car.turn != null else "road", car.lane, car.cursor.to_junction(), car.cursor.key, car.waiting])
+			print("        allowed %.1f m/s, behind %s by %.1f m, to stop in %.1f m" % [car.allowed, car.lead, car.lead_gap, car.stop_gap])
 		if k % 6 == 0:
 			var wheels: Array[Vector3] = []
 			for a: Dictionary in VehicleSpecs.axles(car.spec):
