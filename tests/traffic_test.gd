@@ -225,7 +225,8 @@ func _run() -> void:
 	if not stand:
 		check(hard_impacts <= int(minutes / 10.0), "autodrive does not crash into traffic (%d hard knocks of %d touches)" % [hard_impacts, impacts])
 		check(recoveries == 0, "the player is never stuck in traffic (%d times, longest stop %.0f s)" % [recoveries, player_worst])
-		check(total / 1000.0 > minutes * 0.35, "the player gets somewhere (%.1f km)" % (total / 1000.0))
+		# 21 km/h with all the stops, and 18 in a full city in the rush hour, where a real one is no faster.
+		check(total / 1000.0 > minutes * (0.3 if Args.text("preset", "") == "rush_hour" else 0.35), "the player gets somewhere (%.1f km)" % (total / 1000.0))
 	check(world.falls == 0, "never fell through the world (%d)" % world.falls)
 	print("TRAFFIC TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)

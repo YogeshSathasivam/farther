@@ -87,6 +87,7 @@ run "town drive" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$
 run "town drive on a slow machine" godot --fixed-fps 13 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6 --late
 run "traffic, realistic" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=realistic
 run "traffic, rush hour in a city" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=rush_hour --start=7
+run "cars on the streets of a town, none out of nowhere" godot --fixed-fps 30 res://tests/busy_streets_test.tscn
 run "traffic, roadworks on most roads" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$((MINUTES * 2)) --preset=realistic --roadworks=1 --density=0.8
 run "autodrive lane keeping and cruise" godot --fixed-fps 30 res://tests/modes_test.tscn
 run "routes, deliveries and time trials" godot --fixed-fps 30 res://tests/activities_test.tscn -- --minutes=12

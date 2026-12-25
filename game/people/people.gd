@@ -989,8 +989,9 @@ func may_cross(w: Walkways.Way) -> bool:
 # --- For traffic ---
 
 ## The nearest person on the road ahead of a car, or about to step onto a crossing there: metres to them, or INF.
-## at is in the scene; heading is the way of travel.
-func on_road_ahead(at: Vector3, heading: Vector3, reach: float, half_width: float = 1.3) -> float:
+## at is in the scene; heading is the way of travel. Whoever is less than from ahead is beside it and not in its way:
+## they wait for the car to go, so it must not wait for them.
+func on_road_ahead(at: Vector3, heading: Vector3, reach: float, half_width: float = 1.3, from: float = -INF) -> float:
 	var x := at.x + world.origin_x
 	var z := at.z + world.origin_z
 	var best := INF
@@ -1000,7 +1001,9 @@ func on_road_ahead(at: Vector3, heading: Vector3, reach: float, half_width: floa
 		if who == null or who.busy in ["talk", "stop", "about", "stroll", "sit", "enter", "exit"] and crowd.sim.doing(id) < 4 or who.busy == "" and who.on_crossing == 0 and (who.with == null or who.with.on_crossing == 0) and crowd.sim.doing(id) < 4 or who.vehicle != null and who.busy != "to_door":
 			continue
 		var p := crowd.sim.get_place(id)
-		best = minf(best, maxf(0.0, (p[0] - x) * heading.x + (p[2] - z) * heading.z))
+		var ahead := (p[0] - x) * heading.x + (p[2] - z) * heading.z
+		if ahead >= from:
+			best = minf(best, maxf(0.0, ahead))
 	return best
 
 
