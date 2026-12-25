@@ -11,6 +11,10 @@ const BIG := ["Avenue", "Avenue", "Road", "Boulevard", "Way"]
 const SMALL := ["Street", "Street", "Street", "Road", "Lane"]
 const TINY := ["Lane", "Close", "Close", "Row", "Walk", "Court"]
 const WORKS := ["Works Road", "Factory Road", "Dock Road", "Canal Road", "Depot Way", "Foundry Road", "Mill Road", "Power Road", "Trade Way", "Cable Street", "Forge Road", "Timber Road"]
+## Firms, all made up: no name here may belong to a real company in transport, fuel or charging.
+## Those of a haulier begin with a word that no other one begins with (Folk knows them by it).
+const HAULIERS := ["Northwater Freight", "Tamber Logistics", "Velmor Haulage", "Brindlow Cargo", "Eskerby Freight", "Dunmarrow Haulage", "Tarnholt Logistics", "Harlowen Cargo", "Pellmoor Freight", "Odderby Haulage", "Calwen Logistics", "Sandrill Cargo"]
+const FUEL := ["Flint", "Greenway", "Bluefinch", "Ambergo"] # signs 92 to 95 of tools/art/build_signs.py
 
 var gen: WorldGen
 var _seed := 0
@@ -45,6 +49,16 @@ static func street_name(world_seed: int, cell: Vector2i, slot: int, number: int,
 	return "%s %s" % [FIRST[h % FIRST.size()], ends[(h / 97) % ends.size()]]
 
 
+## Which of the four signs the building kit puts up at a filling station, so that the map says what the sign does:
+## the first number of its dice for this lot (Site in kit_parts.h, build_fuel in kit_places.cpp).
+static func _fuel_sign(lot_seed: int) -> int:
+	var z := lot_seed * -0x61C8864680B583EB + 12345 - 0x61C8864680B583EB
+	z = (z ^ ((z >> 30) & 0x3FFFFFFFF)) * -0x40A7B892E31B1A47
+	z = (z ^ ((z >> 27) & 0x1FFFFFFFFF)) * -0x6B2FB644ECCEEE15
+	z = z ^ ((z >> 31) & 0x1FFFFFFFF)
+	return (1 + ((z >> 33) & 0x7FFFFFFF) % 254) & 3
+
+
 ## Adds names to what get_cell gave. Used for every cell, whoever asks first.
 static func with_names(world_seed: int, cell: Vector2i, d: Dictionary) -> Dictionary:
 	for p: Dictionary in d["places"]:
@@ -62,9 +76,9 @@ static func with_names(world_seed: int, cell: Vector2i, d: Dictionary) -> Dictio
 			LotUse.BUS_DEPOT:
 				f["name"] = town + " Bus Depot"
 			LotUse.DEPOT:
-				f["name"] = "%s %s" % [["Northway", "Transeuro", "Kestrel", "Hartmann", "Bluebird", "Atlas", "Meridian", "Oakfield"][absi(hash(id)) % 8], ["Freight", "Logistics", "Haulage", "Cargo"][absi(hash(id) / 8) % 4]]
+				f["name"] = HAULIERS[absi(hash(id)) % HAULIERS.size()]
 			LotUse.FUEL:
-				f["name"] = ["Volta", "Petra", "Sunfuel", "Kestrel", "Nordoil", "Aral Road"][absi(hash(id)) % 6] + " Fuel"
+				f["name"] = FUEL[_fuel_sign(int(f["seed"]))] + " Fuel"
 			LotUse.CAFE:
 				f["name"] = "%s Café" % FIRST[absi(hash(id)) % FIRST.size()]
 			LotUse.CAR_PARK:

@@ -320,6 +320,16 @@ func _drive() -> void:
 			break
 	var face: NavFace = s.hud._map
 	check(face.route != null and face._says.has("turn") and absf(face.route.length - face._metres - s.nav.remaining) < 80.0, "a route is shown, as long as the navigator says")
+	var air: Atmosphere = s.world.atmosphere
+	var speed := air.time_speed
+	var said := []
+	for fast: float in [12.0, 0.0, 1.0]:
+		air.time_speed = fast
+		air.time_hours = 9.5
+		face._read()
+		said.append(face._says.get("arrive", ""))
+	check(said[0] == "" and said[1] == "" and String(said[2]) > "09:30" and String(said[2]) < "10:30" and face._says.has("left"), "the time of arrival is only shown where a day lasts a real day: %s" % [said])
+	air.time_speed = speed
 	var spent := PackedFloat32Array()
 	var writing := 0.0
 	for i in 600:

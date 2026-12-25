@@ -170,6 +170,10 @@ static func places(room: Vector2, unit: float, nav_size: float, with: Dictionary
 		pedals *= minf(1.0, most / pedals.x)
 		x = clampf(room.x * 0.5 - pedals.x * 0.5, left, right - gap - pedals.x)
 		y = foot - stack - gap - pedals.y
+	elif out.has("beside"): # a job's line is long, and gets what room there is up to the pedals
+		var lines: Rect2 = out["beside"]
+		lines.size.x = clampf(x - gap - left, 190.0 * unit, 300.0 * unit)
+		out["beside"] = lines
 	out["inputs"] = Rect2(x, y, pedals.x, pedals.y)
 	var top := 26.0
 	if with.get("banner", false):

@@ -143,7 +143,7 @@ func _lanes() -> Rect2:
 
 
 func _strip() -> Rect2:
-	return Rect2(0, size.y - 34.0 * u, size.x, 34.0 * u) if _says.has("arrive") or show_clock else Rect2(0, size.y, size.x, 0)
+	return Rect2(0, size.y - 34.0 * u, size.x, 34.0 * u) if _says.has("left") or show_clock else Rect2(0, size.y, size.x, 0)
 
 
 func _job() -> Rect2:
@@ -323,10 +323,10 @@ func _read() -> void:
 		s["clock"] = world.atmosphere.clock()
 		var t: float = world.atmosphere.temperature
 		s["outside"] = "%d°F" % roundi(t * 1.8 + 32.0) if Settings.v("drive/units") == "mph" else "%d°C" % roundi(t)
-	var sig := hash([s.get("turn"), s.get("dist"), s.get("onto"), s.get("arrive"), s.get("left"), s.get("limit"), s.get("over"), s["road"], str(s.get("job")), s.get("clock"), str(s.get("lanes")), s.get("then"), s.get("at")])
-	var shape := [_says.has("turn"), _says.has("lanes"), _says.has("arrive"), _says.has("job")]
+	var sig := hash([s.get("turn"), s.get("dist"), s.get("onto"), s.get("arrive"), s.get("left"), s.get("distance"), s.get("limit"), s.get("over"), s["road"], str(s.get("job")), s.get("clock"), str(s.get("lanes")), s.get("then"), s.get("at")])
+	var shape := [_says.has("turn"), _says.has("lanes"), _says.has("left"), _says.has("job")]
 	_says = s
-	if shape != [s.has("turn"), s.has("lanes"), s.has("arrive"), s.has("job")]:
+	if shape != [s.has("turn"), s.has("lanes"), s.has("left"), s.has("job")]:
 		_place_map()
 	if sig != _signature:
 		_signature = sig
@@ -354,7 +354,7 @@ func turn_part() -> int:
 
 ## And how many lines stand next to it.
 func beside_parts() -> int:
-	return int(_says.has("job")) + int(_says.has("arrive")) + int(String(_says.get("road", "")) != "")
+	return int(_says.has("job")) + int(_says.has("left")) + int(String(_says.get("road", "")) != "")
 
 
 func _read_turn(s: Dictionary) -> void:
@@ -390,9 +390,18 @@ func _read_turn(s: Dictionary) -> void:
 	var secs := float(left) if left != null and float(left) > 0.0 else (route.seconds * (1.0 - _metres / maxf(route.length, 1.0)) if route != null else nav.remaining / 16.0)
 	s["left"] = time_text(secs)
 	s["distance"] = Activities.distance_text(nav.remaining)
-	s["arrive"] = "--:--"
-	if world.atmosphere != null:
-		s["arrive"] = UiKit.clock_text(world.atmosphere.time_hours + secs * world.atmosphere.time_speed / 3600.0)
+	var clock := arrival_text(world, secs)
+	if clock != "":
+		s["arrive"] = clock
+
+
+## The time of arrival, but only where a day lasts a real day, else "". With a faster clock "12:31, 15 min" at 09:32
+## would look like a mistake.
+static func arrival_text(w: Node, seconds: float) -> String:
+	var a: Atmosphere = w.get("atmosphere")
+	if a == null or not is_equal_approx(a.time_speed, 1.0):
+		return ""
+	return UiKit.clock_text(a.time_hours + seconds / 3600.0)
 
 
 static func time_text(seconds: float) -> String:
@@ -488,10 +497,10 @@ func _draw_bezel() -> void:
 		var way := Vector2.from_angle(TAU * i / 16.0 - PI * 0.5)
 		var long := (6.0 if i % 4 == 0 else 3.4) * u
 		_compass.draw_line(way * r, way * (r - long), Color(1, 1, 1, 0.8 if i % 4 == 0 else 0.45), (1.8 if i % 4 == 0 else 1.2) * u, true)
-	_compass.draw_colored_polygon(PackedVector2Array([Vector2(0, -r - 1.0 * u), Vector2(5.4 * u, -r + 6.6 * u), Vector2(-5.4 * u, -r + 6.6 * u)]), Color("ff4b3a"))
+	_compass.draw_colored_polygon(PackedVector2Array([Vector2(0, -r + 2.4 * u), Vector2(5.4 * u, -r + 10.0 * u), Vector2(-5.4 * u, -r + 10.0 * u)]), Color("ff4b3a"))
 	var px := int(12.5 * u)
-	_compass.draw_string_outline(UiKit.font("bold"), Vector2(-10.0 * u, -r + 17.0 * u), "N", HORIZONTAL_ALIGNMENT_CENTER, 20.0 * u, px, int(3.0 * u), Color(UiKit.INK, 0.8))
-	_compass.draw_string(UiKit.font("bold"), Vector2(-10.0 * u, -r + 17.0 * u), "N", HORIZONTAL_ALIGNMENT_CENTER, 20.0 * u, px, Color.WHITE)
+	_compass.draw_string_outline(UiKit.font("bold"), Vector2(-10.0 * u, -r + 20.4 * u), "N", HORIZONTAL_ALIGNMENT_CENTER, 20.0 * u, px, int(3.0 * u), Color(UiKit.INK, 0.8))
+	_compass.draw_string(UiKit.font("bold"), Vector2(-10.0 * u, -r + 20.4 * u), "N", HORIZONTAL_ALIGNMENT_CENTER, 20.0 * u, px, Color.WHITE)
 
 
 ## Where the signs lie over the map, so that no name is written under them.
@@ -597,11 +606,13 @@ func _draw_round() -> void:
 		_say("strong", x + 22.0 * words, y, String(job.get("line", job.get("title", ""))), 15.0, UiKit.TEXT, beside.size.x - 22.0 * words - w)
 		_say("num", beside.end.x - w + 8.0 * words, y, figure, 16.0, _job_colour(job), w)
 		y += BESIDE * words
-	if _says.has("arrive"):
+	if _says.has("left"):
 		UiIcons.draw(_over, "pin", Vector2(x + 8.0 * words, y), 15.0 * words, UiKit.ACCENT_HI)
-		var clock := String(_says["arrive"])
-		_say("num", x + 22.0 * words, y, clock, 17.0, UiKit.TEXT, 70.0 * words)
-		var after := x + 32.0 * words + UiKit.text_width("num", clock, int(17.0 * words))
+		var after := x + 22.0 * words
+		if _says.has("arrive"):
+			var clock := String(_says["arrive"])
+			_say("num", after, y, clock, 17.0, UiKit.TEXT, 70.0 * words)
+			after += 10.0 * words + UiKit.text_width("num", clock, int(17.0 * words))
 		_say("strong", after, y, "%s   %s" % [_says["left"], _says["distance"]], 15.0, Color(UiKit.TEXT, 0.9), beside.end.x - after)
 		y += BESIDE * words
 	if String(_says.get("road", "")) != "":
@@ -613,6 +624,10 @@ func _say(kind: String, x: float, y: float, text: String, px: float, colour: Col
 	var s := _size_for(kind, text, px * words, room)
 	var f := UiKit.font(kind)
 	var at := Vector2(x, y + s * 0.36)
+	if UiKit.text_width(kind, text, s) > room:
+		while text.length() > 1 and UiKit.text_width(kind, text + "…", s) > room:
+			text = text.left(-1).strip_edges(false, true)
+		text += "…"
 	_over.draw_string_outline(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, room, s, int(maxf(3.0, 5.0 * words)), Color(UiKit.INK, 0.55 * colour.a))
 	_over.draw_string(f, at, text, HORIZONTAL_ALIGNMENT_LEFT, room, s, colour)
 
@@ -714,20 +729,22 @@ func _job_colour(job: Dictionary) -> Color:
 	return UiKit.TEXT if left is String or left == null or float(left) > 30.0 else warn
 
 
-## Along the foot: arrival, time and distance on the way somewhere, otherwise the time and the weather.
+## Along the foot: time and distance (and arrival, see arrival_text) on the way somewhere, otherwise the time and the weather.
 func _draw_strip(r: Rect2) -> void:
 	_over.draw_style_box(plate(Color(UiKit.INK, 0.93), corner, false, true), r)
 	var y := r.get_center().y
 	var parts: Array = []
-	if _says.has("arrive"):
-		parts = [[String(_says["arrive"]), "num"], [String(_says["left"]), "strong"], [String(_says["distance"]), "strong"]]
+	if _says.has("left"):
+		parts = [[String(_says["left"]), "strong"], [String(_says["distance"]), "strong"]]
+		if _says.has("arrive"):
+			parts.push_front([String(_says["arrive"]), "num"])
 	elif _says.has("clock"):
 		parts = [[String(_says["clock"]), "num"], [String(_says["outside"]), "strong"]]
 	var each := r.size.x / maxf(parts.size(), 1.0)
 	for i in parts.size():
-		if i == 0 and _says.has("arrive"):
+		if i == 0 and _says.has("left"):
 			UiIcons.draw(_over, "pin", Vector2(r.position.x + 22.0 * u, y), 15.0 * u, UiKit.ACCENT_HI)
-			UiKit.write_mid(_over, "num", r.position.x + 36.0 * u, y, parts[0][0], int(18.0 * u), UiKit.TEXT)
+			UiKit.write_mid(_over, parts[0][1], r.position.x + 36.0 * u, y, parts[0][0], int((16.0 if parts[0][1] == "strong" else 18.0) * u), UiKit.TEXT)
 			continue
 		var align := HORIZONTAL_ALIGNMENT_CENTER if i < parts.size() - 1 and i > 0 else (HORIZONTAL_ALIGNMENT_RIGHT if i > 0 else HORIZONTAL_ALIGNMENT_LEFT)
 		UiKit.write_mid(_over, parts[i][1], r.position.x + each * i + 14.0 * u, y, parts[i][0], int((16.0 if parts[i][1] == "strong" else 18.0) * u), UiKit.TEXT, align, each - 28.0 * u)

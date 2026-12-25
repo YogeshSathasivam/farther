@@ -553,7 +553,8 @@ static func _start_later(tree: SceneTree, duty: Object, offer: Dictionary) -> vo
 ## Guides to a spot that is no junction, or to the junction nearest to it.
 func _go_near(it: Dictionary, data: Dictionary) -> void:
 	if nav.has_method("go_to_point"):
-		var to := {"x": it["x"], "z": it["z"], "name": it["name"], "kind": data.get("kind", it["what"])}
+		# In a sentence: "Arrive at the spot you picked".
+		var to := {"x": it["x"], "z": it["z"], "name": it["name"] if it["name"] != "This spot" else "the spot you picked", "kind": data.get("kind", it["what"])}
 		for part: String in ["road", "along", "side"]:
 			if data.has(part):
 				to[part] = data[part]
@@ -760,6 +761,13 @@ func _draw_over() -> void:
 	_pins.clear()
 	if nav.has_route:
 		_pins.append(Vector2(nav.dest_x, nav.dest_z))
+		if route != null:
+			# The way ends on the road; what is left to a place beside it is dotted.
+			var last := to_screen(route.at(route.length))
+			var rest := to_screen(_pins[-1]) - last
+			if rest.length() > 26.0:
+				for k in range(1, int(rest.length() / 9.0)):
+					_over.draw_circle(last + rest.normalized() * k * 9.0, 2.4, UiKit.ACCENT, true, -1.0, true)
 		_pin(to_screen(_pins[-1]), UiKit.ACCENT)
 	if not selected.is_empty() and not _is_goal(selected):
 		_pins.append(Vector2(selected["x"], selected["z"]))
@@ -926,12 +934,13 @@ func _draw_route_card() -> void:
 	var x := r.position.x + pad
 	var w := r.size.x - pad * 2.0
 	UiKit.write_mid(_over, "bold", x, r.position.y + UiKit.px(24.0), "ON THE WAY TO", UiKit.fs(13), UiKit.ACCENT_HI)
-	UiKit.write_mid(_over, "strong", x, r.position.y + UiKit.px(48.0), nav.dest_name, UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, w)
+	UiKit.write_mid(_over, "strong", x, r.position.y + UiKit.px(48.0), nav.dest_name.left(1).to_upper() + nav.dest_name.substr(1), UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, w)
 	var line := r.position.y + UiKit.px(80.0)
+	var clock := NavFace.arrival_text(world, secs)
 	UiKit.write_units(_over, x, line, Activities.distance_text(nav.remaining), UiKit.fs(22), UiKit.TEXT)
-	UiKit.write_mid(_over, "strong", x, line, NavFace.time_text(secs), UiKit.fs(16), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, w)
-	if world.atmosphere != null:
-		UiKit.write_mid(_over, "strong", x, line, "at %s" % UiKit.clock_text(world.atmosphere.time_hours + secs * world.atmosphere.time_speed / 3600.0), UiKit.fs(16), UiKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT, w)
+	UiKit.write_mid(_over, "strong", x, line, NavFace.time_text(secs), UiKit.fs(16), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER if clock != "" else HORIZONTAL_ALIGNMENT_RIGHT, w)
+	if clock != "":
+		UiKit.write_mid(_over, "strong", x, line, "at %s" % clock, UiKit.fs(16), UiKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT, w)
 	_over.draw_rect(Rect2(x, r.position.y + head - 3.0, w, 1.0), Color(1, 1, 1, 0.16))
 	for i in shown:
 		var t := turns[i + int(_steps_from)]

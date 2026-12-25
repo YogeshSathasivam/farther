@@ -20,7 +20,7 @@ func _run() -> void:
 	from.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["population"] > b["population"])
 	var town: Dictionary = from[0]
 	print("city %s, %d people, %s away" % [town["name"], town["population"], Activities.distance_text(town["dist"])])
-	s.vehicle.place(s.world.teleport(town["x"], town["z"]))
+	await s.take(s.world.find_spot.bind("teleport", Transform3D(Basis.IDENTITY, Vector3(town["x"], 0.0, town["z"])))) # and wait until all is there
 	s.driver.autodrive_on = true
 	await get_tree().create_timer(3.0).timeout
 	var there := s.nav.nearest_node(float(town["x"]) + 9000.0, float(town["z"]))
