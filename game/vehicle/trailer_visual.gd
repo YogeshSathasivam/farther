@@ -171,6 +171,7 @@ static func light(id: String, its_look: int = 0, load_name: String = "") -> Dict
 	var c := colours(id, its_look)
 	var root := Node3D.new()
 	var tail := -1
+	var brake := -1
 	var ind := {}
 	var body: MeshInstance3D
 	for n: String in meshes:
@@ -184,6 +185,8 @@ static func light(id: String, its_look: int = 0, load_name: String = "") -> Dict
 			mi.set_surface_override_material(s, _light_paint(c[1]) if mat_name == "paint_stripe" else (_light_paint(c[0]) if mat_name == "paint" else VehicleModel.light_material(mat_name)))
 			if mat_name == "taillight":
 				tail = s
+			elif mat_name == "brake":
+				brake = s
 			elif mat_name == "ind_l" or mat_name == "ind_r":
 				ind[-1 if mat_name == "ind_l" else 1] = s
 		mi.visibility_range_end = 900.0
@@ -206,7 +209,7 @@ static func light(id: String, its_look: int = 0, load_name: String = "") -> Dict
 			w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			pivot.add_child(w)
 			rolling.append(pivot)
-	return {"root": root, "wheels": rolling, "parts": [{"body": body, "head": -1, "tail": tail, "brake": -1, "indicators": ind}]}
+	return {"root": root, "wheels": rolling, "parts": [{"body": body, "head": -1, "tail": tail, "brake": brake, "indicators": ind}]}
 
 
 static func _light_paint(colour: Color) -> Material:

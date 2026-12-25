@@ -509,6 +509,8 @@ def light_half(b, into, side=None):
         if how in ("lamp", "grille"):  # one cut in several patches is still one hole
             holes.setdefault(base, (mat, how, opt, []))[3].append(t)
             continue
+        if mat == "under" and b.D.get("light_open"):  # nobody sees the flat underside of something this low and long
+            t = t[n[t].mean(1)[:, 2] > -.8]
         if "@" in nm:
             mat = "paint_" + nm.split("@")[1]
         flat = mat in ("well", "under")
@@ -539,7 +541,7 @@ def light_half(b, into, side=None):
             dark = "lens_dark" if mat.endswith("red") or base.startswith("tail") else "lamp_dark"
             push = np.tile(A(opt.get("push", (0, -.06, 0)), float), (len(v), 1))
             # Where it wraps round the side it goes inwards instead, or it would come out behind the lamp.
-            round_ = np.abs(n[:, :1])
+            round_ = np.clip((np.abs(n[:, :1]) - .70) / .25, 0, 1)
             push = push * (1 - round_) - n * round_ * .008
             sunk(p, dark, v, n, t, None, np.full(len(v), .7), push, dark, (.9, .6))
     flat_lamps(b, p)

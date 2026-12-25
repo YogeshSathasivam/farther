@@ -648,7 +648,7 @@ def build(specs, out, only=()):
     shared = []
     S = {k: v for k, v in specs["box"].items() if k != "axles"}  # plain metres here, not the vehicles' list
     wheels.build_wheel(S, {"wheel": {"sidewall": .215, "blocky": True, "drum": True}}, shared)
-    wheels.build_light_wheel(S, {"wheel": {"sidewall": .215}}, shared)
+    wheels.build_light_wheel(dict(S, look={"rim": "rim_hgv_front", "sidewall": .215}), {}, shared)
     write_glb(os.path.join(out, "running.glb"), shared)
     for name, S in specs.items():
         S = dict(S, id=name)

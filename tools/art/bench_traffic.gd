@@ -67,8 +67,8 @@ func _place(world: World, at: Transform3D, what: String) -> Array[Node3D]:
 		p.y = float(world.gen.surface_at(p.x + world.origin_x, p.z + world.origin_z)[6])
 		world.add_child(car)
 		car.global_transform = Transform3D(at.basis * Basis(Vector3.UP, PI if x < 0.0 else 0.0), p)
-		if VehicleModel.has_method("glow") and world.atmosphere.is_dark():
-			var glow: MeshInstance3D = (VehicleModel as GDScript).call("glow", copy)
+		if world.atmosphere.is_dark():
+			var glow := VehicleModel.glow(copy)
 			glow.visible = true
 			car.add_child(glow)
 		made.append(car)
