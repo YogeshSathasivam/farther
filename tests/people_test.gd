@@ -162,7 +162,10 @@ func _in_town() -> void:
 	check(seen > 1000 and off < seen * 0.004, "%d of %d looks found somebody off the pavement" % [off, seen])
 	check(walls == 0, "%d were behind a wall" % walls)
 	var waiting := people.folk.values().filter(func(p: Person) -> bool: return p.gate_wait > 0.0).size()
-	print("  %d stand at a kerb, %d are about" % [waiting, people.folk.size()])
+	var longest := 0.0
+	for p: Person in people.folk.values():
+		longest = maxf(longest, people.clock - p.gate_wait if p.gate_wait > 0.0 else 0.0)
+	print("  %d stand at a kerb, one for %.0f seconds" % [waiting, longest])
 	check(people.stats["crossed"] > 3 and red == 0, "%d crossings of the road, %d of them against the light" % [people.stats["crossed"], red])
 	print("  %.2f ms a frame for %d people (native %.2f)" % [ms / frames, people.folk.size(), people.crowd.sim.get_usec() / 1000.0])
 	check(ms / frames < 1.5, "time stays small even on a busy machine")
@@ -309,13 +312,16 @@ func _boarding(world: World, people: People, session: DriveSession) -> void:
 		p.left.connect(func() -> void: said["out"] = true)
 		p.board(v)
 		var most := 0.0
+		var stage := 0
 		var last := Vector3.INF
 		for i in 60 * 30:
 			await get_tree().process_frame
-			if people.crowd.sim.doing(p.id) == 0:
-				var hips := people.crowd.sim.get_joint(p.id, 0)
+			if p.busy == "board":
+				var hips := p.inside + Basis(Vector3.UP, p.inside_yaw) * people.crowd.sim.get_joint(p.id, 0)
 				if last != Vector3.INF and p.shown > 0.05:
-					most = maxf(most, hips.distance_to(last))
+					if hips.distance_to(last) > most:
+						most = hips.distance_to(last)
+						stage = p.stage
 				last = hips
 			if said.has("in"):
 				break
@@ -331,7 +337,7 @@ func _boarding(world: World, people: People, session: DriveSession) -> void:
 				if said.has("out"):
 					break
 		var shut := v.doors == null or not v.doors.wide.values().has(true)
-		check(seated and said.has("out") and most < 0.25 and p.shown > 0.99 and shut, "in and out of the %s%s, never more than %.2f m at once" % [id, "" if opens else " with doors that stay shut", most])
+		check(seated and said.has("out") and most < 0.1 and p.shown > 0.99 and shut, "in and out of the %s%s, never more than %.2f m at once (step %d)" % [id, "" if opens else " with doors that stay shut", most, stage])
 		p.release()
 		if p.alive():
 			people._drop(p)

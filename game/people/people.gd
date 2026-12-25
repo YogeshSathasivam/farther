@@ -677,6 +677,9 @@ func _mind_walk(p: Person, _eye: Vector3) -> void:
 					if id == p.id or (folk[id] as Person).with == p and (folk[id] as Person).busy == "":
 						sim.hold(id, float(p.gates[0][0]) - 0.3 if not p.gates.is_empty() else -1.0)
 			else:
+				var traffic := world.traffic as Traffic
+				if traffic != null and traffic.signals.has(w.node):
+					traffic.ask_to_cross(w.node, w.road)
 				# A look at the cars, left and right.
 				if doing == 2:
 					sim.look_at(p.id, 55.0 * signf(sin(clock * 1.1 + p.id)), 0.0)
@@ -1089,6 +1092,8 @@ func _mind_doors(dt: float) -> void:
 			if _door_ready(p) and clock > p.until:
 				p.busy = "board"
 				p.stage = 0
+				var at := p.place()
+				p.start = p.vehicle.to_local(world.to_local_pos(at[0], at[1], at[2]))
 				p.until = 0.0
 				crowd.sim.set_props(p.id, p.carries & (1 << PeopleCrowd.Prop.PHONE))
 				crowd.sim.overlay(p.id, 0, 0, 0.3)
@@ -1107,6 +1112,8 @@ func _mind_doors(dt: float) -> void:
 				p.until = 0.0
 		var a: Array = steps[p.stage]
 		var b: Array = steps[p.stage + way]
+		if way > 0 and p.stage == 0:
+			a[1] = p.start
 		var seconds := maxf(float(b[0] if way > 0 else a[0]), 0.05) * (1.35 if p.style == 2 else 1.0)
 		var hidden := steps.size() == 3 and maxi(p.stage, p.stage + way) == 2 # through a door that cannot open
 		if p.until == 0.0 and not hidden: # this step begins
@@ -1127,7 +1134,11 @@ func _mind_doors(dt: float) -> void:
 			a = a if t < 0.5 else b
 			b = a
 		var s := t if a[2] <= 0.0 and b[2] <= 0.0 and p.stage + way != 0 else smoothstep(0.0, 1.0, t)
-		crowd.sim.set_frame(p.id, _frame_of(p.vehicle), (a[1] as Vector3).lerp(b[1], s), lerp_angle(a[3], b[3], s))
+		if a[2] > 0.0 and b[2] > 0.0 and not hidden: # from one way of sitting to another the hips glide along with the feet
+			crowd.sim.set_sit(p.id, lerpf(a[2], b[2], s), lerpf(_legs(p, a), _legs(p, b), s), 0.0)
+		p.inside = (a[1] as Vector3).lerp(b[1], s)
+		p.inside_yaw = lerp_angle(a[3], b[3], s)
+		crowd.sim.set_frame(p.id, _frame_of(p.vehicle), p.inside, p.inside_yaw)
 		if t < 1.0:
 			continue
 		p.until = 0.0
