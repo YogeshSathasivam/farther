@@ -54,6 +54,7 @@ var _line := PackedVector2Array()
 var _line_base := Vector2i.ZERO
 var _past := 0.0 # metres of the last road that lie beyond the destination
 var _plan_for_autodrive: Dictionary = {}
+var _leads_on := false # the route was asked for with autodrive on, so it does not begin by turning round
 var replans := 0 # times a new way had to be found after leaving the route
 var replan_reason := ""
 
@@ -335,6 +336,7 @@ func _go(dest: Dictionary) -> void:
 	_result = {}
 	# Autodrive does not turn round in the road, so its routes always lead on from here.
 	var turn_cost := 1.0e6 if (driver != null and driver.autodrive_on) else 45.0
+	_leads_on = driver != null and driver.autodrive_on
 	var profile: int = PROFILES.get(dest["profile"], 0)
 	var side := RoadCursor.side
 	_task = WorkerThreadPool.add_task(func() -> void: _result = _plan(gen, places, key, at, forward, dest, profile, turn_cost, side))
@@ -550,8 +552,12 @@ func _guide(dt: float) -> void:
 		return
 	var found := -1
 	for i in route.size():
-		if route[i]["key"] == cursor.key:
+		if route[i]["key"] != cursor.key:
+			continue
+		if found < 0:
 			found = i
+		if i >= leg and bool(route[i]["forward"]) == cursor.forward:
+			found = i # a route that turns round somewhere has the same road twice
 			break
 	if found < 0:
 		# In the middle of a junction the nearest road is anybody's guess: wait until clear of it.
@@ -577,6 +583,9 @@ func _guide(dt: float) -> void:
 		remaining = cursor.along() if cursor.forward else cursor.length() - cursor.along()
 		for i in range(found, route.size()):
 			remaining += float(route[i]["length"])
+		if driver != null and driver.autodrive_on and not _leads_on and _task < 0:
+			_go(_dest) # planned for somebody who would turn round here; autodrive does not
+			return
 		if _off > 10.0 and _task < 0:
 			# Going the other way for a while: there may be a better route from here.
 			_off = 0.0

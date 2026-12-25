@@ -414,6 +414,7 @@ func _physics_process(dt: float) -> void:
 		if (b > 0.3 and auto != "lane") or (steered and auto != "cruise"):
 			set_autodrive(false)
 			auto = ""
+	autodrive.steer_only = auto == "lane"
 	var cmd: Dictionary = autodrive.drive(vehicle, dt) if auto != "" else {}
 
 	# --- Steering ---
@@ -428,6 +429,12 @@ func _physics_process(dt: float) -> void:
 		_wheel_speed = 0.0
 	else:
 		steer = _assisted_steer(dt, Controls.steer_request, level == Controls.Level.GAMEPAD)
+	if auto == "lane" and not reversing:
+		# The driver sets the speed, but a bend that cannot be taken at it has to be slowed for.
+		var over: float = speed - autodrive.fastest(vehicle)
+		if over > 0.0:
+			t = 0.0
+			b = maxf(b, clampf(0.1 + over * 0.2, 0.0, 0.8))
 	if auto == "full" or auto == "cruise":
 		t = cmd["throttle"]
 		b = cmd["brake"]

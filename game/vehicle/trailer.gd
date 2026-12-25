@@ -214,6 +214,11 @@ func fold_angle() -> float:
 	return atan2(-ahead.dot(global_transform.basis.x), -ahead.dot(global_transform.basis.z)) if absf(ahead.dot(up)) < 0.95 else 0.0
 
 
+## Metres from the middle of the axles to its back.
+func overhang() -> float:
+	return maxf(float(spec["length"]) * 0.5 - _bogie, 0.3)
+
+
 ## Metres from the king pin to the middle of the axles: how much a bend is cut.
 func reach() -> float:
 	return _bogie - _pin.z
