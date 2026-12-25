@@ -10,6 +10,7 @@ extends RefCounted
 
 const ALONE := 12 # jobs of a script that run one at a time
 
+static var worked := 0 # microseconds of work done on threads since the game began, for measurements
 static var _finished: Dictionary = {} # script -> how many of its jobs have ended, up to ALONE
 
 const LARGE := 10 # pieces a frame that took a thread more than 1.5 ms: the renderer has to take in their shapes
@@ -182,5 +183,6 @@ func _run(number: int, work: Callable, deliver: Callable) -> void:
 	var result: Variant = work.call()
 	var took := Time.get_ticks_usec() - from
 	_mutex.lock()
+	worked += took
 	_done.append([deliver, result, number, took])
 	_mutex.unlock()

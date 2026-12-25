@@ -29,6 +29,7 @@ var _frames: PackedFloat32Array = []
 var _last_usec := 0
 var _probe: FrameProbe # --spikes=25: say what made each frame longer than this slow
 var _wall := 0
+var _worked := 0 # work on threads when measuring began, in microseconds
 var _sum := {"cpu": 0.0, "gpu": 0.0, "draws": 0.0, "prims": 0.0, "process": 0.0, "physics": 0.0, "n": 0.0}
 
 
@@ -46,7 +47,7 @@ func begin(m: Node) -> void:
 			InputMap.action_erase_events(action)
 	label = Args.text("label", "shot")
 	bench_from = Args.number("bench", -1.0)
-	if Args.has("spikes"):
+	if Args.has("spikes") or bench_from >= 0.0:
 		_probe = FrameProbe.new()
 		add_child(_probe)
 	if Args.has("tally") and main.session.world is World:
@@ -157,6 +158,7 @@ func _process(_dt: float) -> void:
 			RenderingServer.viewport_set_measure_render_time(vp, true)
 		if _probe != null and _frames.is_empty():
 			_probe.reset()
+			_worked = JobQueue.worked
 		if time >= bench_from and _last_usec > 0:
 			_frames.append((now - _last_usec) / 1000.0)
 			_sum["cpu"] += RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()
@@ -204,7 +206,13 @@ func _report_bench() -> void:
 	print("   render cpu %.1f ms, gpu %.1f ms, scripts %.1f ms, physics step %.2f ms, %d draw calls, %.2f M triangles" % [_sum["cpu"] / k, _sum["gpu"] / k, _sum["process"] / k, _sum["physics"] / k, int(_sum["draws"] / k), _sum["prims"] / k / 1e6])
 	print("bench %s: %.1f fps average, %.1f fps in the slowest 1%%, longest frame %.0f ms, %d frames, window %dx%d with the world drawn at %.2f of that, preset %s" % [label, 1000.0 * n / total, 1000.0 * worst.size() / worst_total, sorted[n - 1], n, int(size.x), int(size.y), get_viewport().scaling_3d_scale, Settings.v("graphics/preset")])
 	if _probe != null:
-		_probe.report()
+		var f := maxf(_probe.all_frames, 1.0)
+		print("   main thread: physics %.2f ms a frame (%.2f a step), scripts %.2f, drawing %.2f; other threads: %.0f ms of work a second; memory: textures %d MB, shapes %d MB, all the chip's %d MB, the program's %d MB" % [
+			_probe.all_physics / f, _probe.all_physics / maxf(_probe.all_ticks, 1.0), _probe.all_scripts / f, _sum["cpu"] / k, (JobQueue.worked - _worked) / total,
+			int(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0), int(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0),
+			int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0), int(OS.get_static_memory_usage() / 1048576.0)])
+		if Args.has("spikes"):
+			_probe.report()
 
 
 ## --postcard=height,pitch,yaw,fov,side: the country alone, seen from above the road, with no car and no

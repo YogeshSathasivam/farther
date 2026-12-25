@@ -15,6 +15,10 @@ var slow: Array[String] = []
 var where := Callable() # says what the player sees at the moment, for the list
 var count := 0
 var worst_parts: Dictionary = {}
+var all_physics := 0.0 # ms in physics and in scripts since reset(), and how many frames and physics steps that was
+var all_scripts := 0.0
+var all_frames := 0
+var all_ticks := 0
 
 var _late: Node
 var _start := 0
@@ -42,7 +46,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	process_priority = -100000
 	process_physics_priority = -100000
-	limit = maxf(Args.number("spikes", 25.0), 2.0)
+	limit = maxf(Args.number("spikes", 25.0), 2.0) if Args.has("spikes") else 1e9
 	_late = LateProbe.new()
 	_late.early = self
 	add_child(_late)
@@ -79,6 +83,10 @@ func _process(dt: float) -> void:
 		# The physics that just ran belongs to the frame that is starting, so take it off this one.
 		var physics_now := (now - _physics_from) / 1000.0 if _physics_ticks > 0 else 0.0
 		var frame := (now - _start) / 1000.0 - physics_now + _physics_ms
+		all_physics += physics_now
+		all_scripts += _process_ms
+		all_frames += 1
+		all_ticks += _physics_ticks
 		if frame > limit:
 			count += 1
 			var made := _compilations()
@@ -123,6 +131,10 @@ func _late_process() -> void:
 func reset() -> void:
 	slow.clear()
 	count = 0
+	all_physics = 0.0
+	all_scripts = 0.0
+	all_frames = 0
+	all_ticks = 0
 
 
 func report() -> void:
