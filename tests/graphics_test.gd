@@ -50,6 +50,30 @@ func slide_show(g: GraphicsControl, ms: float, seconds: float) -> String:
 	return Settings.v("graphics/preset")
 
 
+## However slow the computer, on every level and screen: never softer than the floor.
+func _floor(g: GraphicsControl) -> void:
+	Settings.put_base("graphics/auto_scale", true)
+	var worst := 9.0
+	var lines := 1e9
+	for level: String in GraphicsControl.LEVELS:
+		Settings.put_base("graphics/preset", level)
+		for screen: float in [800.0, 1080.0, 1440.0, 1900.0, 2160.0, 2880.0]:
+			g.lines_said = screen
+			g.scale_now = g.base_scale()
+			g.fit(200.0)
+			worst = minf(worst, g.scale_now / g.base_scale())
+			for heavy: float in [1.0, 40.0, 400.0]:
+				play(g, 10.0, heavy, func(_t: float) -> float: return 1.0, 1.5)
+				worst = minf(worst, g.scale_now / g.base_scale())
+				lines = minf(lines, g.scale_now * screen)
+	check(worst >= GraphicsControl.FLOOR - 0.02, "the sharpness never falls below its floor: %.2f of what the level has by itself" % worst)
+	check(lines >= 560.0, "and no picture has fewer than %.0f lines" % lines)
+	g.lines_said = 0.0
+	g.scale_now = 1.0
+	Settings.put_base("graphics/auto_scale", false)
+	Settings.put_base("graphics/preset", "high")
+
+
 func _run() -> void:
 	Settings.sandbox = true
 	Settings.put_base("graphics/auto_scale", false)
@@ -72,7 +96,8 @@ func _run() -> void:
 	check(r["last"] > 0.75, "when pixels are not what is slow, it stops trying at %.2f" % r["last"])
 	g.scale_now = 1.0
 	g.fit(28.0)
-	check(g.scale_now < 0.75, "behind the loading screen it goes straight to %.2f" % g.scale_now)
+	check(g.scale_now < 0.78, "behind the loading screen it goes straight to %.2f" % g.scale_now)
+	_floor(g)
 	check(GraphicsControl.level_for(6.0) == "ultra" and GraphicsControl.level_for(12.0) == "high" and GraphicsControl.level_for(20.0) == "medium" and GraphicsControl.level_for(50.0) == "low", "levels for quick and slow computers")
 	# Computers too slow for their level.
 	Settings.put_base("graphics/preset", "high")
@@ -97,5 +122,28 @@ func _run() -> void:
 	slide_show(g, 24.0, 130.0)
 	g.before_drive()
 	check(Settings.v("graphics/preset") == "high", "whoever turned this off keeps the chosen level")
+	# Held at 40 pictures on a screen of 120: back to 60 when there has been room for long, and more slowly the second time.
+	g._pace_share = 3
+	g._pace_room = 0.0
+	g._pace_calm = 20.0
+	var waited: Array[float] = []
+	for cost: float in [11.0, 14.0, 11.0]:
+		var t := 0.0
+		while t < 90.0 and not g._room_to_hurry(0.1, cost, 120.0):
+			t += 0.1
+		waited.append(t)
+	check(waited[0] > 15.0 and waited[0] < 25.0 and waited[1] >= 90.0 and waited[2] > 50.0 and waited[2] < 70.0, "with room to spare the frame rate comes back after %.0f s, without it never, the next time after %.0f s" % [waited[0], waited[2]])
+	g._pace_share = 2
+	check(not g._room_to_hurry(1000.0, 1.0, 120.0), "but never above 60")
+	# Motion blur is off unless somebody has chosen it: older files held the old default.
+	check(not Settings.base("graphics/motion_blur"), "there is no motion blur by itself")
+	var file := ConfigFile.new()
+	file.set_value("graphics", "motion_blur", true)
+	file.set_value("graphics", "fov", 70.0)
+	Settings.read(file)
+	check(not Settings.base("graphics/motion_blur") and is_equal_approx(Settings.base("graphics/fov"), 70.0), "nor from an older settings file, whose other values stay")
+	file.set_value("file", "version", Settings.FILE_VERSION)
+	Settings.read(file)
+	check(Settings.base("graphics/motion_blur"), "but a choice made since is kept")
 	print("graphics test: %s" % ("PASSED" if failures == 0 else "%d FAILED" % failures))
 	get_tree().quit(1 if failures > 0 else 0)

@@ -21,6 +21,8 @@ take() { # name vehicle start seed hour season weather height,pitch,fov,side,beh
 		"--set=world/start=$START,world/seed=$SEED,world/time=$HOUR,world/season=$SEASON,world/weather=$SKY,world/time_speed=0.0,graphics/preset=cinematic,traffic/density=${TRAFFIC:-0.0}" \
 		"--postcard=$VIEW" "--big=$SIZE" --shots=14 --quit=16 "--label=title_$NAME" "$@"
 	cwebp -quiet -q 82 -m 6 -sharp_yuv "tests/output/title_${NAME}_01.png" -o "$OUT/$NAME.webp" && du -k "$OUT/$NAME.webp"
+	# A small copy, for the first moment: it is there before the large one has been read.
+	mkdir -p "$OUT/small"; sips -Z 960 -s format jpeg -s formatOptions 80 "tests/output/title_${NAME}_01.png" --out "$OUT/small/$NAME.jpg" >/dev/null
 	# Kept as it is, and read as a plain picture on a thread.
 	[ -f "$OUT/$NAME.webp.import" ] || printf '[remap]\n\nimporter="image"\n' > "$OUT/$NAME.webp.import"
 }

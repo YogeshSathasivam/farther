@@ -15,6 +15,7 @@ var scale_now := 1.0 # the share of full sharpness in use at the moment
 var method_name := "Plain"
 var active := false # true while a drive is running and not paused
 
+const FLOOR := 0.75 # the least sharpness, as a share of what the level has by itself: below it the picture is soft, and a lower level is better
 const STEP := 0.02 # the most the sharpness changes at once
 const STEP_WAIT := 1.5 # seconds between two such steps
 const CALM := 25.0 # seconds of room to spare before going up again, at first
@@ -32,6 +33,8 @@ var _tried := 0 # steps down since the picture last kept up
 var _cost_before := 0.0 # what a frame cost before them, to see whether they help
 var _pace_share := 0 # show a new frame every this many beats of the screen
 var _pace_late := 0.0
+var _pace_room := 0.0 # seconds in which the next quicker share would have been held with ease
+var _pace_calm := 20.0 # so many of them are needed; more after each return that proved too much
 const SHOW := 50.0 # ms a frame: worse than this is a slide show
 const POOR := 30.5 # ms a frame: worse than this is not steady at 30
 var _poor := 0.0 # seconds of it
@@ -68,7 +71,7 @@ static func level() -> int:
 
 
 ## Lines of picture drawn at each quality level when sharpness is automatic; bigger screens are scaled up to.
-const AUTO_HEIGHT := [800.0, 900.0, 960.0, 1080.0, 100000.0]
+const AUTO_HEIGHT := [800.0, 960.0, 1152.0, 1296.0, 100000.0]
 
 
 func base_scale() -> float:
@@ -82,7 +85,10 @@ func base_scale() -> float:
 ## Real lines of the window. (The visible rectangle is in interface units, which
 ## stay near 900 however fine the screen is, so it must not be used here.)
 func screen_lines() -> float:
-	return float(get_window().size.y)
+	return lines_said if lines_said > 0.0 else float(get_window().size.y)
+
+
+var lines_said := 0.0 # for tests: a screen of this height
 
 
 ## Sets the scaling method and edge smoothing for the chosen options.
@@ -118,16 +124,19 @@ func apply() -> void:
 			method_name = "MetalFX temporal"
 	vp.scaling_3d_mode = mode
 	vp.scaling_3d_scale = scale_now
-	# The temporal methods smooth edges themselves; otherwise smooth them over time, or cheaply on Low.
+	# The temporal methods smooth edges themselves. Smoothing over time ("best") is not chosen by itself: it is calm at
+	# rest, but on the road it took a third of the sharpness away (tests/sharp_look.gd: 67 % at 40 km/h, "clear" 113 %).
 	var temporal := mode == Viewport.SCALING_3D_MODE_FSR2 or mode == Viewport.SCALING_3D_MODE_METALFX_TEMPORAL
 	var lv := level()
 	var smooth := String(Settings.v("graphics/smoothing"))
 	if smooth == "auto":
-		smooth = "fast" if lv <= 1 else "best"
+		smooth = "fast" if lv == 0 else "clear"
 	if Args.has("no-aa"):
 		smooth = "off"
 	vp.use_taa = smooth == "best" and not temporal
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if smooth == "fast" and not temporal else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	if not temporal and smooth in ["fast", "clear"]:
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if smooth == "fast" else Viewport.SCREEN_SPACE_AA_SMAA
 	vp.use_debanding = true
 	vp.fsr_sharpness = 0.35
 	vp.texture_mipmap_bias = -0.4 if scale_now < 0.85 else 0.0
@@ -157,11 +166,14 @@ func _pace_even() -> void:
 
 
 ## Goes down to the next even share when 60 cannot be held for a good while and less sharpness cannot help.
-## It never comes back up on the road: the next drive, or the next pause, begins at 60 again.
+## It comes back only after a good while with plenty of room; the next drive, or the next pause, begins at 60 again.
 func _pace_down(dt: float) -> void:
 	if not _pace_is_ours() or _pace_share <= 0:
 		return
 	var hz := _beats()
+	if _room_to_hurry(dt, _cost_ms, hz):
+		_set_share(_pace_share - 1, hz)
+		return
 	# An even 40 or 30 looks better than anything between; 30 only when more is out of reach.
 	if hz / (_pace_share + 1) < (38.0 if _frame_ms < 1000.0 / 42.0 else 28.0):
 		return
@@ -172,6 +184,22 @@ func _pace_down(dt: float) -> void:
 		_pace_late = maxf(0.0, _pace_late - dt)
 	if _pace_late > 8.0:
 		_set_share(_pace_share + 1, hz)
+
+
+## Whether the next quicker even share would be held with ease, for long enough to be sure of it.
+func _room_to_hurry(dt: float, cost_ms: float, hz: float) -> bool:
+	if _pace_share <= (1 if hz < 75.0 else maxi(1, int(hz / 58.0))):
+		_pace_room = 0.0
+		return false
+	if cost_ms < 1000.0 / hz * (_pace_share - 1) * 0.74:
+		_pace_room += dt
+	else:
+		_pace_room = maxf(0.0, _pace_room - dt * 2.0)
+	if _pace_room < _pace_calm:
+		return false
+	_pace_room = 0.0
+	_pace_calm = minf(_pace_calm * 3.0, 600.0)
+	return true
 
 
 func _set_share(share: int, hz: float) -> void:
@@ -193,6 +221,8 @@ func drive_started() -> void:
 	_hold = 0.0
 	_calm = CALM
 	_went_up = -1.0
+	_pace_room = 0.0
+	_pace_calm = 20.0
 	_pace_even()
 
 
@@ -214,7 +244,7 @@ func _last_script() -> void:
 
 
 func _lowest() -> float:
-	return maxf(0.34, base_scale() * 0.65)
+	return base_scale() * FLOOR
 
 
 ## The time there is for a frame.
@@ -271,9 +301,9 @@ func lower() -> bool:
 	return true
 
 
-## Called before a drive is built: if the last one was slow for two minutes and nothing helped, this one is lighter.
+## Called before a drive is built: if the last one was slow for a minute and nothing helped, this one is lighter.
 func before_drive() -> void:
-	if _tired > 120.0 and Settings.v("graphics/auto_adapt") and not Args.has("bench"):
+	if _tired > 60.0 and Settings.v("graphics/auto_adapt") and not Args.has("bench"):
 		lower()
 
 

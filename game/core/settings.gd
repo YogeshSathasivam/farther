@@ -4,6 +4,8 @@ extends Node
 signal changed(key: String)
 
 const PATH := "user://settings.cfg"
+const FILE_VERSION := 2 # of the file. Before 2 it held every default as well, so what a default was cannot be told from a choice
+const NEW_DEFAULTS := ["graphics/motion_blur"] # with 2: the old value is not taken over
 
 const DEFAULTS: Dictionary = {
 	# Graphics
@@ -17,7 +19,7 @@ const DEFAULTS: Dictionary = {
 	"graphics/smoothing": "auto", # edges: auto, off, fast, best
 	"graphics/chosen": false, # true once the first drive has picked a quality level
 	"graphics/fov": 62.0,
-	"graphics/motion_blur": true,
+	"graphics/motion_blur": false,
 	"graphics/mirrors": true, # a live picture in the mirrors from the driver's seat
 	"graphics/draw_distance": 1.0,
 	"graphics/auto_adapt": true,
@@ -238,7 +240,11 @@ func _ready() -> void:
 
 ## Takes over what a settings file says, also one written by an older version.
 func read(cfg: ConfigFile) -> void:
+	var old := int(cfg.get_value("file", "version", 1)) < FILE_VERSION
 	for key: String in DEFAULTS:
+		if old and key in NEW_DEFAULTS:
+			_dirty = true
+			continue
 		var parts := key.split("/")
 		if cfg.has_section_key(parts[0], parts[1]):
 			var value: Variant = cfg.get_value(parts[0], parts[1])
@@ -344,6 +350,7 @@ func save() -> void:
 	if not _dirty or sandbox:
 		return
 	var cfg := ConfigFile.new()
+	cfg.set_value("file", "version", FILE_VERSION)
 	for key: String in _values:
 		var parts := key.split("/")
 		cfg.set_value(parts[0], parts[1], _values[key])

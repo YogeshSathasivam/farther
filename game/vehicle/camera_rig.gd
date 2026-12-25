@@ -434,7 +434,8 @@ func _ground_height(p: Vector3) -> float:
 	return hit["position"].y if not hit.is_empty() else -1e9
 
 
-## Motion blur grows with speed, and is gentler from inside the car where the dashboard fills the edges.
+## Motion blur is an option. It grows with speed, stays gentle, and leaves the player's own car alone: so there is
+## none where the car is all around, from the driver's seat and from the bonnet.
 func _update_blur(speed: float) -> void:
 	var want: bool = Settings.v("graphics/motion_blur") and String(Settings.v("graphics/preset")) != "low" and not Args.has("no-blur")
 	if want and blur == null and RenderingServer.get_rendering_device() != null:
@@ -444,9 +445,29 @@ func _update_blur(speed: float) -> void:
 		camera.compositor = comp
 	if blur == null:
 		return
-	var amount := clampf((speed * 3.6 - 90.0) / 220.0, 0.0, 1.0) * 0.075
+	var amount := clampf((speed * 3.6 - 90.0) / 220.0, 0.0, 1.0) * 0.045
 	if mode == 2 or mode == COCKPIT:
-		amount *= 0.45
+		amount = 0.0
 	if not want or get_tree().paused or not camera.current:
 		amount = 0.0
 	blur.strength = amount
+	if amount > 0.0:
+		blur.car = _car_on_screen()
+
+
+## The part of the screen that the player's own vehicle takes up, in shares of it.
+func _car_on_screen() -> Rect2:
+	var spec: Dictionary = vehicle.spec
+	var half := Vector3(float(spec["width"]) * 0.5 + 0.15, 0.0, float(spec["length"]) * 0.5)
+	var middle := VehicleSpecs.body_middle(spec)
+	var view := camera.get_viewport().get_visible_rect().size
+	var out := Rect2(2.0, 2.0, 0.0, 0.0)
+	var first := true
+	for i in 8:
+		var p := vehicle.global_transform * Vector3(half.x * (1.0 if i & 1 else -1.0), float(spec["height"]) if i & 2 else 0.0, middle + half.z * (1.0 if i & 4 else -1.0))
+		if camera.is_position_behind(p):
+			continue
+		var at := camera.unproject_position(p) / view
+		out = Rect2(at, Vector2.ZERO) if first else out.expand(at)
+		first = false
+	return out
