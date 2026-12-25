@@ -101,9 +101,10 @@ func _run() -> void:
 	check(s.vehicle.global_position.distance_to(was) < 60.0, "a reset ends near by")
 	var there := Vector3(s.world.origin_x + 4000.0, 0.0, s.world.origin_z)
 	await s.take(s.world.find_spot.bind("teleport", Transform3D(Basis.IDENTITY, there), Vector3.FORWARD, 3000.0), "bus" if VehicleSpecs.ORDER.has("bus") else "truck")
+	var done: Dictionary = s.world.ready_report()
+	check(s.world.is_ready() and s.vehicle.spec_id != "coupe", "another vehicle, kilometres away, with the country finished before it is seen %s" % done)
 	while s.fader.dark():
 		await get_tree().process_frame
-	check(s.world.is_ready() and s.vehicle.spec_id != "coupe", "another vehicle, kilometres away, with the country finished before it is seen")
 	for i in 60:
 		await get_tree().physics_frame
 	var g: float = s.world.ground_at(s.vehicle.global_position)

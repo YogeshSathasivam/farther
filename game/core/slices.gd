@@ -24,6 +24,38 @@ static func run(node: Node, steps: Array[Callable], budget: float = BUDGET) -> v
 			from = Time.get_ticks_usec()
 
 
+## Lets a drive or a world that stood still go again, one part a frame, the world before what drives in it:
+## all of them doing their first round in the same frame would hold the picture up.
+static func wake(node: Node, mode: Node.ProcessMode) -> void:
+	var tree := node.get_tree()
+	var log_it := Args.has("warm-log")
+	var parts: Array[Node] = []
+	var after: Array[Node] = []
+	for c in node.get_children():
+		if c is World:
+			parts.append_array(c.get_children())
+		else:
+			after.append(c)
+	parts.append_array(after)
+	parts = parts.filter(func(p: Node) -> bool: return p.get_script() != null and p.process_mode != Node.PROCESS_MODE_ALWAYS and p.process_mode != Node.PROCESS_MODE_DISABLED)
+	var modes: Array[int] = []
+	for p in parts:
+		modes.append(p.process_mode)
+		p.process_mode = Node.PROCESS_MODE_DISABLED
+	node.process_mode = mode
+	await tree.process_frame
+	for i in parts.size():
+		if not is_instance_valid(node) or not node.is_inside_tree():
+			return
+		if not is_instance_valid(parts[i]):
+			continue
+		var from := Time.get_ticks_usec()
+		parts[i].process_mode = modes[i] as Node.ProcessMode
+		await tree.process_frame
+		if log_it and Time.get_ticks_usec() - from > 20000 and is_instance_valid(parts[i]):
+			print("woke %s: %.1f ms" % [parts[i].name, (Time.get_ticks_usec() - from) / 1000.0])
+
+
 ## Runs work on a thread and gives its answer when it is done, without waiting for it in the frame.
 static func on_thread(tree: SceneTree, work: Callable) -> Variant:
 	var box := []

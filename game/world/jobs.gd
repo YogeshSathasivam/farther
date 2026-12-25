@@ -12,13 +12,15 @@ const ALONE := 12 # jobs of a script that run one at a time
 
 static var _finished: Dictionary = {} # script -> how many of its jobs have ended, up to ALONE
 
-const RUSH := 24 # jobs handed out at a time while hurrying
 const LARGE := 10 # pieces a frame that took a thread more than 1.5 ms: the renderer has to take in their shapes
 
 ## While nobody can see the world: as many threads as there are and most of every frame, instead of a few
 ## threads and a sliver of each frame.
 var hurry := false
 var max_running := 4
+## Jobs at a time while hurrying. A few threads always stay free: the engine sorts what is to be drawn and moves
+## the physics on the same threads, and would stand still behind a long job.
+var rush := 6
 var _pending: Array = []
 var _sorted := true
 var _added := 0
@@ -34,6 +36,7 @@ var _busy: Dictionary = {} # new scripts with a job running
 
 func _init() -> void:
 	max_running = clampi(OS.get_processor_count() - 2, 2, 6)
+	rush = clampi(OS.get_processor_count() - 3, 2, 12)
 
 
 ## Lower priority numbers run first. work runs on a thread and returns a
@@ -99,7 +102,7 @@ func pump(budget_ms: float = 3.0) -> void:
 
 ## Starts as many jobs as may run at once.
 func _hand_out() -> void:
-	while _running < (RUSH if hurry else max_running):
+	while _running < (rush if hurry else max_running):
 		var job := _next()
 		if job.is_empty():
 			return

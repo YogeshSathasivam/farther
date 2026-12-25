@@ -152,12 +152,16 @@ func _prepare() -> void:
 	share = 0.55
 	Stages.mark("film: ground under the car")
 	_put_car(String(Settings.base("drive/vehicle")), at)
+	vehicle.process_mode = Node.PROCESS_MODE_DISABLED # until there is ground that holds it
 	camera.global_position = at.origin + Vector3(2.0, 3.0, 2.0) # near by, for the parts that go by where the eye is
 	await Slices.run(self, world.wake_steps(at.origin))
 	if not is_inside_tree():
 		return
-	world.process_mode = Node.PROCESS_MODE_INHERIT
 	world.shifted.append(_on_shift)
+	await Slices.wake(world, Node.PROCESS_MODE_INHERIT)
+	if not is_inside_tree():
+		return
+	vehicle.process_mode = Node.PROCESS_MODE_INHERIT
 	await tree.process_frame
 	vehicle.linear_velocity = -at.basis.z * 14.0
 	var quiet := 0

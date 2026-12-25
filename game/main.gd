@@ -162,7 +162,9 @@ func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 	_make_menu(at_title, 1.0)
 	Stages.mark("menu made")
 	cover.name_taken = true
-	_make_landing()
+	await get_tree().process_frame # the menu and the film are both work enough for a frame of their own
+	if menu != null and loading == null:
+		_make_landing()
 	while landing != null and not landing.ready_to_show: # gone when a drive has begun meanwhile
 		cover.progress = landing.share
 		cover.saying = "Finding the best picture quality for this computer" if landing.measuring else ""
