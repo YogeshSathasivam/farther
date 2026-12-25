@@ -140,7 +140,9 @@ func _run() -> void:
 			var f := Vector2(sin(yaw), cos(yaw))
 			var spot := Vector2(float(place["x"]), float(place["z"])) + f * 17.0 + Vector2(-f.y, f.x) * 3.0
 			await s.take(func() -> Dictionary: return {"x": spot.x, "z": spot.y, "facing": Vector3(f.x, 0.0, f.y).rotated(Vector3.UP, 0.25), "lift": 0.6})
-			duty.job.next()
+			await _wait(0.6)
+			if duty.job.step().get("do", "") == "stop":
+				duty.job.next()
 			await _wait(4.0)
 			var g := duty.guide
 			print("picture facts: guide shown %s visible %s show %s at %s, ground %.2f, floor %.2f, truck %s, docking %s" % [g._shown, g.is_visible_in_tree(), g._mat.get_shader_parameter("show"), g.global_position, s.world.ground_at(g.global_position), g._floor(g.global_position), s.vehicle.global_position, duty.docking.get("far")])

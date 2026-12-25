@@ -70,6 +70,10 @@ func _job_on_the_map(duty: Duty) -> void:
 
 ## Work on offer as the map lists it.
 func _offers_on_the_map(duty: Duty) -> void:
+	var began := Time.get_ticks_msec()
+	while main.session.acts.job_offers().is_empty() and Time.get_ticks_msec() - began < 20000:
+		await wait(5)
+	print("    offers after %.1f s" % ((Time.get_ticks_msec() - began) / 1000.0))
 	var list: Array = main.session.acts.job_offers()
 	var whole := not list.is_empty()
 	for o: Dictionary in list:
