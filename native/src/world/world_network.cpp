@@ -1604,12 +1604,12 @@ double WorldGen::drawn_height(double x, double z, std::unordered_map<uint64_t, d
 	}
 	const Road &r = *hit.road;
 	const double kerb = r.half_width + r.park, past = hit.dist - kerb;
-	if (past >= 1.6 && hit.dist >= r.wide()) {
+	if (hit.dist >= r.wide() && !hit.junction && (past >= 1.6 || r.pave > 0.05)) {
 		return h;
 	}
-	const int q = std::clamp((int)hit.along, 0, (int)r.y.size() - 2);
-	const double g = hit.along - q, most = std::max(kerb, r.wide());
-	const double edge = lerp((double)r.y[q], (double)r.y[q + 1], g) + lerp((double)r.bank[q], (double)r.bank[q + 1], g) * std::clamp(hit.lateral, -most, most);
+	const double most = std::max(kerb, r.wide());
+	const CurvePoint c0 = road_curve(r, std::clamp((double)hit.along, 0.0, (double)r.y.size() - 1.0)); // as its mesh is made
+	const double edge = c0.y + c0.bank * std::clamp((double)hit.lateral, -most, most);
 	return std::max(h, past <= 0.0 || hit.junction ? edge : r.pave > 0.05 ? edge + 0.12 : edge - (past < 0.4 ? past * 0.0875 : 0.035 + (past - 0.4) * 0.171));
 }
 

@@ -119,7 +119,7 @@ float Site::edge(float u, int which) const {
 }
 
 bool Site::drive(float u0, float u1, float n0, const Paint &pt, bool wheels, float stand0, float stand1) {
-	const float over = 0.045f, skirt = 0.4f, c = (u0 + u1) * 0.5f, thin = 0.012f;
+	const float over = 0.045f, skirt = 0.7f, c = (u0 + u1) * 0.5f, thin = 0.012f;
 	// Out to the pavement on foot, and on wheels over it and down its kerb.
 	const float paved = reach(c, true), tarmac = reach(c, false);
 	const bool kerb = paved < tarmac - 0.3f && tarmac < 1e5f;

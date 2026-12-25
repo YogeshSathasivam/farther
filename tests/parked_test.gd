@@ -53,16 +53,24 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 	for n: int in d["roads"]:
 		roads[Vector3i(cell.x, cell.y, n)] = gen.get_road(cell.x, cell.y, n)
 	country.clear()
-	for key: Vector3i in roads:
-		var r: Dictionary = roads[key]
+	var plan := TownPlan.sort_cell(gen, d, roads, 1.0)
+	var all := Rect2(Vector2(plan.keys()[0]) * TownPlan.TILE, Vector2.ONE * TownPlan.TILE)
+	for at: Vector2i in plan:
+		all = all.merge(Rect2(Vector2(at) * TownPlan.TILE, Vector2.ONE * TownPlan.TILE))
+	# Open roads beside which houses stand, those that belong to the cells around as well.
+	for k in 72:
+		var key := Vector3i(cell.x + k % 3 - 1, cell.y + k / 3 % 3 - 1, k / 9)
+		var r := gen.get_road(key.x, key.y, key.z)
 		if not r.get("exists", false) or r.get("in_town", false):
 			continue
 		var n: int = (r["y"] as PackedFloat32Array).size()
 		for i in range(0, n - 1, 40):
+			var here := TownPlan.road_at(r, mini(i + 20, n - 1))
+			if not all.grow(400.0).has_point(Vector2(here["x"], here["z"])):
+				continue
 			var c := gen.build_road_section(key.x, key.y, key.z, i, mini(i + 40, n - 1), 1)
 			if not c.is_empty():
 				country.append(_drawn(c))
-	var plan := TownPlan.sort_cell(gen, d, roads, 1.0)
 	var wanted := 0
 	var stood := 0
 	var bad: Array = []
@@ -104,6 +112,9 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 						var gap := wheel.y - under
 						worst = maxf(worst, absf(gap))
 						if absf(gap) > GAP and (bad.is_empty() or bad[-1][0] != s):
+							if Args.has("profile") and bad.size() < 4:
+								var at_wheel := PackedVector3Array([wheel])
+								print("CAR %s at %.1f %.1f, wheel %.1f %.1f: gap %.3f, kit %.3f, land %.3f, as worked out %.3f, surface %s" % [id, s[0], s[2], ox + wheel.x, oz + wheel.z, gap, _top(kit, wheel) - wheel.y, _land(gen, cell, ox + wheel.x, wheel.y, oz + wheel.z) - wheel.y, gen.drawn_heights(at_wheel, ox, oz)[0] - wheel.y, gen.surface_at(ox + wheel.x, oz + wheel.z)])
 							bad.append([s, id, snappedf(gap, 0.001), "kit %.2f land %.2f" % [_top(kit, wheel) - wheel.y, under - wheel.y], "at %.1f %.1f" % [s[0], s[2]]])
 		var way: PackedFloat32Array = made["drives"]
 		for i in range(0, way.size(), 6):
@@ -112,7 +123,7 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 			var a := Vector3(way[i], way[i + 1], way[i + 2])
 			var b := Vector3(way[i + 3], way[i + 4], way[i + 5])
 			var road := gen.surface_at(ox + b.x, oz + b.z)
-			if absf(b.y - _land(gen, cell, ox + b.x, b.y, oz + b.z)) > 0.05 or road[1] < 0.0:
+			if absf(b.y - _land(gen, cell, ox + b.x, b.y, oz + b.z)) > 0.03 or road[1] < 0.0:
 				short.append([Vector2(ox + b.x, oz + b.z).snapped(Vector2.ONE * 0.1), snappedf(b.y - _land(gen, cell, ox + b.x, b.y, oz + b.z), 0.01)])
 			var out := (b - a) / maxi(1, int(a.distance_to(b)))
 			var right := Vector3(-out.z, 0.0, out.x).normalized() * 1.35
@@ -121,7 +132,7 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 					var p := a + out * k + right * e
 					var land := _land(gen, cell, ox + p.x, p.y, oz + p.z)
 					var over := _top(kit, Vector3(p.x, land + 0.3, p.z)) - land
-					if over < -0.005 or over > 0.38:
+					if over < -0.005 or over > 0.68:
 						off.append([Vector2(ox + p.x, oz + p.z).snapped(Vector2.ONE * 0.1), snappedf(over, 0.01)])
 			if Args.has("profile") and told < 8 and off.size() + short.size() > before:
 				told += 1
@@ -134,7 +145,7 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 	if Args.has("profile"):
 		print("STEEPEST %.1f degrees at %s" % [rad_to_deg(acos(steepest)), steep_at])
 	check(bad.is_empty() and stood > wanted / 2, "%s: of %d places %d are flat enough, %d of them on a slope, and the worst wheel is %.1f cm off%s" % [name, wanted, stood, tilted, worst * 100.0, "" if bad.is_empty() else "; %d are wrong, as %s" % [bad.size(), bad.slice(0, 5 if not Args.has("list") else 60).map(func(b: Array) -> Array: return b.slice(1))]])
-	check(short.size() <= drives / 50 and off.size() <= drives / 10, "%s: %d drives, %d end off the road%s and %d places on them are over or under the ground%s" % [name, drives, short.size(), "" if short.is_empty() else " %s" % [short.slice(0, 4)], off.size(), "" if off.is_empty() else " %s" % [off.slice(0, 5)]])
+	check(short.is_empty() and off.size() <= drives / 10, "%s: %d drives, %d end off the road%s and %d places on them are over or under the ground%s" % [name, drives, short.size(), "" if short.is_empty() else " %s" % [short.slice(0, 4)], off.size(), "" if off.is_empty() else " %s" % [off.slice(0, 5)]])
 	check(other.is_empty(), "%s: the same cars from far away, slowest square %.0f ms %s" % [name, slowest / 1000.0, other.slice(0, 3)])
 
 

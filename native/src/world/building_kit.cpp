@@ -306,8 +306,9 @@ PackedVector3Array BuildingKit::wheels_of(const PackedFloat32Array &cars) const 
 }
 
 // The highest thing to stand on near the height of each point, or -1e9.
-static void tops(const Mesher &m, const PackedVector3Array &at, PackedFloat32Array &best) {
-	if (at.is_empty()) {
+// Only of the triangles from one place in the list of corners to another.
+static void tops(const Mesher &m, size_t from, size_t to, const PackedVector3Array &at, PackedFloat32Array &best) {
+	if (at.is_empty() || from >= to) {
 		return;
 	}
 	// Points sorted into squares of eight metres, so that a triangle looks at few of them.
@@ -317,7 +318,7 @@ static void tops(const Mesher &m, const PackedVector3Array &at, PackedFloat32Arr
 		by[key(at[i].x, at[i].z)].push_back((int)i);
 	}
 	float *b = best.ptrw();
-	for (size_t t = 0; t + 2 < m.idx.size(); t += 3) {
+	for (size_t t = from; t + 2 < to; t += 3) {
 		if (m.nrm[m.idx[t]].y < 0.7f) {
 			continue;
 		}
@@ -340,7 +341,7 @@ static void tops(const Mesher &m, const PackedVector3Array &at, PackedFloat32Arr
 						continue;
 					}
 					const float y = p.y * u + q.y * v + r.y * (1.0f - u - v);
-					if (y > b[i] && y < c.y + 0.6f && y > c.y - 1.5f) {
+					if (y > b[i] && y < c.y + 1.6f && y > c.y - 1.5f) {
 						b[i] = y;
 					}
 				}
@@ -356,20 +357,31 @@ Dictionary BuildingKit::build(const Dictionary &lot, int style, int lod) const {
 	return pack(out);
 }
 
-static void raise_all(Out &out, const Array &lots, double ox, double oz, int lod) {
+// A lot on which cars can stand: its number, and where its triangles are in the solid and the loose mesh.
+struct CarLot {
+	int64_t lot;
+	size_t solid0, solid1, loose0, loose1;
+};
+
+static void raise_all(Out &out, const Array &lots, double ox, double oz, int lod, std::vector<CarLot> *with_cars = nullptr) {
 	const Frame level{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
 	for (int64_t i = 0; i < lots.size(); i++) {
 		Dictionary lot = lots[i];
 		Frame f = level.spun((float)(double)lot.get("yaw", 0.0));
 		f.o = Vector3((float)((double)lot["x"] - ox), (float)(double)lot.get("y", 0.0), (float)((double)lot["z"] - oz));
+		const size_t cars = out.cars.size(), solid = out.solid.idx.size(), loose = out.loose.idx.size();
 		add_lot(out, lot, (int)lot.get("style", 0), lod, f);
+		if (with_cars && out.cars.size() > cars) {
+			with_cars->push_back({ i, solid, out.solid.idx.size(), loose, out.loose.idx.size() });
+		}
 	}
 }
 
 Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, double ox, double oz, int lod, int shadow_lod, const PackedFloat32Array &parked) const {
 	Out out;
 	const Frame level{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
-	raise_all(out, lots, ox, oz, lod);
+	std::vector<CarLot> yards;
+	raise_all(out, lots, ox, oz, lod, &yards);
 	out.cars.insert(out.cars.end(), parked.ptr(), parked.ptr() + parked.size());
 	for (int64_t i = 0; i < streets.size(); i++) {
 		Dictionary d = streets[i];
@@ -400,8 +412,21 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 		PackedFloat32Array best;
 		best.resize(wheels.size());
 		best.fill(-1e9f);
-		tops(out.solid, wheels, best);
-		tops(out.loose, wheels, best);
+		// From near and far the same: small things that are only built near may lie or stand there as well.
+		Out close;
+		if (lod > 0 && !yards.empty()) {
+			Array some;
+			for (const CarLot &y : yards) {
+				some.push_back(lots[y.lot]);
+			}
+			yards.clear();
+			raise_all(close, some, ox, oz, 0, &yards);
+		}
+		const Out &seen = lod > 0 ? close : out;
+		for (const CarLot &y : yards) {
+			tops(seen.solid, y.solid0, y.solid1, wheels, best);
+			tops(seen.loose, y.loose0, y.loose1, wheels, best);
+		}
 		d["tops"] = best;
 		// The same buildings one step plainer, to throw the shadows of these: a small part of the work.
 		Out plain;
