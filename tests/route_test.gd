@@ -88,7 +88,7 @@ func _ready() -> void:
 	check(broken == 0, "the roads of a way follow on from each other (%d do not)" % broken)
 
 	_lanes()
-	_points(places, middles)
+	_points(places, middles + _city(places, middles, reach))
 
 	# Across country, there and back again: the second time everything is known already.
 	middles.sort_custom(func(a: Array, b: Array) -> bool: return (a[2] as Vector2).x < (b[2] as Vector2).x)
@@ -136,6 +136,22 @@ func _lanes() -> void:
 	if said.call(2, [-1, 0, 1], -1, -1.0) != "<^* ^>" or said.call(3, [0, 1], 1, -1.0) != "^ ^ ^>*":
 		wrong += 1
 	check(wrong == 0, "advice on lanes is right (%d wrong)" % wrong)
+
+
+## The nearest city outside the piece looked at, if there is none in it: villages have no lanes to choose.
+func _city(places: Places, middles: Array, reach: int) -> Array:
+	if middles.any(func(m: Array) -> bool: return m[4] == 3):
+		return []
+	for r in range(reach + 1, reach + 12):
+		for cj in range(-r, r + 1):
+			for ci in range(-r, r + 1):
+				if maxi(absi(ci), absi(cj)) != r or int(gen.get_place(ci, cj).get("type", 0)) != 3:
+					continue
+				for p: Dictionary in places.cell(Vector2i(ci, cj))["places"]:
+					var arms: Array = gen.get_node(ci, cj).get("arms", [])
+					if int(p["slot"]) == 0 and not arms.is_empty():
+						return [[arms[0][0], bool(arms[0][1]), Vector2(float(p["x"]), float(p["z"])), p["name"], 3]]
+	return []
 
 
 ## Asks the navigator itself, as the map does, for the way to facilities and to spots beside no road.

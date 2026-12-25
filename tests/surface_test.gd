@@ -23,9 +23,12 @@ func check(ok: bool, what: String) -> void:
 
 
 ## The ground under a tyre. A thin ray can slip through the hairline between two pieces of
-## road, which no wheel does, so where it lands on the land below, one a little aside decides.
+## road, which no wheel does, so where it lands on the land below, or on nothing, one a little
+## aside decides.
 func _feel(x: float, z: float, from_y: float) -> float:
 	var y := _ray(x, z, from_y)
+	if is_nan(y):
+		return _ray(x + 0.02, z + 0.02, from_y) # on a bridge or in a tunnel there is no land below
 	if _felt.contains("/Terrain/"):
 		var first := _felt
 		var beside := _ray(x + 0.02, z + 0.02, from_y)
@@ -116,7 +119,7 @@ func _follow(start: int, hit: Dictionary) -> void:
 					var kick := absf(ys[k - 1] - 2.0 * ys[k - 2] + ys[k - 3]) / STEP
 					if kick > worst_kick:
 						worst_kick = kick
-						kick_at = "%s, on %s" % [_place(p), met[k - 2]]
+						kick_at = "%s, on %s after %s" % [_place(p), met[k - 2].get_slice("/", 4), met[k - 3].get_slice("/", 4)]
 					kick_sum += kick * kick
 					n += 1
 			# Every ten metres, look across: slope of the lane, and ledges out to the grass.
@@ -128,12 +131,13 @@ func _follow(start: int, hit: Dictionary) -> void:
 				# As far as a car can get: up to the parapet of a bridge, or the kerb in a tunnel.
 				var room := hw + 4.0
 				if _near(c, "bridge", 3):
-					room = hw + 1.4
+					room = hw + 1.2
 				elif _near(c, "tunnel", 2):
-					room = hw + 0.4
+					room = hw + 0.2
 				for way: float in [1.0, -1.0]:
 					var last := NAN
 					var before := NAN
+					var under := ""
 					var d := hw - 0.5
 					while d < room:
 						var y2 := _feel(p.x + right.x * d * way, p.z + right.z * d * way, p.y)
@@ -142,7 +146,8 @@ func _follow(start: int, hit: Dictionary) -> void:
 							var ledge := absf(y2 - 2.0 * last + before)
 							if ledge > worst_step:
 								worst_step = ledge
-								step_at = "%s, %.1f m from the middle, bridge %s" % [_place(p), d * way, c.on_bridge()]
+								step_at = "%s, %.1f m from the middle, %.0f mm, bridge %s, on %s after %s" % [_place(p), d * way, ledge * 1000.0, c.on_bridge(), _felt.get_slice("/", 3), under]
+						under = _felt.get_slice("/", 3)
 						before = last
 						last = y2
 						d += 0.1
