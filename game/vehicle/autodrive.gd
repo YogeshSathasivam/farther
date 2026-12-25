@@ -19,6 +19,7 @@ var circuit := PackedVector2Array() # on a race circuit: the middle of the track
 var halt: Dictionary = {} # where to come to a stand at the side of the road: {key, along, shift}, or {stay} to stand still. See Duty
 var way_out := PackedVector2Array() # on an airfield or in a quarry: the way to the road
 var _way_at := -1
+var _left := PackedVector2Array() # the way out that it has come to the end of
 var _lap_at := -1
 var _lap_way := 1
 var _was_at := Vector2.INF # where it was a moment ago, in the world, to notice that it was put somewhere else
@@ -63,10 +64,13 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 		if not c.is_empty():
 			turn = null
 			return c
-	if not way_out.is_empty():
+	if way_out.is_empty():
+		_left = way_out
+	elif way_out != _left:
 		turn = null
 		_lane_at = INF
-		return _leave(v, pos, dt)
+		if not _joins_road(v, pos, fwd):
+			return _leave(v, pos, dt)
 	_way_at = -1
 	_reseat -= dt
 	_know(v)
@@ -579,6 +583,26 @@ func _drive_circuit(v: Vehicle, pos: Vector3, fwd: Vector3, dt: float) -> Dictio
 
 func _fog() -> float:
 	return clampf(float(world.atmosphere.fog), 0.0, 1.0) if world.atmosphere != null else 0.0
+
+
+## Whether it has come out of an airfield or a quarry far enough to turn onto the road. It turns to its own side,
+## which crosses nobody's way.
+func _joins_road(v: Vehicle, pos: Vector3, fwd: Vector3) -> bool:
+	if way_out.size() < 3 or _way_at < way_out.size() - 1:
+		return false
+	var hit := world.gen.nearest_road(pos.x + world.origin_x, pos.z + world.origin_z, 30.0)
+	if not hit.get("found", false):
+		return false
+	var off := Vector2(float(hit["x"]) - pos.x - world.origin_x, float(hit["z"]) - pos.z - world.origin_z).length()
+	var swing := float(v.spec["wheelbase"]) / tan(deg_to_rad(float(v.spec["max_steer_deg"])) * 0.85)
+	if off > clampf(swing + 4.0, 9.0, 16.0) or not cursor.seat(pos, fwd.rotated(Vector3.UP, -PI * 0.5 * RoadCursor.side)):
+		return false
+	fresh()
+	_moved = false
+	_was_at = Vector2(pos.x + world.origin_x, pos.z + world.origin_z)
+	_was_facing = fwd
+	_left = way_out.duplicate()
+	return true
 
 
 ## Off an airfield or out of a quarry, by way of its gate.
