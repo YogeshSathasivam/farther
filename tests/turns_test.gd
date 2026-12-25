@@ -5,7 +5,7 @@ extends Node
 ##     [--each=3 of a kind in a place] [--place=city|town|village] [--only=12 the number of one turn] [--trace]
 
 const BODIES := {"car": "coupe", "van": "truck", "bus": "bus", "rig": "lorry"}
-const PLACES := {"city": 1, "town": 3, "village": 2}
+const PLACES := {"city": 3, "town": 2, "village": 1} # as in WorldGen.get_place()
 const KINDS: Array[String] = ["left", "right", "on", "back"]
 const KERB := 0.12 # metres a wheel may pass the edge before it counts
 

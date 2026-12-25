@@ -1,6 +1,6 @@
 extends Node
-## The drive on which autodrive once went straight over the island of a roundabout: from start 7, with a car, a bus
-## and a lorry with a trailer. No wheel may leave the tarmac and all must go round the right way.
+## Autodrive once went straight over the island of a roundabout. So here a car, a bus and a lorry with a trailer cross
+## one that lies on their way, the nearest to the middle of the world that is wide enough for all. No wheel may leave the tarmac and all must go round the right way.
 ##   tools/godot_run.sh 300 --headless --fixed-fps 30 res://tests/ring_test.tscn -- [--vehicle=coupe] [--trace]
 ## With a window and --pictures it saves tests/output/ring_<vehicle>_<n>.png, seen from straight above.
 
@@ -33,6 +33,52 @@ func _run() -> void:
 	get_tree().quit(1 if failures > 0 else 0)
 
 
+## The nearest roundabout with a way straight across that a lorry can take, and a place on the road some way before it.
+func _way_over_a_ring(gen: WorldGen) -> Dictionary:
+	for ring in 12:
+		for ci in range(-ring, ring + 1):
+			for cj in range(-ring, ring + 1):
+				if maxi(absi(ci), absi(cj)) != ring:
+					continue
+				for node: Dictionary in gen.get_cell(ci, cj)["nodes"]:
+					if int(node["control"]) != 3:
+						continue
+					for a: Array in node["arms"]:
+						for b: Array in node["arms"]:
+							var from := gen.get_road(a[0].x, a[0].y, a[0].z)
+							var to := gen.get_road(b[0].x, b[0].y, b[0].z)
+							if a[0] == b[0] or not _fits(from) or not _fits(to) or float(from["length"]) < 160.0:
+								continue
+							var coming := _place_on(from, a[1], 0.0) - _place_on(from, a[1], 40.0)
+							var going := _place_on(to, b[1], 40.0) - _place_on(to, b[1], 0.0)
+							if absf(coming.angle_to(going)) > 0.5:
+								continue
+							var at := _place_on(from, a[1], 130.0)
+							var on := _place_on(from, a[1], 120.0) - at
+							return {"node": node["id"], "to": b[0], "to_forward": bool(b[1]), "at": at, "facing": Vector3(on.x, 0.0, on.y)}
+	return {}
+
+
+func _fits(road: Dictionary) -> bool:
+	return not road.is_empty() and not bool(road["one_way"]) and float(road["half_width"]) >= 2.9 and int(road["cls"]) != 2 and int(road["rank"]) != 4 and float(road["length"]) > 60.0
+
+
+## The point of a road so many metres from the end where the junction is.
+func _place_on(road: Dictionary, starts: bool, metres: float) -> Vector2:
+	var pts: PackedFloat64Array = road["points"]
+	var n := pts.size() / 2
+	var i := 0 if starts else n - 1
+	var step := 1 if starts else -1
+	var gone := 0.0
+	var here := Vector2(pts[i * 2], pts[i * 2 + 1])
+	while gone < metres and i + step >= 0 and i + step < n:
+		i += step
+		var next := Vector2(pts[i * 2], pts[i * 2 + 1])
+		gone += here.distance_to(next)
+		here = next
+	return here
+
+
 func _drive(id: String, grip: float = -1.0) -> void:
 	var session := DriveSession.new()
 	get_tree().root.add_child(session)
@@ -42,6 +88,19 @@ func _drive(id: String, grip: float = -1.0) -> void:
 	var ruler := TarmacRuler.new(world)
 	session.driver.autodrive_on = true
 	var v := session.vehicle
+	var way := _way_over_a_ring(world.gen)
+	check(not way.is_empty(), "%s: there is a roundabout to cross" % id)
+	if way.is_empty():
+		session.queue_free()
+		return
+	v.place(world.teleport(way["at"].x, way["at"].y, way["facing"]))
+	for i in 30:
+		await get_tree().physics_frame
+	v.place(world.recover(v.global_transform))
+	var auto: Autodrive = session.driver.autodrive
+	auto.cursor.plan = {way["node"]: [way["to"], way["to_forward"]]}
+	auto.cursor.seat(v.global_position, -v.global_transform.basis.z)
+	auto.fresh()
 	var eye: Camera3D = null
 	if Args.has("pictures"):
 		eye = Camera3D.new()
