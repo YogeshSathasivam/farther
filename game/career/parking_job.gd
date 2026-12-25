@@ -189,7 +189,7 @@ func _scored(c: Dictionary) -> void:
 	var worth := duty.career.medal(id, m, points) if duty.career != null else 0
 	if worth > 0:
 		duty.career.earn(worth, "%s: %s" % [title, ParkingJudge.MEDALS[m].to_lower()])
-		duty.career.save()
+		duty.career.save_soon()
 	_shown_score = {"trade": "parking", "title": title, "stars": points / 20.0, "points": points, "medal": m, "level": 0, "paid": worth > 0, "xp": 0, "total": worth, "time": time, "km": 0.0,
 		"words": [["%d of 100 points" % roundi(points), m > 0], ["%.1f s" % time, time < float(KINDS[kind]["par"]) * 1.4], ["%.2f m off, %.1f° out of line" % [float(c["off"]), absf(float(c["angle"]))], exact > 70.0], ["Not touched" if touches == 0 else "Touched %s" % DriveScore.times(touches), touches == 0]] + ([["Best so far", true]] if record else []),
 		"lines": [["Medal", worth]] if worth > 0 else []}

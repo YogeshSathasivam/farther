@@ -35,6 +35,8 @@ var medals := {} # challenge id -> [medal 1..3, points]
 var seen := {} # hints and first times: name -> true
 var bill := 0.0 # knocks between jobs, not paid yet
 var _dirty := false
+var _writing := -1 # the task that writes the file during a drive
+var _wrote := true
 
 
 # --- The one career ---
@@ -73,11 +75,15 @@ static func _remove(p: String) -> void:
 
 ## Forgets the one in use, so that it is read from its file again. For tests.
 static func let_go() -> void:
+	if _me != null:
+		_me.settle()
 	_me = null
 
 
 ## Takes away the file of an automated run.
 static func tidy_up() -> void:
+	if _me != null:
+		_me.settle()
 	if Settings.sandbox and _path != "" and _path != PATH:
 		_remove(_path)
 	_me = null
@@ -516,24 +522,53 @@ static func _read(p: String) -> Dictionary:
 
 ## Writes everything to a new file, checks it, and only then puts it in the place of the old one.
 func save(force: bool = false) -> bool:
+	settle()
 	if not _dirty and not force:
 		return true
-	var text := JSON.stringify(_give(), "\t")
-	var f := FileAccess.open(path + ".new", FileAccess.WRITE)
+	if not _write(path, JSON.stringify(_give(), "\t")):
+		return false
+	_dirty = false
+	return true
+
+
+## The same during a drive: a slow disk must not hold up a frame, so another thread writes. One at a time.
+func save_soon() -> void:
+	if _writing >= 0:
+		if not WorkerThreadPool.is_task_completed(_writing):
+			return # what is new since then goes with the next one
+		settle()
+	if not _dirty:
+		return
+	_dirty = false
+	var all := _give().duplicate(true)
+	var to := path
+	_writing = WorkerThreadPool.add_task(func() -> void: _wrote = _write(to, JSON.stringify(all, "\t")))
+
+
+## Waits for a file that is being written.
+func settle() -> void:
+	if _writing < 0:
+		return
+	WorkerThreadPool.wait_for_task_completion(_writing)
+	_writing = -1
+	if not _wrote:
+		_wrote = true
+		_dirty = true
+
+
+static func _write(to: String, text: String) -> bool:
+	var f := FileAccess.open(to + ".new", FileAccess.WRITE)
 	if f == null:
 		return false
 	f.store_string(text)
 	f.flush()
 	var bad := f.get_error() != OK
 	f.close()
-	if bad or _read(path + ".new").is_empty():
+	if bad or _read(to + ".new").is_empty():
 		return false
-	if not _read(path).is_empty():
-		_copy(path, path + ".bak")
-	if DirAccess.rename_absolute(ProjectSettings.globalize_path(path + ".new"), ProjectSettings.globalize_path(path)) != OK:
-		return false
-	_dirty = false
-	return true
+	if not _read(to).is_empty():
+		_copy(to, to + ".bak")
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(to + ".new"), ProjectSettings.globalize_path(to)) == OK
 
 
 static func _copy(from: String, to: String) -> void:

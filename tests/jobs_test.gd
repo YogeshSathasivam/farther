@@ -123,6 +123,8 @@ func _job(trade: String) -> void:
 		spent += us
 		worst = maxi(worst, us)
 		over_two += int(us > 2000)
+		if us > 2000 and Args.has("verbose"):
+			print("        %.1f ms at t=%d: step %d, planning %s, second %.2f, kerb %s" % [us / 1000.0, int(t), duty.job.at if duty.job != null else -1, session.nav.planning, duty._second, duty.job != null and not duty.job._kerb.is_empty()])
 		calls += 1
 		t += 1.0 / Engine.physics_ticks_per_second
 		if duty.job != null:
@@ -159,5 +161,6 @@ func _job(trade: String) -> void:
 	check(float(s["stars"]) > 2.5, "autodrive drives it decently")
 	check(session.acts.current == "" and session.acts.job == null and not session.nav.has_route, "nothing is left over")
 	check(duty.vehicle.fuel < 0.8, "fuel was used: %.1f %s for %.1f km" % [(0.8 - duty.vehicle.fuel) * duty.fuel.tank, duty.fuel.unit(), s["km"]])
+	career.settle()
 	var kept := Career._read(career.path)
 	check(int(kept.get("money", -1)) == career.money, "and it is on file")

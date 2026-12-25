@@ -53,7 +53,9 @@ func _file() -> void:
 	check(c.money == Economy.START_MONEY + 500 and c.xp == 777 and absf(float(c.at["x"]) - 123456.5) < 0.01, "and read again the same")
 	check(int(c.today()["income"]) == 500 and c.log.size() == 1, "with the day's record")
 	c.earn(250, "Another job")
-	c.save()
+	c.save_soon()
+	c.save_soon()
+	c.settle()
 	var good := FileAccess.get_file_as_string(c.path)
 	# Cut short, as after a power cut.
 	_put(c.path, good.left(good.length() / 2))

@@ -467,7 +467,7 @@ func _on_finished(summary: Dictionary) -> void:
 		if int(summary.get("level", 0)) > 0:
 			say("Level %d! %s" % [int(summary["level"]), _news(int(summary["level"]))], 7.0)
 		if career != null:
-			career.save(true)
+			career.save_soon()
 	job_ended.emit(summary)
 	changed.emit()
 
@@ -690,7 +690,8 @@ func _each_second() -> void:
 		_keep_fuel()
 		var f := -vehicle.global_transform.basis.z
 		career.at = {"x": p.x, "z": p.y, "fx": f.x, "fz": f.z}
-		career.save()
+		career._dirty = true
+		career.save_soon()
 
 
 # --- The one button ---
