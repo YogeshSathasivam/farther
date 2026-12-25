@@ -192,7 +192,7 @@ const SPECS: Dictionary = {
 		"gears": [2.97, 1.98, 1.43, 1.06, 0.82, 0.63], "final_drive": 3.4, "reverse_ratio": 3.2, "shift_time": 0.24,
 		"clutch_capacity": 1000.0, "lsd_rear": 0.5, "lsd_preload": 90.0,
 		"brake_torque": 9200.0, "brake_bias_front": 0.65, "handbrake_torque": 4200.0,
-		"tyre_mu": 1.08, "tyre_mu_rear": 1.16, "tyre_peak_slip_angle_deg": 8.8, "roll_centre": 0.1,
+		"tyre_mu": 1.08, "tyre_mu_rear": 1.16, "tyre_peak_slip_angle_deg": 8.8, "show_springs": 0.2, "roll_centre": 0.1,
 		"ride_freq_front": 1.4, "ride_freq_rear": 1.5, "damping_ratio": 0.55, "travel_up": 0.095, "travel_down": 0.11,
 		"arb_front": 20000.0, "arb_rear": 9000.0,
 		"cda": 0.78, "cda_side": 1.9, "cla_front": 0.02, "cla_rear": 0.08, "max_steer_deg": 37.0, "steer_ratio": 15.5, "steer_feel": 0.3, "lock_to_lock_deg": 980.0,
@@ -282,7 +282,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.47, 1.76, -0.74), "glow": 0.30, "dial_kmh": 180.0, "paint": Color(0.80, 0.79, 0.75), "bonnet_cam": Vector3(0.0, 1.62, -1.95), "eye_pitch": -0.19,
 		"look": {"rim": "rim_van", "rim_colour": Color(0.50, 0.51, 0.53), "sidewall": 0.130, "blocky": 0.3, "finish": 1, "stripe": Color(0.16, 0.27, 0.27), "trim": Color(0.34, 0.31, 0.27), "accent": "rubber", "gauges": "dials", "spoiler": 1},
-		"show_springs": 0.95, "roll_centre": 0.18,
+		"show_springs": 1.5, "roll_centre": 0.18,
 		"measured": {"top": 146.0, "t100": 17.7, "brake": 45.7, "lat_g": 0.85}, # from tests/physics_test.gd
 	},
 	"taxi": {
@@ -309,7 +309,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.38, 1.38, 0.04), "dial_kmh": 200.0, "paint": Color(0.93, 0.60, 0.03), "bonnet_cam": Vector3(0.0, 1.24, -1.10),
 		"look": {"rim": "rim_cover", "rim_colour": Color(0.52, 0.53, 0.55), "sidewall": 0.110, "roof": 0, "finish": 1, "stripe": Color(0.012, 0.012, 0.014), "trim": Color(0.05, 0.055, 0.07), "accent": "black", "gauges": "dials", "stripe_finish": 4, "spoiler": 1},
-		"roll_centre": 0.12,
+		"show_springs": 0.2, "roll_centre": 0.12,
 		"measured": {"top": 210.0, "t100": 9.0, "brake": 43.1, "lat_g": 0.92}, # from tests/physics_test.gd
 	},
 	"bus": {

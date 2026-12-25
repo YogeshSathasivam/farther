@@ -2,7 +2,7 @@ extends Node
 ## Does the chase camera stay calm? Brakes hard, speeds up, drives over boards, over a kerb with one side, over a hill
 ## and off a ramp, and measures how far and how suddenly the picture nods, tilts and bobs, and how much of the body's
 ## dive on its springs can be seen.
-##   tools/godot_run.sh 200 --headless --fixed-fps 60 res://tests/camera_test.tscn -- [--vehicle=coupe|all] [--table] [--fps=60]
+##   tools/godot_run.sh 200 --headless --fixed-fps 60 res://tests/camera_test.tscn -- [--vehicle=coupe|all] [--table]
 
 const RUNS := {"stop": 80.0, "gas": 20.0, "boards": 60.0, "kerb": 40.0, "hill": 70.0, "jump": 70.0}
 
@@ -101,7 +101,8 @@ func _drive(kind: String) -> Dictionary:
 
 func _run() -> void:
 	await get_tree().process_frame
-	fps = Args.number("fps", 60.0)
+	await get_tree().process_frame
+	fps = roundf(1.0 / get_process_delta_time()) # what --fixed-fps says
 	var ids := VehicleSpecs.ORDER.duplicate()
 	if Args.text("vehicle", "all") != "all":
 		ids.assign([Args.text("vehicle")])
