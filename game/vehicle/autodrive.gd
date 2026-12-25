@@ -254,6 +254,11 @@ func _next_way(c: RoadCursor, urgent: bool = true) -> TurnWay:
 	return way
 
 
+## The way it will take through the junction ahead, for the traffic to go by. Null while it is not known, or on it.
+func way_ahead() -> TurnWay:
+	return _next_way(cursor, false) if turn == null else null
+
+
 ## With a trailer and no route to keep to: takes another road at a junction where it would scrape along the kerb.
 func _other_way(c: RoadCursor, node: Vector3i, way: TurnWay) -> bool:
 	if _tight.size() > 40:

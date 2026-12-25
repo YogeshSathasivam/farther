@@ -403,7 +403,7 @@ func _look_ahead(car: TrafficCar) -> void:
 			if line < -1.5 or _request(car, node_id, line):
 				_grant(car, node_id)
 			else:
-				stop_gap = maxf(line, 0.0)
+				stop_gap = maxf(line - _room_for_long(car, node_id, line), 0.0)
 				car.waiting = true
 
 	# People on the road are given time to cross.
@@ -1025,6 +1025,28 @@ func _long_crossing(node_id: Vector3i, from: Vector3i) -> bool:
 	return false
 
 
+## Whether somebody who is driving through a junction already will cross the way that the player's car takes there.
+func _crossed(node_id: Vector3i, c: RoadCursor) -> bool:
+	if not junctions.has(node_id):
+		return false
+	var mine: TurnWay = null
+	for h: Variant in junctions[node_id]["holders"]:
+		if not is_instance_valid(h):
+			continue
+		var car := h as TrafficCar
+		if not car.has_lock or car.lock_from == c.key or car.speed < 1.5 or car.lock_way == null or not car.is_moving_traffic():
+			continue
+		if mine == null:
+			mine = driver.autodrive.way_ahead()
+			if mine == null:
+				return false
+		var need := car.half_w + _player_half_w + 0.6
+		var until := _clear_after(mine, car.lock_way, need)
+		if until > 0.0 and car.way_gone(car.lock_way) - float(car.body["back"]) - car.tail < until:
+			return true
+	return false
+
+
 func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 	var j := _junction(node_id)
 	var holders: Array = j["holders"]
@@ -1119,12 +1141,53 @@ func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 	return false
 
 
+## How many metres before the line to wait, so that something long on its way into this very road gets round the corner.
+func _room_for_long(car: TrafficCar, node_id: Vector3i, line: float) -> float:
+	if line < 1.0 or not _long_crossing(node_id, car.cursor.key):
+		return 0.0
+	var back := 0.0
+	for h: TrafficCar in junctions[node_id]["holders"]:
+		var way := h.lock_way
+		if h.length + h.tail <= 8.0 or way == null or way.to != car.cursor.key or way.to_forward == car.cursor.forward:
+			continue
+		var need := car.half_w + h.half_w + 0.9
+		var stand := car.cursor.copy()
+		if not stand.advance(maxf(line - back, 0.1)):
+			continue
+		var out := -stand.tangent()
+		var at := stand.lane_point(car.lane)
+		while back < minf(line, 20.0):
+			var free := true
+			var s := way.length * 0.4
+			while free and s < way.length + 4.0:
+				var p := way.scene_point(s, world.origin_x, world.origin_z)
+				var rel := Vector2(p.x - at.x, p.z - at.z)
+				var along := clampf(rel.dot(Vector2(out.x, out.z)), -car.length * 0.5, car.length * 0.5)
+				free = rel.distance_to(Vector2(out.x, out.z) * along) >= need
+				s += 1.0
+			if free:
+				break
+			back += 2.0
+			at += out * 2.0
+	return back
+
+
 ## Whether anybody on another road, whose way this one would cross, has stood before a junction for longer and could go.
 func _somebody_waits(car: TrafficCar, node_id: Vector3i) -> bool:
 	for o in cars:
 		if o.waiting and o.stopped_for > car.stopped_for + 1.0 and not o.refused in STANDS_BACK and o.cursor != null and o.cursor.key != car.cursor.key and o.cursor.junction_ahead() == node_id and not _ways_apart(car, car.next_way(), o, o.next_way()):
 			return true
 	return _player_still > car.stopped_for + 1.0 and _player_cursor.valid() and _player_cursor.key != car.cursor.key and _player_cursor.junction_ahead() == node_id and _player_cursor.to_junction() < 45.0
+
+
+## How far along b its driver is out of the way of whoever takes a, see TurnWay.clear_of().
+func _clear_after(a: TurnWay, b: TurnWay, need: float) -> float:
+	var key := [a.from, a.to, a.lane_in, b.from, b.to, b.lane_in, roundi(need * 5.0)]
+	if not _between.has(key):
+		if _between.size() > 1000:
+			_between.clear()
+		_between[key] = a.clear_of(b, need)
+	return _between[key]
 
 
 ## Whether somebody can go through a junction while another is on its way through, without touching: their ways never
@@ -1134,20 +1197,10 @@ func _ways_apart(car: TrafficCar, a: TurnWay, other: TrafficCar, b: TurnWay) -> 
 		return false
 	# Long ones swing out in a turn.
 	var need := car.half_w + other.half_w + 0.5 + (1.2 if a.way != 0 and car.length + car.tail > 7.5 else 0.0) + (1.2 if b.way != 0 and other.length + other.tail > 7.5 else 0.0)
-	var key := [a.from, a.to, a.lane_in, b.from, b.to, b.lane_in, roundi(need * 5.0)]
-	if not _between.has(key):
-		if _between.size() > 1000:
-			_between.clear()
-		_between[key] = a.clear_of(b, need)
-	var until: float = _between[key]
+	var until := _clear_after(a, b, need)
 	if until <= 0.0:
 		return true
-	var past := 0.0
-	if other.turn != null:
-		past = other.turn_s
-	elif other.cursor.key == b.to and other.cursor.forward == b.to_forward:
-		past = b.length + other.cursor.length() - other.cursor.to_junction() - b.trail
-	return past - float(other.body["back"]) - other.tail > until
+	return other.way_gone(b) - float(other.body["back"]) - other.tail > until
 
 
 ## Where lanes come together: [gap, speed, who] for the next one ahead on the other way in, or [].
@@ -1588,7 +1641,7 @@ func obstacle_for(v: Vehicle) -> Array:
 	elif sig < 0 and c.to_junction() < 60.0 and _player_still < 40.0:
 		var info: Dictionary = world.roads.nodes.get(node_id, {})
 		var line := c.to_junction() - float(info.get("radius", 12.0)) - 3.5 - _player_length * 0.5
-		if line > 0.0 and line + 5.0 < best and (_long_crossing(node_id, c.key) or not _way_out_free(_next_road(c), node_id, _player_length + _player_tail, player)):
+		if line > 0.0 and line + 5.0 < best and (_long_crossing(node_id, c.key) or (line > v.speed * v.speed / 8.0 and _crossed(node_id, c)) or not _way_out_free(_next_road(c), node_id, _player_length + _player_tail, player)):
 			best = line + 5.0
 			best_speed = 0.0
 	if is_inf(best):

@@ -280,6 +280,15 @@ func next_way() -> TurnWay:
 	return _next
 
 
+## How many metres of a way through a junction lie behind the middle of its rear axle.
+func way_gone(b: TurnWay) -> float:
+	if turn != null:
+		return turn_s
+	if cursor.key == b.to and cursor.forward == b.to_forward:
+		return b.length + cursor.length() - cursor.to_junction() - b.trail
+	return 0.0
+
+
 ## It has chosen another road at the junction ahead.
 func change_way() -> void:
 	_next_from = Vector3i(1 << 30, 0, 0)
