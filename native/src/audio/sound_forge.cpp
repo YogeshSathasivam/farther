@@ -264,6 +264,74 @@ Take handbrake(bool on) {
 	return t;
 }
 
+// --- Air brakes and doors, and the warning while going backwards ----------
+
+// Pressed air let out through a small valve: it starts at once, and dies away as the pressure falls.
+void let_out(Take &t, float at, float seconds, float level, float pitch, Rng &rng) {
+	auto fall = [](float u) { return std::min(1.0f, u * 70.0f) * std::pow(1.0f - u, 1.6f) * std::exp(-u * 1.8f); };
+	breath(t, at, seconds, 5200.0f * pitch, 3100.0f * pitch, 0.9f, 0.55f * level, rng, fall, 0.5f);
+	breath(t, at, seconds, 2300.0f * pitch, 1500.0f * pitch, 0.8f, 0.42f * level, rng, fall, 0.3f);
+	breath(t, at, seconds * 0.5f, 700.0f * pitch, 380.0f * pitch, 0.8f, 0.30f * level, rng, fall);
+}
+
+Take air_out(bool parked) {
+	Take t(parked ? 1.7f : 0.75f);
+	Rng rng(parked ? 24 : 23);
+	const float valve[3] = { 210.0f, 540.0f, 1240.0f };
+	strike(t, 0.0f, valve, 3, 0.008f, parked ? 0.45f : 0.22f, 0.1f, rng, 0.12f);
+	let_out(t, 0.004f, parked ? 1.5f : 0.6f, 1.0f, parked ? 0.85f : 1.0f, rng);
+	t.soften(9000.0f);
+	t.ease(0.0006f, 0.12f);
+	t.peak(parked ? 0.6f : 0.42f);
+	return t;
+}
+
+Take door_air() {
+	// The valve, the door sliding along on its arms, and the rubber meeting the frame.
+	Take t(1.9f);
+	Rng rng(25);
+	const float valve[3] = { 240.0f, 610.0f, 1400.0f };
+	strike(t, 0.0f, valve, 3, 0.007f, 0.32f, 0.0f, rng, 0.1f);
+	let_out(t, 0.005f, 0.55f, 0.9f, 1.05f, rng);
+	breath(t, 0.12f, 1.25f, 420.0f, 560.0f, 0.8f, 0.10f, rng, [](float u) { return std::pow(std::sin(3.14159f * u), 0.6f); });
+	const float frame[3] = { 74.0f, 142.0f, 330.0f };
+	strike(t, 1.36f, frame, 3, 0.035f, 0.55f, 0.0f, rng, 0.14f);
+	let_out(t, 1.42f, 0.4f, 0.4f, 1.15f, rng);
+	t.soften(8000.0f);
+	t.ease(0.0006f, 0.1f);
+	t.peak(0.5f);
+	return t;
+}
+
+Take car_door(bool shut) {
+	// The latch, then the panel and its seal.
+	Take t(0.42f);
+	Rng rng(shut ? 26 : 27);
+	const float latch[3] = { 620.0f, 1350.0f, 2300.0f };
+	strike(t, 0.0f, latch, 3, 0.005f, shut ? 0.18f : 0.4f, 0.05f, rng, 0.1f);
+	const float panel[3] = { 82.0f, 151.0f, 296.0f };
+	strike(t, shut ? 0.008f : 0.03f, panel, 3, shut ? 0.040f : 0.016f, shut ? 0.8f : 0.16f, 0.0f, rng, 0.2f);
+	t.soften(3000.0f);
+	t.ease(0.0004f, 0.08f);
+	t.peak(shut ? 0.6f : 0.3f);
+	return t;
+}
+
+Take beeper() {
+	// Half a second on, half a second off, at 1000 Hz. Whoever plays it sets the pitch.
+	Take t(1.0f);
+	t.loop = true;
+	int on = (int)(0.5f * SR);
+	for (int i = 0; i < on; i++) {
+		float s = i / SR;
+		float g = std::min(1.0f, std::min(s / 0.004f, (0.5f - s) / 0.006f));
+		float v = std::sin(TAU * 1000.0f * s) + 0.30f * std::sin(TAU * 2000.0f * s + 0.8f) + 0.22f * std::sin(TAU * 3000.0f * s + 1.9f);
+		t.add(i, v * std::max(g, 0.0f));
+	}
+	t.peak(0.4f);
+	return t;
+}
+
 Take relay(bool high) {
 	Take t(0.09f);
 	Rng rng(high ? 31 : 32);
@@ -647,6 +715,12 @@ const Entry ENTRIES[] = {
 	{ "grind", grind },
 	{ "handbrake_on", [] { return handbrake(true); } },
 	{ "handbrake_off", [] { return handbrake(false); } },
+	{ "air_out", [] { return air_out(false); } },
+	{ "air_park", [] { return air_out(true); } },
+	{ "door_air", door_air },
+	{ "door_open", [] { return car_door(false); } },
+	{ "door_shut", [] { return car_door(true); } },
+	{ "beeper", beeper },
 	{ "tick", [] { return relay(true); } },
 	{ "tock", [] { return relay(false); } },
 	{ "wiper", wiper_once },

@@ -679,6 +679,19 @@ def mirror(piece):
     return piece
 
 
+def sided(piece, side=None):
+    """Mirrors a right-hand half, or keeps it to one side ("r"), or turns it into a left-hand one ("l")."""
+    if side is None:
+        return mirror(piece)
+    if side == "l":
+        s = A([-1.0, 1, 1])
+        for mat in list(piece.parts):
+            piece.parts[mat] = [(v * s, n * s, uv * A([-1.0, 1]), ao, t[:, ::-1]) for v, n, uv, ao, t in piece.parts[mat]]
+        if "ind_r" in piece.parts:
+            piece.parts["ind_l"] = piece.parts.pop("ind_r")
+    return piece
+
+
 def shade(f, v, n, reach=(0.01, 0.03, 0.08, 0.18), floor=0.25):
     """How open to the sky a point is, from the surface function itself."""
     a = np.zeros(len(v))

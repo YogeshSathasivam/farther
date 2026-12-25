@@ -105,6 +105,8 @@ def lamps(b, piece):
 
 def mirrors(b, piece):
     o = b.D.get("mirror", {})
+    if o is None:  # a vehicle that hangs its own
+        return
     d = o.get("at", 1.85)
     y = b.y0 - d
     z = b.belt(A(y)) + o.get("rise", .085)

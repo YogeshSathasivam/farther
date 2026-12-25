@@ -218,7 +218,7 @@ def build_light_wheel(S, D, pieces):
         p.add("rim", v, np.tile([1.0, 0, 0], (4, 1)), A([[0, 1, 2], [0, 2, 3]]))
     pieces.append(p)
     if any(x.get("dual") for x in S.get("axles", [])):
-        q = Piece("lod_tyre_twin")
+        q = Piece("lod_tyre_dual")
         for mat, items in p.parts.items():
             for v, n, uv, ao, t in items:
                 q.add(mat, v + [h * 1.12 - (h * 1.1 if mat == "rim" else 0), 0, 0], n, t, uv, ao)

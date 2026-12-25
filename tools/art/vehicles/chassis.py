@@ -48,6 +48,28 @@ def drum(piece, mat, a, b, r, n=28, dish=.25, cap=None):
     piece.add(mat, v * 1.0 + np.minimum(a, b), nn, t, uv)
 
 
+def swept(piece, mat, path, prof):
+    """A closed profile of (forward, up) steps carried along a path across the vehicle, with its ends shut."""
+    p = A(path, float)
+    m, k = len(p), len(prof)
+    for i in range(k):
+        a, b = A([0, *prof[i]], float), A([0, *prof[(i + 1) % k]], float)
+        v = np.vstack([p + a, p + b])
+        n = unit(np.cross(np.gradient(p, axis=0), np.tile(b - a, (m, 1))))
+        j = np.arange(m - 1)
+        t = np.vstack([np.stack([j, j + 1, j + m], 1), np.stack([j + 1, j + m + 1, j + m], 1)])
+        mid = A([0, *np.mean(prof, 0)])
+        if (n[m // 2] @ ((a + b) / 2 - mid)) < 0:
+            n = -n
+        if np.cross(v[t[0, 1]] - v[t[0, 0]], v[t[0, 2]] - v[t[0, 0]]) @ n[0] < 0:
+            t = t[:, ::-1]
+        piece.add(mat, v, np.vstack([n, n]), t)
+    for e, s in ((0, -1.0), (m - 1, 1.0)):
+        v = p[e] + np.hstack([np.zeros((k, 1)), A(prof, float)])
+        t = A([[0, j, j + 1] for j in range(1, k - 1)])
+        piece.add(mat, v, np.tile([s, 0, 0], (k, 1)), np.vstack([t, t[:, ::-1]]))
+
+
 def air_tanks(piece, x, y, z, n=2, r=.105, ln=.62, mat="frame"):
     for k in range(n):
         drum(piece, mat, (x - ln / 2, y - k * (r * 2 + .03), z), (x + ln / 2, y - k * (r * 2 + .03), z), r, 22)
@@ -89,7 +111,7 @@ def fifth_wheel(piece, y, top, light=False):
         droop = .16 * np.maximum(-u - .22, 0)
         thick = np.abs(Z - (top - .024) + droop) - .024
         return smax(smax(out, -slot, .015), thick, .012)
-    solid(piece, "grease", plate, (-.50, y - .52, top - .16), (.50, y + .48, top + .02), .016, relax=1)
+    solid(piece, "grease", plate, (-.50, y - .52, top - .16), (.50, y + .48, top + .02), .0115, relax=2)
     web = lambda X, Y, Z: smax(box(np.abs(X), Y, Z, (.30, y, top - .105), (.014, .30, .075), .01), -(np.abs(X) - .06), .01)
     solid(piece, "frame", web, (-.36, y - .36, top - .20), (.36, y + .36, top - .02), .022, relax=0)
     brick(piece, "metal_dark", (-.17, y + .03, top - .13), (.17, y + .17, top - .05), .02)

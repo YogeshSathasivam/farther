@@ -98,7 +98,7 @@ class Body:
         w = s.cabin(y) - up * s.tumble - s.D.get("glass_curve", 0.10) * up * np.abs(up)
         side = (ax - w) / np.sqrt(1 + s.tumble ** 2)
         d = smax(side, top, s.D.get("k_roof", 0.09))
-        ends = np.maximum(y - (s.y0 - s.D.get("house_from", 0.5)), (s.y1 + s.tail(z) + s.tail_r(ax) + 0.12) - y)
+        ends = np.maximum(y - (s.y0 - s.D.get("house_from", 0.5)), (s.y1 + s.tail(z) + s.tail_r(ax) + s.D.get("house_end", 0.12)) - y)
         return smax(np.maximum(d, ends), s.belt(y) - 0.22 - z, 0.02)
 
     def house_x(s, y, z):
@@ -117,9 +117,9 @@ class Body:
         ax = np.abs(x)
         d = np.full(np.shape(x), 9.0)
         inner = s.track / 2 - s.ww / 2 - s.D.get("well_in", 0.10)
-        for a, R in zip(s.ax, s.arch):
+        for k, (a, R) in enumerate(zip(s.ax, s.arch)):
             r = np.sqrt((y - a) ** 2 + (z - s.R) ** 2) - R
-            d = np.minimum(d, smax(r, inner - ax, 0.05))
+            d = np.minimum(d, smax(r, (s.D["well_to"][k] if "well_to" in s.D else inner) - ax, 0.05))
         return d
 
     def __call__(s, x, y, z):
@@ -288,7 +288,7 @@ def material_of(b, label):
             "frit": ("frit", "glass", {}), "seal": ("seal", "sink", {"depth": 0.004})}.get(base, ("paint", "panel", {}))
 
 
-def finish_shell(b, sk, pieces):
+def finish_shell(b, sk, pieces, side=None):
     """Turns the labelled skin into the body, glass and lamp pieces."""
     f = b
     around = lambda x, y, z: np.minimum(b(x, y, z), z + 0.0)
@@ -356,11 +356,26 @@ def finish_shell(b, sk, pieces):
         if len(frit):
             out["body"].add("frit", sk.v - n * 0.005, -n, frit[:, ::-1], None, None)
     for p in out.values():
-        mirror(p)
+        sided(p, side)
     for p in out.values():
-        if p.parts:
+        old = next((q for q in pieces if q.name == p.name), None)
+        if old is not None:
+            for m, i in p.parts.items():
+                old.parts.setdefault(m, []).extend(i)
+        elif p.parts:
             pieces.append(p)
     return n, ao
+
+
+def shell(b, h, pieces):
+    """The finished shell. A design with "cuts_left" has other windows and doors on its left side."""
+    if "cuts_left" not in b.D:
+        return finish_shell(b, build_shell(b, h), pieces)
+    keep = b.D["cuts"]
+    finish_shell(b, build_shell(b, h), pieces, "r")
+    b.D["cuts"] = b.D["cuts_left"]
+    finish_shell(b, build_shell(b, h), pieces, "l")
+    b.D["cuts"] = keep
 
 
 def lamp(b, out, name, v, n, t, opt):
@@ -375,6 +390,19 @@ def lamp(b, out, name, v, n, t, opt):
 
 def build_light(b, pieces):
     """The copy used for traffic and parked cars: the same shape with far fewer triangles."""
+    if "cuts_left" not in b.D:
+        return light_half(b, pieces)
+    keep = b.D["cuts"]
+    light_half(b, pieces, "r")
+    b.D["cuts"] = b.D["cuts_left"]
+    other = []
+    light_half(b, other, "l")
+    b.D["cuts"] = keep
+    for m, i in other[0].parts.items():
+        pieces[0].parts.setdefault(m, []).extend(i)
+
+
+def light_half(b, pieces, side=None):
     # Netted finely enough to follow creases and arches, then thinned out. The ledge under the cabin is rounder here.
     sharp = b.D.get("k_house")
     b.D["k_house"] = max(sharp or .035, .06)
@@ -425,5 +453,5 @@ def build_light(b, pieces):
                 v[:, 1] = [on_front(b, px, pz, front)[0] + s * .008 for px, pz in v[:, [0, 2]]]
             t = A([[0, 1, 2], [0, 2, 3]])
             p.add("ind_r", v, np.tile([0, s, 0.0], (4, 1)), t)
-    mirror(p)
+    sided(p, side)
     pieces.append(p)

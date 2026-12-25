@@ -74,7 +74,7 @@ func setup(owner_traffic: Node, id: String, colour: Color, solid: bool) -> void:
 	var h := float(spec["height"]) - 0.25
 	box.size = Vector3(float(spec["width"]) * 0.94, h, length * 0.96)
 	col.shape = box
-	col.position.y = 0.25 + h * 0.5
+	col.position = Vector3(0.0, 0.25 + h * 0.5, VehicleSpecs.body_middle(spec))
 	add_child(col)
 	mass = spec["mass"]
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM

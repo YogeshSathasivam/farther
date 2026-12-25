@@ -43,6 +43,8 @@ var _lead_rpm := 0.0
 var _was_stalled := false
 var _throttle_before := 0.0
 var _handbrake := false
+var _doors: VehicleDoors # of the vehicle being driven, once it has a body
+var _brake_air := 0.0 # pressure in the brakes, let out with a hiss when the pedal is lifted
 var _grind_wait := 0.0
 var _squash := [0.0, 0.0, 0.0, 0.0] # suspension compression at the last step
 var _thump_wait := [0.0, 0.0, 0.0, 0.0]
@@ -206,6 +208,8 @@ func attach(v: Vehicle) -> void:
 		var p: AudioStreamPlayer = _players[part[0]]
 		p.stream = part[1]
 		p.play()
+	_doors = null
+	_brake_air = 0.0
 	_gear = 0
 	_was_stalled = false
 	_lead = 0.0
@@ -280,7 +284,7 @@ func _loop(loop: String, loud: float, pitch: float, dt: float, speed: float = 9.
 	p.volume_db = linear_to_db(now)
 	p.pitch_scale = clampf(pitch, 0.3, 3.0)
 	if not p.playing:
-		p.play(0.0 if loop in ["wiper", "horn", "horn_truck"] else randf() * p.stream.get_length() * 0.9)
+		p.play(0.0 if loop in ["wiper", "horn", "horn_truck", "beeper"] else randf() * p.stream.get_length() * 0.9)
 
 
 func _view() -> Array:
@@ -466,12 +470,44 @@ func _update_cabin(dt: float) -> void:
 	var horn := 0.55 * (1.0 - 0.35 * _inside) if (Controls.horn and Controls.enabled) else 0.0
 	_loop("horn_truck" if vehicle.mass > 3500.0 else "horn", horn, 1.0, dt, 40.0, "Engine")
 	_grind_wait -= dt
+	var sound: Dictionary = vehicle.spec.get("sound", {})
 	var pulled := vehicle.in_handbrake > 0.5
 	if pulled != _handbrake:
 		_handbrake = pulled
-		play_once("handbrake_on" if pulled else "handbrake_off", 0.18 + 0.3 * _inside)
+		if float(sound.get("air", 0.0)) > 0.0:
+			play_once("air_park" if pulled else "air_out", float(sound["air"]) * (0.75 - 0.3 * _inside), randf_range(0.96, 1.04))
+		else:
+			play_once("handbrake_on" if pulled else "handbrake_off", 0.18 + 0.3 * _inside)
+	_heavy_sounds(sound, dt)
 	for loop: String in _wanted:
 		_loop(loop, float(_wanted[loop][0]) * _awake, float(_wanted[loop][1]), dt, 14.0, "Tyres")
+
+
+## What lorries and buses add: air let out of the brakes, a warning going backwards, and doors worked by air.
+func _heavy_sounds(sound: Dictionary, dt: float) -> void:
+	if sound.has("air"):
+		var brake := clampf(vehicle.in_brake, 0.0, 1.0)
+		if brake < _brake_air - 0.12 and brake < 0.35:
+			play_once("air_out", float(sound["air"]) * clampf(_brake_air, 0.25, 1.0) * (0.7 - 0.3 * _inside), randf_range(0.92, 1.1))
+			_brake_air = brake
+		_brake_air = brake if brake > _brake_air else move_toward(_brake_air, brake, dt * 0.25)
+	if sound.has("beeper"):
+		_loop("beeper", (0.34 - 0.2 * _inside) * _awake if vehicle.gear < 0 else 0.0, float(sound["beeper"]) / 1000.0, dt, 40.0, "Engine")
+	if _doors == null:
+		for c in vehicle.get_children():
+			if c is VehicleVisual:
+				_doors = (c as VehicleVisual).doors
+				_doors.moving.connect(_on_door.bind(sound.has("air")))
+				_doors.stopped.connect(func(_name: String, is_open: bool) -> void:
+					if not is_open and not sound.has("air"):
+						play_once("door_shut", 0.55, randf_range(0.94, 1.06)))
+
+
+func _on_door(_name: String, opening: bool, by_air: bool) -> void:
+	if by_air:
+		play_once("door_air", 0.6, 1.0 if opening else 0.95)
+	elif opening:
+		play_once("door_open", 0.5, randf_range(0.95, 1.05))
 
 
 func _on_impact(strength: float) -> void:
@@ -506,7 +542,7 @@ func _update_traffic(dt: float) -> void:
 			if c == null or t["leaving"]:
 				t["car"] = null
 			continue
-		var heavy := c.spec_id == "truck"
+		var heavy: bool = float(c.spec["mass"]) > 3500.0
 		var speed := absf(c.speed)
 		var away := c.global_position - ear
 		var closing := (-c.global_basis.z * c.speed - vehicle.linear_velocity).dot(away.normalized())

@@ -117,15 +117,23 @@ func _build_air() -> void:
 
 func _lamp(at: Vector3, look: Vector3, size: Vector2, energy: float, colour: Color, shadow: bool) -> void:
 	var l := AreaLight3D.new()
-	l.area_size = size
-	l.area_range = 16.0
 	l.light_energy = energy
 	l.light_color = colour
 	l.shadow_enabled = shadow
 	l.light_specular = 0.6
 	add_child(l)
-	l.look_at_from_position(at, look, Vector3.FORWARD if absf((look - at).normalized().y) > 0.95 else Vector3.UP)
-	_lights.append([l, energy])
+	_lights.append([l, energy, at, look, size])
+	_hang(_lights[-1], 1.0)
+
+
+## The lamps hang further off, and are larger, for a lorry or a bus than for a car.
+func _hang(l: Array, times: float) -> void:
+	var lamp: AreaLight3D = l[0]
+	var at: Vector3 = l[2] * times
+	var look: Vector3 = l[3] * times
+	lamp.area_size = l[4] * times
+	lamp.area_range = 16.0 * times
+	lamp.look_at_from_position(at, look, Vector3.FORWARD if absf((look - at).normalized().y) > 0.95 else Vector3.UP)
 
 
 func _build_lights() -> void:
@@ -244,6 +252,9 @@ func _place(id: String) -> void:
 	vehicle.add_child(visual)
 	visual.setup(vehicle, _colour)
 	_floor_mat.set_shader_parameter("car", Vector2(float(vehicle.spec["width"]), float(vehicle.spec["length"])) * 0.5)
+	var times := maxf(1.0, maxf(float(vehicle.spec["height"]) / 1.9, float(vehicle.spec["length"]) / 6.2))
+	for l: Array in _lights:
+		_hang(l, times)
 	_dress()
 	_aim = _solve(shot)
 
@@ -314,7 +325,7 @@ func _box_for(name: String) -> AABB:
 		var r := float(spec["wheel_radius"])
 		var c := Vector3(float(spec["track"]) * 0.5, r, -float(spec["wheelbase"]) * 0.5)
 		return AABB(c - Vector3(0.12, r * 1.15, r * 1.15), Vector3(0.24, r * 2.3, r * 2.3))
-	return AABB(Vector3(-w * 0.5, 0.0, -l * 0.5), Vector3(w, h, l))
+	return AABB(Vector3(-w * 0.5, 0.0, VehicleSpecs.body_middle(spec) - l * 0.5), Vector3(w, h, l))
 
 
 ## Where the camera has to stand for the vehicle to fill the wanted part of the screen.
@@ -446,7 +457,7 @@ func _move(dt: float) -> void:
 	var lens: CameraAttributesPractical = camera.attributes
 	if _now["inside"]:
 		var seat: Vector3 = vehicle.spec["seat"]
-		var eye := seat + Vector3(absf(seat.x), 0.05, 0.30 if _shown in ["supercar", "truck"] else 0.55)
+		var eye := seat + Vector3(absf(seat.x), 0.05, 0.30 if _shown in ["supercar", "truck", "lorry", "bus", "classic"] else 0.55)
 		var look := Vector3(deg_to_rad(-21.0 + sway.y + _orbit.y * 0.5), deg_to_rad(4.0 - sway.x - _orbit.x), 0.0)
 		camera.global_transform = Transform3D(Basis.from_euler(look, EULER_ORDER_YXZ), eye)
 		lens.dof_blur_far_distance = 4.0

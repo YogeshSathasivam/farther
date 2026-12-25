@@ -11,7 +11,7 @@ import chassis as ch
 
 def lorry(S):
     ws = sym(fillet([(0, 2.10, 0), (.96, 2.105, .06), (1.075, 2.16, .07), (1.045, 2.88, .10), (0, 2.96, 0)])[1:-1])
-    dlo = fillet([(.38, 1.90, .05), (.80, 2.00, .15), (1.50, 2.04, .05), (1.52, 2.84, .09), (.66, 2.88, .10), (.44, 2.50, .3)])
+    dlo = fillet([(.38, 2.00, .05), (.80, 2.12, .15), (1.50, 2.18, .05), (1.52, 2.84, .09), (.66, 2.88, .10), (.44, 2.50, .3)])
     door = fillet([(.28, 1.23, .06), (1.60, 1.20, .07), (1.62, 2.98, .09), (.58, 3.00, .12), (.30, 2.40, .4), (.25, 1.70, .3)])
     mask = sym(fillet([(0, 1.845, 0), (1.02, 1.85, .05), (1.16, 1.93, .06), (1.14, 2.15, .04), (0, 2.14, 0)])[1:-1])
     gr = sym(fillet([(0, 1.02, 0), (.74, 1.02, .05), (.86, 1.13, .06), (.80, 1.76, .08), (0, 1.80, 0)])[1:-1])
@@ -35,11 +35,11 @@ def lorry(S):
         for s in (1, -1):
             for y in ax[1:]:
                 if light:
-                    ch.guard(Q, "trim", s * .62, s * 1.24, y, R, R + .085, 20, 160, light=True)
+                    ch.guard(Q, "trim", s * .62, s * 1.24, y, R, R + .11, 20, 160, light=True)
                 else:
-                    ch.guard(Q, "trim", s * .60, s * 1.245, y, R, R + .085, 58, 122)
-                    ch.guard(Q, "trim", s * .60, s * 1.245, y, R, R + .078, -2 if y == ax[1] else 28, 57)
-                    ch.guard(Q, "trim", s * .60, s * 1.245, y, R, R + .078, 123, 184 if y == ax[2] else 152)
+                    ch.guard(Q, "trim", s * .60, s * 1.245, y, R, R + .112, 57, 123, lip=.024)
+                    ch.guard(Q, "trim", s * .60, s * 1.245, y, R, R + .112, 4 if y == ax[1] else 29, 56.5, lip=.024)
+                    ch.guard(Q, "trim", s * .60, s * 1.245, y, R, R + .112, 123.5, 178 if y == ax[2] else 151, lip=.024)
         # Tanks along the sides: fuel on the right, silencer and batteries on the left.
         ya, yz = y0 - 2.62, y0 - 3.92
         def tank(X, Y, Z, s, a, z, lo=.45, hi=1.02):
@@ -55,9 +55,14 @@ def lorry(S):
         # Fairings that close the gap behind the cab.
         for s in (1, -1):
             f = lambda X, Y, Z: smax(np.abs(X - s * (1.205 - .045 * np.clip((Z - 1.9) / 1.9, 0, 1))) - .013, outline_distance(fillet([(cab + .06, 1.20, .02), (cab - .36, 1.20, .06), (cab - .30, 3.70, .12), (cab + .06, 3.78, .02)]), Y, Z), .006)
-            solid(P, "paint", f, (s * 1.18 - .06, cab - .42, 1.15), (s * 1.18 + .06, cab + .08, 3.84), .06 if light else .022, relax=0)
+            if light:
+                brick(P, "paint", (s * 1.150, cab - .33, 1.22), (s * 1.185, cab + .05, 3.66), .01)
+            else:
+                solid(P, "paint", f, (s * 1.18 - .06, cab - .42, 1.15), (s * 1.18 + .06, cab + .08, 3.84), .022, relax=0)
         if light:
-            brick(P, "trim", (-1.02, y0 - .30, 2.99), (1.02, y0 - .02, 3.06), .01)
+            x = np.linspace(-1.08, 1.08, 7)
+            y = on_front(b, x, np.full(7, 2.985))
+            ch.swept(P, "gloss_black", np.stack([x, y, np.full(7, 2.985)], 1), [(0, .02), (.185, -.03), (.0, 0)])
             return
         # ---- only on the full model from here
         for s in (1, -1):
@@ -117,11 +122,11 @@ def lorry(S):
             band(P, "chrome", pts[::-1], .014, .014)
         for s in (1, -1):
             for z in (.505, .80, 1.085):
-                y = np.linspace(y0 - .29, y0 - .64, 9)
+                y = np.linspace(y0 - .36, y0 - .64, 9)
                 x = on_side(b, y, np.full(9, min(z, 1.02)))
-                brick(P, "galvanised" if z < 1 else "trim", (s * (x.min() - .135), y0 - .30, z - .016), (s * (x.min() - .010), y0 - .645, z + .010), .005)
+                brick(P, "galvanised" if z < 1 else "trim", (s * (x.min() - .135), y0 - .36, z - .016), (s * (x.min() + .004), y0 - .645, z + .010), .005)
             # Grab rails beside the door.
-            for d, za, zc in ((.235, 1.28, 1.80), (1.665, 1.35, 2.35)):
+            for d, za, zc in ((.235, 1.24, 1.68), (1.665, 1.35, 2.35)):
                 y = y0 - d
                 p = []
                 for z in np.linspace(za, zc, 7):
@@ -134,12 +139,9 @@ def lorry(S):
                 f = lambda X, Y, Z: box(X, Y, Z, (s * x, y, z), (.010, .05, .018), .006)
                 solid(P, "marker", f, (s * x - .02, y - .07, z - .03), (s * x + .02, y + .07, z + .03), .010, relax=0)
         # A smoked visor over the windscreen, with five amber lamps above it, and two horns.
-        def visor(X, Y, Z):
-            q = np.abs(X)
-            d = b.outer(X, Y, Z)
-            lean = (Z - 2.975) - .32 * (d - .02)
-            return smax(smax(np.abs(lean) - .011, np.maximum(d - .20, .012 - d), .01), smax(q - 1.09, y0 - .52 - Y, .02), .02)
-        solid(P, "gloss_black", visor, (-1.16, y0 - .60, 2.93), (1.16, y0 + .16, 3.10), .0135, relax=1)
+        x = np.concatenate([np.linspace(-1.10, 1.10, 45)])
+        y = on_front(b, x, np.full(45, 2.985)) + .004
+        ch.swept(P, "gloss_black", np.stack([x, y, np.full(45, 2.985)], 1), [(.0, .022), (.10, .002), (.185, -.030), (.188, -.040), (.180, -.044), (.095, -.012), (.0, .006)])
         for x in (-.92, -.24, 0, .24, .92):
             z = 3.30
             y = on_front(b, x, z)[0]
@@ -182,7 +184,7 @@ def lorry(S):
         "handles": [(1.46, 1.40, .085)], "handle_mat": "trim", "mirror": {"at": .30, "rise": .62, "size": 1.35, "tall": .185, "mat": "trim", "out": .13}, "exhausts": [],
         "plate_front": (.88, 0), "wheel": {"sidewall": .230, "blocky": True, "drum": True}, "spoiler": {"at": 1.9, "half": .8},
         "wipers": {"arms": (("wiper_l", -.86, .80, 86), ("wiper_r", -.02, .80, 86)), "z": 2.085},
-        "cabin_in": {"gear": "none", "handbrake": False, "seats": "comfort", "seat_w": .265, "seat_tall": .66, "cabin_back": 1.06, "back_lean": -.01, "floor": 1.40, "eye_drop": .76, "door": .07, "dash": .50, "dash_drop": .28, "hood_h": .100, "hood_w": .260, "cluster_h": .080, "dash_deep": .45,
+        "cabin_in": {"gear": "none", "handbrake": False, "seats": "comfort", "seat_w": .265, "seat_tall": .66, "cabin_back": 1.06, "back_lean": -.01, "floor": 1.40, "eye_drop": .76, "arm": .09, "door": .07, "dash": .50, "dash_drop": .28, "hood_h": .100, "hood_w": .260, "cluster_h": .080, "dash_deep": .45,
                      "console": False, "visors": False, "inner_mirror": False, "wheel_r": .228, "wheel_tilt": 40, "wheel_drop": .42, "wheel_fwd": .37, "flat_bottom": False, "spokes": 4, "hub": .070, "paddles": False, "grip": .0155,
                      "screen": (.02, -.070, .115, .070, 8, 14), "strip": .155, "strip_h": .024, "vents": [(-1.05, .045, .034), (1.0, .06, .034), (-.17, .060, .024, .235), (.21, .060, .024, .235)], "knobs": (-.04, .01, .06), "knob_z": .235, "buttons": .290, "fit": lorry_fit},
     }

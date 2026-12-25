@@ -37,6 +37,7 @@ const DEFAULTS: Dictionary = {
 	"drive/paint": -1, # -1 = the colour it left the factory in; this and the next lines are kept per vehicle
 	"drive/finish": -1,
 	"drive/two_tone": -1,
+	"drive/stripe": -1,
 	"drive/rim_style": 0,
 	"drive/rim_colour": -1,
 	"drive/caliper": -1,
@@ -183,7 +184,7 @@ const DEFAULTS: Dictionary = {
 
 ## Settings a vehicle may have its own value for.
 const PER_VEHICLE: Array[String] = ["drive/steer_rotation", "wheel/ffb_gain", "controls/key_steer_speed", "drive/abs", "drive/tc", "drive/esc", "drive/gearbox", "drive/camera",
-	"drive/paint", "drive/finish", "drive/two_tone", "drive/rim_style", "drive/rim_colour", "drive/caliper", "drive/spoiler", "drive/tint", "drive/ride_height", "drive/plate", "drive/trim"]
+	"drive/paint", "drive/finish", "drive/two_tone", "drive/stripe", "drive/rim_style", "drive/rim_colour", "drive/caliper", "drive/spoiler", "drive/tint", "drive/ride_height", "drive/plate", "drive/trim"]
 var _values: Dictionary = {}
 var _own: Dictionary = {} # vehicle id -> {key: value}
 ## The vehicle being driven. Its own values, where it has any, are what v() returns.

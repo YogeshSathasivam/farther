@@ -29,6 +29,17 @@ func _wait(seconds: float) -> void:
 		await physics_frame
 
 
+## Full throttle, but a car with nothing to stop its wheels spinning is driven the way a person would:
+## off the pedal while they do.
+func _foot(v: Vehicle) -> float:
+	if float((v.spec.get("assists", {}) as Dictionary).get("tc", 1.0)) > 0.0 or v.snow_cover < 0.5:
+		return 1.0
+	for i in v.wheel_count:
+		if v.wheel_value(i, Vehicle.W_SLIP_RATIO) > 0.12:
+			return 0.1
+	return 1.0
+
+
 func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	var v := Vehicle.new()
 	root.add_child(v)
@@ -48,6 +59,7 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	var t := 0.0
 	var t100 := -1.0
 	while t < 60.0:
+		v.in_throttle = _foot(v)
 		await physics_frame
 		t += 1.0 / 120.0
 		if v.speed_kmh() >= 100.0:
@@ -73,6 +85,7 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	if v.speed_kmh() < 99.0:
 		v.in_throttle = 1.0
 		while v.speed_kmh() < 100.0 and t < 200.0:
+			v.in_throttle = _foot(v)
 			await physics_frame
 			t += 1.0 / 120.0
 		v.in_throttle = 0.0

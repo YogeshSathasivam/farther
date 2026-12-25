@@ -7,8 +7,7 @@ extends RefCounted
 ## between the first axle and the middle of the others. "overhang" is from the nose to the first axle.
 ## "seats" counts everyone who can sit, "seat_points" is where passengers' hips go. "doors": where people get in:
 ## "pos" on the sill, "step" on the ground beside it, "side" -1 left or 1 right. "tank" is litres, or kWh for "electric".
-## "axles", for those with more than two or with twin tyres: "z", "track" (between the middles of the wheels or pairs),
-## "steer" (share of the front axle's angle), "drive" (share of the engine), "dual" (two tyres a side).
+## "axles", for those with more than two or with two tyres a side: see axles() below.
 
 ## The camper, bus and lorry below join this list when their models are finished.
 const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "classic", "taxi", "truck"]
@@ -245,7 +244,7 @@ const SPECS: Dictionary = {
 		"gears": [3.75, 2.20, 1.42, 1.0], "final_drive": 4.11, "reverse_ratio": 3.75, "shift_time": 0.30,
 		"clutch_capacity": 150.0,
 		"brake_torque": 2700.0, "brake_bias_front": 0.66, "handbrake_torque": 1300.0,
-		"tyre_mu": 0.90, "tyre_peak_slip_angle_deg": 10.5, "tyre_offroad": 0.2, "tyre_relax_length": 0.35,
+		"tyre_mu": 0.82, "tyre_peak_slip_angle_deg": 10.5, "tyre_offroad": 0.2, "tyre_relax_length": 0.35,
 		"ride_freq_front": 1.35, "ride_freq_rear": 1.5, "damping_ratio": 0.50, "travel_up": 0.085, "travel_down": 0.11,
 		"arb_front": 4200.0, "arb_rear": 1500.0,
 		"cda": 0.68, "cda_side": 1.6, "cp_height": 0.1, "max_steer_deg": 38.0, "steer_ratio": 16.0, "lock_to_lock_deg": 1000.0,
@@ -255,7 +254,7 @@ const SPECS: Dictionary = {
 		"seat": Vector3(-0.29, 1.11, 0.02), "dial_kmh": 160.0, "paint": Color(0.30, 0.58, 0.60), "bonnet_cam": Vector3(0.0, 1.04, -0.62),
 		"look": {"rim": "rim_hubcap", "rim_colour": Color(0.82, 0.81, 0.76), "caliper": Color(0.1, 0.1, 0.11), "sidewall": 0.100, "roof": 2, "finish": 1, "trim": Color(0.52, 0.10, 0.07), "insert_dark": 0.0, "accent": "paint", "gauges": "vintage", "spoiler": 1},
 		"roll_centre": 0.12,
-		"measured": {"top": 145.0, "t100": 16.0, "brake": 50.0, "lat_g": 0.78}, # from tests/physics_test.gd
+		"measured": {"top": 146.0, "t100": 12.7, "brake": 47.4, "lat_g": 0.90}, # from tests/physics_test.gd
 	},
 	"camper": {
 		"name": "Norrin Meander", "make": "Norrin", "model": "Meander", "kind": "Camper van",
@@ -266,6 +265,7 @@ const SPECS: Dictionary = {
 		"fuel": "diesel", "tank": 90.0, "price": 68000, "licence": "car", "overhang": 0.95,
 		"mass": 3150.0, "wheelbase": 3.65, "track": 1.77, "com_height": 0.92, "front_weight": 0.55,
 		"length": 5.99, "width": 2.05, "height": 2.66, "clearance": 0.19,
+		"boxes": [[Vector3(0.0, 0.76, 0.22), Vector3(1.99, 0.92, 5.85)], [Vector3(0.0, 1.88, 0.72), Vector3(1.86, 1.46, 4.70)]],
 		"drive": "FWD", "wheel_radius": 0.345, "wheel_width": 0.225, "wheel_inertia": 2.1,
 		"torque_curve": [800, 190, 1200, 280, 1500, 312, 2500, 312, 3300, 270, 3900, 220, 4300, 170],
 		"turbo_gain": 0.15, "turbo_spool_lo": 1100.0, "turbo_spool_hi": 1800.0,
@@ -310,23 +310,24 @@ const SPECS: Dictionary = {
 		"seat": Vector3(-0.38, 1.38, 0.04), "dial_kmh": 200.0, "paint": Color(0.93, 0.60, 0.03), "bonnet_cam": Vector3(0.0, 1.24, -1.10),
 		"look": {"rim": "rim_cover", "rim_colour": Color(0.52, 0.53, 0.55), "sidewall": 0.110, "roof": 0, "finish": 1, "stripe": Color(0.012, 0.012, 0.014), "trim": Color(0.05, 0.055, 0.07), "accent": "black", "gauges": "dials", "stripe_finish": 4, "spoiler": 1},
 		"roll_centre": 0.12,
-		"measured": {"top": 190.0, "t100": 9.8, "brake": 42.0, "lat_g": 0.86}, # from tests/physics_test.gd
+		"measured": {"top": 210.0, "t100": 9.0, "brake": 43.1, "lat_g": 1.00}, # from tests/physics_test.gd
 	},
 	"bus": {
 		"name": "Marlo Boulevard 12", "make": "Marlo", "model": "Boulevard 12", "kind": "City bus",
 		"blurb": "Twelve metres, two doors and ninety people who are all standing up. Be gentle.",
-		"category": "bus", "seats": 31, "seat_points": [],
+		"category": "bus", "seats": 34, "seat_points": [Vector3(-0.97, 0.8, -1.72), Vector3(-0.53, 0.8, -1.72), Vector3(0.97, 0.8, -1.72), Vector3(0.53, 0.8, -1.72), Vector3(-0.97, 0.8, -0.97), Vector3(-0.53, 0.8, -0.97), Vector3(0.97, 0.8, -0.97), Vector3(0.53, 0.8, -0.97), Vector3(-0.97, 0.8, -0.22), Vector3(-0.53, 0.8, -0.22), Vector3(0.97, 0.8, -0.22), Vector3(0.53, 0.8, -0.22), Vector3(-0.97, 1.16, 2.28), Vector3(-0.53, 1.16, 2.28), Vector3(0.97, 1.16, 2.28), Vector3(0.53, 1.16, 2.28), Vector3(-0.97, 1.32, 3.05), Vector3(-0.53, 1.32, 3.05), Vector3(0.97, 1.32, 3.05), Vector3(0.53, 1.32, 3.05), Vector3(-0.97, 1.16, 3.83), Vector3(-0.53, 1.16, 3.83), Vector3(0.97, 1.16, 3.83), Vector3(0.53, 1.16, 3.83), Vector3(-0.97, 1.16, 4.55), Vector3(-0.53, 1.16, 4.55), Vector3(0.97, 1.16, 4.55), Vector3(0.53, 1.16, 4.55), Vector3(-0.96, 1.16, 5.23), Vector3(-0.48, 1.16, 5.23), Vector3(0, 1.16, 5.23), Vector3(0.48, 1.16, 5.23), Vector3(0.96, 1.16, 5.23)],
 		"doors": [{"name": "front", "pos": Vector3(1.27, 0.34, -4.35), "step": Vector3(1.95, 0.0, -4.35), "side": 1, "kind": "plug", "width": 1.20}, {"name": "middle", "pos": Vector3(1.27, 0.34, 0.95), "step": Vector3(1.95, 0.0, 0.95), "side": 1, "kind": "plug", "width": 1.25}],
 		"fuel": "diesel", "tank": 280.0, "price": 285000, "licence": "bus", "overhang": 2.72,
 		"mass": 11600.0, "mass_full": 18000.0, "wheelbase": 5.90, "track": 2.10, "com_height": 1.12, "front_weight": 0.38,
-		"axles": [{"z": -2.95, "track": 2.10, "steer": 1.0, "drive": 0.0, "dual": false}, {"z": 2.95, "track": 1.84, "steer": 0.0, "drive": 1.0, "dual": true}],
+		"axles": [{"z": -2.95, "share": 0.38, "track": 2.10, "steer": 1.0, "brake": 0.46, "rated": 6800.0, "air": true}, {"z": 2.95, "share": 0.62, "track": 1.84, "drive": 1.0, "brake": 0.54, "handbrake": 1.0, "rated": 11200.0, "air": true, "dual": true}],
 		"length": 12.0, "width": 2.55, "height": 3.10, "clearance": 0.24,
+		"boxes": [[Vector3(0.0, 1.70, 0.33), Vector3(2.50, 2.70, 11.90)]],
 		"drive": "RWD", "wheel_radius": 0.478, "wheel_width": 0.285, "wheel_inertia": 11.0,
 		"torque_curve": [600, 620, 900, 930, 1100, 1080, 1600, 1080, 1900, 960, 2200, 800, 2450, 480],
 		"turbo_gain": 0.15, "turbo_spool_lo": 800.0, "turbo_spool_hi": 1250.0,
 		"idle_rpm": 600.0, "redline_rpm": 2400.0, "engine_inertia": 1.7, "engine_friction": 90.0, "engine_friction_per_krpm": 70.0,
 		"gears": [3.43, 2.01, 1.42, 1.0, 0.83, 0.59], "final_drive": 6.2, "reverse_ratio": 4.84, "shift_time": 0.45, "automatic": true,
-		"clutch_capacity": 2400.0, "air_brakes": true,
+		"clutch_capacity": 2400.0, "clutch_span": 400.0, "air_brakes": true, "brake_lag": 0.15, "engine_brake": 900.0,
 		"brake_torque": 66000.0, "brake_bias_front": 0.46, "handbrake_torque": 34000.0,
 		"tyre_mu": 0.84, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.1, "tyre_relax_length": 0.9, "tyre_load_sens": 0.07,
 		"ride_freq_front": 1.2, "ride_freq_rear": 1.3, "damping_ratio": 0.62, "travel_up": 0.10, "travel_down": 0.11,
@@ -348,14 +349,15 @@ const SPECS: Dictionary = {
 		"hitch": Vector3(0.0, 1.16, 1.50), "hitch_load": 14500.0,
 		"fuel": "diesel", "tank": 780.0, "price": 128000, "licence": "lorry", "overhang": 1.38,
 		"mass": 8900.0, "wheelbase": 3.90, "track": 2.06, "com_height": 1.05, "front_weight": 0.60,
-		"axles": [{"z": -1.95, "track": 2.06, "steer": 1.0, "drive": 0.0, "dual": false}, {"z": 1.27, "track": 1.84, "steer": 0.0, "drive": 0.5, "dual": true}, {"z": 2.63, "track": 1.84, "steer": 0.0, "drive": 0.5, "dual": true}],
+		"axles": [{"z": -1.95, "share": 0.60, "track": 2.06, "steer": 1.0, "brake": 0.44, "rated": 7500.0}, {"z": 1.27, "share": 0.20, "track": 1.84, "drive": 0.5, "brake": 0.28, "handbrake": 0.5, "rated": 9500.0, "air": true, "group": 1, "dual": true}, {"z": 2.63, "share": 0.20, "track": 1.84, "drive": 0.5, "brake": 0.28, "handbrake": 0.5, "rated": 9500.0, "air": true, "group": 1, "dual": true}],
 		"length": 6.80, "width": 2.50, "height": 3.92, "clearance": 0.28,
+		"boxes": [[Vector3(0.0, 2.05, -2.22), Vector3(2.46, 2.90, 2.20)], [Vector3(0.0, 0.72, 0.95), Vector3(2.30, 0.46, 4.90)]],
 		"drive": "RWD", "wheel_radius": 0.515, "wheel_width": 0.305, "wheel_inertia": 14.0,
 		"torque_curve": [550, 1150, 800, 1800, 1000, 2170, 1400, 2170, 1700, 1830, 1900, 1520, 2100, 900],
 		"turbo_gain": 0.18, "turbo_spool_lo": 700.0, "turbo_spool_hi": 1050.0,
 		"idle_rpm": 550.0, "redline_rpm": 2100.0, "engine_inertia": 3.2, "engine_friction": 160.0, "engine_friction_per_krpm": 110.0,
 		"gears": [14.94, 11.73, 9.04, 7.09, 5.54, 4.35, 3.44, 2.70, 2.08, 1.63, 1.27, 1.0], "final_drive": 2.85, "reverse_ratio": 13.2, "shift_time": 0.42, "automatic": true,
-		"clutch_capacity": 4200.0, "air_brakes": true, "retarder": 3000.0, "lsd_rear": 0.2,
+		"clutch_capacity": 5200.0, "clutch_span": 330.0, "shift_band": [1080, 1650, 880, 1080], "start_gear": 3, "engine_brake": 1900.0, "air_brakes": true, "brake_lag": 0.18, "lsd_rear": 0.1,
 		"brake_torque": 58000.0, "brake_bias_front": 0.46, "handbrake_torque": 32000.0,
 		"tyre_mu": 0.84, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.3, "tyre_relax_length": 0.9, "tyre_load_sens": 0.07,
 		"ride_freq_front": 1.35, "ride_freq_rear": 1.55, "damping_ratio": 0.62, "travel_up": 0.11, "travel_down": 0.12,

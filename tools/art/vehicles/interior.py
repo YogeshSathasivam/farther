@@ -13,10 +13,11 @@ class Cabin:
         s.b, s.o = b, o
         s.ex, s.ez, s.ey = S["seat"][0], S["seat"][1], -S["seat"][2]
         s.floor = o.get("floor", b.clear + .055)
+        s.foot = o.get("feet", s.floor)  # where the driver's feet stand, when that is higher
         s.hip = s.ez - o.get("eye_drop", .70)  # top of the seat cushion
         s.yb = s.ey + o.get("dash", .56)  # the edge of the dash nearest the driver
         cowl = min(np.min(A(c[1], float)[:, 1]) for c in D["cuts"] if c[2] == "ws")
-        s.zt = min(cowl - .012, s.ez - o.get("dash_drop", .145))  # top of the dash, level with the base of the screen
+        s.zt = o["dash_z"] if "dash_z" in o else min(cowl - .012, s.ez - o.get("dash_drop", .145))  # top of the dash, level with the base of the screen
         s.fire = s.yb + o.get("dash_deep", .62)
         s.back = s.ey - o.get("cabin_back", .55)
         s.thick = o.get("door", .085)
@@ -24,13 +25,22 @@ class Cabin:
         s.con_w = o.get("console_w", .115)
         s.con_z = s.hip + o.get("console_up", .10)
 
+    def floor_at(s, y):
+        """The floor's height along the vehicle: "rise" lists steps up (distance from the nose, how much)."""
+        z = s.floor + 0.0 * y
+        for d, up in s.o.get("rise", []):
+            z = z + up * step(d, d + .02, s.b.y0 - y)
+        return z
+
     # -- the hollow the cabin sits in: negative inside
     def hollow(s, x, y, z):
         b = s.b
         up = b.house(x, y, z) + .030
         lo = smax(b.lower(x, y, z) + s.thick, z - b.belt(y) - .02, .03)
         c = smin(up, lo, .03)
-        c = smax(c, s.floor - z, .03)
+        c = smax(c, s.floor_at(y) - z, .03)
+        if "ceil" in s.o:
+            c = smax(c, z - s.o["ceil"], .06)
         c = smax(c, y - s.fire, .03)
         c = smax(c, s.back + s.o.get("back_lean", -.25) * (z - s.hip) - y, .03)
         return smax(c, .028 - b.wells(x, y, z), .04)
@@ -40,7 +50,7 @@ class Cabin:
         ax = np.abs(x)
         w = s.b.side(y, z) - s.thick
         y0, y1 = s.ey - .22, s.yb + .05
-        top = s.hip + .20
+        top = s.hip + s.o.get("arm", .20)
         k = step(y0 - .10, y0 + .04, y) * (1 - step(y1 - .02, y1 + .14, y))
         stick = .070 * k + .020
         d = smax(w - stick - ax, np.abs(z - top + .035) - .036 - .05 * (1 - k) * 0, .03)
@@ -48,6 +58,8 @@ class Cabin:
         return smin(d, low, .05)
 
     def lining(s, x, y, z):
+        if not s.o.get("trim", True):
+            return s.hollow(x, y, z)
         return smax(s.hollow(x, y, z), -s.armrest(x, y, z), .03)
 
     # -- dashboard: negative inside the solid
@@ -233,64 +245,73 @@ def build_cabin(b, pieces):
         return d
 
     # ---- lining
-    lo = (-.1, c.back - .55, c.floor - .05)
-    hi = (b.W / 2 + .05, c.fire + .08, b.H + .03)
-    sk = mesh(lining, lo, hi, .019, half=True)
-    for cut in b.D["cuts"]:
-        if cut[2] in ("ws", "rw"):
-            sk.cut(behind(b, screen_view(b, cut[1], cut[2] == "ws")), "hole", length=.014)
-        elif cut[2] == "sw":
-            sk.cut(behind(b, side_view(b, cut[1])), "hole", length=.014)
-    sk.cut(lambda v: c.floor + .035 - v[:, 2] if False else v[:, 2] - c.floor - .030, "carpet", only="body", length=.03)
-    belt = lambda v: b.belt(v[:, 1]) - .01 - v[:, 2]
-    sk.cut(belt, "liner", only="body", length=.02)
-    arm_z = c.hip + .20
-    door = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .30, arm_z + .052, .03), (c.yb - .13, arm_z + .052, .05), (c.yb - .10, arm_z + .16, .07), (c.ey - .32, arm_z + .19, .05)]), v[:, 1], v[:, 2]), .12)
-    sk.cut(door, "leather_b", only="body", length=.016)
-    pad = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .24, arm_z - .040, .02), (c.yb + .02, arm_z - .040, .03), (c.yb + .04, arm_z + .022, .03), (c.ey - .26, arm_z + .022, .02)]), v[:, 1], v[:, 2]), .12)
-    sk.cut(pad, "leather_a", only="body", length=.016)
-    sp = lambda v: np.where(v[:, 0] > .3, np.sqrt((v[:, 1] - c.yb + .02) ** 2 + (v[:, 2] - c.floor - .20) ** 2) - .082, .12)
-    sk.cut(sp, "speaker", only="body", length=.012)
-    trim = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .28, arm_z + .222, .003), (c.yb + .03, arm_z + .200, .003), (c.yb + .03, arm_z + .213, .003), (c.ey - .28, arm_z + .235, .003)]), v[:, 1], v[:, 2]), .12)
-    sk.cut(trim, "accent", only="body", length=.007)
-    for e in b.D.get("open", []):  # doors take their own part of the lining with them
-        sk.cut(side_view(b, e["poly"]), None, None, .014, reline=lambda old: old + "~")
-    sk.simplify(lambda x, y, z: -lining(x, y, z), SMALL * 1.8, .10, 15.0, 9)
-    n = -unit(gradient(lining, sk.v))
-    n[sk.v[:, 0] == 0, 0] = 0
-    ao = shade(field, sk.v, unit(n), (.015, .05, .12, .25), .42)
-    half = Piece("half")
-    reveal(half, b, sk, ao)
-    for i, nm in enumerate(sk.names):
-        nm = nm.split("~")[0]
-        if nm == "hole" or not (sk.lab == i).any():
-            continue
-        t = sk.t[sk.lab == i][:, ::-1]
-        if nm in ("leather_a", "leather_b"):
-            rolled(half, nm, sk.v, n, t, None, ao, .008, .0003, .006)
-        elif nm == "accent":
-            rolled(half, nm, sk.v, n, t, None, ao, .005, .0004, .0012)
-        elif nm == "speaker":
-            sunk(half, nm, sk.v, n, t, None, ao, -n * .004, "in_black")
-        else:
-            half.add({"body": "in_soft"}.get(nm, nm), sk.v, n, t, None, ao)
-    # Door pull and window switches.
-    dw = lambda y, z: float(b.side(A(y), A(z))) - c.thick
-    y = c.yb - .21
-    tube(half, "metal", [(dw(y - .06, arm_z + .10) - .012, y - .07, arm_z + .105), (dw(y, arm_z + .10) - .030, y - .035, arm_z + .110), (dw(y, arm_z + .10) - .030, y + .035, arm_z + .110), (dw(y + .06, arm_z + .10) - .010, y + .07, arm_z + .105)], .0075, 10, 1.3)
-    for k in range(2):
-        yy = c.yb - .17 - k * .045
-        f = lambda X, Y, Z: box(X, Y, Z, (dw(yy, arm_z) - .055, yy, arm_z + .002), (.012, .017, .007), .004)
-        solid(half, "gloss_black", f, (dw(yy, arm_z) - .08, yy - .03, arm_z - .02), (dw(yy, arm_z) - .03, yy + .03, arm_z + .02), .005, relax=0)
-    # Sun visors.
     yv = _roof_front(b) + o.get("visor", 0.0)
-    zv = float(b.roof(A(yv - .16))) - .042
-    f = lambda X, Y, Z: box(X, *turn(Y, Z, yv - .16, zv, -5), (.36, 0, 0), (.17, .055, .008), .007)
-    if o.get("visors", True):
-        solid(half, "liner", f, (.15, yv - .27, zv - .06), (.56, yv - .05, zv + .06), .012, relax=0)
-    mirror(half)
-    for m, i in half.parts.items():
-        P.parts.setdefault(m, []).extend(i)
+    def wall(cuts, side):
+        lo = (-.1, c.back - .55, c.floor - .05)
+        hi = (b.W / 2 + .05, c.fire + .08, b.H + .03)
+        sk = mesh(lining, lo, hi, o.get("net", .019), half=True)
+        for cut in cuts:
+            if cut[2] in ("ws", "rw"):
+                sk.cut(behind(b, screen_view(b, cut[1], cut[2] == "ws")), "hole", length=.014)
+            elif cut[2] == "sw":
+                sk.cut(behind(b, side_view(b, cut[1])), "hole", length=.014)
+        sk.cut(lambda v: v[:, 2] - c.floor_at(v[:, 1]) - .030, "carpet", only="body", length=.03)
+        belt = lambda v: b.belt(v[:, 1]) - .01 - v[:, 2]
+        sk.cut(belt, "liner", only="body", length=.02)
+        arm_z = c.hip + o.get("arm", .20)
+        if o.get("trim", True):
+            door = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .30, arm_z + .052, .03), (c.yb - .13, arm_z + .052, .05), (c.yb - .10, arm_z + .16, .07), (c.ey - .32, arm_z + .19, .05)]), v[:, 1], v[:, 2]), .12)
+            sk.cut(door, "leather_b", only="body", length=.016)
+            pad = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .24, arm_z - .040, .02), (c.yb + .02, arm_z - .040, .03), (c.yb + .04, arm_z + .022, .03), (c.ey - .26, arm_z + .022, .02)]), v[:, 1], v[:, 2]), .12)
+            sk.cut(pad, "leather_a", only="body", length=.016)
+            sp = lambda v: np.where(v[:, 0] > .3, np.sqrt((v[:, 1] - c.yb + .02) ** 2 + (v[:, 2] - c.floor - .20) ** 2) - .082, .12)
+            sk.cut(sp, "speaker", only="body", length=.012)
+            trim = lambda v: np.where(v[:, 0] > .3, outline_distance(fillet([(c.ey - .28, arm_z + .222, .003), (c.yb + .03, arm_z + .200, .003), (c.yb + .03, arm_z + .213, .003), (c.ey - .28, arm_z + .235, .003)]), v[:, 1], v[:, 2]), .12)
+            sk.cut(trim, "accent", only="body", length=.007)
+        for e in b.D.get("open", []):  # doors take their own part of the lining with them
+            sk.cut(side_view(b, e["poly"]), None, None, .014, reline=lambda old: old + "~")
+        sk.simplify(lambda x, y, z: -lining(x, y, z), SMALL * 1.8, .10, 15.0, 9)
+        n = -unit(gradient(lining, sk.v))
+        n[sk.v[:, 0] == 0, 0] = 0
+        ao = shade(field, sk.v, unit(n), (.015, .05, .12, .25), .42)
+        names = {"body": "in_soft"} | o.get("walls", {})
+        half = Piece("half")
+        reveal(half, b, sk, ao)
+        for i, nm in enumerate(sk.names):
+            nm = nm.split("~")[0]
+            if nm == "hole" or not (sk.lab == i).any():
+                continue
+            t = sk.t[sk.lab == i][:, ::-1]
+            if nm in ("leather_a", "leather_b"):
+                rolled(half, nm, sk.v, n, t, None, ao, .008, .0003, .006)
+            elif nm == "accent":
+                rolled(half, nm, sk.v, n, t, None, ao, .005, .0004, .0012)
+            elif nm == "speaker":
+                sunk(half, nm, sk.v, n, t, None, ao, -n * .004, "in_black")
+            else:
+                half.add(names.get(nm, nm), sk.v, n, t, None, ao)
+        if o.get("trim", True):
+            # Door pull and window switches.
+            dw = lambda y, z: float(b.side(A(y), A(z))) - c.thick
+            y = c.yb - .21
+            tube(half, "metal", [(dw(y - .06, arm_z + .10) - .012, y - .07, arm_z + .105), (dw(y, arm_z + .10) - .030, y - .035, arm_z + .110), (dw(y, arm_z + .10) - .030, y + .035, arm_z + .110), (dw(y + .06, arm_z + .10) - .010, y + .07, arm_z + .105)], .0075, 10, 1.3)
+            for k in range(2):
+                yy = c.yb - .17 - k * .045
+                f = lambda X, Y, Z: box(X, Y, Z, (dw(yy, arm_z) - .055, yy, arm_z + .002), (.012, .017, .007), .004)
+                solid(half, "gloss_black", f, (dw(yy, arm_z) - .08, yy - .03, arm_z - .02), (dw(yy, arm_z) - .03, yy + .03, arm_z + .02), .005, relax=0)
+        # Sun visors.
+        zv = float(b.roof(A(yv - .16))) - .042
+        f = lambda X, Y, Z: box(X, *turn(Y, Z, yv - .16, zv, -5), (.36, 0, 0), (.17, .055, .008), .007)
+        if o.get("visors", True):
+            solid(half, "liner", f, (.15, yv - .27, zv - .06), (.56, yv - .05, zv + .06), .012, relax=0)
+        sided(half, side)
+        for m, i in half.parts.items():
+            P.parts.setdefault(m, []).extend(i)
+    if "cuts_left" in b.D:
+        wall(b.D["cuts"], "r")
+        wall(b.D["cuts_left"], "l")
+    else:
+        wall(b.D["cuts"], None)
 
     # ---- dashboard
     sk = mesh(c.dash, (-c.cw - .12, c.yb - .05, c.zt - .50), (c.cw + .12, c.fire + .05, c.zt + .12), .0125)
@@ -348,7 +369,8 @@ def build_cabin(b, pieces):
     sx, sz, hw, hh = sc[:4]
     lean = np.radians(sc[4] if len(sc) > 4 else 10)
     aim = -np.radians(sc[5] if len(sc) > 5 else 7)
-    yy = min(_face(c.dash, sx + q * hw, c.zt + sz + w * hh, c.yb - .10) for q in (-1, 0, 1) for w in (-1, -.5, 0, .5) if c.zt + sz + w * hh < c.zt - .012) - .026
+    reach = [c.zt + sz + w * hh for w in (-1, -.5, 0, .5) if sz + w * hh < -.012] or [c.zt - .02]  # one standing on top of the dash
+    yy = min(_face(c.dash, sx + q * hw, z, c.yb - .10) for q in (-1, 0, 1) for z in reach) - .026
     ctr = A([sx, yy, c.zt + sz])
     r = A([np.cos(aim), np.sin(aim) * 1.0, 0])
     fwd = A([np.sin(aim) * np.cos(lean) * -1, np.cos(aim) * np.cos(lean), -np.sin(lean)])
@@ -424,8 +446,8 @@ def build_cabin(b, pieces):
         # Runners and frame, belt and buckle.
         if kd != "bench":
             for s in (-1, 1):
-                g = lambda X, Y, Z: box(X, Y, Z, (cx + s * wd * .72, cy + .09, (c.floor + hip - .15) / 2), (.018, .26, max((hip - .15 - c.floor) / 2, .02)), .008)
-                solid(P, "in_black", g, (cx + s * wd * .72 - .03, cy - .20, c.floor - .02), (cx + s * wd * .72 + .03, cy + .38, hip - .10), .014, relax=0)
+                g = lambda X, Y, Z: box(X, Y, Z, (cx + s * wd * .72, cy + .09, (c.foot + hip - .15) / 2), (.018, .26, max((hip - .15 - c.foot) / 2, .02)), .008)
+                solid(P, "in_black", g, (cx + s * wd * .72 - .03, cy - .20, c.foot - .02), (cx + s * wd * .72 + .03, cy + .38, hip - .10), .014, relax=0)
             si = -np.sign(cx)
             belt = [(cx - si * (wd + .012), cy - .30, hip + .02), (cx - si * (wd + .02), cy - .34, hip + .30), (cx - si * (wd + .005), cy - .42, hip + .60), (cx - si * (wd + .03), cy - .47, hip + .70)]
             # Where the cabin is narrow the belt lies against its side, never outside it.
@@ -443,7 +465,7 @@ def build_cabin(b, pieces):
         fy = c.fire - .06
     feet = [(c.ex + .115, .030, .075, 0)] + ([(c.ex - .115, .032, .036, 1)] if gear == "manual" else []) + [(c.ex + .0, .036 if gear == "manual" else .055, .036, 1)]
     for px, hw, hh, arm in feet:
-        zc = c.floor + .155
+        zc = c.foot + .155
         f = lambda X, Y, Z: box(X, *turn(Y, Z, fy - .10, zc, -28), (px, 0, 0), (hw, .006, hh), .005)
         solid(P, "pedal", f, (px - hw - .01, fy - .19, zc - hh - .02), (px + hw + .01, fy + .0, zc + hh + .02), .007, relax=0)
         tube(P, "in_black", [(px, fy - .09, zc), (px, fy - .04, zc + .10), (px, fy + .02, zc + .24)], .008, 6)
@@ -614,7 +636,7 @@ def driver(c, pieces):
     head = A([x0, min(y0 - .120, high + .115), eye + .004])
     neck = A([x0, high + .020, top - .025])
     knee = [A([x0 + sx * .125, min(y0 + .40, c.yb - .10), hip + .125]) for sx in (-1, 1)]
-    foot = [A([x0 + sx * .115, min(y0 + .40, c.yb - .10) + .22, max(c.floor + .11, hip - .20)]) for sx in (-1, 1)]
+    foot = [A([x0 + sx * .115, min(y0 + .40, c.yb - .10) + .22, max(c.foot + .11, hip - .20)]) for sx in (-1, 1)]
 
     # ---- legs, in jeans, and shoes
     L = Piece("driver_legs")

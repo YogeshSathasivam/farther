@@ -62,7 +62,9 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 		3: visual.roof_paint = VehicleMaterials.carbon()
 		_: visual.roof_paint = visual.paint
 	own["paint_roof"] = visual.roof_paint
-	own["paint_stripe"] = VehicleMaterials.paint(look.get("stripe", Color(0.02, 0.02, 0.022)), int(look.get("stripe_finish", finish)))
+	var stripe_i := int(get_option.call("drive/stripe"))
+	var stripe: Color = VehicleOptions.PAINTS[stripe_i][1] if stripe_i >= 0 else look.get("stripe", Color(0.02, 0.02, 0.022))
+	own["paint_stripe"] = VehicleMaterials.paint(stripe, int(look.get("stripe_finish", finish)))
 	var tint: float = TINTS[clampi(int(get_option.call("drive/tint")), 0, 3)]
 	for g: String in ["glass_ws", "glass"]:
 		var m := VehicleMaterials.glass(Color(0.018, 0.026, 0.026, 0.08 if g == "glass_ws" else tint))
@@ -141,7 +143,7 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 	visual.plate_text = String(get_option.call("drive/plate"))
 	# Rear wing: factory, none, lip, wing.
 	var wing := int(get_option.call("drive/spoiler"))
-	if wing == 0:
+	if wing == 0 or String(spec["category"]) in ["van", "truck", "bus"]:
 		wing = int(look.get("spoiler", 1))
 	for n: String in ["spoiler_lip", "spoiler_wing"]:
 		if meshes.has(n):
@@ -308,7 +310,7 @@ static func light(id: String, colour: Color) -> Dictionary:
 	for i in axles.size() * 2:
 		var left := i % 2 == 0
 		var axle: Dictionary = axles[i / 2]
-		var wheel_mesh: Mesh = meshes["lod_tyre_twin"] if axle["dual"] and meshes.has("lod_tyre_twin") else meshes["lod_tyre"]
+		var wheel_mesh: Mesh = meshes["lod_tyre_dual"] if axle["dual"] and meshes.has("lod_tyre_dual") else meshes["lod_tyre"]
 		var pivot := Node3D.new()
 		pivot.position = Vector3(float(axle["track"]) * (-0.5 if left else 0.5), float(spec["wheel_radius"]), axle["z"])
 		root.add_child(pivot)

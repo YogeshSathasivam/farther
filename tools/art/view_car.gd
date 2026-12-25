@@ -84,6 +84,17 @@ func _run() -> void:
 	var id := Args.text("vehicle", "coupe")
 	if Args.has("dir"):
 		VehicleModel.folder = Args.text("dir", "")
+	if Args.has("trailer"): # behind the lorry when --vehicle=lorry is given too, else by itself
+		var towed := TrailerVisual.new()
+		add_child(towed)
+		var kind := Args.text("trailer", "box")
+		if Args.has("light"):
+			towed.add_child(TrailerVisual.light(kind, int(Args.number("look", 0)), Args.text("load", ""))["root"])
+		else:
+			towed.dress(kind, int(Args.number("look", 0)), Args.text("load", ""))
+		if Args.has("vehicle"):
+			towed.position.z = (VehicleSpecs.SPECS[id]["hitch"] as Vector3).z - (TrailerSpecs.get_spec(kind)["pin"] as Vector3).z
+			towed.set_legs(0.0)
 	var spec: Dictionary = VehicleSpecs.SPECS[id]
 	var car := VehicleVisual.new()
 	car.is_player = true
@@ -118,12 +129,29 @@ func _run() -> void:
 	for i in 2:
 		if car.wheel_nodes.size() > i:
 			car.wheel_nodes[i].rotation.y = deg_to_rad(float(Args.number("steer", 0.0)))
+	if Args.has("trailer") and not Args.has("vehicle"):
+		car.visible = false
 	var seat: Vector3 = spec["seat"]
 	var cam := Camera3D.new()
 	add_child(cam)
 	cam.make_current()
 	var k := maxf(float(spec["length"]) / 4.5, float(spec["height"]) / 2.0)
 	var middle := Vector3(0.0, 0.0, VehicleSpecs.body_middle(spec))
+	if Args.has("shots"): # many looks in one run: --shots=x,y,z:x,y,z:fov/x,y,z:x,y,z:fov
+		cam.near = 0.03
+		var n := 0
+		for shot: String in Args.text("shots", "").split("/", false):
+			n += 1
+			var bits := shot.split(":")
+			var from := bits[0].split_floats(",")
+			var to := bits[1].split_floats(",")
+			cam.fov = float(bits[2])
+			cam.look_at_from_position(Vector3(from[0], from[1], from[2]), Vector3(to[0], to[1], to[2]))
+			for i in 5:
+				await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("%s_%d.png" % [Args.text("out", "car"), n])
+		get_tree().quit(0)
+		return
 	if Args.has("at"): # a look of your own: --at=x,y,z --to=x,y,z --fov=40, saved as "own"
 		var q := Args.text("at", "").split_floats(",")
 		var t := Args.text("to", "0,1,0").split_floats(",")
