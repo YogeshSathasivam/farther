@@ -11,7 +11,24 @@ var length := 0.0
 var seconds := 0.0 # driving time from the start, at the limits
 var turns: Array[Dictionary] = [] # {at, way, text, road, sign}; sign is for TurnSign.draw
 var box := Rect2()
+var arrays: Array = [] # the line as a mesh for MapPainter.set_route
 var _near := 0
+var _stretches: Array[Rect2] = [] # boxes round so many points of the line each, to find the nearest quickly
+const STRETCH := 64
+
+static var _shared: NavRoute # the last one made, for whoever opens a map next
+static var _shared_legs: Array = []
+
+
+## The way the navigator has chosen, if somebody has made its line already, else null.
+static func ready_for(legs: Array) -> NavRoute:
+	return _shared if not legs.is_empty() and is_same(legs, _shared_legs) else null
+
+
+## Keeps a line for the next to ask, as the navigator's own list of legs.
+static func share(legs: Array, route: NavRoute) -> void:
+	_shared_legs = legs
+	_shared = route
 
 
 ## legs as the navigator has them; along is how far into the first road the drive starts.
@@ -49,6 +66,9 @@ static func make(gen: WorldGen, legs: Array, along: float, dest: Vector2, side: 
 	for i in paths.size() - 1:
 		r._turn(gen, legs, roads, paths, i, ends[i], side)
 	r.turns.append({"at": r.length, "way": 2, "text": "Arrive", "road": "", "sign": {"way": 2}})
+	r.progress(1.0e7, 1.0e7) # works out the stretches here, on the thread
+	r._near = 0
+	r.arrays = MapPainter.ribbon_of(r.line, MapPainter.ROUTE_HALF, MapPainter.ROUTE_CLASS)
 	return r
 
 
@@ -218,8 +238,20 @@ func progress(x: float, z: float) -> float:
 	if n < 2:
 		return 0.0
 	var best := _search(x, z, maxi(_near - 12, 0), mini(_near + 40, n - 1))
-	if best.x > 3600.0: # more than 60 m off: look everywhere
-		best = _search(x, z, 0, n - 1)
+	if best.x > 3600.0: # more than 60 m off: look everywhere, but only along stretches that come nearer
+		if _stretches.is_empty():
+			for from in range(0, n - 1, STRETCH):
+				var around := Rect2(line[from * 2], line[from * 2 + 1], 0.0, 0.0)
+				for i in range(from + 1, mini(from + STRETCH, n - 1) + 1):
+					around = around.expand(Vector2(line[i * 2], line[i * 2 + 1]))
+				_stretches.append(around)
+		var here := Vector2(x, z)
+		for k in _stretches.size():
+			var b := _stretches[k]
+			if here.distance_squared_to(here.clamp(b.position, b.end)) < best.x:
+				var one := _search(x, z, k * STRETCH, mini((k + 1) * STRETCH, n - 1))
+				if one.x < best.x:
+					best = one
 	_near = int(best.z)
 	return best.y
 

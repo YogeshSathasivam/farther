@@ -17,7 +17,7 @@ const LINES := [
 	[["f4f1ea", "d6d1c5"], ["323b45", "151b22"]], # yard
 	[["dcc49b", "ab9068"], ["5b5142", "191a1a"]], # track
 	[["f7f6f2", "8a8780"], ["2a313a", "6d7580"]], # rail: light dashes on a dark line
-	[["a5cfe4", "8fc0da"], ["142a40", "1c3850"]], # river
+	[["a9d3e6", "a9d3e6"], ["10243a", "10243a"]], # river
 	[["56729e", "56729e"], ["2c3f63", "2c3f63"]], # middle of a motorway
 	[["c9c4b6", "c9c4b6"], ["77828e", "77828e"]], # paint down the middle
 	[["e4e0d6", "e4e0d6"], ["252d36", "252d36"]], # pavement
@@ -28,19 +28,19 @@ const LINES := [
 ]
 const GROUNDS := [
 	["e9e3d7", "20272f"], ["e4dccd", "242c35"], ["dcdadf", "232935"], ["c3dfab", "1b3023"], ["ece6da", "29313a"], ["ece1c8", "2c2c28"], ["f3dcd9", "35282b"],
-	["dfdfe2", "272d36"], ["b8dba3", "1c3526"], ["d8cdb9", "2b2822"], ["d3e2bb", "1f3022"], ["e8dfc2", "28281f"], ["a9d3e6", "10243a"], ["f0dfc6", "332a1d"]]
+	["dfdfe2", "272d36"], ["b8dba3", "1c3526"], ["d8cdb9", "2b2822"], ["d3e2bb", "1f3022"], ["e8dfc2", "28281f"], ["a9d3e6", "10243a"], ["f0dfc6", "332a1d"], ["b9b4c9", "4b4a63"]]
 const HOUSES := [["d9d0c1", "333c46"], ["e2cfb4", "40403e"], ["c9ccd3", "3b4655"], ["d9bfae", "463e3c"], ["cfcfd2", "363d47"], ["e6b98a", "54432c"]]
 const LAND := {
 	"grass": ["e6ebd6", "1a2126"], "forest": ["bcd8a8", "15251e"], "field_a": ["efe8c9", "1f2424"], "field_b": ["dfe7bd", "1c2621"], "sand": ["f3e5c0", "2a2822"],
-	"rock": ["d3cdc3", "262a2f"], "snow": ["fbfcff", "3a434e"], "water": ["a9d3e6", "10243a"], "deep": ["7fb8d8", "0a182a"], "shore": ["7aaecb", "24476a"], "line_colour": ["a58a5c", "5a6470"]}
+	"rock": ["d3cdc3", "262a2f"], "snow": ["eff3f8", "3a434e"], "water": ["a9d3e6", "10243a"], "deep": ["7fb8d8", "0a182a"], "shore": ["7aaecb", "24476a"], "line_colour": ["a58a5c", "5a6470"]}
 
 ## Half width in interface points below which each line does not shrink, at chosen metres per point.
 const ZOOMS: Array[float] = [0.3, 1.0, 2.5, 6.0, 14.0, 30.0, 70.0]
 const LEAST := [
 	[5.0, 4.6, 4.0, 3.0, 2.3, 1.9, 1.4], [3.0, 2.8, 2.4, 1.7, 1.1, 0.8, 0.4], [4.5, 4.0, 3.4, 2.5, 1.8, 1.3, 0.9], [4.0, 3.4, 2.7, 1.9, 1.2, 0.8, 0.5], [3.4, 2.6, 1.6, 0.8, 0.4, 0.2, 0.1],
-	[2.4, 1.6, 0.9, 0.4, 0.2, 0.1, 0.1], [2.4, 2.0, 1.5, 1.0, 0.7, 0.4, 0.3], [1.0, 1.0, 1.0, 0.9, 0.7, 0.6, 0.5], [1.0, 1.0, 0.9, 0.8, 0.7, 0.6, 0.5], [0.5, 0.4, 0.3, 0.0, 0.0, 0.0, 0.0],
+	[2.4, 1.6, 0.9, 0.4, 0.2, 0.1, 0.1], [2.4, 2.0, 1.5, 1.0, 0.7, 0.4, 0.3], [1.0, 1.0, 1.0, 0.9, 0.7, 0.6, 0.5], [1.1, 1.1, 1.1, 1.0, 0.9, 0.8, 0.6], [0.5, 0.4, 0.3, 0.0, 0.0, 0.0, 0.0],
 	[0.5, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [2.0, 1.6, 1.2, 0.9, 0.6, 0.4, 0.3], [5.5, 5.0, 4.4, 3.8, 3.2, 2.8, 2.6], [4.0, 3.6, 3.2, 2.8, 2.4, 2.2, 2.0]]
-const RIM := [1.5, 1.2, 1.3, 1.1, 1.0, 0.8, 0.9, 0.8, 0.7, 0.0, 0.0, 0.0, 0.0, 1.0, 2.2, 1.2]
+const RIM := [1.5, 1.2, 1.3, 1.1, 1.0, 0.8, 0.9, 0.8, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.2, 1.2]
 ## How visible each is at the same zooms.
 const SHOWN := [
 	[1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 0.6, 0], [1, 1, 1, 1, 1, 1, 1], [1, 1, 1, 1, 1, 1, 0.7], [1, 1, 1, 1, 0.5, 0, 0],
@@ -87,6 +87,12 @@ var _level := 3
 var _tier := 1
 var _land_shader: Shader
 var _held := 0
+var _ground := Basis()
+var _drawn_points := 0.0
+var _asked := Rect2() # the part of the world that was last asked for
+var _asked_mpp := 0.0
+var _restless := true # something is still fading in or out
+var _made := -1
 
 
 func _init() -> void:
@@ -182,23 +188,35 @@ func set_night(amount: float) -> void:
 		moved = true
 
 
-## The way to draw, as x, z pairs in the world. Empty for none.
-func set_route(line: PackedFloat64Array) -> void:
-	_route_at = _lay_line(_route, line, 3.4, 14, _route_rim)
+const ROUTE_HALF := 3.4
+const ROUTE_CLASS := 14
+const MARK_HALF := 2.6
+const MARK_CLASS := 15
+
+
+## The way to draw, as x, z pairs in the world. Empty for none. ready: ribbon_of the same, made on a thread.
+func set_route(line: PackedFloat64Array, ready: Array = []) -> void:
+	_route_at = _lay_line(_route, line, ready if not ready.is_empty() else ribbon_of(line, ROUTE_HALF, ROUTE_CLASS), _route_rim)
 
 
 ## A stretch of road to pick out in purple. Empty for none.
-func set_mark(line: PackedFloat64Array) -> void:
-	_mark_at = _lay_line(_mark, line, 2.6, 15, _fills["over"])
+func set_mark(line: PackedFloat64Array, ready: Array = []) -> void:
+	_mark_at = _lay_line(_mark, line, ready if not ready.is_empty() else ribbon_of(line, MARK_HALF, MARK_CLASS), _fills["over"])
 
 
-func _lay_line(node: MeshInstance3D, line: PackedFloat64Array, half: float, line_class: int, material: Material) -> Vector2:
+## What a line is drawn from. On any thread.
+static func ribbon_of(line: PackedFloat64Array, half: float, line_class: int) -> Array:
+	return MapMesher.ribbon(line, line[0], line[1], 0.3, half, line_class) if line.size() >= 4 else []
+
+
+func _lay_line(node: MeshInstance3D, line: PackedFloat64Array, a: Array, material: Material) -> Vector2:
+	if line.size() < 4 and node.mesh == null:
+		return Vector2.ZERO
 	moved = true
 	node.mesh = null
 	if line.size() < 4:
 		return Vector2.ZERO
 	var at := Vector2(line[0], line[1])
-	var a := MapMesher.ribbon(line, at.x, at.y, 0.3, half, line_class)
 	if a.is_empty():
 		return at
 	var mesh := ArrayMesh.new()
@@ -235,15 +253,24 @@ func step(dt: float) -> void:
 		_place(_route, _route_at)
 		_place(_mark, _mark_at)
 	_aim()
+	# Which squares and cells are needed is asked again only when the view has left what was asked for,
+	# something new has come, or something is still fading.
 	var box := seen()
-	var wishes: Array = []
-	_choose_land(box, dt, wishes)
-	_choose_pieces(box, dt, wishes)
-	wishes.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	store.wish(self, wishes)
+	if _restless or store.made != _made or not _asked.encloses(box) or absf(mpp - _asked_mpp) > _asked_mpp * 0.04:
+		_made = store.made
+		_asked = box.grow(minf(box.size.x, box.size.y) * 0.06)
+		_asked_mpp = mpp
+		_restless = false
+		var wishes: Array = []
+		_choose_land(_asked, dt, wishes)
+		_choose_pieces(_asked, dt, wishes)
+		wishes.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+		store.wish(self, wishes)
+	elif Engine.get_process_frames() % 32 == 0:
+		_touch_all()
 	if night != _drawn_night:
 		_recolour()
-	if mpp != _drawn_mpp:
+	if absf(mpp - _drawn_mpp) > mpp * (0.01 if tilted else 0.003): # a hundredth more or less cannot be seen
 		_rescale()
 	if moved or _held > 0:
 		_held = 2 if moved else _held - 1
@@ -278,6 +305,32 @@ func _aim() -> void:
 	camera.far = depth * 14.0
 	camera.near = maxf(depth * 0.05, 0.5)
 	camera.transform = Transform3D(turn * Basis(Vector3.RIGHT, -deg_to_rad(pitch)), here + turn * Vector3(0.0, ray * sin(angle), ray * cos(angle)))
+	# The same as one matrix from the ground to the picture, for the many points that names need.
+	var into := camera.transform.affine_inverse()
+	var zoom := s.y * 0.5 / half
+	var sides: Array[Vector3] = []
+	for v: Vector3 in [into.basis.x, into.basis.z, into.origin]:
+		sides.append(Vector3(v.x * zoom - v.z * s.x * 0.5, -v.y * zoom - v.z * s.y * 0.5, -v.z))
+	_ground = Basis(sides[0], sides[1], sides[2])
+
+
+## From the ground to the picture: times (x - origin.x, z - origin.y, 1) it gives the point in the picture
+## times how far off it is, and how far off it is, which is below nearest() behind the camera.
+func ground() -> Basis:
+	if tilted:
+		return _ground
+	var across := Vector2(1.0 / mpp, 0.0).rotated(-heading)
+	var down := Vector2(0.0, 1.0 / mpp).rotated(-heading)
+	var at := to_screen(_origin.x, _origin.y)
+	return Basis(Vector3(across.x, across.y, 0.0), Vector3(down.x, down.y, 0.0), Vector3(at.x, at.y, 1.0))
+
+
+func nearest() -> float:
+	return camera.near if tilted else 0.0
+
+
+func origin() -> Vector2:
+	return _origin
 
 
 ## The part of the world in view, as a box.
@@ -294,11 +347,14 @@ func to_screen(wx: float, wz: float, y: float = 0.0) -> Vector2:
 	if not tilted:
 		var rel := Vector2(wx - centre_x, wz - centre_z).rotated(-heading) / mpp
 		return size_in_points() * 0.5 + rel
-	return camera.unproject_position(Vector3(wx - _origin.x, y, wz - _origin.y)) / points
+	if y != 0.0:
+		return camera.unproject_position(Vector3(wx - _origin.x, y, wz - _origin.y)) / points
+	var p := _ground * Vector3(wx - _origin.x, wz - _origin.y, 1.0)
+	return Vector2(p.x, p.y) / (p.z if absf(p.z) > 0.0001 else 0.0001)
 
 
 func in_front(wx: float, wz: float) -> bool:
-	return not tilted or not camera.is_position_behind(Vector3(wx - _origin.x, 0.0, wz - _origin.y))
+	return not tilted or (_ground * Vector3(wx - _origin.x, wz - _origin.y, 1.0)).z >= camera.near
 
 
 ## The place in the world under a point of the picture.
@@ -361,6 +417,7 @@ func _choose_land(box: Rect2, dt: float, wishes: Array) -> void:
 			moved = true
 			continue
 		if float(l["shown"]) < 1.0:
+			_restless = true
 			l["shown"] = minf(float(l["shown"]) + dt / FADE, 1.0)
 			(l["material"] as ShaderMaterial).set_shader_parameter("shown", l["shown"])
 			moved = true
@@ -439,6 +496,8 @@ func _choose_pieces(box: Rect2, dt: float, wishes: Array) -> void:
 			shown -= dt / FADE
 		elif shown < 1.0:
 			shown = minf(shown + dt / FADE, 1.0)
+		if shown < 1.0:
+			_restless = true
 		if shown <= 0.0:
 			(p["node"] as Node3D).queue_free()
 			_pieces.erase(key)
@@ -466,6 +525,16 @@ func _show_piece(key: Vector4i) -> void:
 	view.add_child(node)
 	_pieces[key] = {"node": node, "shown": 0.02, "origin": piece.origin}
 	moved = true
+
+
+## Says to the store that what is shown is still being looked at.
+func _touch_all() -> void:
+	for key: Vector3i in _land:
+		if store.land.has(key):
+			store.touch(store.land[key])
+	for key: Vector4i in _pieces:
+		if store.pieces.has(key):
+			store.touch(store.pieces[key])
 
 
 # --- Colours and widths ---
@@ -541,15 +610,19 @@ func _rescale() -> void:
 	_house.set_shader_parameter("shown", (1.0 - smoothstep(2.6, 3.6, mpp)) if houses else 0.0)
 	_house.set_shader_parameter("tall", 0.3)
 	for m in _materials:
-		_scale_common(m)
+		_scale_common(m, points != _drawn_points)
 	for key: Vector3i in _land:
-		_scale_land(_land[key]["material"])
+		_scale_land(_land[key]["material"], points != _drawn_points)
+	_drawn_points = points
 
 
-func _scale_common(m: ShaderMaterial) -> void:
+func _scale_common(m: ShaderMaterial, all: bool) -> void:
 	m.set_shader_parameter("mpp", mpp / points)
-	m.set_shader_parameter("unit", points)
-	m.set_shader_parameter("flat_view", not tilted)
+	if all:
+		m.set_shader_parameter("unit", points)
+		m.set_shader_parameter("flat_view", not tilted)
+	if not tilted:
+		return # no haze from above
 	var depth := mpp * size_in_points().y / (2.0 * tan(deg_to_rad(camera.fov * 0.5)))
 	m.set_shader_parameter("haze_from", depth * 1.55)
 	m.set_shader_parameter("haze_to", depth * 3.1)
@@ -563,8 +636,10 @@ static func contours(metres: float) -> Vector2:
 	return Vector2(200.0, 0.0)
 
 
-func _scale_land(m: ShaderMaterial) -> void:
-	_scale_common(m)
+func _scale_land(m: ShaderMaterial, all: bool = true) -> void:
+	_scale_common(m, all)
+	if tilted and not all:
+		return
 	var c := contours(mpp)
 	m.set_shader_parameter("contour", 0.0 if tilted else c.x)
 	m.set_shader_parameter("contour_strength", c.y)

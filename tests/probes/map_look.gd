@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of the map screen and the display in use, to look at.
-##   tools/godot_run.sh 90 --windowed --resolution 1600x900 res://tests/probes/map_look.tscn -- --quit=300 --mock --night --text=1.2
+##   tools/godot_run.sh 90 --windowed --resolution 1600x900 res://tests/probes/map_look.tscn -- --menu=none --quit=300 --mock --night --text=1.2
 
 var main: Node
 

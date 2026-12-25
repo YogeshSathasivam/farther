@@ -18,23 +18,25 @@ namespace godot {
 
 using namespace fnoise;
 
-// Metres of water over a point, below zero on dry land. Rivers are drawn a little wide
-// when seen from far off, and left out where they would only be specks.
+// Metres of water over a point, below zero on dry land. Rivers too narrow for these steps are left
+// out: the maps draw those as lines. Well away from any water it is always the same, because the
+// level of a lake is only known near it, and a sudden change would look like a shore.
+static constexpr double DRY = -1.5;
+
 static double water_over(const Land &land, double x, double z, double h, double step) {
 	double deep = Land::SEA - h;
 	if (step > 48.0) {
-		return deep;
+		return std::max(deep, DRY);
 	}
 	Land::Water w;
 	land.water(x, z, w);
 	if (w.lake > -1e8) {
 		deep = std::max(deep, w.lake - h);
 	}
-	const double gap = w.gap - step * 0.45;
-	if (gap < 60.0) {
-		deep = std::max(deep, gap <= 0.0 ? std::max(w.level - h, 0.6) : -0.1 - gap * 0.2);
+	if (w.gap < 60.0 && w.half * 2.0 > step * 2.5) {
+		deep = std::max(deep, w.gap <= 0.0 ? std::max(w.level - h, 0.6) : -0.1 - w.gap * 0.2);
 	}
-	return deep;
+	return std::max(deep, DRY);
 }
 
 // A square of n steps a side with its corner at x0, z0. There is a point on every corner

@@ -32,10 +32,12 @@ var _hover: Dictionary = {}
 var _aiming := false
 var _task := -1
 var _made: NavRoute
+var _making: Array = [] # the navigator's legs that are being made into a line
 var _stale := true
 var _fit := false # show the whole way once it is known
 var _whole := false
 var _places: Array = []
+var _all_places := false # nothing more is being looked for
 var _sites: Array = []
 var _found: Array = [] # facilities from further off
 var _found_task := -1
@@ -84,6 +86,7 @@ func _build() -> void:
 	for found: Signal in [nav.places_so_far, nav.places_found]:
 		found.connect(func(list: Array) -> void:
 			_places = list
+			_all_places = found == nav.places_found
 			_fill(true))
 	nav.landmarks_found.connect(func(list: Array) -> void:
 		_sites = list
@@ -447,7 +450,7 @@ func _under(at: Vector2, reach: float) -> Dictionary:
 ## What a click there means: the sign or place there, or else simply that spot.
 func _at_pointer(at: Vector2) -> Dictionary:
 	var l := _under(at, 30.0)
-	if not l.is_empty() and l.get("what", "") != "peak":
+	if not l.is_empty() and not l.get("what", "") in ["peak", "crossing"]:
 		return _from_label(l)
 	var w := to_world(at)
 	var title := "This spot"
@@ -496,8 +499,11 @@ func _accept() -> void:
 	if _is_goal(it):
 		nav.clear_route()
 		return
-	_fit = true
 	var data: Dictionary = it["data"]
+	if it["what"] == "job" and _duty() != null:
+		_take_job(data)
+		return
+	_fit = true
 	match String(it["what"]):
 		"place":
 			if int(data.get("slot", 0)) == 0:
@@ -512,6 +518,36 @@ func _accept() -> void:
 			nav.go_to_landmark(gate)
 		_:
 			_go_near(it, data)
+
+
+## Whoever gives out work, when this drive has any.
+func _duty() -> Object:
+	var d: Variant = acts.get("duty") if acts != null else null
+	return d if d is Object and is_instance_valid(d) and (d as Object).has_method("start") and (d as Object).has_method("cannot") else null
+
+
+## Why this work cannot be taken now, or "".
+func _hindrance(item: Dictionary) -> String:
+	var d := _duty()
+	return String(d.call("cannot", item["data"])) if d != null and item["what"] == "job" else ""
+
+
+## Closes the map and starts on the work once the drive goes on: it may put people and goods in the world.
+func _take_job(offer: Dictionary) -> void:
+	var duty := _duty()
+	if _hindrance({"what": "job", "data": offer}) != "":
+		return
+	_start_later(get_tree(), duty, offer)
+	close()
+
+
+## Not a matter of the map's own, which is gone by then.
+static func _start_later(tree: SceneTree, duty: Object, offer: Dictionary) -> void:
+	await tree.process_frame
+	while tree.paused:
+		await tree.process_frame
+	if is_instance_valid(duty):
+		duty.call("start", offer)
 
 
 ## Guides to a spot that is no junction, or to the junction nearest to it.
@@ -549,18 +585,28 @@ func _fill(keep: bool = false) -> void:
 		out = _search(words)
 		panel.note = "Nothing of that name is near here."
 	elif kind == "places" or kind == "find":
+		var there := {}
 		for p: Dictionary in _places:
+			there[p["cell"]] = true
 			if kind == "places" or not acts.discovered(p["cell"]):
 				out.append(_place_item(int(p["type"]), p["name"], float(p["x"]), float(p["z"]), p))
+		if not _all_places:
+			# Until the search is through, what the map has written on it already.
+			for it in _labelled(["place"]):
+				var data: Dictionary = it["data"]
+				if int(data["slot"]) == 0 and Navigator.is_place(int(data["type"])) and not there.has(data["cell"]) and (kind == "places" or not acts.discovered(data["cell"])):
+					out.append(it)
 		if kind == "find":
 			for s: Dictionary in _sites:
 				if not acts.discovered_site(s["key"]):
 					out.append(_sign_item("site", MapLabels.SITE_KINDS.get(int(s["kind"]), "landmark"), s["name"], float(s["x"]), float(s["z"]), s))
-		panel.note = "Looking for places." if _places.is_empty() else "You have been everywhere near here."
+		panel.note = "Looking for places." if not _all_places else "You have been everywhere near here."
 	elif kind == "jobs":
 		if acts != null and acts.has_method("job_offers"):
 			for j: Dictionary in acts.call("job_offers"):
-				out.append(_item("job", String(j.get("title", "Work")), String(j.get("line", "")), String(j.get("icon", "box")), Color("c8641c"), float(j["x"]), float(j["z"]), j))
+				var start: Dictionary = j if j.has("x") and j.has("z") else j.get("from", {})
+				if start.has("x") and start.has("z"):
+					out.append(_item("job", String(j.get("title", "Work")), String(j.get("line", "")), String(j.get("icon", "box")), Color("c8641c"), float(start["x"]), float(start["z"]), j))
 		panel.note = "There is no work waiting near here."
 	elif kind == "landmark":
 		for s: Dictionary in _sites:
@@ -639,19 +685,33 @@ func _poll() -> void:
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
-		route = _made if nav.has_route and _made != null and _made.line.size() >= 4 else null
-		painter.set_route(route.line if route != null else PackedFloat64Array())
-		_steps_from = 0.0
-		if _fit and route != null:
-			_fit = false
-			_whole = true
-			_show_route()
-		_say_hints()
+		_take_route(_made if nav.has_route and _made != null and _made.line.size() >= 4 else null)
+		if route != null and is_same(_making, nav.route):
+			NavRoute.share(_making, route)
+		_making = []
 	if _stale and _task < 0:
 		_stale = false
-		if nav.has_route and not nav.route.is_empty():
+		var ready: NavRoute = NavRoute.ready_for(nav.route) if nav.has_route else null
+		if ready != null:
+			_take_route(ready)
+		elif nav.has_route and not nav.route.is_empty():
+			_making = nav.route
 			_task = WorkerThreadPool.add_task(NavFace.build_route(nav, func(r: NavRoute) -> void: _made = r))
 		_say_hints()
+
+
+func _take_route(r: NavRoute) -> void:
+	route = r
+	if r != null:
+		painter.set_route(r.line, r.arrays)
+	else:
+		painter.set_route(PackedFloat64Array())
+	_steps_from = 0.0
+	if _fit and route != null:
+		_fit = false
+		_whole = true
+		_show_route()
+	_say_hints()
 
 
 ## Moves and zooms so that the whole way can be seen.
@@ -814,7 +874,10 @@ func _draw_card() -> void:
 	while px > 13 and UiKit.text_width("strong", it["name"], px) > room:
 		px -= 1
 	UiKit.write_mid(_over, "strong", x, mid - UiKit.px(9.0), it["name"], px, UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, room)
-	UiKit.write_mid(_over, "body", x, mid + UiKit.px(14.0), it["line"], UiKit.fs(14), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
+	var line := String(it["line"])
+	if it["what"] == "job" and _duty() != null and _duty().get("career") != null and (it["data"] as Dictionary).has("pay"):
+		line = "%s, %s" % [Economy.money(float(it["data"]["pay"])), line]
+	UiKit.write_mid(_over, "body", x, mid + UiKit.px(14.0), line, UiKit.fs(14), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
 	var y := r.position.y + UiKit.px(92.0)
 	var goal := _is_goal(it)
 	var far := nav.remaining if goal else float(it["dist"])
@@ -822,7 +885,13 @@ func _draw_card() -> void:
 	UiKit.write_mid(_over, "strong", r.position.x + pad, y, "%s %s" % [Activities.distance_text(far), "to go" if goal else "away"], UiKit.fs(15), UiKit.TEXT)
 	UiKit.write_mid(_over, "body", r.position.x + pad, y, "about %s" % NavFace.time_text(secs), UiKit.fs(15), UiKit.DIM, HORIZONTAL_ALIGNMENT_RIGHT, r.size.x - pad * 2.0)
 	var b := Rect2(r.position.x + pad, r.end.y - UiKit.px(60.0), r.size.x - pad * 2.0, UiKit.px(44.0))
-	_press(b, "CLEAR ROUTE" if goal else "SET ROUTE", "accept", not goal, _accept)
+	var why := _hindrance(it)
+	if why != "":
+		UiKit.write_mid(_over, "body", b.position.x, b.get_center().y, why, UiKit.fs(15), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, b.size.x)
+	elif it["what"] == "job" and _duty() != null:
+		_press(b, "TAKE THE JOB", "accept", true, _accept)
+	else:
+		_press(b, "CLEAR ROUTE" if goal else "SET ROUTE", "accept", not goal, _accept)
 
 
 func _draw_route_card() -> void:

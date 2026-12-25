@@ -16,7 +16,7 @@ func _init() -> void:
 
 
 func cell(ci: int, cj: int) -> Dictionary:
-	var out := {"nodes": [], "roads": [], "lots": [], "facilities": [], "blocks": [], "rails": [], "rivers": []}
+	var out := {"nodes": [], "roads": [], "lots": [], "facilities": [], "blocks": [], "rails": [], "rail_crossings": [], "rivers": []}
 	var big := ci == 0 and cj == 0
 	var h := absi(hash(Vector2i(ci, cj)))
 	var reach := 1150.0 if big else (420.0 + float(h % 200) if h % 3 == 0 else (150.0 if h % 3 == 1 else 0.0))
@@ -86,7 +86,9 @@ func cell(ci: int, cj: int) -> Dictionary:
 			var x := ci * CELL + k * 20.0
 			rail.append_array(PackedFloat64Array([x, CELL * 0.5 - 900.0 + 120.0 * sin(x * 0.0021 + 1.0)]))
 			under.append(1 if k > 60 and k < 80 else 0)
-		(out["rails"] as Array).append({"points": rail, "tunnel": under})
+		(out["rails"] as Array).append({"points": rail, "tunnel": under, "half_width": 3.4})
+		for k: int in [30, 110]:
+			(out["rail_crossings"] as Array).append({"x": rail[k * 2], "z": rail[k * 2 + 1], "yaw": atan2(rail[k * 2 + 2] - rail[k * 2], rail[k * 2 + 3] - rail[k * 2 + 1])})
 		var river := PackedFloat64Array()
 		for k in 151:
 			var x := ci * CELL + k * 20.0
@@ -96,6 +98,9 @@ func cell(ci: int, cj: int) -> Dictionary:
 		var list := [["fuel", "Farther Fuel", 260.0, 90.0], ["fuel", "Eastgate Services", 900.0, -120.0], ["parking", "Market Car Park", -160.0, 180.0], ["depot", "Hartley Freight", 760.0, 330.0], ["station", "Central Station", -40.0, -860.0], ["hospital", "City Hospital", -620.0, 420.0], ["bus_depot", "Bus Depot", 560.0, 520.0], ["cafe", "Corner Cafe", -330.0, -190.0], ["taxi_rank", "Station Rank", 10.0, -830.0], ["bus_stop", "Market Square", 40.0, 30.0]]
 		for k in list.size():
 			(out["facilities"] as Array).append({"id": Vector3i(ci, cj, k), "kind": list[k][0], "name": list[k][1], "x": mid.x + float(list[k][2]), "z": mid.y + float(list[k][3]), "yaw": 0.3, "w": 46.0, "d": 38.0, "seed": k})
+			if list[k][0] == "station":
+				for side: float in [-7.0, 7.0]:
+					((out["facilities"] as Array)[-1] as Dictionary).get_or_add("platforms", []).append({"x": mid.x - 40.0, "z": CELL * 0.5 - 900.0 + side + 120.0 * sin((mid.x - 40.0) * 0.0021 + 1.0), "yaw": PI * 0.5, "w": 4.0, "d": 160.0})
 	return out
 
 

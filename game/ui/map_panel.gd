@@ -66,7 +66,16 @@ func _place() -> void:
 
 
 func show_items(list: Array[Dictionary], keep: bool = false) -> void:
+	var was: Dictionary = items[chosen] if keep and chosen < items.size() else {}
 	items = list
+	if keep and not was.is_empty() and (active or chosen > 0):
+		# More may have come in before it; the choice stays on what was chosen.
+		for i in items.size():
+			if items[i]["name"] == was["name"] and items[i]["x"] == was["x"] and items[i]["z"] == was["z"]:
+				_to = maxf(_to + (i - chosen) * _row(), 0.0)
+				_scroll = maxf(_scroll + (i - chosen) * _row(), 0.0)
+				chosen = i
+				break
 	if not keep:
 		chosen = 0
 		_to = 0.0

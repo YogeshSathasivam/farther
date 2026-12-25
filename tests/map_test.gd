@@ -86,8 +86,38 @@ func _missing() -> void:
 			without[part] = list
 			var made := MapMesher.build(MapSource.shape(without), 1500.0, 1500.0, 0.25, true)
 			tried += int(made is Dictionary)
+	var marks := (shape["labels"] as Array).filter(func(l: Dictionary) -> bool: return l["what"] == "crossing")
+	var platforms := 0
+	var grounds: PackedFloat64Array = shape["grounds"]
+	for i in range(5, grounds.size(), 6):
+		platforms += int(int(grounds[i]) == MapSource.G_PLATFORM)
+	check(marks.size() == (whole["rail_crossings"] as Array).size() and marks.size() > 0 and platforms == 2, "level crossings and platforms are on it")
 	check(tried > 40, "%d ways of leaving something out are drawn all the same" % tried)
 	check(MapMesher.build({}, 0.0, 0.0, 0.25, true) is Dictionary and (MapSource.shape({})["labels"] as Array).is_empty(), "an empty cell is empty")
+
+
+## Work that waits, as whoever gives it out tells of it.
+class Work extends RefCounted:
+	var career: Object = null
+	var why := ""
+	var began := {}
+
+	func cannot(_offer: Dictionary) -> String:
+		return why
+
+	func start(offer: Dictionary) -> bool:
+		began = offer
+		return true
+
+
+class WorkingActivities extends Activities:
+	var duty := Work.new()
+
+	func job_offers() -> Array:
+		return [{"title": "Parcels", "line": "To the station", "icon": "box", "pay": 120, "trade": "delivery", "from": {"x": 400.0, "z": 300.0}}, {"title": "Nowhere", "line": "No place is given"}]
+
+	func discovered(_cell: Vector2i) -> bool:
+		return true
 
 
 func _names() -> void:
@@ -124,6 +154,13 @@ func _names() -> void:
 				frames += 1
 				most = maxi(most, words.items.size())
 				over += _overlaps(words)
+		var apart := 0.0
+		for k in 60:
+			var spot := p.to_world(Vector2(size.x * (k % 10) / 9.0, size.y * (0.3 + 0.7 * (k / 10) / 5.0)))
+			var q := p.ground() * Vector3(spot.x - p.origin().x, spot.y - p.origin().y, 1.0)
+			var seen := p.camera.unproject_position(Vector3(spot.x - p.origin().x, 0.0, spot.y - p.origin().y)) / p.points
+			apart = maxf(apart, maxf(seen.distance_to(p.to_screen(spot.x, spot.y)), seen.distance_to(Vector2(q.x, q.y) / q.z)))
+		check(apart < 0.6, "%s: names stand where the camera sees their places (%.2f points off at most)" % ["tilted" if tilt else "flat", apart])
 		check(over == 0 and most >= (4 if tilt else 40), "%s: up to %d names at once, none over another in %d pictures" % ["tilted" if tilt else "flat", most, frames])
 		words.free()
 		p.free()
@@ -159,6 +196,13 @@ func _way() -> void:
 	check(absf(r.length - (float(road["length"]) - 500.0)) < 30.0, "the way starts where the car is: %d of %d m" % [int(r.length), int(road["length"])])
 	var at := r.at(800.0)
 	check(absf(r.progress(at.x, at.y) - 800.0) < 1.0 and int(r.turns[-1]["way"]) == 2 and absf(float(r.turn_after(100.0)["at"]) - r.length) < 1.0, "progress along it and the arrival at its end")
+	var wrong := 0
+	for i in 40:
+		var off := Vector2(at.x + sin(i * 1.7) * 900.0, at.y + cos(i * 2.3) * 900.0)
+		r._near = 0
+		var quick := r.progress(off.x, off.y)
+		wrong += int(absf(quick - r._search(off.x, off.y, 0, r.gone.size() - 1).y) > 0.5)
+	check(wrong == 0, "and the nearest part of it is found from far off as well")
 	var back := NavRoute.make(gen, [{"key": key, "forward": false, "length": 0.0, "to": road["a_node"]}], 500.0, Vector2(pts[0], pts[1]), 1.0)
 	check(absf(back.length - 500.0) < 30.0, "and the other way along the same road")
 
@@ -200,8 +244,13 @@ func _drive() -> void:
 		await get_tree().process_frame
 	var s: DriveSession = main.session
 	check(s != null and s.hud._map != null and s.hud._map.visible, "the sat-nav is there")
+	# In the biggest town near the start, where there is the most to write and to draw.
+	var towns: Array = s.world.places.places_near(s.vehicle.global_position.x + s.world.origin_x, s.vehicle.global_position.z + s.world.origin_z, 15000.0)
+	towns.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["population"] > b["population"])
+	print("  in %s, %d people" % [towns[0]["name"], towns[0]["population"]])
+	s.vehicle.place(s.world.teleport(towns[0]["x"], towns[0]["z"]))
 	s.driver.autodrive_on = true
-	for i in 60:
+	for i in 120:
 		await get_tree().process_frame
 	var here := s.nav.nearest_node(s.vehicle.global_position.x + s.world.origin_x + 6000.0, s.vehicle.global_position.z + s.world.origin_z)
 	s.nav.go_to(here["cell"], here["name"], int(here["type"]))
@@ -211,25 +260,41 @@ func _drive() -> void:
 			break
 	var face: NavFace = s.hud._map
 	check(face.route != null and face._says.has("turn") and absf(face.route.length - face._metres - s.nav.remaining) < 80.0, "a route is shown, as long as the navigator says")
-	var total := 0.0
-	var most := 0.0
-	for i in 300:
+	var spent := PackedFloat32Array()
+	var writing := 0.0
+	for i in 600:
 		await get_tree().process_frame
-		total += face.spent
-		most = maxf(most, face.spent)
+		spent.append(face.spent)
+		writing += face.drawn() / 600.0
+	spent.sort()
+	var average := 0.0
+	for v in spent:
+		average += v / 600.0
 	# Against the pace of the machine now, since other things may be running on it.
 	var from := Time.get_ticks_usec()
 	var x := 0.0
 	for i in 20000:
 		x += sin(float(i))
 	var pace := maxf((Time.get_ticks_usec() - from) / 1000.0 / 0.7, 1.0)
-	print("  sat-nav: %.2f ms a picture, %.2f at most; pace of the machine %.1f" % [total / 300.0, most, pace])
-	check(total / 300.0 < 0.5 * pace, "the sat-nav takes less than half a millisecond a picture")
+	print("  sat-nav: %.2f ms a picture, %.2f in 99 of 100, %.2f at most, and %.2f for writing; pace of the machine %.1f" % [average, spent[593], spent[-1], writing, pace])
+	check(average < 0.5 * pace, "the sat-nav takes less than half a millisecond a picture")
+	check(spent[593] < 1.5 * pace, "and less than one and a half in 99 pictures of 100")
 	main.open_drive_screen("map")
-	for i in 60:
-		await get_tree().process_frame
+	from = Time.get_ticks_msec()
 	var m: MapScreen = main.overlay
-	check(m.route != null and not m.panel.items.is_empty(), "the map opens with the way on it and places in its list")
+	# How long a player waits for each, in seconds.
+	var waits := {"way": INF, "place": INF, "all": INF}
+	while Time.get_ticks_msec() - from < 20000.0 * pace and is_inf(waits.values().max()):
+		await get_tree().process_frame
+		var now := (Time.get_ticks_msec() - from) / 1000.0
+		for part: String in waits:
+			var there := m.route != null if part == "way" else (not m.panel.items.is_empty() if part == "place" else m._all_places)
+			if is_inf(waits[part]) and there:
+				waits[part] = now
+	print("  after opening the map: the way in %.2f s, the first places in %.2f s, all %d in %.2f s" % [waits["way"], waits["place"], m.panel.items.size(), waits["all"]])
+	check(waits["way"] < 0.5 * pace, "the map opens with the way on it")
+	check(waits["place"] < 0.5 * pace, "and with places in its list")
+	check(waits["all"] < 5.0 * pace, "and the list is complete within a few seconds")
 	var was := m.mpp
 	UiNav.press("menu_page_right")
 	for i in 40:
@@ -274,6 +339,25 @@ func _drive() -> void:
 	for i in 40:
 		await get_tree().process_frame
 	check(main.overlay == null and not get_tree().paused and not get_viewport().disable_3d, "and back to the drive")
+	# Work is found in the list and taken from the map, but only starts once the drive goes on.
+	main.open_drive_screen("map")
+	m = main.overlay
+	var acts := WorkingActivities.new()
+	m.acts = acts
+	m.panel.choose_kind(1)
+	check(m.panel.items.size() == 1 and m.panel.items[0]["name"] == "Parcels", "work is in the list where it begins")
+	m._select(m.panel.items[0])
+	acts.duty.why = "Needs a car or van"
+	m._accept()
+	check(main.overlay == m and acts.duty.began.is_empty(), "work that cannot be taken is not")
+	m._select(m.panel.items[0])
+	acts.duty.why = ""
+	m._accept()
+	var early := get_tree().paused and not acts.duty.began.is_empty()
+	for i in 60:
+		await get_tree().process_frame
+	check(not early and main.overlay == null and acts.duty.began.get("title", "") == "Parcels", "and work that can be starts when the map has closed")
+	acts.free()
 	main.queue_free()
 	for i in 10:
 		await get_tree().process_frame

@@ -6,13 +6,14 @@ extends Control
 
 ## Metres in a point beyond which each kind is no longer written, and how important it is.
 const PLACES := [[0.0, 0.0], [20.0, 300.0], [55.0, 600.0], [200.0, 900.0]] # nothing, village, town, city
-const FACILITIES := {"fuel": [5.0, 260.0], "services": [14.0, 290.0], "station": [9.0, 280.0], "hospital": [5.0, 240.0], "depot": [7.0, 250.0], "parking": [2.6, 180.0], "bus_depot": [4.0, 200.0], "cafe": [2.2, 140.0], "taxi_rank": [1.6, 150.0], "bus_stop": [1.1, 100.0]}
+const FACILITIES := {"fuel": [5.0, 260.0], "services": [14.0, 290.0], "station": [9.0, 280.0], "hospital": [5.0, 240.0], "depot": [7.0, 250.0], "parking": [2.6, 180.0], "bus_depot": [4.0, 200.0], "cafe": [2.2, 140.0], "taxi_rank": [1.6, 150.0], "bus_stop": [1.1, 100.0], "rail_crossing": [2.0, 120.0]}
 const ROADS: Array[float] = [60.0, 1.5, 32.0, 14.0, 2.6, 0.9, 6.0]
 const SIGNS := { # icon and colour of the round signs
 	"fuel": ["fuel", "d8472f"], "services": ["fuel", "2f7dc4"], "station": ["train", "5a4fb0"], "hospital": ["hospital", "d23c4a"], "depot": ["truck", "8a6a2f"], "parking": ["parking", "2b6fd0"],
-	"bus_depot": ["bus", "1f8a70"], "cafe": ["cafe", "a8652c"], "taxi_rank": ["taxi", "c79a12"], "bus_stop": ["bus", "1f8a70"], "airfield": ["airfield", "4a6d8c"], "quarry": ["quarry", "8a7558"], "circuit": ["track", "444a52"], "landmark": ["star", "8a4fb0"]}
+	"bus_depot": ["bus", "1f8a70"], "cafe": ["cafe", "a8652c"], "taxi_rank": ["taxi", "c79a12"], "bus_stop": ["bus", "1f8a70"], "airfield": ["airfield", "4a6d8c"], "quarry": ["quarry", "8a7558"], "circuit": ["track", "444a52"], "rail_crossing": ["crossing", "b8322e"], "landmark": ["star", "8a4fb0"]}
 const SITE_KINDS := {1: "airfield", 2: "quarry", 3: "circuit"}
 const PAD := Vector2(4.0, 2.0)
+const AT_ONCE := 200 # microseconds of choosing in one picture when shared out
 
 var painter: MapPainter
 var store: MapStore
@@ -27,14 +28,26 @@ var visited: Callable # label -> whether the player has been there
 var kept_clear: Array[Rect2] = [] # where nothing may be written
 var bounds := Rect2() # where writing may stand; the whole control when empty
 var steady := 0.13 # seconds between choosing again
+var share_out := false # chooses a little in each picture instead of all at once, for a map that must never cost much
+var cost := 0.0 # milliseconds spent drawing since somebody last set it to 0
 var items: Dictionary = {} # id -> Item
 
 var _wait := 0.0
 var _grid: Dictionary = {}
 var _seen_at := Vector4.ZERO
 
+# What is being chosen, over several pictures when shared out.
+var _choosing := false
+var _found: Array[Item] = []
+var _sorted := false
+var _cells: Array[Vector2i] = []
+var _next := 0 # the label of the cell, or the item, to look at next
+var _box := Rect2()
+var _plan: Dictionary = {} # id -> Item: what there is room for
+var _plan_grid: Dictionary = {}
+
 static var _widths: Dictionary = {}
-static var _shield: RegEx
+static var _letters: Dictionary = {} # Vector2i(size, letter) -> width, in the font of road names
 
 
 class Item:
@@ -60,23 +73,27 @@ class Item:
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if _shield == null:
-		_shield = RegEx.create_from_string("^[A-Z]{1,2} ?\\d+$")
 
 
 func step(dt: float) -> void:
 	_wait -= dt
 	var view := Vector4(painter.centre_x, painter.centre_z, painter.mpp, painter.heading)
-	if _wait <= 0.0:
+	if _wait <= 0.0 and not _choosing:
 		_wait = steady
-		_choose()
-	var changing := view != _seen_at
+		_begin()
+	var changing := view != _seen_at or _choosing
+	if _choosing:
+		if share_out:
+			_go_on(Time.get_ticks_usec() + AT_ONCE)
+		else:
+			while _choosing:
+				_go_on(1 << 62)
 	for id: String in items:
 		var it: Item = items[id]
 		if (it.chosen and it.alpha < 1.0) or not it.chosen:
 			changing = true
 			break
-	if not changing and _wait < steady:
+	if not changing:
 		return
 	_seen_at = view
 	_settle(dt)
@@ -90,52 +107,93 @@ func again() -> void:
 
 # --- Choosing what to write ---
 
-func _choose() -> void:
-	var box := painter.seen()
-	var mpp := painter.mpp
-	var found: Array[Item] = []
+func _begin() -> void:
+	_box = painter.seen()
+	_choosing = true
+	_sorted = false
+	_found.clear()
+	_plan.clear()
+	_next = 0
+	_cells.clear()
 	var c := MapSource.CELL
-	for j in range(floori(box.position.y / c), floori(box.end.y / c) + 1):
-		for i in range(floori(box.position.x / c), floori(box.end.x / c) + 1):
-			for l: Dictionary in store.labels.get(Vector2i(i, j), []):
-				match String(l["what"]):
-					"place":
-						_offer_place(l, mpp, box, found)
-					"district":
-						if names and mpp > 0.7 and mpp < 7.0 and box.has_point(Vector2(float(l["x"]), float(l["z"]))):
-							var it := _item("d:%s:%d:%d" % [l["text"], i, j], l, "district", String(l["text"]).to_upper(), 200.0)
-							it.font = "bold"
-							it.size = _px(12.0)
-							it.world = Vector2(float(l["x"]), float(l["z"]))
-							found.append(it)
-					"facility":
-						_offer_sign(l, String(l["kind"]), "f:%s:%.0f:%.0f" % [l["kind"], l["x"], l["z"]], mpp, box, found)
-					"site":
-						_offer_sign(l, SITE_KINDS.get(int(l["kind"]), "landmark"), "s:%s" % l["key"], mpp, box, found)
-					"landmark":
-						_offer_sign(l, "landmark", "l:%.0f:%.0f" % [l["x"], l["z"]], mpp, box, found)
-					"road":
-						if show_roads and mpp < ROADS[clampi(int(l["class"]), 0, 6)]:
-							_offer_road(l, mpp, box, found)
-	if names and mpp > 2.5 and mpp < 26.0:
-		_offer_peaks(box, found)
-	found.sort_custom(func(a: Item, b: Item) -> bool: return a.rank > b.rank if a.rank != b.rank else a.id < b.id)
+	for j in range(floori(_box.position.y / c), floori(_box.end.y / c) + 1):
+		for i in range(floori(_box.position.x / c), floori(_box.end.x / c) + 1):
+			if store.labels.has(Vector2i(i, j)):
+				_cells.append(Vector2i(i, j))
+
+
+## Goes on choosing: first what could be written, then, most important first, what there is room for.
+func _go_on(until: int) -> void:
+	while not _cells.is_empty() and Time.get_ticks_usec() < until:
+		var cell := _cells[_cells.size() - 1]
+		var list: Array = store.labels.get(cell, [])
+		var end := mini(_next + 24, list.size())
+		for n in range(_next, end):
+			_offer(list[n], cell)
+		_next = end
+		if end >= list.size():
+			_cells.pop_back()
+			_next = 0
+	if not _cells.is_empty():
+		return
+	if not _sorted:
+		_sorted = true
+		if names and painter.mpp > 2.5 and painter.mpp < 26.0:
+			_offer_peaks(_box, _found)
+		_found.sort_custom(func(a: Item, b: Item) -> bool: return a.rank > b.rank if a.rank != b.rank else a.id < b.id)
+		var kept := _grid
+		_grid = {}
+		_book_all(kept_clear)
+		_plan_grid = _grid
+		_grid = kept
+		if share_out:
+			return
+	var shown := _grid
+	_grid = _plan_grid
+	while _next < mini(_found.size(), 420) and _plan.size() < most and Time.get_ticks_usec() < until:
+		var it := _found[_next]
+		_next += 1
+		# What is written already stays on its side of the sign while there is room for it.
+		if (it.alpha > 0.0 and _lay(it, false)) or _lay(it, true):
+			_book(it)
+			_plan[it.id] = it
+	_grid = shown
+	if _next < mini(_found.size(), 420) and _plan.size() < most:
+		return
+	_choosing = false
 	for id: String in items:
 		(items[id] as Item).chosen = false
-	_clear_grid()
-	var written := 0
-	var tried := 0
-	for it in found:
-		if written >= most or tried > 420:
-			break
-		tried += 1
-		if not _lay(it, true):
-			continue
-		_book(it)
+	for id: String in _plan:
+		var it: Item = _plan[id]
 		it.chosen = true
-		written += 1
-		if not items.has(it.id):
-			items[it.id] = it
+		if not items.has(id):
+			items[id] = it
+	_found.clear()
+
+
+func _offer(l: Dictionary, cell: Vector2i) -> void:
+	var mpp := painter.mpp
+	match String(l["what"]):
+		"road":
+			if show_roads and mpp < ROADS[clampi(int(l["class"]), 0, 6)] and _box.intersects(l["box"], true):
+				_offer_road(l, mpp, _box, _found)
+		"facility":
+			_offer_sign(l, String(l["kind"]), "f", mpp, _box, _found)
+		"crossing":
+			_offer_sign(l, "rail_crossing", "x", mpp, _box, _found)
+		"place":
+			_offer_place(l, mpp, _box, _found)
+		"district":
+			if names and mpp > 0.7 and mpp < 7.0 and _box.has_point(Vector2(float(l["x"]), float(l["z"]))):
+				var it := _item("d:%s:%d:%d" % [l["text"], cell.x, cell.y], l, "district", String(l["text"]).to_upper(), 200.0)
+				it.font = "bold"
+				it.size = _px(12.0)
+				it.world = Vector2(float(l["x"]), float(l["z"]))
+				_found.append(it)
+		"site":
+			_offer_sign(l, SITE_KINDS.get(int(l["kind"]), "landmark"), "s", mpp, _box, _found)
+		"landmark":
+			_offer_sign(l, "landmark", "l", mpp, _box, _found)
 
 
 func _px(size: float) -> int:
@@ -180,7 +238,7 @@ func _offer_sign(l: Dictionary, kind: String, id: String, mpp: float, box: Rect2
 	var at := Vector2(float(l["x"]), float(l["z"]))
 	if not box.has_point(at):
 		return
-	var it := _item(id, l, "sign", String(l["text"]) if names else "", float(limit[1]) + (2000.0 if wanted else 0.0))
+	var it := _item("%s:%s:%.0f:%.0f" % [id, kind, at.x, at.y], l, "sign", String(l["text"]) if names else "", float(limit[1]) + (2000.0 if wanted else 0.0))
 	it.font = "strong"
 	it.size = _px(12.0)
 	it.dot = (11.0 if mpp < 3.0 or wanted else 9.5) * text_size
@@ -193,10 +251,11 @@ func _offer_road(l: Dictionary, mpp: float, box: Rect2, found: Array[Item]) -> v
 	var pts: PackedVector2Array = l["points"]
 	var length := float(l["length"])
 	var cls := int(l["class"])
-	var shield := _shield.search(String(l["text"])) != null
+	var shield := bool(l["shield"])
 	var size := _px(11.0 if shield else (12.5 if cls <= MapSource.SECOND else 11.5))
-	var need := _width("strong", l["text"], size) * mpp
-	if (shield and length < 60.0 * mpp) or (not shield and length < need * 1.15):
+	if length < (60.0 if shield else String(l["text"]).length() * size * 0.4) * mpp:
+		return
+	if not shield and length < _width("strong", l["text"], size) * mpp * 1.15:
 		return
 	# Written again every so often along a long road, always at the same spots.
 	var gap := pow(2.0, ceilf(log(maxf(520.0 * mpp, 1.0)) / log(2.0)))
@@ -252,7 +311,11 @@ static func _width(font: String, text: String, size: int) -> float:
 
 func _clear_grid() -> void:
 	_grid.clear()
-	for r in kept_clear:
+	_book_all(kept_clear)
+
+
+func _book_all(boxes: Array[Rect2]) -> void:
+	for r in boxes:
 		_book_box(r)
 
 
@@ -364,10 +427,16 @@ func _lay_along(it: Item) -> bool:
 	var total := 0.0
 	var middle := 0.0
 	var set_middle := false
-	for i in range(i0, i1 + 1):
-		if not painter.in_front(pts[i].x, pts[i].y):
+	# Points of the road much closer together than letters are left out.
+	var every := maxi(int(7.0 * painter.mpp / maxf(float(l["length"]) / maxf(pts.size() - 1, 1.0), 0.5)), 1)
+	var ground := painter.ground()
+	var origin := painter.origin()
+	var near := painter.nearest()
+	for i in range(i0, i1 + 1, every):
+		var q := ground * Vector3(pts[i].x - origin.x, pts[i].y - origin.y, 1.0)
+		if q.z < near:
 			return false
-		var p := painter.to_screen(pts[i].x, pts[i].y)
+		var p := Vector2(q.x, q.y) / q.z
 		if not line.is_empty():
 			var d := p.distance_to(line[line.size() - 1])
 			if d < 1.5 and i < i1:
@@ -392,7 +461,11 @@ func _lay_along(it: Item) -> bool:
 	var drop := it.size * 0.36
 	var last_angle := INF
 	for k in it.text.length():
-		var w := font.get_string_size(it.text[k], HORIZONTAL_ALIGNMENT_LEFT, -1, it.size).x
+		var letter := Vector2i(it.size, it.text.unicode_at(k))
+		var w: float = _letters.get(letter, -1.0)
+		if w < 0.0:
+			w = font.get_string_size(it.text[k], HORIZONTAL_ALIGNMENT_LEFT, -1, it.size).x
+			_letters[letter] = w
 		var here := s + w * 0.5
 		var at0 := 2.0 * middle - here if back else here
 		var p := _on(line, far, at0)
@@ -470,6 +543,12 @@ func under(at: Vector2, reach: float) -> Dictionary:
 # --- Drawing ---
 
 func _draw() -> void:
+	var from := Time.get_ticks_usec()
+	_draw_all()
+	cost += (Time.get_ticks_usec() - from) / 1000.0
+
+
+func _draw_all() -> void:
 	var t := painter.night
 	var ink := Color("2b333c").lerp(Color("e3e8ee"), t)
 	var halo := Color("fdfcf8").lerp(Color("12171d"), t)

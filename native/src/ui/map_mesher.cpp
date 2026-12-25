@@ -471,7 +471,7 @@ Dictionary MapMesher::build(const Dictionary &d, double ox, double oz, double to
 			auto flush = [&](double from_s) {
 				if (mid.size() >= 2) {
 					simplify(mid, tolerance, thin);
-					line(home, thin, median > 0.5 ? median * 0.5 : 0.09, median > 0.5 ? MEDIAN : CENTRE, median > 0.5 || lanes > 1 ? 0 : 2, false, false, from_s);
+					line(home, thin, median > 0.5 ? median * 0.5 : 0.09, median > 0.5 && (cls == MOTORWAY || cls == SLIP) ? MEDIAN : CENTRE, median > 0.5 || lanes > 1 ? 0 : 2, false, false, from_s);
 				}
 				mid.clear();
 			};

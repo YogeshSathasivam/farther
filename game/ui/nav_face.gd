@@ -19,6 +19,7 @@ var painter := MapPainter.new()
 var route: NavRoute
 var most_rate := 60.0 # pictures a second at most
 var spent := 0.0 # milliseconds the last step took, for tests
+var _drawing := 0.0
 
 var _pic := TextureRect.new()
 var _pic_mat := ShaderMaterial.new()
@@ -28,7 +29,13 @@ var _over := Control.new()
 var _compass := Control.new()
 var _task := -1
 var _made: NavRoute
+var _making: Array = [] # the navigator's legs that are being made into a line
 var _stale := true
+var _road := "" # what the road or the country here is called
+var _road_key := Vector3i(0, 0, -2)
+var _road_age := 0.0
+var _road_task := -1
+var _road_found := ""
 var _heading := 0.0
 var _mpp := 1.0
 var _night := -1.0
@@ -58,8 +65,9 @@ func setup(in_world: World, with_nav: Navigator, with_acts: Activities) -> void:
 	_names.store = painter.store
 	_names.most = 12
 	_names.steady = 0.45
+	_names.share_out = true
 	_names.near_places = false
-	_names.show_kinds = {"fuel": 1, "services": 1, "parking": 1, "hospital": 1, "station": 1, "depot": 1, "bus_depot": 1, "airfield": 1, "quarry": 1, "circuit": 1, "landmark": 1}
+	_names.show_kinds = {"fuel": 1, "services": 1, "parking": 1, "hospital": 1, "station": 1, "depot": 1, "bus_depot": 1, "airfield": 1, "quarry": 1, "circuit": 1, "landmark": 1, "rail_crossing": 1}
 	for c: Control in [_pic, _names, _car, _over, _compass]:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(c)
@@ -74,6 +82,9 @@ func _exit_tree() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
+	if _road_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_road_task)
+		_road_task = -1
 
 
 ## Says again where everything goes, after a change of size.
@@ -151,6 +162,7 @@ func step(dt: float) -> void:
 	if route != null:
 		_metres = route.progress(x, z)
 		painter.set_progress(_metres)
+	_find_road(dt)
 	_wait -= dt
 	if _wait <= 0.0:
 		_wait = 0.1
@@ -218,18 +230,31 @@ func _follow_route() -> void:
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
-		route = _made if nav.has_route and _made != null and _made.line.size() >= 4 else null
-		painter.set_route(route.line if route != null else PackedFloat64Array())
-		_wait = 0.0
+		_take_route(_made if nav.has_route and _made != null and _made.line.size() >= 4 else null)
+		if route != null and is_same(_making, nav.route):
+			NavRoute.share(_making, route)
+		_making = []
 	if not _stale or _task >= 0:
 		return
 	_stale = false
 	if not nav.has_route or nav.route.is_empty():
-		route = null
-		painter.set_route(PackedFloat64Array())
-		_wait = 0.0
+		_take_route(null)
 		return
+	var ready := NavRoute.ready_for(nav.route)
+	if ready != null:
+		_take_route(ready)
+		return
+	_making = nav.route
 	_task = WorkerThreadPool.add_task(build_route(nav, func(r: NavRoute) -> void: _made = r))
+
+
+func _take_route(r: NavRoute) -> void:
+	route = r
+	if r != null:
+		painter.set_route(r.line, r.arrays)
+	else:
+		painter.set_route(PackedFloat64Array())
+	_wait = 0.0
 
 
 ## The work of making the line of the way the navigator has chosen, for a background thread.
@@ -256,7 +281,7 @@ func _read() -> void:
 		var mph: bool = Settings.v("drive/units") == "mph"
 		s["limit"] = int(round(limit * 0.621371 / 5.0)) * 5 if mph else int(round(limit / 10.0)) * 10
 		s["over"] = vehicle.speed_kmh() > limit * 1.06 + 3.0
-	s["road"] = road_name(world, nav)
+	s["road"] = _road
 	var card := job_card(acts)
 	if not card.is_empty():
 		s["job"] = card
@@ -320,18 +345,40 @@ static func time_text(seconds: float) -> String:
 	return "%d min" % m if m < 60 else "%d h %02d min" % [m / 60, m % 60]
 
 
-## The road under the wheels, or else the place one is in, or the kind of country.
-static func road_name(w: World, n: Navigator) -> String:
+## Asks what the road is called when it is another one, and now and then on a road without a name. The
+## answer comes from a background thread, since it may have to wait for country that is being made.
+func _find_road(dt: float) -> void:
+	_road_age += dt
+	if _road_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_road_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_road_task)
+		_road_task = -1
+		if _road_found != _road:
+			_road = _road_found
+			_wait = 0.0
+	var key := nav.cursor.key if nav.on_road and nav.cursor.valid() else Vector3i(0, 0, -1)
+	if key == _road_key and _road_age < 2.0:
+		return
+	_road_key = key
+	_road_age = 0.0
+	var data := nav.cursor.data() if key.z >= 0 else {}
+	var built := key.z >= 0 and nav.cursor.built_up()
+	var at := vehicle.global_position
+	_road_task = WorkerThreadPool.add_task(func() -> void: _road_found = _road_name(world, nav, key, data, built, at), false, "Naming the road")
+
+
+## The road under the wheels, or else the place one is in, or the kind of country. On any thread.
+static func _road_name(w: World, n: Navigator, key: Vector3i, data: Dictionary, built: bool, at: Vector3) -> String:
 	var out := ""
-	if n.on_road and n.cursor.valid():
-		var data := n.cursor.data()
+	if key.z >= 0:
 		var places: Object = w.get("places")
-		out = String(places.call("name_of", n.cursor.key, data)) if places != null and places.has_method("name_of") else String(data.get("name", ""))
-		if out == "" and n.cursor.built_up():
-			var near := n.nearest_node(n.vehicle.global_position.x + w.origin_x, n.vehicle.global_position.z + w.origin_z)
+		out = String(places.call("name_of", key, data)) if places != null and places.has_method("name_of") else String(data.get("name", ""))
+		if out == "" and built:
+			var near := n.nearest_node(at.x + w.origin_x, at.z + w.origin_z)
 			if Navigator.is_place(int(near.get("type", 0))):
 				out = near["name"]
-	return out if out != "" else w.describe(n.vehicle.global_position)
+	return out if out != "" else w.describe(at)
 
 
 ## The job being done, when there is one: title, line, time, ... See Activities.
@@ -415,6 +462,20 @@ static func plate(colour: Color, radius: float, top: bool = true, bottom: bool =
 
 
 func _draw_over() -> void:
+	var from := Time.get_ticks_usec()
+	_draw_signs()
+	_drawing += (Time.get_ticks_usec() - from) / 1000.0
+
+
+## Milliseconds spent writing names and signs since this was last asked, for tests.
+func drawn() -> float:
+	var out := _drawing + _names.cost
+	_drawing = 0.0
+	_names.cost = 0.0
+	return out
+
+
+func _draw_signs() -> void:
 	if _says.is_empty():
 		return
 	if _says.has("turn"):

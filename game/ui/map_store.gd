@@ -150,7 +150,12 @@ func _has(key: Variant) -> bool:
 
 func _make_land(key: Vector3i) -> Dictionary:
 	var side := side_of(key.x)
-	return source.land(key.y * side, key.z * side, step_of(key.x), STEPS)
+	var d := source.land(key.y * side, key.z * side, step_of(key.x), STEPS)
+	if not d.is_empty():
+		var size := int(d["size"])
+		d["ground"] = ImageTexture.create_from_image(Image.create_from_data(size, size, false, Image.FORMAT_RGBAH, d["ground"]))
+		d["cover"] = ImageTexture.create_from_image(Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, d["cover"]))
+	return d
 
 
 func _raw_cell(cell: Vector2i, keep: bool) -> Dictionary:
@@ -212,9 +217,8 @@ func _take_land(d: Dictionary, key: Vector3i) -> void:
 	if d.is_empty():
 		return
 	var l := Land.new()
-	var size := int(d["size"])
-	l.ground = ImageTexture.create_from_image(Image.create_from_data(size, size, false, Image.FORMAT_RGBAH, d["ground"]))
-	l.cover = ImageTexture.create_from_image(Image.create_from_data(size, size, false, Image.FORMAT_RGBA8, d["cover"]))
+	l.ground = d["ground"]
+	l.cover = d["cover"]
 	l.base = float(d["base"])
 	l.peak = d.get("peak", PackedFloat64Array())
 	l.used = _frame

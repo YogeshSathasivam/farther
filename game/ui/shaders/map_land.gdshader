@@ -72,9 +72,15 @@ void fragment() {
 		float w = fwidth(k);
 		float near = abs(fract(k - 0.5) - 0.5) / max(w, 0.00001);
 		float fifth = abs(fract(k / 5.0 - 0.5) - 0.5) * 5.0 / max(w, 0.00001);
-		float thin = clamp(1.1 * unit - near, 0.0, 1.0) * 0.6;
-		float thick = clamp(1.6 * unit - fifth, 0.0, 1.0);
-		col = mix(col, line_colour.rgb, max(thin, thick) * line_colour.a * contour_strength * (1.0 - smoothstep(0.12, 0.3, w / unit)) * step(g.b, -1.0));
+		// How steep it is hereabouts decides which lines there is room for: on slopes only every fifth.
+		vec2 low = clamp(at - 5.0, 0.5, size - 0.5);
+		vec2 high = clamp(at + 5.0, 0.5, size - 0.5);
+		vec2 rise = vec2(textureLod(ground, vec2(high.x, at.y) / size, 0.0).r - textureLod(ground, vec2(low.x, at.y) / size, 0.0).r,
+			textureLod(ground, vec2(at.x, high.y) / size, 0.0).r - textureLod(ground, vec2(at.x, low.y) / size, 0.0).r) / (high - low);
+		float close = length(rise) * length(fwidth(at)) * 0.707 / contour / unit; // lines to a point
+		float thin = clamp(1.1 * unit - near, 0.0, 1.0) * 0.6 * (1.0 - smoothstep(0.09, 0.15, close));
+		float thick = clamp(1.6 * unit - fifth, 0.0, 1.0) * (1.0 - smoothstep(0.5, 0.9, close));
+		col = mix(col, line_colour.rgb, max(thin, thick) * line_colour.a * contour_strength * step(g.b, -1.0));
 	}
 	float px = max(fwidth(g.b), 0.0001);
 	float wet = clamp(g.b / px + 0.5, 0.0, 1.0);

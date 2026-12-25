@@ -34,6 +34,7 @@ const G_AIRFIELD := 10
 const G_FARM := 11
 const G_WATER := 12
 const G_FUEL := 13
+const G_PLATFORM := 14
 const G_NONE := -1
 
 # Houses.
@@ -92,6 +93,7 @@ func cell(ci: int, cj: int) -> Dictionary:
 		out["roads"] = roads
 		out["sites"] = _sites(ci, cj, roads)
 		out["landmarks"] = _spots(ci, cj, roads)
+		out["rivers"] = _rivers(ci, cj)
 		var place: Dictionary = d.get("place", {})
 		if roads.is_empty() and ((d.get("nodes", []) as Array).is_empty() or ((d["nodes"][0] as Dictionary).get("arms", []) as Array).is_empty()):
 			out.erase("place") # no road leads there
@@ -138,6 +140,33 @@ func _old_cell(ci: int, cj: int) -> Dictionary:
 		out["place"] = {"cell": Vector2i(ci, cj), "type": type, "name": PlaceNames.name_for(world_seed(), Vector2i(ci, cj)), "x": float(node["x"]), "z": float(node["z"]), "radius": [0.0, 170.0, 420.0, 800.0][type]}
 	out["sites"] = _sites(ci, cj, roads)
 	out["landmarks"] = _spots(ci, cj, roads)
+	return out
+
+
+## The rivers of a cell: only what lies in it, in pieces of one width each.
+func _rivers(ci: int, cj: int) -> Array:
+	var out: Array = []
+	if not gen.has_method("rivers_near"):
+		return out
+	var box := Rect2(ci * CELL, cj * CELL, CELL, CELL)
+	for r: Dictionary in gen.rivers_near(box.position.x, box.position.y, box.end.x, box.end.y):
+		var p: PackedFloat64Array = r["points"] # x, level, z, half width
+		var line := PackedFloat64Array()
+		var half := 0.0
+		for i in range(4, p.size(), 4):
+			var inside := box.has_point(Vector2(p[i - 4], p[i - 2])) or box.has_point(Vector2(p[i], p[i + 2]))
+			var wide := (p[i - 1] + p[i + 3]) * 0.5
+			if not line.is_empty() and (not inside or absf(wide - half) > maxf(half * 0.15, 0.6)):
+				out.append({"points": line, "half_width": half * 0.92})
+				line = PackedFloat64Array()
+			if not inside:
+				continue
+			if line.is_empty():
+				half = wide
+				line.append_array(PackedFloat64Array([p[i - 4], p[i - 2]]))
+			line.append_array(PackedFloat64Array([p[i], p[i + 2]]))
+		if not line.is_empty():
+			out.append({"points": line, "half_width": half * 0.92})
 	return out
 
 
@@ -236,8 +265,8 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 				if round_nodes.has(id):
 					one[["trim_a", "trim_b"][step]] = maxf(float((round_nodes[id] as Dictionary)["ring"]) - 1.0, 0.0)
 				var was: Array = widest.get(id, [0.0, 99])
-				if half > float(was[0]) and cls != MOTORWAY:
-					widest[id] = [half, mini(cls, int(was[1]))]
+				if cls != MOTORWAY:
+					widest[id] = [maxf(half, float(was[0])), mini(cls, int(was[1]))]
 			step += 1
 		roads.append(one)
 		var title := String(r.get("name", ""))
@@ -273,8 +302,14 @@ static func shape(raw: Dictionary, coarse: bool = false) -> Dictionary:
 			kind = "parking"
 		if not bool(f.get("on_lot", false)):
 			_lot(f, kind, grounds, boxes)
+		for p: Dictionary in f.get("platforms", []):
+			if p.has("x") and p.has("z"):
+				grounds.append_array(PackedFloat64Array([float(p["x"]), float(p["z"]), float(p.get("yaw", 0.0)), float(p.get("w", 4.0)), float(p.get("d", 60.0)), float(G_PLATFORM)]))
 		if kind != "" and f.has("x") and f.has("z"):
 			labels.append({"what": "facility", "kind": kind, "text": String(f.get("name", "")), "x": float(f["x"]), "z": float(f["z"]), "data": f})
+	for c: Dictionary in raw.get("rail_crossings", []):
+		if c.has("x") and c.has("z") and not coarse:
+			labels.append({"what": "crossing", "kind": "rail_crossing", "text": "", "x": float(c["x"]), "z": float(c["z"])})
 	for s: Dictionary in raw.get("sites", []):
 		_site(s, grounds, boxes, roads)
 		labels.append({"what": "site", "kind": int(s["kind"]), "text": String(s.get("name", "")), "x": float(s["x"]), "z": float(s["z"]), "key": s.get("key", Vector3i.ZERO), "data": s})
@@ -348,7 +383,21 @@ static func _join(title: String, pieces: Array, labels: Array[Dictionary]) -> vo
 				total += d
 			pts.append(p)
 			gone.append(total)
-		labels.append({"what": "road", "text": title, "points": pts, "gone": gone, "length": total, "class": cls, "key": first[2]})
+		var box := Rect2(pts[0], Vector2.ZERO) if not pts.is_empty() else Rect2()
+		for p in pts:
+			box = box.expand(p)
+		labels.append({"what": "road", "text": title, "points": pts, "gone": gone, "length": total, "class": cls, "key": first[2], "box": box, "shield": is_number(title)})
+
+
+## Whether a road's name is a number for a shield, such as A7 or M 25.
+static func is_number(title: String) -> bool:
+	var i := 0
+	while i < title.length() and title[i] >= "A" and title[i] <= "Z":
+		i += 1
+	if i < 1 or i > 2:
+		return false
+	var rest := title.substr(i).strip_edges(true, false)
+	return rest != "" and rest.is_valid_int()
 
 
 static func _turned(line: PackedFloat64Array) -> PackedFloat64Array:
