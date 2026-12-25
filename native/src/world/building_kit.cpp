@@ -92,6 +92,30 @@ static Ref<ArrayMesh> add_surface(Ref<ArrayMesh> mesh, const Mesher &m) {
 	return mesh;
 }
 
+// Places and normals only.
+static Ref<ArrayMesh> shadow_mesh(const Mesher &m) {
+	Ref<ArrayMesh> mesh;
+	if (m.idx.empty()) {
+		return mesh;
+	}
+	PackedVector3Array pos, nrm;
+	PackedInt32Array idx;
+	pos.resize(m.pos.size());
+	nrm.resize(m.nrm.size());
+	idx.resize(m.idx.size());
+	std::memcpy(pos.ptrw(), m.pos.data(), m.pos.size() * sizeof(Vector3));
+	std::memcpy(nrm.ptrw(), m.nrm.data(), m.nrm.size() * sizeof(Vector3));
+	std::memcpy(idx.ptrw(), m.idx.data(), m.idx.size() * sizeof(int32_t));
+	Array a;
+	a.resize(Mesh::ARRAY_MAX);
+	a[Mesh::ARRAY_VERTEX] = pos;
+	a[Mesh::ARRAY_NORMAL] = nrm;
+	a[Mesh::ARRAY_INDEX] = idx;
+	mesh.instantiate();
+	mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, a);
+	return mesh;
+}
+
 static PackedFloat32Array floats(const std::vector<float> &v) {
 	PackedFloat32Array a;
 	a.resize(v.size());
@@ -132,6 +156,7 @@ static std::vector<float> free_benches(const Out &o) {
 static Dictionary pack(const Out &o) {
 	Dictionary d;
 	d["solid"] = add_surface(Ref<ArrayMesh>(), o.solid);
+	d["loose"] = add_surface(Ref<ArrayMesh>(), o.loose);
 	d["cut"] = add_surface(Ref<ArrayMesh>(), o.cut);
 	d["glass"] = add_surface(Ref<ArrayMesh>(), o.glass);
 	d["boxes"] = floats(o.boxes);
@@ -147,8 +172,8 @@ static Dictionary pack(const Out &o) {
 		std::memcpy(faces.ptrw(), o.faces.data(), o.faces.size() * sizeof(Vector3));
 	}
 	d["faces"] = faces;
-	d["tris"] = (int64_t)(o.solid.triangles() + o.cut.triangles() + o.glass.triangles());
-	d["verts"] = (int64_t)(o.solid.pos.size() + o.cut.pos.size() + o.glass.pos.size());
+	d["tris"] = (int64_t)(o.solid.triangles() + o.loose.triangles() + o.cut.triangles() + o.glass.triangles());
+	d["verts"] = (int64_t)(o.solid.pos.size() + o.loose.pos.size() + o.cut.pos.size() + o.glass.pos.size());
 	return d;
 }
 
@@ -187,8 +212,7 @@ Dictionary BuildingKit::build(const Dictionary &lot, int style, int lod) const {
 	return pack(out);
 }
 
-Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, double ox, double oz, int lod) const {
-	Out out;
+static void raise_all(Out &out, const Array &lots, double ox, double oz, int lod) {
 	const Frame level{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
 	for (int64_t i = 0; i < lots.size(); i++) {
 		Dictionary lot = lots[i];
@@ -196,6 +220,12 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 		f.o = Vector3((float)((double)lot["x"] - ox), (float)(double)lot.get("y", 0.0), (float)((double)lot["z"] - oz));
 		add_lot(out, lot, (int)lot.get("style", 0), lod, f);
 	}
+}
+
+Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, double ox, double oz, int lod) const {
+	Out out;
+	const Frame level{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
+	raise_all(out, lots, ox, oz, lod);
 	for (int64_t i = 0; i < streets.size(); i++) {
 		Dictionary d = streets[i];
 		StreetSide st;
@@ -213,10 +243,17 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 		st.seed = (uint64_t)(int64_t)d.get("seed", 0);
 		PackedFloat32Array clear = d.get("clear", PackedFloat32Array());
 		st.clear.assign(clear.ptr(), clear.ptr() + clear.size());
-		Site s(out, level, 0, 0, lod, (((int)d.get("style", 0) % 6) + 6) % 6, st.seed);
+		Site s(out, level, 0, 0, lod, (((int)d.get("style", 0) % 6) + 6) % 6, st.seed, true);
 		furnish_street(s, st);
 	}
-	return pack(out);
+	Dictionary d = pack(out);
+	if (lod == 0) {
+		// The same buildings with flat walls, to throw the shadows of these: a small part of the work.
+		Out plain;
+		raise_all(plain, lots, ox, oz, 1);
+		d["shadow"] = shadow_mesh(plain.solid);
+	}
+	return d;
 }
 
 Ref<ArrayMesh> BuildingKit::prop_mesh(int kind) const {

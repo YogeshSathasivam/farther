@@ -806,7 +806,7 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 		KitLook.ready_up()
 		var from := [0.0, 160.0, 620.0]
 		for lod in 3:
-			for part: String in ["solid", "cut", "glass"]:
+			for part: String in ["solid", "loose", "cut", "glass"]:
 				var mesh: ArrayMesh = result["built"][lod][part]
 				if mesh == null:
 					continue

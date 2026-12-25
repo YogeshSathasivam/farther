@@ -176,7 +176,8 @@ func _process(dt: float) -> void:
 	if _timer > 0.0:
 		return
 	_timer = 0.25
-	var near: float = NEAR[_level]
+	# Whole trees stand only in the nearest squares, so those must reach past where trees turn into pictures.
+	var near := maxf(NEAR[_level], (world.scatter.near_range if world.scatter != null else 0.0) + 40.0)
 	var middle: float = MIDDLE[_level] * _reach
 	var far: float = FAR[_level] * _reach
 	for id: Vector4i in groups:
@@ -336,15 +337,21 @@ func _pieces(result: Dictionary, lod: int) -> Node3D:
 	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	node.set_meta("at", Vector2(float(result["ox"]), float(result["oz"])))
 	_replace(node)
-	for part: Array in [["solid", KitLook.solid], ["cut", KitLook.cut], ["glass", KitLook.glass]]:
+	for part: Array in [["solid", KitLook.solid], ["loose", KitLook.solid], ["cut", KitLook.cut], ["glass", KitLook.glass]]:
 		if result[part[0]] == null:
 			continue
 		var mi := MeshInstance3D.new()
 		mi.mesh = result[part[0]]
 		mi.material_override = part[1]
 		mi.set_meta("part", part[0])
-		if lod == 2 or part[0] == "glass" or (part[0] == "cut" and _level < 2):
+		if lod == 2 or part[0] == "glass" or (part[0] == "solid" and lod == 0) or (part[0] == "cut" and _level < 2):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(mi)
+	if result.get("shadow") != null:
+		var mi := MeshInstance3D.new()
+		mi.mesh = result["shadow"]
+		mi.material_override = KitLook.shadow
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		node.add_child(mi)
 	_plant_trees(node, result["rows"], lod)
 	if lod == 2:
@@ -375,7 +382,7 @@ func _plant_trees(node: Node3D, rows: Dictionary, lod: int) -> void:
 	var near_range: float = world.scatter.near_range if world.scatter != null else 70.0
 	for kind: int in rows:
 		var tree: Array = TownPieces.TREES[kind]
-		if lod < 2:
+		if lod == 0 or (lod == 1 and not Flora.has_impostor(tree[0])):
 			var close := Scatter._multimesh(rows[kind], Flora.near_mesh(tree[0], tree[1]), true)
 			if Flora.has_impostor(tree[0]):
 				close.visibility_range_end = near_range + Scatter.SWAP_ROOM + TownPlan.TILE

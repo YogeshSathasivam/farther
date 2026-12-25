@@ -379,7 +379,7 @@ void build_church(Site &s) {
 	}
 	if (s.near()) {
 		Frame b = G.moved(du + 3.0f, 0.0f, street - 2.4f);
-		bench(m, b, 0);
+		bench(s.out.loose, b, 0);
 		s.seat(b);
 	}
 }
@@ -677,8 +677,8 @@ void build_station(Site &s) {
 				m.box(L, -w * 0.4f, 4.6f, cn - 2.3f, w * 0.4f, 4.8f, cn + 2.3f, green, ALL);
 				if (s.near()) {
 					// No seat() for these: the way over is across the rails.
-					bench(m, L.moved(-w * 0.2f, 0.95f, cn + 0.4f), 0);
-					bench(m, L.moved(w * 0.2f, 0.95f, cn + 0.4f), 0);
+					bench(s.out.loose, L.moved(-w * 0.2f, 0.95f, cn + 0.4f), 0);
+					bench(s.out.loose, L.moved(w * 0.2f, 0.95f, cn + 0.4f), 0);
 				}
 				s.m.quad(L.at(-w * 0.35f, 4.58f, cn - 0.1f), L.at(w * 0.35f, 4.58f, cn - 0.1f), L.at(w * 0.35f, 4.58f, cn + 0.1f), L.at(-w * 0.35f, 4.58f, cn + 0.1f), glow(hex(0xfff0d8), 120));
 			}
@@ -1560,7 +1560,7 @@ void build_square(Site &s) {
 		planter(s, w, 2.6f, 1.2f, 0.5f, stone);
 		if (s.near()) {
 			for (const Frame &b : { L.moved(u, 0.03f, n + 1.4f), L.turned(2).moved(-u, 0.03f, -n + 1.4f) }) {
-				bench(s.m, b, s.style == 4 ? 2 : 0);
+				bench(s.out.loose, b, s.style == 4 ? 2 : 0);
 				s.seat(b);
 			}
 		}
@@ -1582,7 +1582,7 @@ void build_square(Site &s) {
 	}
 	if (s.near()) {
 		for (float u = -hu + 1.0f; u < hu; u += 2.0f) {
-			bollard(s.m, L.at(u, 0.03f, hn - 0.4f), s.style == 4 ? 1 : 0);
+			bollard(s.out.loose, L.at(u, 0.03f, hn - 0.4f), s.style == 4 ? 1 : 0);
 			s.solid_box(L, u - 0.07f, 0, hn - 0.47f, u + 0.07f, 0.95f, hn - 0.33f);
 		}
 	}
@@ -1654,7 +1654,7 @@ void build_park(Site &s) {
 		Vector3 face = L.r * o.x + L.n * o.y;
 		Frame w{ L.at(p.x - o.x * 1.7f, 0.02f, p.y - o.y * 1.7f), Vector3(0, 1, 0).cross(face), L.up, face };
 		if (s.near()) {
-			bench(s.m, w, s.style == 4 ? 2 : 0);
+			bench(s.out.loose, w, s.style == 4 ? 2 : 0);
 			s.seat(w);
 			s.solid_box(w, -0.9f, 0, -0.25f, 0.9f, 0.9f, 0.25f);
 			s.prop(P_BIN, w.at(1.4f, 0, 0), 0);

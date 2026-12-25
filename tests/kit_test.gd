@@ -60,7 +60,7 @@ func _run() -> void:
 						worst[lod] = maxi(worst[lod], int(r["tris"]))
 						if r["solid"] == null and not (lod == 2 and name in ["bus_stop", "taxi_rank"]):
 							empty.append([style, lod])
-						for part: String in ["solid", "cut", "glass"]:
+						for part: String in ["solid", "loose", "cut", "glass"]:
 							if r[part] == null:
 								continue
 							var box := (r[part] as ArrayMesh).get_aabb()

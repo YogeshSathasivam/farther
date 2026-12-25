@@ -6,6 +6,7 @@ const SHEETS := "res://assets/buildings/"
 static var solid: ShaderMaterial
 static var cut: ShaderMaterial
 static var glass: ShaderMaterial
+static var shadow: ShaderMaterial
 static var solid_fade: ShaderMaterial # the same for pieces that are coming or going
 static var cut_fade: ShaderMaterial
 static var glass_fade: ShaderMaterial
@@ -15,6 +16,7 @@ static var glass_fade: ShaderMaterial
 static func ready_up() -> void:
 	if solid != null:
 		return
+	shadow = _material("kit_shadow", false)
 	var table := PackedVector4Array()
 	for line: String in FileAccess.get_file_as_string(SHEETS + "kit_layers.txt").split("\n", false):
 		var p := line.split(" ", false)
@@ -56,7 +58,7 @@ static func _material(name: String, fades: bool) -> ShaderMaterial:
 	return m
 
 
-## The material of one part ("solid", "cut" or "glass"), or the one for a piece that is coming or going.
+## The material of one part ("solid", "loose", "cut" or "glass"), or the one for a piece that is coming or going.
 static func of(part: String, fades: bool) -> ShaderMaterial:
 	match part:
 		"cut":

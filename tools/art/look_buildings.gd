@@ -88,7 +88,7 @@ func _run() -> void:
 
 
 func _show(parent: Node3D, r: Dictionary, pos := Vector3.ZERO) -> void:
-	for part: Array in [["solid", KitLook.solid], ["cut", KitLook.cut], ["glass", KitLook.glass]]:
+	for part: Array in [["solid", KitLook.solid], ["loose", KitLook.solid], ["cut", KitLook.cut], ["glass", KitLook.glass]]:
 		if r[part[0]] == null:
 			continue
 		var mi := MeshInstance3D.new()

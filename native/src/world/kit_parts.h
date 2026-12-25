@@ -29,6 +29,7 @@ enum Prop { P_BIN, P_CHAIR, P_TABLE, P_BOARD, P_WHEELIE, P_BICYCLE, P_POT, P_CRA
 
 struct Out {
 	Mesher solid, cut, glass;
+	Mesher loose; // close by only: what stands by itself on the ground, which throws its own exact shadow
 	std::vector<float> boxes; // middle, turn, size: seven numbers each
 	std::vector<float> doors; // place and the way it faces: four
 	std::vector<float> benches; // the ground at the middle and the way a sitter faces: four
@@ -54,11 +55,12 @@ struct Site {
 	float foot = 0.0f; // stands alone on uneven ground: how far its foundations go down, and no garden
 	std::vector<float> extra; // bays or spaces of a facility: x, y, z, yaw, w, d in the lot's own measure
 
-	Site(Out &o, const Frame &frame, float width, float depth, int p_lod, int p_style, uint64_t s) :
-			out(o), m(o.solid), cut(o.cut), f(frame), w(width), d(depth), lod(p_lod), style(p_style), rng(s), own(s ^ 0x5bd1e995u) {
+	Site(Out &o, const Frame &frame, float width, float depth, int p_lod, int p_style, uint64_t s, bool street = false) :
+			out(o), m(street && p_lod == 0 ? o.loose : o.solid), cut(o.cut), f(frame), w(width), d(depth), lod(p_lod), style(p_style), rng(s), own(s ^ 0x5bd1e995u) {
 		seed = (uint8_t)(1 + rng.i(254));
 		m.seed = seed;
 		cut.seed = seed;
+		out.loose.seed = seed;
 	}
 	bool near() const { return lod == 0; }
 	// Something to bump into, given in a frame: middle of its foot, size.
