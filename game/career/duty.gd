@@ -803,6 +803,7 @@ func _top() -> void:
 		top_view.fov = 50.0
 		top_view.far = 6000.0
 		add_child(top_view)
+	_reach = 0.0
 	_see_from_above()
 	top_view.make_current()
 
@@ -820,15 +821,39 @@ func _process(_d: float) -> void:
 			_see_from_above()
 
 
+## Straight down on open ground. A bay has a wall behind it, and often a roof over that, so there the view is from
+## high over the yard, looking back at the wall: left and right are as they are for the driver who looks behind.
 func _see_from_above() -> void:
 	if docking.is_empty():
 		return
 	var goal: Transform3D = docking["goal"]
 	var a := vehicle.get_global_transform_interpolated().origin
 	var mid := (a + goal.origin) * 0.5
-	var high := clampf(a.distance_to(goal.origin) * 0.95 + 15.0, 20.0, 62.0)
 	var fwd := ParkingJudge._flat(-goal.basis.z)
-	top_view.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, fwd), mid + Vector3.UP * high)
+	var wide := a.distance_to(goal.origin)
+	if job is ParkingJob and not bool(docking.get("wall", false)):
+		top_view.global_transform = Transform3D(Basis.looking_at(Vector3.DOWN, fwd), mid + Vector3.UP * clampf(wide * 0.95 + 15.0, 20.0, 62.0))
+		return
+	var from := mid + Vector3.UP * 1.5
+	var away := clampf(wide * 0.9 + 17.0, 22.0, 56.0)
+	var way := (fwd * 0.62 + Vector3.UP * 0.78).normalized()
+	_eye.from = from
+	_eye.to = from + way * away
+	var skip: Array[RID] = [vehicle.get_rid()]
+	var t := trailer()
+	if t is CollisionObject3D:
+		skip.append((t as CollisionObject3D).get_rid())
+	_eye.exclude = skip
+	var hit := world.get_world_3d().direct_space_state.intersect_ray(_eye)
+	if not hit.is_empty():
+		away = maxf(from.distance_to(hit["position"]) - 1.0, 9.0)
+	_reach = away if _reach <= 0.0 or away < _reach else lerpf(_reach, away, 0.05)
+	var eye := from + way * _reach
+	top_view.global_transform = Transform3D(Basis.looking_at(mid - eye, Vector3.UP), eye)
+
+
+var _eye := PhysicsRayQueryParameters3D.new()
+var _reach := 0.0
 
 
 # --- Fuel ---

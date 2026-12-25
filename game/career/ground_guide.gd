@@ -5,7 +5,7 @@ extends MeshInstance3D
 
 const WAIT := Color(1.0, 0.72, 0.28)
 const RIGHT := Color(0.42, 0.95, 0.5)
-const LIFT := 0.06
+const LIFT := 0.05
 
 var link: WorldLink
 var goal := Transform3D.IDENTITY # the middle of the place, facing the way to stand
@@ -25,7 +25,12 @@ render_mode unshaded, cull_disabled, shadows_disabled, blend_mix, depth_draw_nev
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float show = 0.0;
 varying float far;
-void vertex() { far = length((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz); }
+void vertex() {
+	// A little nearer to the eye than it is, on the same spot of the picture: uneven ground does not swallow it.
+	vec3 seen = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	far = length(seen);
+	POSITION = PROJECTION_MATRIX * vec4(seen * 0.986, 1.0);
+}
 void fragment() {
 	float edge = smoothstep(0.0, 0.18, UV.x) * smoothstep(1.0, 0.82, UV.x);
 	float flow = 0.72 + 0.28 * sin(TIME * 3.0 - UV.y * 6.2831);
@@ -81,8 +86,24 @@ func shift(by: Vector3) -> void:
 func _spot(u: float, v: float) -> Vector3:
 	var p := goal * Vector3(u, 0.0, v)
 	if link != null and link.world != null:
-		p.y = link.world.ground_at(p) + LIFT
+		p.y = _floor(p) + LIFT
 	return p - goal.origin
+
+
+## The height of what one would stand on: yards and pavements lie a little over the ground.
+func _floor(p: Vector3) -> float:
+	var y: float = link.world.ground_at(p)
+	if is_inside_tree():
+		_ray.collision_mask = 1 | 4 # ground and built things, not vehicles
+		_ray.from = Vector3(p.x, y + 0.6, p.z)
+		_ray.to = Vector3(p.x, y - 0.6, p.z)
+		var hit := get_world_3d().direct_space_state.intersect_ray(_ray)
+		if not hit.is_empty() and hit["collider"] is StaticBody3D:
+			return (hit["position"] as Vector3).y
+	return y
+
+
+var _ray := PhysicsRayQueryParameters3D.new()
 
 
 func _build(arrow: bool) -> void:

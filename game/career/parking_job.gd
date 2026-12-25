@@ -81,6 +81,27 @@ func _set_out() -> void:
 		_stand_car(mid + across * side * room.x, nose if absi(hash([offer["seed"], side])) % 2 == 0 else -nose)
 
 
+## Cars that the town parked where the challenge needs room go away. The town comes in bit by bit, so this looks again.
+func _make_room() -> void:
+	var t: Traffic = duty.world.traffic
+	if t == null:
+		return
+	var way := from.origin - goal.origin
+	for car: TrafficCar in t.cars.duplicate():
+		if car.temporary or _cars.has(car) or not is_instance_valid(car):
+			continue
+		var p := car.global_position - goal.origin
+		var along := clampf(p.dot(way) / maxf(way.length_squared(), 1.0), 0.0, 1.0)
+		var free := room.y * 0.5 + 2.6 if kind == "parallel" else room.x * 1.5 + 0.4
+		if p.length() < free or along > 0.0 and (p - way * along).length() < 2.6:
+			t.remove(car)
+			if duty.world.towns != null:
+				duty.world.towns.set("parked_count", int(duty.world.towns.get("parked_count")) - 1)
+
+
+var _look_wait := 0.0
+
+
 func _beside_the_road(long: float, wide: float) -> void:
 	var c := duty.nav.cursor.copy()
 	c.advance(30.0)
@@ -133,11 +154,15 @@ func _during(_s: Dictionary, dt: float) -> bool:
 	# The world may have moved under it.
 	goal.origin.x = _anchor.x - duty.world.origin_x
 	goal.origin.z = _anchor.y - duty.world.origin_z
+	_look_wait -= dt
+	if _look_wait <= 0.0 and _shown_score.is_empty():
+		_look_wait = 0.5
+		_make_room()
 	var v := duty.vehicle
 	duty.guide.mark(goal, room, kind != "parallel")
 	var c := ParkingJudge.compare(v.global_transform, goal)
 	var far := v.global_position.distance_to(goal.origin)
-	duty.docking = {"c": c, "far": far, "body": v, "goal": goal, "room": room}
+	duty.docking = {"c": c, "far": far, "body": v, "goal": goal, "room": room, "wall": kind == "dock"}
 	if duty._on_top():
 		eased = true
 	if not _shown_score.is_empty():

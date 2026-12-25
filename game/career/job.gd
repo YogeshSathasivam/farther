@@ -65,7 +65,7 @@ func prepare(d: Duty, from: Dictionary) -> void:
 	trade = from["trade"]
 	kind = from.get("kind", "")
 	title = from.get("title", "Job")
-	icon = Economy.TRADES[trade]["icon"]
+	icon = (Economy.TRADES.get(trade, {}) as Dictionary).get("icon", "parking")
 	pay = int(from.get("pay", 0))
 	km = float(from.get("km", 1.0))
 	_plan()
@@ -547,10 +547,10 @@ func share() -> float:
 func card() -> Dictionary:
 	if over:
 		return {}
-	var out := {"title": title, "line": line, "icon": icon, "pay": pay, "pay_text": Economy.money(pay) if duty.career != null else "", "sub": "", "share": share(), "trade": trade}
+	var out := {"title": title, "line": line, "icon": icon, "pay": pay, "pay_text": Economy.money(pay) if duty.career != null else "", "sub": "", "share": snappedf(share(), 0.01), "trade": trade}
 	var left: Variant = time_left()
 	if left != null:
-		out["time_left"] = left
+		out["time_left"] = left if left is String else ceilf(float(left)) # whole seconds, so that the sat-nav draws no more than it must
 	var t := target()
 	if not t.is_empty():
 		out["target"] = {"x": t["x"], "z": t["z"], "name": t["name"]}
