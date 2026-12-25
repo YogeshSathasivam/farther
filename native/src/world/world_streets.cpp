@@ -218,7 +218,7 @@ struct Tile {
 		std::vector<std::array<int, 3>> verge;
 		for (size_t i = 0; i < line.size(); i++) {
 			const Rim &r = line[i];
-			double paved = clamp01(r.pave / 0.6), kerb = KERB * paved;
+			double paved = clamp01((r.pave - KERB_WIDE) / 0.6), kerb = KERB * paved + 0.004; // sunk where there is no room for the stone
 			Vector3 out((float)r.out.x, 0.0f, (float)r.out.z);
 			auto spot = [&](double d, double dy) { return at(r.p + r.out * d, r.y + r.tilt * d + dy); };
 			Vector3 lean = (up - out * (float)r.tilt).normalized();

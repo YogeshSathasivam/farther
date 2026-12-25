@@ -6,8 +6,8 @@ extends Node
 
 const STEP := 0.3 # metres between the points of a stone that are looked at
 const DEEP := 0.1 # metres that a stone may lie over the edge of the tarmac
-const OVER := 0.2 # and over the edge of the road as the plan has it, which is cut a little straighter at skewed corners
-const FLAT := 0.1 # width of pavement under which the kerb has sunk to 2 cm or less: where two roads part it ends in a point
+const OVER := 0.3 # and over the edge of the road as the plan has it, which is cut a little straighter at skewed corners
+const FLAT := 0.25 # width of pavement under which the kerb has sunk to 2 cm or less: where two roads part it ends in a point
 const SQUARE := 2.0
 const EARTH := 0.7 # COLOR.r of the bank behind a pavement, see world_streets.cpp
 
