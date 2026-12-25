@@ -49,6 +49,25 @@ def spread(img, mask, steps=10):
     return img
 
 
+def shrunk(mask, by):
+    for _ in range(by):
+        mask = mask & np.roll(mask, 1, 0) & np.roll(mask, -1, 0) & np.roll(mask, 1, 1) & np.roll(mask, -1, 1)
+    return mask
+
+
+def mend_edges(img, inside, by):
+    """The outermost texels of a piece of cloth have some of the original's background in them: takes those from further in."""
+    core = shrunk(inside, by)
+    near = core.copy()
+    for _ in range(by + 1):
+        near = near | np.roll(near, 1, 0) | np.roll(near, -1, 0) | np.roll(near, 1, 1) | np.roll(near, -1, 1)
+    ring = inside & ~core & near # what is thinner than that stays as it is
+    fresh = spread(img, core, by + 1)
+    img = img.copy()
+    img[ring] = fresh[ring]
+    return img
+
+
 def slots(name, size):
     """Which slot each texel belongs to, 255 where no cloth is."""
     im = Image.new("L", (size, size), 255)
@@ -76,8 +95,11 @@ def garment(name, size):
     im = Image.open(w.map("diffuse")).convert("RGBA").resize((size, size), Image.LANCZOS)
     arr = np.asarray(im)
     col = lin(arr[..., :3]).astype(np.float32)
-    for x0, y0, x1, y1 in g.get("blank", []):
+    for x0, y0, x1, y1, *left in g.get("blank", []):
         a, b, c, d = [int(k * size) for k in (x0, y0, x1, y1)]
+        if left: # from the cloth to the left of it
+            col[b:d, a:c] = col[b:d, 2 * a - c:a][:, ::-1].copy()
+            continue
         h = d - b
         src = col[d:d + h, a:c] if d + h < size else col[b - h:b, a:c]
         fresh = src[::-1].copy()
@@ -108,6 +130,10 @@ def garment(name, size):
         out[m, 3] = 1.0
         detail[m] = t[m]
     inside = s < 255
+    cloth_only = inside & (s != wd.SLOTS.index("keep")) if "keep" in wd.SLOTS else inside
+    by = max(1, size // 340)
+    out = mend_edges(out, cloth_only, by)
+    detail = mend_edges(detail[..., None], cloth_only, by)[..., 0]
     out = spread(out, inside)
     rgba = np.dstack([enc(out[..., :3]), (np.clip(out[..., 3], 0, 1) * 255).astype(np.uint8)])
     # Surface
@@ -118,11 +144,13 @@ def garment(name, size):
     else:
         # Past the edge the cloth goes on, or every seam would look like a cliff.
         on = spread(np.clip(detail, 0, 2)[..., None], inside, 4)[..., 0]
-        n = bump_normal(on, 0.9 if size >= 512 else 0.6)
+        n = mend_edges(bump_normal(on, 0.9 if size >= 512 else 0.6), inside, 1)
         n[~inside] = [0.0, 0.0, 1.0]
     rough = np.full((size, size), ROUGH.get(name, 0.42 if name in LEATHER else 0.86), np.float32)
     surf = np.dstack([n[..., 0] * 0.5 + 0.5, n[..., 1] * 0.5 + 0.5, rough, np.ones((size, size), np.float32)])
     surf = spread(surf, inside)
+    flat = ~inside
+    surf[flat, :2] = 0.5 + (surf[flat, :2] - 0.5) * 0.3
     return rgba, (np.clip(surf, 0, 1) * 255 + 0.5).astype(np.uint8)
 
 
