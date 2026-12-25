@@ -525,7 +525,7 @@ func save(force: bool = false) -> bool:
 	settle()
 	if not _dirty and not force:
 		return true
-	if not _write(path, JSON.stringify(_give(), "\t")):
+	if not _to_disk(path, JSON.stringify(_give(), "\t")):
 		return false
 	_dirty = false
 	return true
@@ -542,7 +542,7 @@ func save_soon() -> void:
 	_dirty = false
 	var all := _give().duplicate(true)
 	var to := path
-	_writing = WorkerThreadPool.add_task(func() -> void: _wrote = _write(to, JSON.stringify(all, "\t")))
+	_writing = WorkerThreadPool.add_task(func() -> void: _wrote = _to_disk(to, JSON.stringify(all, "\t")))
 
 
 ## Waits for a file that is being written.
@@ -556,7 +556,7 @@ func settle() -> void:
 		_dirty = true
 
 
-static func _write(to: String, text: String) -> bool:
+static func _to_disk(to: String, text: String) -> bool:
 	var f := FileAccess.open(to + ".new", FileAccess.WRITE)
 	if f == null:
 		return false
