@@ -191,10 +191,14 @@ func _under_way() -> bool:
 	return there
 
 
+var _left_at := {}
+
+
 func _go_on() -> void:
 	var held := HeldJob.about(career.held)
 	check(not held.is_empty(), "a job is in hand: %s" % held.get("line", ""))
 	var kept := career.held.duplicate(true)
+	_left_at = career.at.duplicate()
 	await to_page("Home")
 	check(await go_to(func(r: UiRow) -> bool: return r.title.begins_with("Go on")), "the first page offers to go on with it")
 	await press("ui_accept", 20)
@@ -204,6 +208,9 @@ func _go_on() -> void:
 	check(duty.job.title == held["title"] and int(kept["job"]["at"]) == duty.job.at, "it is the same job, at the same step (%d)" % duty.job.at)
 	check(duty.job.time >= float(kept["job"]["time"]) - 0.1 and duty.job.driven >= float(kept["job"].get("driven", 0.0)) - 1.0, "with the time and the way so far: %d s, %.1f km" % [int(duty.job.time), duty.job.driven / 1000.0])
 	check(_loaded(duty), "and with what was on board")
+	var here := duty.where()
+	var off := here.distance_to(Vector2(float(_left_at.get("x", INF)), float(_left_at.get("z", INF))))
+	check(off < 150.0, "where it was left, not at the beginning of the way (%d m away)" % int(minf(off, 1.0e6)))
 	await _drive(duty.job.offer, false)
 
 

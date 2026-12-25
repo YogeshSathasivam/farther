@@ -210,6 +210,7 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	var aside := 0.0
 	if auto.obstacle_ahead.is_valid() and session.acts.nav.cursor.valid():
 		auto.cursor = session.acts.nav.cursor.copy()
+		auto._know(v)
 		var o: Array = auto.obstacle_ahead.call(v)
 		if not o.is_empty():
 			want = minf(want, maxf(0.0, float(o[1]) + (float(o[0]) - 6.0 - v.speed * 0.9) * 0.5))
