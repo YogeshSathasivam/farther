@@ -39,6 +39,8 @@ var _think := 0.0
 var in_yard: YardDriver
 var gave_up := false # it could not get into the bay: the game's helper has to
 var tries := 0
+var _waited := 0.0
+var _past := 0.0
 var _jammed := 0.0
 var _free_for := 0.0
 var _free_steer := 0.0
@@ -178,6 +180,19 @@ func _leave_yard(dt: float, duty: Duty, v: Vehicle) -> bool:
 	return true
 
 
+## Nothing that drives is near ahead, and what is parked there leaves room to go by.
+func _only_parked(v: Vehicle) -> bool:
+	for o: TrafficCar in (session.world as World).traffic.cars:
+		var rel := v.to_local(o.global_position)
+		if rel.z > 0.0 or rel.z < -(float(v.spec["length"]) + o.length) * 0.5 - 8.0:
+			continue
+		if o.state == TrafficCar.State.DRIVING and absf(rel.x) < 8.0:
+			return false
+		if absf(rel.x) < float(v.spec["width"]) * 0.5 + o.half_w + 0.35:
+			return false
+	return true
+
+
 ## Where it is on its way, for the log.
 func where() -> String:
 	if _turning >= 0:
@@ -246,8 +261,17 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 		_look_at_junction(auto)
 	if auto.obstacle_ahead.is_valid() and session.acts.nav.cursor.valid():
 		var o: Array = auto.obstacle_ahead.call(v)
-		if not o.is_empty():
-			want = minf(want, maxf(0.0, float(o[1]) + (float(o[0]) - 6.0 - v.speed * 0.9) * 0.5))
+		var heed := 0.0 if o.is_empty() else maxf(0.0, float(o[1]) + (float(o[0]) - 6.0 - v.speed * 0.9) * 0.5)
+		# Only a car parked at the kerb, with room beside it: slowly past, as anybody would.
+		_waited = _waited + dt if not o.is_empty() and heed < 0.3 and absf(v.speed) < 0.3 and _only_parked(v) else (_waited if _past > 0.0 else 0.0)
+		if _waited > 3.0:
+			_waited = 0.0
+			_past = 12.0
+		_past -= dt
+		if _past > 0.0 and _only_parked(v):
+			want = minf(want, 1.8)
+		elif not o.is_empty():
+			want = minf(want, heed)
 		aside = auto.pass_shift
 	_aside = move_toward(_aside, aside, dt * 1.6)
 	if aside != 0.0 or absf(_aside) > 0.1:
