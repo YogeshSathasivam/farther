@@ -65,7 +65,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 0.7, "esc": 0.7},
 		"seat": Vector3(-0.37, 1.06, 0.27), "dial_kmh": 300.0, "paint": Color(0.06, 0.18, 0.42), "bonnet_cam": Vector3(0.0, 1.10, -0.73),
 		"look": {"rim": "rim_fork", "rim_colour": Color(0.2, 0.205, 0.215), "caliper": Color(0.9, 0.62, 0.02), "trim": Color(0.30, 0.13, 0.06), "accent": "aluminium", "gauges": "dials"},
-		"roll_centre": 0.07,
+		"show_springs": 0.7, "roll_centre": 0.07,
 		"measured": {"top": 284.0, "t100": 5.3, "brake": 35.2, "lat_g": 1.00}, # from tests/physics_test.gd
 	},
 	"supercar": {
@@ -93,7 +93,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 0.8, "esc": 0.8},
 		"seat": Vector3(-0.38, 0.955, 0.02), "dial_kmh": 400.0, "paint": Color(0.92, 0.42, 0.02), "bonnet_cam": Vector3(0.0, 0.92, -1.20),
 		"look": {"rim": "rim_mesh", "rim_colour": Color(0.02, 0.02, 0.022), "caliper": Color(0.9, 0.62, 0.02), "sidewall": 0.08, "roof": 3, "finish": 2, "trim": Color(0.03, 0.03, 0.033), "accent": "carbon", "gauges": "digital"},
-		"roll_centre": 0.05,
+		"show_springs": 0.8, "roll_centre": 0.05,
 		"measured": {"top": 362.0, "t100": 3.1, "brake": 29.4, "lat_g": 1.13}, # from tests/physics_test.gd
 	},
 	"sedan_ev": {
@@ -120,7 +120,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.38, 1.18, 0.10), "paint": Color(0.82, 0.84, 0.86), "bonnet_cam": Vector3(0.0, 1.08, -1.32),
 		"look": {"rim": "rim_aero", "rim_colour": Color(0.2, 0.205, 0.215), "caliper": Color(0.1, 0.1, 0.11), "sidewall": 0.09, "roof": 1, "finish": 2, "trim": Color(0.55, 0.50, 0.43), "insert_dark": 0.0, "accent": "wood", "gauges": "electric"},
-		"roll_centre": 0.09,
+		"show_springs": 0.8, "roll_centre": 0.09,
 		"measured": {"top": 234.0, "t100": 3.9, "brake": 38.1, "lat_g": 1.04}, # from tests/physics_test.gd
 	},
 	"pickup": {
@@ -148,7 +148,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 0.8, "esc": 0.8},
 		"seat": Vector3(-0.40, 1.54, -0.15), "dial_kmh": 220.0, "paint": Color(0.50, 0.38, 0.24), "bonnet_cam": Vector3(0.0, 1.38, -1.27),
 		"look": {"rim": "rim_truck6", "rim_colour": Color(0.16, 0.165, 0.18), "sidewall": 0.135, "blocky": 1.0, "grille": 1, "trim": Color(0.13, 0.115, 0.10), "accent": "black", "gauges": "dials"},
-		"roll_centre": 0.16,
+		"show_springs": 0.7, "roll_centre": 0.16,
 		"measured": {"top": 205.0, "t100": 8.2, "brake": 47.7, "lat_g": 0.80}, # from tests/physics_test.gd
 	},
 	"truck": {
@@ -175,7 +175,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.52, 1.97, -2.12), "dial_kmh": 140.0, "dual_rear": true, "paint": Color(0.88, 0.88, 0.86), "bonnet_cam": Vector3(0.0, 1.79, -3.24), "eye_pitch": -0.13,
 		"look": {"rim": "rim_steel", "rim_colour": Color(0.55, 0.55, 0.56), "sidewall": 0.175, "blocky": 0.6, "grille": 1, "finish": 1, "trim": Color(0.07, 0.08, 0.10), "accent": "rubber", "gauges": "truck"},
-		"roll_centre": 0.25,
+		"show_springs": 0.9, "roll_centre": 0.25,
 		"measured": {"top": 132.0, "t100": 21.2, "brake": 48.7, "lat_g": 0.80}, # from tests/physics_test.gd
 	},
 	"muscle": {
@@ -282,7 +282,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.47, 1.76, -0.74), "glow": 0.30, "dial_kmh": 180.0, "paint": Color(0.80, 0.79, 0.75), "bonnet_cam": Vector3(0.0, 1.62, -1.95), "eye_pitch": -0.19,
 		"look": {"rim": "rim_van", "rim_colour": Color(0.50, 0.51, 0.53), "sidewall": 0.130, "blocky": 0.3, "finish": 1, "stripe": Color(0.16, 0.27, 0.27), "trim": Color(0.34, 0.31, 0.27), "accent": "rubber", "gauges": "dials", "spoiler": 1},
-		"roll_centre": 0.18,
+		"show_springs": 0.95, "roll_centre": 0.18,
 		"measured": {"top": 146.0, "t100": 17.7, "brake": 45.7, "lat_g": 0.85}, # from tests/physics_test.gd
 	},
 	"taxi": {
@@ -338,7 +338,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.72, 2.02, -4.32), "glow": 0.10, "dial_kmh": 120.0, "paint": Color(0.66, 0.07, 0.06), "bonnet_cam": Vector3(0.0, 1.95, -5.76), "eye_pitch": -0.21, "cabin_lights": [Vector3(0.0, 2.35, -1.2), Vector3(0.0, 2.35, 3.0)],
 		"look": {"rim": "rim_hgv_front", "rim_rear": "rim_hgv_rear", "rim_colour": Color(0.55, 0.56, 0.57), "sidewall": 0.205, "blocky": 0.15, "finish": 1, "stripe": Color(0.80, 0.78, 0.73), "roof": 0, "trim": Color(0.05, 0.13, 0.22), "accent": "rubber", "gauges": "heavy"},
-		"roll_centre": 0.40,
+		"show_springs": 0.9, "roll_centre": 0.40,
 		"measured": {"top": 118.0, "t100": 32.9, "brake": 48.5, "lat_g": 0.79}, # from tests/physics_test.gd
 	},
 	"lorry": {
@@ -368,7 +368,7 @@ const SPECS: Dictionary = {
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.62, 2.72, -2.08), "glow": 0.30, "dial_kmh": 120.0, "paint": Color(0.03, 0.12, 0.30), "bonnet_cam": Vector3(0.0, 2.45, -3.22), "nose_cam": 0.22, "eye_pitch": -0.25,
 		"look": {"rim": "rim_hgv_front", "rim_rear": "rim_hgv_rear", "rim_colour": Color(0.66, 0.67, 0.68), "sidewall": 0.230, "blocky": 0.5, "grille": 1, "finish": 0, "stripe": Color(0.70, 0.71, 0.72), "trim": Color(0.11, 0.10, 0.095), "accent": "wood", "gauges": "heavy"},
-		"roll_centre": 0.45,
+		"show_springs": 0.9, "roll_centre": 0.45,
 		"measured": {"top": 141.0, "t100": 18.6, "brake": 51.2, "lat_g": 0.82}, # from tests/physics_test.gd
 	},
 }

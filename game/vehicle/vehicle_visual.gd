@@ -16,6 +16,11 @@ var wheel_nodes: Array[Node3D] = []
 var spin_nodes: Array[Node3D] = []
 var shadow: ContactShadow
 var body: Node3D
+var _tipped := Vector2.ZERO # how much further over than it is the body is drawn: nose up, left side down; radians
+var _at_rest := Vector2.ZERO # how it stands on its springs when nothing pulls
+var _knows_rest := false
+var _was_going := Vector3.ZERO
+var _pull := Vector3.ZERO
 var paint: ShaderMaterial
 var roof_paint: ShaderMaterial
 var tyre: ShaderMaterial
@@ -499,15 +504,48 @@ func _process(dt: float) -> void:
 			m.set_shader_parameter("speed", absf(vehicle.speed) if vehicle != null else 0.0)
 
 
-func _physics_process(_dt: float) -> void:
+## From outside the body is drawn a little further over on its springs than it is, because a true dive of one degree can
+## hardly be seen from behind. Slow enough to leave bumps as they are, and nothing at all from the seat, where the view
+## moves with the body. Only a picture: the vehicle itself knows nothing of it.
+func _tip(dt: float) -> void:
+	var last := vehicle.wheel_count - 1
+	var a := vehicle.wheel_local_position(0)
+	var b := vehicle.wheel_local_position(1)
+	var c := vehicle.wheel_local_position(last - 1)
+	var d := vehicle.wheel_local_position(last)
+	var now := Vector2((c.y + d.y - a.y - b.y) * 0.5 / (c.z - a.z), (a.y + c.y - b.y - d.y) * 0.5 / (b.x - a.x))
+	var pull := (vehicle.linear_velocity - _was_going) / maxf(dt, 0.001)
+	_was_going = vehicle.linear_velocity
+	var grounded := vehicle.wheels_on_ground() == vehicle.wheel_count
+	_pull = _pull.lerp(pull, minf(dt * 6.0, 1.0))
+	if grounded and (not _knows_rest or _pull.length() < 0.7): # how it stands when nothing pulls, whatever it carries
+		_at_rest = _at_rest.lerp(now, minf(dt * 2.0, 1.0)) if _knows_rest else now
+		_knows_rest = true
+	var much: float = spec.get("show_springs", 0.45)
+	var most := deg_to_rad(1.4) * much
+	var aim := ((now - _at_rest) * much).clampf(-most, most) if grounded and _knows_rest else Vector2.ZERO
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		var eye := vehicle.global_transform.affine_inverse() * camera.global_position
+		if absf(eye.x) < float(spec["width"]) * 0.5 + 0.3 and absf(eye.z - VehicleSpecs.body_middle(spec)) < float(spec["length"]) * 0.5 + 0.6 and eye.y < float(spec["height"]) + 0.3:
+			aim = Vector2.ZERO
+			_tipped = Vector2.ZERO
+	_tipped = _tipped.lerp(aim, minf(dt * 7.0, 1.0))
+	if aim == Vector2.ZERO and _tipped.length() < 0.0001:
+		_tipped = Vector2.ZERO
+	transform = Transform3D(Basis.from_euler(Vector3(_tipped.x, 0.0, _tipped.y)), Vector3.ZERO)
+
+
+func _physics_process(dt: float) -> void:
 	if vehicle == null or wheel_nodes.is_empty():
 		return
+	_tip(dt)
+	var level := transform.affine_inverse() # wheels and shadow stay on the road, however the body tips
 	for i in wheel_nodes.size():
-		var pivot := wheel_nodes[i]
-		pivot.position = vehicle.wheel_drawn_position(i)
-		pivot.rotation.y = -vehicle.wheel_steer_angle(i)
+		wheel_nodes[i].transform = level * Transform3D(Basis(Vector3.UP, -vehicle.wheel_steer_angle(i)), vehicle.wheel_drawn_position(i))
 		spin_nodes[i].rotation.x = -vehicle.wheel_spin[i]
 	shadow.follow(vehicle)
+	shadow.transform = level * shadow.transform
 	var braking := vehicle.in_brake > 0.04
 	_lamp("brake", 8.0 if braking else 0.0)
 	_glow(0, 0.16 if _blink_on and (vehicle.indicator == -1 or vehicle.indicator == 2) else 0.0)

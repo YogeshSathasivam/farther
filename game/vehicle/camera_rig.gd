@@ -28,6 +28,7 @@ var _last_id := 0
 var _yaw := 0.0
 var _yaw_speed := 0.0
 var _pitch := 0.0
+var _pitch_speed := 0.0
 var _height := 0.0 # smoothed height of the car
 var _pull := 0.0 # how far the camera has been left behind by acceleration
 var _sway := 0.0
@@ -269,6 +270,18 @@ func _process(dt: float) -> void:
 	_snap = false
 
 
+## The slope of the road, from one axle to the other, not of the body on its springs: a camera that nodded with the body
+## would hide how its nose goes down under the brakes.
+func _road_slope(xf: Transform3D) -> float:
+	var last := vehicle.wheel_count - 1
+	var c := vehicle.contacts
+	if c[0] + c[10] < 0.5 or c[(last - 1) * 10] + c[last * 10] < 0.5: # an axle in the air hangs down: it says nothing of the road
+		return asin(clampf(-xf.basis.z.y, -0.7, 0.7))
+	var front := (vehicle.wheel_local_position(0) + vehicle.wheel_local_position(1)) * 0.5
+	var rear := (vehicle.wheel_local_position(last - 1) + vehicle.wheel_local_position(last)) * 0.5
+	return asin(clampf((xf.basis * (front - rear)).normalized().y, -0.7, 0.7))
+
+
 func _chase(xf: Transform3D, speed: float, dt: float) -> float:
 	var spec := vehicle.spec
 	var length: float = spec["length"]
@@ -286,11 +299,12 @@ func _chase(xf: Transform3D, speed: float, dt: float) -> float:
 	if speed > 4.0 and vehicle.speed > 0.0:
 		var drift := angle_difference(car_yaw, atan2(-vel.x, -vel.z))
 		want = car_yaw + clampf(drift, -0.7, 0.7) * 0.5 * smoothstep(4.0, 12.0, speed)
-	var slope := asin(clampf(fwd.y, -0.7, 0.7))
+	var slope := _road_slope(xf)
 	if _snap:
 		_yaw = want
 		_yaw_speed = 0.0
 		_pitch = slope
+		_pitch_speed = 0.0
 		_height = xf.origin.y
 		_pull = 0.0
 		_sway = 0.0
@@ -301,7 +315,10 @@ func _chase(xf: Transform3D, speed: float, dt: float) -> float:
 	var off := angle_difference(_yaw, want)
 	_yaw_speed += (off * stiff * stiff - 2.0 * stiff * _yaw_speed) * dt
 	_yaw = wrapf(_yaw + _yaw_speed * dt, -PI, PI)
-	_pitch = lerpf(_pitch, slope, _ease(3.2, dt))
+	# The same kind of spring for the slope: a kink in the road must not jerk the picture. Slower behind long vehicles.
+	var follow := 6.4 * sqrt(minf(3.0 / float(spec["wheelbase"]), 1.0))
+	_pitch_speed += ((slope - _pitch) * follow * follow - 2.0 * follow * _pitch_speed) * dt
+	_pitch += _pitch_speed * dt
 	# Take the bounce of the springs out of the picture but never fall far behind on a hill.
 	_height = lerpf(_height, xf.origin.y, _ease(16.0, dt))
 	_height = clampf(_height, xf.origin.y - 0.35, xf.origin.y + 0.35)

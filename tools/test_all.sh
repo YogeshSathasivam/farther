@@ -71,6 +71,7 @@ for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar" "0 taxi" "3 c
 done
 for v in $(sed -n 's/^const ORDER.*= \[\(.*\)\]/\1/p' game/vehicle/vehicle_specs.gd | tr -d '",'); do
 	run "smooth turns on keys, $v" godot --fixed-fps 60 res://tests/feel_test.tscn -- --vehicle=$v
+	run "a calm chase camera, $v" godot --fixed-fps 60 res://tests/camera_test.tscn -- --vehicle=$v
 	run "a set course on keys alone, $v" godot --fixed-fps 30 res://tests/keys_test.tscn -- --vehicle=$v
 done
 for v in hatchback supercar sedan_ev classic bus; do

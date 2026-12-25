@@ -210,7 +210,9 @@ func _ride(session: DriveSession, id: String, home: Transform3D, cam: Camera3D) 
 				if view == "side":
 					var b := v.global_transform.basis
 					var mid := v.global_transform * Vector3(0.0, 0.5, VehicleSpecs.body_middle(v.spec))
-					cam.look_at_from_position(mid - Vector3(b.x.x, 0.0, b.x.z).normalized() * (float(v.spec["length"]) * 1.15 + 1.8) + Vector3.UP * 0.3, mid)
+					var away := minf(float(v.spec["length"]) * 1.15 + 1.8, 6.6) # on the other lane, before the grass
+					cam.fov = rad_to_deg(2.0 * atan((float(v.spec["length"]) * 0.5 + 0.7) / away / 1.77))
+					cam.look_at_from_position(mid - Vector3(b.x.x, 0.0, b.x.z).normalized() * away + Vector3.UP * 0.5, mid)
 					cam.current = true
 				else:
 					session.rig.camera.current = true

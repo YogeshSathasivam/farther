@@ -1,0 +1,132 @@
+extends Node
+## Does the chase camera stay calm? Brakes hard, speeds up, drives over boards, over a kerb with one side, over a hill
+## and off a ramp, and measures how far and how suddenly the picture nods, tilts and bobs, and how much of the body's
+## dive on its springs can be seen.
+##   tools/godot_run.sh 200 --headless --fixed-fps 60 res://tests/camera_test.tscn -- [--vehicle=coupe|all] [--table] [--fps=60]
+
+const RUNS := {"stop": 80.0, "gas": 20.0, "boards": 60.0, "kerb": 40.0, "hill": 70.0, "jump": 70.0}
+
+## At 60 pictures a second: how far the picture may nod, how suddenly, and how suddenly it may bob. While the
+## camera nodded with the body, the coupe had 1.8 under the brakes, 260 on the hill and 453 off the ramp.
+const LIMITS := {"stop": [1.1, 45.0, 14.0], "gas": [0.8, 50.0, 6.0], "boards": [0.7, 40.0, 8.0], "kerb": [1.0, 50.0, 7.0], "hill": [10.0, 280.0, 38.0], "jump": [20.0, 430.0, 65.0]}
+
+var failures := 0
+var session: DriveSession
+var chase: CameraRig
+var fps := 60.0
+var _things: Array[Node] = []
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func check(ok: bool, what: String) -> void:
+	print("  %s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failures += 1
+
+
+func _slab(size: Vector3, at: Vector3, tilt: float = 0.0) -> void:
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	body.add_child(shape)
+	session.add_child(body)
+	body.global_transform = Transform3D(Basis(Vector3.RIGHT, tilt), at)
+	_things.append(body)
+
+
+## Builds what the run drives over, from 25 m ahead of the start. The vehicle goes towards -z.
+func _build(kind: String, start: Vector3) -> void:
+	for t in _things:
+		t.free()
+	_things.clear()
+	match kind:
+		"boards":
+			for i in 8:
+				_slab(Vector3(6.0, 0.06, 0.5), start + Vector3(0.0, -0.005, -25.0 - 9.0 * i)) # 25 mm
+		"kerb":
+			_slab(Vector3(3.0, 0.2, 5.0), start + Vector3(-1.5, -0.02, -30.0)) # 80 mm below the left wheels
+		"hill": # 7 in 100, up and down
+			for up in 2:
+				var a := 0.07 * (1.0 if up == 0 else -1.0)
+				_slab(Vector3(8.0, 1.0, 50.0), start + Vector3(0.0, 1.745 - 0.5, -50.0 - 49.9 * up), a)
+		"jump":
+			_slab(Vector3(8.0, 1.0, 10.0), start + Vector3(0.0, 0.5 - 0.5, -35.0), 0.1)
+
+
+func _drive(kind: String) -> Dictionary:
+	var v := session.vehicle
+	var home := Vector3(1100.0, 0.05, 1300.0)
+	_build(kind, Vector3(home.x, 0.0, home.z))
+	Controls.script_input = {"throttle": 0.0, "brake": 0.0, "steer": 0.0}
+	v.place(Transform3D(Basis.IDENTITY, home))
+	for i in int(fps):
+		await get_tree().process_frame
+	var kmh: float = RUNS[kind]
+	v.linear_velocity = Vector3(0.0, 0.0, -kmh / 3.6)
+	chase.snap()
+	var rows: Array[Vector4] = [] # pitch, tilt, height above the road's level, dive seen in the picture
+	for i in int(fps * 7.0):
+		var now := v.speed_kmh()
+		var inp := {"throttle": clampf((kmh - now) * 0.3, 0.0, 1.0), "brake": 0.0, "steer": 0.0}
+		if i > fps:
+			if kind == "stop":
+				inp = {"throttle": 0.0, "brake": 1.0 if now > 1.0 and i < fps * 6.0 else 0.0, "steer": 0.0}
+			elif kind == "gas":
+				inp["throttle"] = 1.0
+		Controls.script_input = inp
+		await get_tree().process_frame
+		var c := chase.camera.global_transform.basis.get_euler()
+		var body := (session.visual.global_transform.basis if session.visual.is_inside_tree() else v.global_transform.basis)
+		rows.append(Vector4(rad_to_deg(c.x), rad_to_deg(c.z), chase.camera.global_position.y, rad_to_deg(asin(clampf(-body.z.y, -1.0, 1.0))) - rad_to_deg(c.x)))
+	var out := {"nod": 0.0, "jolt": 0.0, "tilt": 0.0, "bob": 0.0, "dive": 0.0}
+	var from := int(fps * 0.5)
+	var least := rows[from].x
+	var most := least
+	for i in range(from, rows.size()):
+		least = minf(least, rows[i].x)
+		most = maxf(most, rows[i].x)
+		out["tilt"] = maxf(out["tilt"], absf(rows[i].y))
+		out["dive"] = maxf(out["dive"], absf(rows[i].w - rows[int(fps * 0.9)].w))
+		var bend := (rows[i] - rows[i - 1] * 2.0 + rows[i - 2]) * fps * fps
+		out["jolt"] = maxf(out["jolt"], absf(bend.x))
+		out["bob"] = maxf(out["bob"], absf(bend.z))
+	out["nod"] = most - least
+	return out
+
+
+func _run() -> void:
+	await get_tree().process_frame
+	fps = Args.number("fps", 60.0)
+	var ids := VehicleSpecs.ORDER.duplicate()
+	if Args.text("vehicle", "all") != "all":
+		ids.assign([Args.text("vehicle")])
+	print("vehicle    run     | camera nods, degrees | sudden nod, degrees/s2 | tilt | sudden bob, m/s2 | body tips in the picture, degrees")
+	for id: String in ids:
+		if session != null:
+			_things.clear()
+			session.queue_free()
+			await get_tree().process_frame
+		session = DriveSession.new()
+		get_tree().root.add_child(session)
+		session.start({"scene": "track", "vehicle": id})
+		session.rig.set_mode(0)
+		chase = session.rig
+		for kind: String in RUNS:
+			var r := await _drive(kind)
+			print("%-10s %-7s | %5.2f | %6.0f | %4.2f | %6.1f | %5.2f" % [id, kind, r["nod"], r["jolt"], r["tilt"], r["bob"], r["dive"]])
+			if not Args.has("table"):
+				var limits: Array = LIMITS[kind]
+				check(r["nod"] < limits[0] and r["jolt"] < limits[1] and r["bob"] < limits[2] and r["tilt"] < 0.5, "%s, %s: the picture stays calm" % [id, kind])
+				if kind == "stop":
+					check(r["dive"] > (0.7 if float(session.vehicle.spec["height"]) > 2.9 else 1.3) and r["dive"] < 3.4, "%s: one can see the nose go down, and no more than that (%.1f degrees)" % [id, r["dive"]])
+	if Args.has("table"):
+		print("TABLE ONLY, NOTHING CHECKED")
+		get_tree().quit(2)
+		return
+	print("CAMERA TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
+	get_tree().quit(1 if failures > 0 else 0)
