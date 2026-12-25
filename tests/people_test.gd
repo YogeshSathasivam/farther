@@ -99,8 +99,49 @@ func _cars_at_crowds() -> void:
 						touched += 1
 	sim.clear()
 	check(touched == 0, "no car touched anybody in %d runs through 60 people at 6 to 180 km/h (nearest %.2f m)" % [runs, worst])
+	check(worst < 1.0, "and they do not run from cars that are far off")
 	check(told > runs * 5, "they jumped clear %d times" % told)
 	check(gone < runs * 60 * 0.04, "%d of %d had nowhere to go and were taken away" % [gone, runs * 60])
+
+
+## The renderer must look for people where they are, however far off the scene's origin is, and nobody may be missing in
+## the frame in which it moves.
+func _where_the_renderer_looks(world: World, people: People) -> void:
+	var sim := people.crowd.sim
+	var eye := get_viewport().get_camera_3d().global_position
+	var lost := 0
+	for off: float in [0.0, 700.0, -1500.0]:
+		sim.draw(0.001, eye - Vector3(off, 0.0, 0.0), world.origin_x + off, world.origin_z)
+		for id: int in people.folk:
+			lost += 0 if sim.in_box(id, world.origin_x + off, world.origin_z) else 1
+	check(lost == 0, "%d of %d people are where the renderer would not look, with its origin up to 1500 m away" % [lost, people.folk.size()])
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var least := 1.0
+	lost = 0
+	for by: float in [World.SHIFT, -World.SHIFT]:
+		var before := _in_reach(people)
+		await get_tree().physics_frame
+		world.origin_x += by
+		RenderingServer.global_shader_parameter_set("world_origin", Vector3(world.origin_x, 0.0, world.origin_z))
+		world.terrain.shift_origin()
+		world.water.shift_origin()
+		world.roads.shift_origin()
+		world._shift_pending += Vector3(-by, 0.0, 0.0)
+		world._apply_shift()
+		await get_tree().process_frame # comes before anything is drawn
+		for i in 5:
+			await get_tree().process_frame # what the frame before it has drawn
+			least = minf(least, float(_in_reach(people)) / before)
+			for id: int in people.folk:
+				lost += 0 if sim.in_box(id, world.origin_x, world.origin_z) else 1
+			lost += (world.animals as Animals).outside()
+	check(least > 0.9 and lost == 0, "when the origin moves, never fewer than %.0f %% of the people are drawn, %d of them where the renderer would not look" % [least * 100.0, lost])
+
+
+func _in_reach(people: People) -> int:
+	var by_shape := people.crowd.sim.drawn()
+	return by_shape[0] + by_shape[1] + by_shape[2] + by_shape[3]
 
 
 func _in_town() -> void:
@@ -128,6 +169,7 @@ func _in_town() -> void:
 	var red := 0
 	var crossing := {}
 	var traffic := world.traffic as Traffic
+	await _where_the_renderer_looks(world, people)
 	for i in 60 * 40:
 		await get_tree().process_frame
 		ms += people.last_ms
@@ -338,6 +380,8 @@ func _boarding(world: World, people: People, session: DriveSession) -> void:
 					break
 		var shut := v.doors == null or not v.doors.wide.values().has(true)
 		check(seated and said.has("out") and most < 0.1 and p.shown > 0.99 and shut, "in and out of the %s%s, never more than %.2f m at once (step %d)" % [id, "" if opens else " with doors that stay shut", most, stage])
+		if not (seated and said.has("out") and p.shown > 0.99 and shut):
+			print("    seated %s, out %s, shown %.2f, doors shut %s, busy '%s', stage %d" % [seated, said.has("out"), p.shown, shut, p.busy, p.stage])
 		p.release()
 		if p.alive():
 			people._drop(p)

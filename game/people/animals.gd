@@ -58,6 +58,7 @@ var stats := {"fled": 0, "flew": 0, "vanished": 0}
 var herds := {} # cell -> {"kind", "beasts", "x", "z", "r"}, or null while it is looked for
 var loose: Array[Beast] = [] # birds and dogs
 var _draws := {} # species -> [[MultiMesh, instance, room], ...] by level
+var _rows := {} # what was drawn last: [species, level] -> the places
 var _materials := {}
 var _rng := RandomNumberGenerator.new()
 var _look := 0.0
@@ -118,7 +119,6 @@ func _make_draw(kind: String) -> void:
 		mm.use_colors = true
 		mm.use_custom_data = true
 		mm.mesh = load("res://assets/animals/%s_%d.res" % [kind, level])
-		mm.custom_aabb = AABB(Vector3(-600, -300, -600), Vector3(1200, 900, 1200))
 		var i := MultiMeshInstance3D.new()
 		i.multimesh = mm
 		i.material_override = m
@@ -134,7 +134,7 @@ func _process(dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	var eye := cam.global_position
+	var eye := (world.people as People).eye
 	var ex := eye.x + world.origin_x
 	var ez := eye.z + world.origin_z
 	var on := String(Settings.v("people/density")) != "off"
@@ -573,6 +573,7 @@ func _heel(b: Beast, dt: float) -> void:
 func _draw(ex: float, ez: float) -> void:
 	var a := world.atmosphere as Node
 	var rows := {}
+	_rows = rows
 	for cell: Vector2i in herds:
 		for b: Beast in (herds[cell] as Dictionary).get("beasts", []):
 			_put(rows, b, ex, ez)
@@ -603,7 +604,29 @@ func _draw(ex: float, ez: float) -> void:
 			if n > 0:
 				data.resize(mm.instance_count * 20)
 				mm.buffer = data
+				_box(mm, data, n)
 			mm.visible_instance_count = n
+
+
+## The renderer leaves out a group whose box is out of view: the box lies close round the animals, wherever they are.
+func _box(mm: MultiMesh, data: PackedFloat32Array, n: int) -> void:
+	var tight := AABB(Vector3(data[3], data[7], data[11]), Vector3.ZERO)
+	for i in range(1, n):
+		tight = tight.expand(Vector3(data[i * 20 + 3], data[i * 20 + 7], data[i * 20 + 11]))
+	var spare := mm.custom_aabb.size - tight.size
+	if not mm.custom_aabb.encloses(tight.grow(3.5)) or maxf(spare.x, maxf(spare.y, spare.z)) > 28.0:
+		mm.custom_aabb = tight.grow(7.0)
+
+
+## How many animals are where the renderer would not look for them.
+func outside() -> int:
+	var sum := 0
+	for kind: String in _draws:
+		for mm: MultiMesh in _draws[kind]:
+			var data: PackedFloat32Array = _rows.get([kind, _draws[kind].find(mm)], PackedFloat32Array())
+			for i in (mm.visible_instance_count if not data.is_empty() else 0): # the rows after those are empty
+				sum += 0 if mm.custom_aabb.has_point(Vector3(data[i * 20 + 3], data[i * 20 + 7], data[i * 20 + 11])) else 1
+	return sum
 
 
 func _put(rows: Dictionary, b: Beast, ex: float, ez: float) -> void:

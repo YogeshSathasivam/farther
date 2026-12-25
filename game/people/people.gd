@@ -40,6 +40,8 @@ var _lengths := PackedFloat64Array()
 var _listed := -1
 var _listed_at := Vector2.INF
 var _by_tag := {}
+var eye := Vector3.ZERO # where the camera is, also in the frame after the scene's origin has moved
+var _moved := Vector3.ZERO # how far the origin has moved since the last frame
 var _frames := {} # vehicle -> number of the frame its passengers ride in
 
 
@@ -57,6 +59,7 @@ func _ready() -> void:
 				_by_tag[t] = []
 			(_by_tag[t] as Array).append(i)
 	Settings.changed.connect(_on_setting)
+	world.shifted.append(func(by: Vector3) -> void: _moved += by)
 	_apply_reach()
 
 
@@ -87,8 +90,8 @@ func _process(dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	var eye := cam.global_position
-	_send_threats(eye)
+	_find_eye(cam)
+	_send_threats()
 	_send_frames()
 	_think -= dt
 	if _think <= 0.0:
@@ -96,7 +99,7 @@ func _process(dt: float) -> void:
 		walkways.update(eye.x + world.origin_x, eye.z + world.origin_z)
 		_manage(cam)
 	walkways.search(crowd.sim, Vector2(eye.x + world.origin_x, eye.z + world.origin_z), 2500 if _filling else 150)
-	_plan(eye)
+	_plan()
 	_mind_doors(dt)
 	_fade(dt)
 	crowd.sim.set_wet(world.wetness if world.atmosphere == null or float(world.atmosphere.rain) > 0.05 else world.wetness * 0.3)
@@ -105,8 +108,20 @@ func _process(dt: float) -> void:
 	last_ms = (Time.get_ticks_usec() - from) / 1000.0
 
 
+## The camera follows the player only after this part has had its turn, so in the frame in which the scene's origin
+## moves it is still where it was: without this, nobody would be drawn in that frame.
+func _find_eye(cam: Camera3D) -> void:
+	var at := cam.global_position
+	if _moved != Vector3.ZERO:
+		if at.distance_squared_to(eye) < at.distance_squared_to(eye + _moved):
+			at += _moved
+			_think = maxf(_think, 0.05) # what the camera sees is not known in this frame
+		_moved = Vector3.ZERO
+	eye = at
+
+
 ## The player and whatever drives near them: people keep out of the way of all of it.
-func _send_threats(eye: Vector3) -> void:
+func _send_threats() -> void:
 	_threats.clear()
 	var list := PackedFloat64Array()
 	if player != null and is_instance_valid(player):
@@ -225,7 +240,6 @@ func _list_streets(here: Vector2) -> void:
 
 
 func _manage(cam: Camera3D) -> void:
-	var eye := cam.global_position
 	var here := Vector2(eye.x + world.origin_x, eye.z + world.origin_z)
 	_list_streets(here)
 	var aim := wanted()
@@ -585,7 +599,7 @@ func _send(p: Person) -> void:
 
 
 ## Looks after a few people each frame: new ways to go, crossings, and those who have talked enough.
-func _plan(eye: Vector3) -> void:
+func _plan() -> void:
 	var ids := folk.keys()
 	if ids.is_empty():
 		return
@@ -607,7 +621,7 @@ func _plan(eye: Vector3) -> void:
 				p.way = 0
 				p.fading = -1.0
 		else:
-			_mind_walk(p, eye)
+			_mind_walk(p)
 
 
 func _mind_talk(p: Person) -> void:
@@ -649,7 +663,7 @@ func _rejoin(p: Person) -> void:
 	_start(p, w, best, forward)
 
 
-func _mind_walk(p: Person, _eye: Vector3) -> void:
+func _mind_walk(p: Person) -> void:
 	var sim := crowd.sim
 	var doing := sim.doing(p.id)
 	if doing >= 4: # getting clear of a car

@@ -28,6 +28,7 @@ public:
 	static constexpr int WIDE = (people::BONES + people::HOLDS) * 3 + 1; // of the pose texture
 	static constexpr int FAR_LEVELS = 2;
 	static constexpr int PROPS = 24;
+	static constexpr float SPREAD = 2.6f; // how far anybody, or what they carry, can reach from the spot they stand on
 
 	PeopleSim();
 	~PeopleSim();
@@ -84,6 +85,8 @@ public:
 	void draw(double dt, const Vector3 &eye, double origin_x, double origin_z);
 	void set_wet(double w) { wet = (float)w; }
 	PackedInt32Array drawn() const;
+	// Whether the renderer looks for somebody where they are.
+	bool in_box(int id, double origin_x, double origin_z) const;
 	double get_usec() const { return usec; }
 
 protected:
@@ -99,6 +102,7 @@ private:
 		RID mm, inst;
 		int room = 0;
 		int shown = -1;
+		AABB box; // where the renderer takes them to be
 		std::vector<float> data;
 	};
 	enum Doing { BUSY, WALKING, HELD, ARRIVED, CLEARING, SHAKEN, BACK };

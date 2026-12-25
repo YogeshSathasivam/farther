@@ -412,9 +412,21 @@ void PeopleSim::fill(Batch &b) {
 	if (n > b.room) {
 		b.room = std::max(8, n + n / 2);
 		rs->multimesh_allocate_data(b.mm, b.room, RenderingServer::MULTIMESH_TRANSFORM_3D, false, true);
-		rs->multimesh_set_custom_aabb(b.mm, AABB(Vector3(-600, -300, -600), Vector3(1200, 900, 1200)));
+		b.box = AABB(); // it goes with the old data
 	}
 	if (n > 0) {
+		// The renderer leaves out a group whose box is out of view, so the box lies close round the people in it, wherever
+		// they are: the scene's origin can be more than a kilometre away. It has room to spare, so that it seldom changes.
+		AABB tight(Vector3(b.data[3], b.data[7], b.data[11]), Vector3());
+		for (int i = 1; i < n; i++) {
+			const float *row = b.data.data() + i * STRIDE;
+			tight.expand_to(Vector3(row[3], row[7], row[11]));
+		}
+		const Vector3 spare = b.box.size - tight.size;
+		if (!b.box.encloses(tight.grow(SPREAD)) || std::max(spare.x, std::max(spare.y, spare.z)) > 24.0f) {
+			b.box = tight.grow(SPREAD + 3.0f);
+			rs->multimesh_set_custom_aabb(b.mm, b.box);
+		}
 		PackedFloat32Array buf;
 		buf.resize(b.room * STRIDE);
 		memcpy(buf.ptrw(), b.data.data(), b.data.size() * sizeof(float));
@@ -511,6 +523,16 @@ void PeopleSim::draw(double p_dt, const Vector3 &eye, double origin_x, double or
 	usec = (double)(Time::get_singleton()->get_ticks_usec() - from);
 }
 
+bool PeopleSim::in_box(int id, double origin_x, double origin_z) const {
+	ERR_FAIL_COND_V(!alive(id), false);
+	const Folk &f = folk[id];
+	if (f.level > 3 || f.shown <= 0.0f || f.frame >= 0) {
+		return true;
+	}
+	const Batch &b = f.level == 0 ? near_batches[f.model] : (f.level == 1 ? mid_batches[f.model] : far_batches[f.level - 2]);
+	return b.box.grow(-1.0f).has_point(Vector3((float)(f.x - origin_x), f.y, (float)(f.z - origin_z)));
+}
+
 PackedInt32Array PeopleSim::drawn() const {
 	PackedInt32Array a;
 	a.resize(5);
@@ -571,6 +593,7 @@ void PeopleSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("draw", "dt", "eye", "origin_x", "origin_z"), &PeopleSim::draw);
 	ClassDB::bind_method(D_METHOD("set_wet", "wet"), &PeopleSim::set_wet);
 	ClassDB::bind_method(D_METHOD("drawn"), &PeopleSim::drawn);
+	ClassDB::bind_method(D_METHOD("in_box", "id", "origin_x", "origin_z"), &PeopleSim::in_box);
 	ClassDB::bind_method(D_METHOD("get_usec"), &PeopleSim::get_usec);
 }
 

@@ -76,6 +76,7 @@ func _run() -> void:
 	var runs := 0
 	var nearest := 99.0
 	var stale := 0
+	var outside := 0
 	var cells: Array = animals.herds.keys().filter(func(c: Vector2i) -> bool: return not (animals.herds[c] as Dictionary).get("beasts", []).is_empty()).slice(0, 3)
 	var places := cells.map(func(c: Vector2i) -> Vector2: return Vector2(animals.herds[c]["x"], animals.herds[c]["z"]))
 	for kmh: float in [10.0, 30.0, 60.0, 120.0]:
@@ -105,6 +106,7 @@ func _run() -> void:
 				car.global_transform = Transform3D(Basis.looking_at(Vector3(way.x, 0.0, way.y)), world.to_local_pos(at.x, y + 0.4, at.y))
 				car.linear_velocity = Vector3(way.x * v, 0.0, way.y * v)
 				await get_tree().process_frame
+				outside += animals.outside()
 				for b: Animals.Beast in beasts:
 					if b.shown <= 0.0:
 						continue
@@ -117,6 +119,7 @@ func _run() -> void:
 							print("  touched a %s at %d km/h, %.0f m from the camera, %.1f m above it" % [b.kind, kmh, Vector2(cam.x + world.origin_x - b.x, cam.z + world.origin_z - b.z).length(), car.global_position.y - b.y])
 						touched += 1
 			stale += int(not is_same(animals.herds.get(cells[k]), h))
+	check(outside == 0, "%d times an animal was where the renderer would not look for it" % outside)
 	check(stale == 0, "%d herds were changed for others on the way" % stale)
 	check(runs > 5 and touched == 0, "the car touched none of them in %d runs at 10 to 120 km/h (nearest %.2f m)" % [runs, nearest])
 	check(animals.stats["fled"] > runs, "they ran off %d times; %d were taken away" % [animals.stats["fled"], animals.stats["vanished"]])
