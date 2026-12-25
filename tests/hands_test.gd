@@ -3,7 +3,10 @@ extends Node3D
 ## The steering wheel and the driver's hands, in every vehicle: the wheel is found and turns the right way by
 ## the right angle, a hand that holds is on the rim, at least one always holds, and nothing ever jumps,
 ## however the wheel is turned.
+## The same must hold whatever the gearing of the steering, so one vehicle with a small wheel, one with a middling
+## and one with a large one are also tried with every lock to lock from 500 to 1600 degrees.
 ##   godot --headless --fixed-fps 60 --path . res://tests/hands_test.tscn [-- --vehicle=coupe --loud]
+##   ... -- --ratios=coupe,truck [--from=500 --to=1600 --by=10]     only the gearings, in these vehicles
 
 const STEP := 1.0 / 120.0
 
@@ -25,9 +28,15 @@ func check(ok: bool, what: String) -> void:
 func _run() -> void:
 	loud = Args.has("loud")
 	var only := Args.text("vehicle", "")
-	for id: String in VehicleSpecs.ORDER:
-		if only == "" or only == id:
-			await _vehicle(id)
+	var ratios := Args.text("ratios", "")
+	if ratios == "":
+		for id: String in VehicleSpecs.ORDER:
+			if only == "" or only == id:
+				await _vehicle(id)
+	if only == "":
+		await _ratios(ratios.split(",") if ratios not in ["", "all"] else PackedStringArray(VehicleSpecs.ORDER if ratios == "all" else _three_rims()))
+	if loud:
+		print("%.0f seconds" % (Time.get_ticks_msec() / 1000.0))
 	print("PASSED" if failures == 0 else "FAILED: %d" % failures)
 	get_tree().quit(0 if failures == 0 else 1)
 
@@ -52,9 +61,10 @@ func _vehicle(id: String) -> void:
 	var d := visual.driver
 	d.seen = DriverArms.Seen.OWN_EYES
 	visual.set_process(false)
+	var lock := float(car.spec["lock_to_lock_deg"])
 	_holds(id, d)
-	_steady(id, d)
-	_storms(id, d)
+	_steady(id, d, lock)
+	_seldom(id, _storms(id, d, lock))
 	_gears(id, car, d)
 	car.queue_free()
 	await get_tree().process_frame
@@ -109,8 +119,8 @@ func _holds(id: String, d: DriverArms) -> void:
 
 
 ## Turning as a driver does, from lock to lock at several speeds.
-func _steady(id: String, d: DriverArms) -> void:
-	var half := deg_to_rad(float(VehicleSpecs.get_spec(id)["lock_to_lock_deg"])) * 0.5
+func _steady(id: String, d: DriverArms, lock: float) -> void:
+	var half := deg_to_rad(lock) * 0.5
 	var track := Track.new(self, d)
 	for rate: float in [1.5, 3.0, 5.0, 8.0]:
 		d.settle(0.0)
@@ -125,7 +135,7 @@ func _steady(id: String, d: DriverArms) -> void:
 
 
 ## Wild steering of every speed, and the limits nothing may pass even then.
-func _storms(id: String, d: DriverArms) -> void:
+func _storms(id: String, d: DriverArms, lock: float, seconds := 60) -> float:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
 	d.settle(0.0)
@@ -134,15 +144,60 @@ func _storms(id: String, d: DriverArms) -> void:
 	var speed := 0.0
 	var goal := 0.0
 	var hurry := 5.0
-	var half := deg_to_rad(float(VehicleSpecs.get_spec(id)["lock_to_lock_deg"])) * 0.5
-	for i in 120 * 60:
+	var half := deg_to_rad(lock) * 0.5
+	for i in 120 * seconds:
 		if i % 90 == 0:
 			goal = rng.randf_range(-half, half) if rng.randf() < 0.75 else 0.0
 			hurry = [2.0, 6.0, 12.0, 22.0][rng.randi() % 4]
 		speed = move_toward(speed, clampf((goal - track.angle) * 8.0, -hurry, hurry), STEP * 160.0)
 		track.to(track.angle + speed * STEP)
 	track.judge(id + " wild", {"off": 0.015, "step": 0.060, "turn": 0.32, "elbow": 0.080, "finger": 0.26, "stretch": 0.16, "through": 0.012, "near": 0.0})
-	check(track.touching < 0.04, "%s wild: arms seldom touch (%.1f%% of the time)" % [id, track.touching * 100.0])
+	return track.touching
+
+
+## The vehicles with the smallest, the middling and the largest steering wheel.
+func _three_rims() -> Array:
+	var all: Array = VehicleSpecs.ORDER.duplicate()
+	var size := {}
+	for id: String in all:
+		var visual := _dressed(id)
+		size[id] = visual.driver.rim.size
+		visual.free()
+	all.sort_custom(func(a: String, b: String) -> bool: return size[a] < size[b])
+	return [all[0], all[all.size() / 2], all[-1]]
+
+
+func _dressed(id: String) -> VehicleVisual:
+	var visual := VehicleVisual.new()
+	visual.is_player = true
+	add_child(visual)
+	visual.dress(id, VehicleSpecs.get_spec(id), Color.WHITE, VehicleOptions.DEFAULTS.duplicate())
+	return visual
+
+
+## Where in a turn the hands change over depends on how far the wheel goes, so try every gearing.
+func _ratios(ids: PackedStringArray) -> void:
+	for id in ids:
+		var visual := _dressed(id)
+		var d := visual.driver
+		d.seen = DriverArms.Seen.OWN_EYES
+		visual.set_process(false)
+		var lock := Args.number("from", 500.0)
+		var touching := 0.0
+		var tried := 0
+		while lock <= Args.number("to", 1600.0):
+			var name_ := "%s (rim %.0f mm) at %.0f degrees" % [id, d.rim.size * 1000.0, lock]
+			_steady(name_, d, lock)
+			touching += _storms(name_, d, lock, 6)
+			tried += 1
+			lock += Args.number("by", 20.0)
+		_seldom("%s at %d gearings" % [id, tried], touching / tried)
+		visual.free()
+		await get_tree().process_frame
+
+
+func _seldom(id: String, touching: float) -> void:
+	check(touching < 0.04, "%s wild: arms seldom touch (%.1f%% of the time)" % [id, touching * 100.0])
 
 
 ## Follows the arms and keeps the worst of everything.

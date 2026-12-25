@@ -20,6 +20,7 @@ const FLAT := 1.05 # how far a hand rolls off the rim towards the driver, radian
 const CLEAR := 0.050 # how far it rises off it, metres
 const SHOULDER := Vector3(0.185, -0.030, -0.050) # from the bottom of the neck, on the right
 const APART := 0.092 # between the middles of two crossed forearms
+const NEAR := 2.0 # metres: seen from outside, the lighter arms take over beyond this
 const GO := 0.24 # seconds from the wheel to the gear lever
 
 
@@ -71,6 +72,8 @@ var lever: Node3D
 var by_hand := false
 
 var _visual: VehicleVisual
+var _near: Array[MeshInstance3D] = [] # the arms in full detail
+var _far: Array[MeshInstance3D] = [] # and with fewer triangles, for looking in from outside
 var _torso_rest := Transform3D.IDENTITY
 var _head_rest := Transform3D.IDENTITY
 var _lever_rest := Transform3D.IDENTITY
@@ -110,7 +113,14 @@ static func seat(visual: VehicleVisual, root: Node3D, parts: Dictionary, own: Di
 	d.bones = model.find_children("*", "Skeleton3D", true, false)[0]
 	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
 		VehicleModel._dress(mi, own)
-		mi.visibility_range_end = 60.0
+		if String(mi.name).ends_with("_far"):
+			mi.visibility_range_begin = NEAR
+			mi.visibility_range_begin_margin = 0.1
+			mi.visibility_range_end = 60.0
+			d._far.append(mi)
+		else:
+			mi.visibility_range_end_margin = 0.1
+			d._near.append(mi)
 		mi.extra_cull_margin = 0.6 # the arms move well away from where they were modelled
 	d.wheel = (visual.steering_wheel.get_parent() as Node3D).transform
 	d.rim = RimShape.of((visual.steering_wheel as MeshInstance3D).mesh)
@@ -189,6 +199,11 @@ static func _frame(along: Vector3, across: Vector3) -> Basis:
 
 func _show() -> void:
 	visible = seen != Seen.NOTHING
+	# The driver's own eyes always see the full arms; from outside the distance decides.
+	for mi in _near:
+		mi.visibility_range_end = NEAR if seen == Seen.WHOLE and not _far.is_empty() else 60.0
+	for mi in _far:
+		mi.visible = seen == Seen.WHOLE
 	for part: Node3D in [legs, torso]:
 		if part != null:
 			part.visible = visible
@@ -333,14 +348,14 @@ func _part(dt: float) -> void:
 			lack = (APART - gap) * smoothstep(0.0, 0.3, inside)
 	if plan.crossed():
 		# Make way before the lower arm is drawn out from under the upper one.
-		lack = maxf(lack, 0.045 * (1.4 - over.raised))
+		lack = maxf(lack, 0.063 * (1.4 - over.raised))
 	var ease_ := 1.0 - exp(-14.0 * dt)
 	if lack <= 0.0:
 		over.raised *= 1.0 - minf(dt * 2.0, 1.0)
 		under.raised *= 1.0 - minf(dt * 2.0, 1.0)
-	var most := 6.0 * dt # an arm is not thrown up in an instant
-	over.raised = move_toward(over.raised, lerpf(over.raised, clampf(over.raised + lack * 16.0, 0.0, 1.6), ease_), most)
-	under.raised = move_toward(under.raised, lerpf(under.raised, clampf(under.raised - lack * 10.0, -0.9, 0.0), ease_), most)
+	var most := 6.5 * dt # an arm is not thrown up in an instant
+	over.raised = move_toward(over.raised, lerpf(over.raised, clampf(over.raised + lack * 16.0, 0.0, 1.4), ease_), most)
+	under.raised = move_toward(under.raised, lerpf(under.raised, clampf(under.raised - lack * 10.0, -1.3, 0.0), ease_), most)
 
 
 ## Where the hand model's origin goes for a hand on the rim.
@@ -358,7 +373,7 @@ func _on_rim(a: Arm, roll: float) -> Transform3D:
 	var inward := smoothstep(0.72, 1.0, h.lift) * long
 	g = g * Transform3D(Basis(Vector3.UP, -a.side * (roll + h.lift * FLAT + inward * 0.30)), Vector3.ZERO)
 	g = g * Transform3D(Basis.IDENTITY, Vector3(a.side * out, 0.0, 0.0))
-	g.origin = Vector3(g.origin.x * (1.0 - 0.42 * inward), g.origin.y * (1.0 - 0.42 * inward), g.origin.z + 0.060 * smoothstep(0.25, 0.9, h.lift) * long)
+	g.origin = Vector3(g.origin.x * (1.0 - 0.34 * inward), g.origin.y * (1.0 - 0.34 * inward), g.origin.z + 0.064 * smoothstep(0.25, 0.9, h.lift) * long)
 	return wheel * g
 
 
@@ -445,11 +460,11 @@ func _elbow(a: Arm, shoulder: Vector3, grip: Transform3D, dt := -1.0) -> Vector3
 	var liked := wrist + grip.basis * a.back * a.long_fore - shoulder
 	# Reaching over the top, the arm goes over the other one: the elbow comes up.
 	var over := clampf(-a.hand.at * a.side + 0.25, 0.0, 1.2)
-	var pole := Vector3(a.side * (0.62 + 0.5 * over), -1.0 + 0.55 * over, 0.12) + liked * 1.4 + _sag * 4.0
+	var pole := Vector3(a.side * (0.62 + 0.5 * over), -1.0 + 0.55 * over, 0.12) + liked * 1.64 + _sag * 4.0
 	pole += Vector3(a.side * 0.25, 1.0, 0.25) * a.raised
 	pole = pole.normalized()
 	if dt >= 0.0: # below zero it is only a question, not a move
-		a.pole = pole if dt == 0.0 else a.pole.lerp(pole, 1.0 - exp(-16.0 * dt))
+		a.pole = pole if dt == 0.0 else a.pole.lerp(pole, 1.0 - exp(-12.0 * dt))
 		pole = a.pole
 	pole = (pole - n * pole.dot(n)).normalized()
 	return shoulder + n * along + pole * h

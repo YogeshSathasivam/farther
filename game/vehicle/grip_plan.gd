@@ -8,9 +8,13 @@ extends RefCounted
 ## other keeps hold. If the rim runs faster than hands can follow, it slips through the holding hand.
 
 const REACH_OUT := 3.52 # how far each hand gets on its own side (just past the bottom)
-const REACH_OVER := 1.20 # and over the top on the other side
+const REACH_OVER := 1.25 # and over the top on the other side
+const SHUFFLE_OUT := 3.15 # the same on a large wheel, where the arms are long stretched already
+const SHUFFLE_OVER := 0.80
 const HAND := 0.52 # hands hold no nearer to each other than this
-const CROSSED := 1.35 # and when the arms are crossed, no nearer than this
+const CROSSED := 1.38 # and when the arms are crossed, no nearer than this when a hand lands
+const CLOSING := 1.75 # nearer than this with crossed arms, the hands are kept from closing in further
+const DEEP := 0.30 # reaching further over the top than this is avoided when there is another place
 const SOFT := 0.24 # the last bit of reach, where the rim begins to slip
 const CALM := 0.75 # rad/s: slower than this the driver tidies up their hold
 
@@ -73,7 +77,15 @@ func other(h: Hand) -> Hand:
 
 ## How fast a hand goes round, rad/s: unhurried when there is no hurry.
 func _pace() -> float:
-	return 6.5 + 0.3 * minf(absf(rate), 12.0)
+	return 5.8 + 0.25 * minf(absf(rate), 12.0)
+
+
+func _reach_out() -> float:
+	return SHUFFLE_OUT if shuffle else REACH_OUT
+
+
+func _reach_over() -> float:
+	return SHUFFLE_OVER if shuffle else REACH_OVER
 
 
 func crossed() -> bool:
@@ -117,15 +129,20 @@ func _step(d: float, dt: float) -> void:
 
 func _hold(h: Hand, d: float, dt: float) -> void:
 	var out := h.at * h.side # grows round its own side, below zero over the top
-	var way := d * h.side
-	var room := REACH_OUT - out if way > 0.0 else out + REACH_OVER
-	var o := other(h)
-	if not o.moving and not o.away:
-		# Two hands do not share one place on the rim.
-		var gap := wrapf(o.at - h.at, -PI, PI) * signf(d)
-		if gap > 0.0:
-			room = minf(room, gap - (CROSSED if right.at < left.at else HAND) + SOFT)
+	var room := _reach_out() - out if d * h.side > 0.0 else out + _reach_over()
 	var follow := ease_in_out(room / SOFT)
+	var o := other(h)
+	var gap := wrapf(o.at - h.at, -PI, PI) * signf(d)
+	if gap > 0.0 and not o.away:
+		# Two hands do not share one place on the rim, and crossed arms need far more room than that.
+		var apart := ease_in_out((gap - (CLOSING if right.at < left.at else HAND) + SOFT) / SOFT)
+		if o.moving:
+			# The arm on top is on its way back over this one: wait until it is past.
+			if not o.over or o.s > 0.7:
+				apart = 1.0
+			elif right.at >= left.at:
+				apart = ease_in_out((right.at - left.at) / 0.5)
+		follow = minf(follow, apart)
 	h.at += d * follow
 	h.slip = lerpf(h.slip, 1.0 - follow if absf(d / dt) > 0.3 else 0.0, 1.0 - exp(-14.0 * dt))
 
@@ -135,15 +152,16 @@ func _move(h: Hand, d: float, dt: float) -> void:
 	h.s = minf(h.s + dt / maxf(h.time, h.span / _pace()), 1.0) # less haste when the wheel slows down
 	var after := ease_in_out((h.s - 0.55) / 0.45)
 	# It leaves at the speed of the rim, and matches it again before closing.
-	var room := REACH_OUT + 0.25 - h.from * h.side if d * h.side > 0.0 else h.from * h.side + REACH_OVER + 0.25
+	var room := _reach_out() + 0.25 - h.from * h.side if d * h.side > 0.0 else h.from * h.side + _reach_over() + (0.10 if shuffle else 0.25)
 	h.from += d * (1.0 - ease_in_out(h.s / 0.4)) * ease_in_out(room / SOFT)
 	h.to += d * (before + after) * 0.5
 	if h.s >= 0.55 and not h.fixed:
 		h.fixed = true
-		var lands := h.to - wheel - rate * h.time * (1.0 - h.s) * 0.5
-		h.fix = _clear(h, lands) - lands
+		var left_ := h.time * (1.0 - h.s)
+		var lands := h.to - wheel - rate * left_ * 0.5
+		h.fix = _clear(h, lands, rate * left_) - lands
 	h.to += h.fix * (after - before)
-	h.at = lerpf(h.from, h.to, ease_in_out((h.s - 0.10) / 0.80))
+	h.at = lerpf(h.from, h.to, ease_in_out((h.s - 0.09) / 0.82))
 	h.open = ease_in_out(h.s / 0.30) * (1.0 - ease_in_out((h.s - 0.70) / 0.30)) * lerpf(0.4, 1.0, h.big)
 	h.lift = ease_in_out((h.s - 0.06) / 0.38) * (1.0 - ease_in_out((h.s - 0.52) / 0.40)) * h.big
 	h.slip = lerpf(h.slip, 0.0, 1.0 - exp(-14.0 * dt))
@@ -177,23 +195,44 @@ func clear_of_spokes(side: float, a: float) -> float:
 	return best
 
 
-## The nearest place where a hand can land: off the spokes, clear of the other hand and not at the end of
-## its reach. Measured on the rim, as is `a`.
-func _clear(h: Hand, a: float) -> float:
+## The best place near `a` for a hand to land: off the spokes, clear of the other hand and not at the end of
+## its reach. Measured on the rim, as is `a`. The wheel may turn on by `ahead` until then or stop at any
+## moment, at the end of its travel for one, so the place must do in both cases.
+func _clear(h: Hand, a: float, ahead: float) -> float:
 	var o := other(h)
-	var there := o.at - wheel # the other goes with the rim while this one lands
-	for step in 40:
+	var idle := 1.0 - clampf(absf(rate) / 3.0, 0.0, 1.0)
+	var best := clear_of_spokes(h.side, a)
+	var least := INF
+	for step in 60:
+		var far := step * 0.05
+		if far >= least:
+			break
 		for way: float in [1.0, -1.0]:
-			var b := a + step * 0.05 * way
-			var out := (b + wheel) * h.side
-			if out < 0.12 - REACH_OVER or out > REACH_OUT - 0.2:
+			var b := a + far * way
+			if absf(clear_of_spokes(h.side, b) - b) >= 0.002:
 				continue
-			var crossed := (b - there) * h.side < 0.0
-			if not o.away and absf(wrapf(b - there, -PI, PI)) < (CROSSED if crossed else HAND):
-				continue
-			if absf(clear_of_spokes(h.side, b) - b) < 0.002:
-				return b
-	return clear_of_spokes(h.side, a)
+			var cost := far
+			for turned: float in [wheel, wheel + ahead]:
+				var out := (b + turned) * h.side
+				if out < 0.12 - _reach_over() or out > _reach_out() - 0.2:
+					cost = INF
+					break
+				cost = maxf(cost, far + 7.0 * maxf(0.0, -out - DEEP))
+				if o.away:
+					continue
+				# The other goes with the rim, as far as it can.
+				var there := o.side * clampf((o.at + turned - wheel) * o.side, -_reach_over(), _reach_out())
+				var across := (b + turned - there) * h.side < 0.0
+				if absf(wrapf(b + turned - there, -PI, PI)) < (CROSSED if across else HAND):
+					cost = INF
+					break
+				# There is no need to cross arms when the wheel is hardly turning.
+				if across:
+					cost = maxf(cost, far + 7.0 * maxf(0.0, -out - DEEP) + 0.53 * idle)
+			if cost < least:
+				least = cost
+				best = b
+	return best
 
 
 func _plan(dt: float) -> void:
