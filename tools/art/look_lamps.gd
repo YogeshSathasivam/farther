@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of what the headlamps light: people, a white wall and a sign 3, 10, 25 and 60 m ahead.
-##   tools/godot_run.sh 400 --windowed --resolution 800x450 res://tools/art/look_lamps.tscn -- --quit=390 --out=/path/prefix [--start=7] [--vehicles=coupe,bus|all] [--in=noon,rain,dusk,night,wet,fog,snow,full] [--bare] [--signs|--oncoming] [--straight] [--brake] [--list] [--traffic] [--preset=low]
+##   tools/godot_run.sh 400 --windowed --resolution 800x450 res://tools/art/look_lamps.tscn -- --quit=390 --out=/path/prefix [--start=7] [--vehicles=coupe,bus|all] [--in=noon,rain,dusk,night,wet,fog,snow,full] [--bare] [--signs|--oncoming] [--straight] [--grass=12] [--no-ssil] [--brake] [--list] [--traffic] [--preset=low]
 
 const FAR := [3.0, 10.0, 25.0, 60.0]
 # name: hour, weather, wet, snow lying, full beam
@@ -41,6 +41,15 @@ func _run() -> void:
 			session.vehicle.place(on)
 			for i in 90:
 				await get_tree().process_frame
+	if Args.has("grass"): # off the road, that far to the side
+		var there := session.vehicle.global_transform
+		there.origin += there.basis.x * Args.number("grass", 12.0)
+		there.origin.y = world.gen.height(there.origin.x + world.origin_x, there.origin.z + world.origin_z) + 0.7
+		session.vehicle.place(there)
+		for i in 90:
+			await get_tree().process_frame
+	if Args.has("no-ssil"):
+		a.env.ssil_enabled = false
 	var at := session.vehicle.global_transform
 	for id: String in ids:
 		if id != session.vehicle.spec_id:
