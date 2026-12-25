@@ -1,0 +1,248 @@
+extends Node
+## People: they get clear of a car from any side and at any speed, keep to the pavements and off the walls, cross
+## only when they may, get into and out of every vehicle, and cost little time.
+##   tools/godot_run.sh 150 --headless --fixed-fps 60 res://tests/people_test.tscn
+
+const DT := 1.0 / 60.0
+
+var failures := 0
+
+
+## Stands in for a vehicle where only its size and doors matter.
+class Stand:
+	extends Node3D
+	var spec: Dictionary
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func check(ok: bool, what: String) -> void:
+	print("  %s  %s" % ["ok  " if ok else "FAIL", what])
+	if not ok:
+		failures += 1
+
+
+func _run() -> void:
+	await get_tree().process_frame
+	_cars_at_crowds()
+	await _in_town()
+	print("PASSED" if failures == 0 else "FAILED: %d" % failures)
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+## A car goes through 60 people who walk and stand about, straight, turning and sliding.
+func _cars_at_crowds() -> void:
+	var crowd := PeopleCrowd.new(get_viewport().find_world_3d().scenario)
+	var sim := crowd.sim
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var touched := 0
+	var gone := 0
+	var runs := 0
+	var told := 0
+	var worst := 9.0
+	for kmh: float in [6.0, 15.0, 30.0, 50.0, 80.0, 120.0, 180.0]:
+		for turn: float in [0.0, 0.35, -0.9]:
+			sim.clear()
+			var ids: Array[int] = []
+			for i in 60:
+				var x := rng.randf_range(-5.0, 5.0)
+				var z := rng.randf_range(-60.0, 0.0)
+				var id := sim.add(rng.randi() % crowd.cast.names.size(), x, 0.0, z, rng.randf() * TAU, 1.0, crowd.colours(0, rng), i)
+				ids.append(id)
+				if i % 3 > 0:
+					sim.follow(id, PackedFloat64Array([x, 0.0, z, x + rng.randf_range(-3.0, 3.0), 0.0, z + (40.0 if i % 2 == 0 else -40.0)]), 1.35, 0.0, 0.9, 0.9)
+				else:
+					sim.play(id, PeopleCrowd.Clip.STAND, 0.0)
+			runs += 1
+			var at := Vector2(-1.0, 45.0)
+			var way := Vector2(0.0, -1.0)
+			var v := kmh / 3.6
+			var time := 0.0
+			while time < minf(130.0 / v, 12.0):
+				time += DT
+				way = way.rotated(turn * DT * minf(1.0, 8.0 / v) * (1.0 if fmod(time, 3.0) < 1.5 else -1.0))
+				at += way * v * DT
+				var nose := way.rotated(turn * 0.5) # sliding a little
+				sim.set_threats(PackedFloat64Array([at.x, at.y, way.x * v, way.y * v, nose.x, nose.y, 2.3, 0.95, 1.0]))
+				sim.draw(DT, Vector3(0.0, 2.0, 10.0), 0.0, 0.0)
+				var news := sim.take_news()
+				for k in range(0, news.size(), 3):
+					told += int(news[k + 1] == 2 or news[k + 1] == 3)
+					if news[k + 1] == 4:
+						gone += 1
+						ids.erase(news[k])
+				for id in ids:
+					var p := sim.get_place(id)
+					var d := Vector2(p[0], p[2]) - at
+					var out := maxf(absf(d.dot(nose)) - 2.3, absf(d.dot(nose.orthogonal())) - 0.95)
+					worst = minf(worst, out)
+					if out < 0.15:
+						touched += 1
+	sim.clear()
+	check(touched == 0, "no car touched anybody in %d runs through 60 people at 6 to 180 km/h (nearest %.2f m)" % [runs, worst])
+	check(told > runs * 5, "they jumped clear %d times" % told)
+	check(gone < runs * 60 * 0.04, "%d of %d had nowhere to go and were taken away" % [gone, runs * 60])
+
+
+func _in_town() -> void:
+	var session := DriveSession.new()
+	get_tree().root.add_child(session)
+	session.start({"scene": "world", "vehicle": "coupe", "seed": 20261224, "start": int(Args.number("start", 7)), "time": 13.0, "weather": "fair"})
+	var world: World = session.world
+	world.atmosphere.set("dynamic_weather", false)
+	world.atmosphere.set("time_speed", 0.0)
+	var people := world.people as People
+	Settings.put("people/density", "normal")
+	for i in 9000:
+		await get_tree().process_frame
+		if world.is_ready() and people.walkways.ways.size() > 20 and not people._filling:
+			break
+	var aim := people.wanted()
+	check(aim > 40, "the city wants %d people at one o'clock" % aim)
+	check(people.folk.size() >= aim * 0.75, "%d are about" % people.folk.size())
+	var ms := 0.0
+	var frames := 0
+	var off := 0
+	var seen := 0
+	var walls := 0
+	var red := 0
+	var crossing := {}
+	var traffic := world.traffic as Traffic
+	for i in 60 * 40:
+		await get_tree().process_frame
+		ms += people.last_ms
+		frames += 1
+		for id: int in people.folk:
+			var p: Person = people.folk[id]
+			if p.on_crossing != 0 and not crossing.has(p):
+				crossing[p] = true
+				var w: Walkways.Way = people.walkways.ways.get(p.on_crossing)
+				if w != null and traffic.signals.has(w.node) and traffic.signal_state(w.node, w.road) != Traffic.SIG_RED:
+					red += 1
+		if i % 30 != 0:
+			continue
+		var space := people.get_world_3d().direct_space_state
+		for id: int in people.folk:
+			var p: Person = people.folk[id]
+			if people.crowd.sim.doing(id) >= 4 or p.spot != null or p.busy == "enter" or p.busy == "exit":
+				continue
+			var at := p.place()
+			var near := _nearest(people.walkways, at[0], at[2])
+			seen += 1
+			if near[0] > 1.35:
+				off += 1
+				if off < 6 and Args.has("verbose"):
+					print("    off the pavement by %.2f: busy '%s', doing %d, way kind %s" % [near[0], p.busy, people.crowd.sim.doing(id), str((near[1] as Walkways.Way).kind)])
+			var a := world.to_local_pos(near[2], at[1] + 1.1, near[3])
+			var b := world.to_local_pos(at[0], at[1] + 1.1, at[2])
+			if a.distance_to(b) > 0.1 and not space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1)).is_empty():
+				walls += 1
+				if walls < 8 and Args.has("verbose"):
+					print("    behind a wall: busy '%s', way kind %d, %.2f off, at %.0f %.0f" % [p.busy, (near[1] as Walkways.Way).kind, near[0], at[0], at[2]])
+	check(seen > 1000 and off < seen * 0.004, "%d of %d looks found somebody off the pavement" % [off, seen])
+	check(walls == 0, "%d were behind a wall" % walls)
+	check(people.stats["crossed"] > 3 and red == 0, "%d crossings of the road, %d of them against the light" % [people.stats["crossed"], red])
+	print("  %.2f ms a frame for %d people (native %.2f)" % [ms / frames, people.folk.size(), people.crowd.sim.get_usec() / 1000.0])
+	check(ms / frames < 1.5, "time stays small even on a busy machine")
+	await _at_stops(world, people)
+	print("  %d went into buildings, %d sit on benches" % [people.stats["entered"], people.folk.values().filter(func(p: Person) -> bool: return p.busy == "sit").size()])
+	await _boarding(world, people, session)
+	world.atmosphere.set("time_hours", 3.0)
+	check(people.wanted() < aim * 0.25, "at three at night only %d want to be out" % people.wanted())
+	Settings.put("people/density", "off")
+	check(people.wanted() == 0, "with nobody chosen, nobody comes")
+	Settings.put("people/density", "normal")
+	session.queue_free()
+	await get_tree().process_frame
+
+
+## Distance to the nearest way, the way, and the point on it.
+func _nearest(ways: Walkways, x: float, z: float) -> Array:
+	var best: Array = [1e12, null, 0.0, 0.0]
+	var p := Vector2(x, z)
+	for id: int in ways.ways:
+		var w: Walkways.Way = ways.ways[id]
+		if w.mid.distance_to(p) > w.length * 0.5 + 6.0:
+			continue
+		for i in w.points.size() / 3 - 1:
+			var a := Vector2(w.points[i * 3], w.points[i * 3 + 2])
+			var b := Vector2(w.points[i * 3 + 3], w.points[i * 3 + 5])
+			var l := b - a
+			var t := clampf((p - a).dot(l) / maxf(l.length_squared(), 1e-9), 0.0, 1.0)
+			var q := a + l * t
+			if q.distance_to(p) < best[0]:
+				best = [q.distance_to(p), w, q.x, q.y]
+	return best
+
+
+## At the nearest bus stop somebody waits, stands on the ground, and nobody inside the shelter's posts.
+func _at_stops(world: World, people: People) -> void:
+	var before := get_viewport().get_camera_3d()
+	var cam := Camera3D.new()
+	world.add_child(cam)
+	var best: Gatherings.Spot = null
+	for s: Gatherings.Spot in people.gatherings._near:
+		if s.use == Gatherings.Use.STOP and (best == null or s.most > best.most):
+			best = s
+	if best == null:
+		print("  no bus stop near this start")
+		return
+	cam.make_current()
+	cam.global_position = world.to_local_pos(best.x + best.face.x * 9.0, best.y + 2.0, best.z + best.face.y * 9.0)
+	people._filling = true
+	var most := 0
+	for i in 60 * 12:
+		await get_tree().process_frame
+		most = maxi(most, people.gatherings.waiting_at(best.id).size())
+	var stuck := 0
+	for p: Person in people.gatherings.waiting_at(best.id):
+		var at := p.place()
+		if not people.gatherings._free(at[0], at[1], at[2]) or absf(people.ground(at[0], at[1], at[2]) - at[1]) > 0.1:
+			stuck += 1
+	check(most > 0 and stuck == 0, "%d wait at the bus stop, %d of them in a wall or off the ground" % [most, stuck])
+	before.make_current()
+	cam.queue_free()
+
+
+func _boarding(world: World, people: People, session: DriveSession) -> void:
+	var road := session.vehicle.global_transform
+	for id: String in VehicleSpecs.ORDER:
+		var v := Stand.new()
+		v.spec = VehicleSpecs.get_spec(id)
+		world.add_child(v)
+		v.global_transform = road.translated_local(Vector3(0.0, 0.0, -14.0))
+		var p := people.spawn_waiting(v.to_global(Vector3(4.0, 0.0, -3.0)), Vector3.LEFT, 11)
+		var said := {}
+		p.boarded.connect(func() -> void: said["in"] = true)
+		p.left.connect(func() -> void: said["out"] = true)
+		p.board(v)
+		var most := 0.0
+		var last := Vector3.INF
+		for i in 60 * 30:
+			await get_tree().process_frame
+			if people.crowd.sim.doing(p.id) == 0:
+				var hips := people.crowd.sim.get_joint(p.id, 0)
+				if last != Vector3.INF:
+					most = maxf(most, hips.distance_to(last))
+				last = hips
+			if said.has("in"):
+				break
+		var seated := said.has("in") and p.busy == "ride"
+		if seated:
+			# A drive round the corner, then out again.
+			for i in 30:
+				v.global_position += v.global_transform.basis.z * -0.1
+				await get_tree().process_frame
+			p.leave(v, null, [v.to_global(Vector3(4.5, 0.0, 2.0))])
+			for i in 60 * 20:
+				await get_tree().process_frame
+				if said.has("out"):
+					break
+		check(seated and said.has("out"), "in and out of the %s" % id)
+		p.release()
+		if p.alive():
+			people._drop(p)
+		v.queue_free()
