@@ -72,6 +72,9 @@ for t in box flatbed tanker container; do
 	run "trailer on the road: $t" godot --fixed-fps 30 res://tests/trailer_test.tscn -- --trailer=$t
 done
 run "autodrive hauls a full trailer" godot --fixed-fps 30 res://tests/haul_test.tscn -- --minutes=$MINUTES
+for b in car van bus rig traffic; do
+	run "turns of every kind: $b" godot --fixed-fps 30 res://tests/turns_test.tscn -- --body=$b --each=1
+done
 run "simulated steering wheel" godot --fixed-fps 30 res://tests/wheel_sim_test.tscn
 run "wheel rotation and gear lever, every vehicle" godot --fixed-fps 30 res://tests/lever_test.tscn
 run "wheel set-up steps" godot --fixed-fps 30 res://tests/wheel_setup_test.tscn
