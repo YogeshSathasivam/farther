@@ -183,7 +183,7 @@ func wanted() -> int:
 		var w: Walkways.Way = walkways.ways[id]
 		if w.kind == Walkways.Kind.STREET:
 			length += minf(w.length, 2.0 * FAR) * w.lively
-	return mini(roundi(length / 13.0 * share * busyness()), MOST)
+	return roundi(minf(length / 13.0 * share, MOST) * busyness())
 
 
 ## What the settings ask for: 0 nobody, 1 as many as there should be.
