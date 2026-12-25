@@ -36,9 +36,7 @@ func _world(s: int) -> void:
 			var n := g.get_node(ci, cj)
 			if n["exists"] and not is_nan(g.water_level_at(float(n["x"]), float(n["z"]))):
 				drowned += 1
-			for dir in 4:
-				if not g.has_road(ci, cj, dir):
-					continue
+			for dir: int in g.get_cell(ci, cj)["roads"]:
 				roads += 1
 				var r := g.get_road(ci, cj, dir)
 				var p: PackedFloat64Array = r["points"]

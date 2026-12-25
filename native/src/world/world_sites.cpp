@@ -360,7 +360,8 @@ void WorldGen::site_query(double x, double z, double base, double widen, bool ro
 		if (road_owns) {
 			continue;
 		}
-		double cur = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;
+		const double before = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;
+		double cur = before;
 		const double plane = s.y - 0.12 - widen * 0.04;
 		if (s.kind == 2) {
 			// Benches cut into the hill: a steep face, then a ledge, then the next.
@@ -383,8 +384,10 @@ void WorldGen::site_query(double x, double z, double base, double widen, bool ro
 		double drive = lerp(s.road_y - 0.12, s.y - 0.12, t) - widen * 0.04;
 		double blend = std::clamp(std::fabs(drive - cur) * 2.2, 5.0, 30.0);
 		cur = gate <= 0.0 ? drive : lerp(cur, drive, 1.0 - smoothstep(0.0, blend, gate));
+		// Beside a road the digging starts gradually, or its edge would be a ledge.
+		const double beside = hit.road ? smoothstep(0.0, 10.0, hit.dist - hit.road->half_width - 1.6 - widen) : 1.0;
 		hit.weight = 1.0;
-		hit.target = cur;
+		hit.target = lerp(before, cur, beside);
 	}
 }
 
