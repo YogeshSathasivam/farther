@@ -182,6 +182,9 @@ const DEFAULTS: Dictionary = {
 	"keys/autodrive_mode": 0,
 }
 
+## Settings that could go further in an older version. What was stored then is brought into these limits.
+const RANGES := {"controls/key_steer_speed": [0.5, 1.6]}
+
 ## Settings a vehicle may have its own value for.
 const PER_VEHICLE: Array[String] = ["drive/steer_rotation", "wheel/ffb_gain", "controls/key_steer_speed", "drive/abs", "drive/tc", "drive/esc", "drive/gearbox", "drive/camera",
 	"drive/paint", "drive/finish", "drive/two_tone", "drive/stripe", "drive/rim_style", "drive/rim_colour", "drive/caliper", "drive/spoiler", "drive/tint", "drive/ride_height", "drive/plate", "drive/trim"]
@@ -202,24 +205,7 @@ func _ready() -> void:
 			sandbox = true
 	var cfg := ConfigFile.new()
 	if not sandbox and cfg.load(PATH) == OK:
-		for key: String in DEFAULTS:
-			var parts := key.split("/")
-			if cfg.has_section_key(parts[0], parts[1]):
-				var value: Variant = cfg.get_value(parts[0], parts[1])
-				var want := typeof(DEFAULTS[key])
-				var got := typeof(value)
-				if got == want or (got in [TYPE_INT, TYPE_FLOAT] and want in [TYPE_INT, TYPE_FLOAT]):
-					_values[key] = value
-		for section in cfg.get_sections():
-			if section.begins_with("vehicle."):
-				var own := {}
-				for k in cfg.get_section_keys(section):
-					var key := String(k).replace(".", "/")
-					if PER_VEHICLE.has(key):
-						own[key] = cfg.get_value(section, k)
-				if not own.is_empty():
-					_own[section.substr(8)] = own
-
+		read(cfg)
 
 	# For automated runs: --set=traffic/roadworks=1,traffic/density=0.8 (never saved).
 	for arg in OS.get_cmdline_args() + OS.get_cmdline_user_args():
@@ -233,6 +219,33 @@ func _ready() -> void:
 						TYPE_INT: _values[kv[0]] = int(kv[1])
 						TYPE_FLOAT: _values[kv[0]] = float(kv[1])
 						_: _values[kv[0]] = kv[1]
+
+
+## Takes over what a settings file says, also one written by an older version.
+func read(cfg: ConfigFile) -> void:
+	for key: String in DEFAULTS:
+		var parts := key.split("/")
+		if cfg.has_section_key(parts[0], parts[1]):
+			var value: Variant = cfg.get_value(parts[0], parts[1])
+			var want := typeof(DEFAULTS[key])
+			var got := typeof(value)
+			if got == want or (got in [TYPE_INT, TYPE_FLOAT] and want in [TYPE_INT, TYPE_FLOAT]):
+				_values[key] = _within(key, value)
+	for section in cfg.get_sections():
+		if section.begins_with("vehicle."):
+			var own := {}
+			for k in cfg.get_section_keys(section):
+				var key := String(k).replace(".", "/")
+				if PER_VEHICLE.has(key):
+					own[key] = _within(key, cfg.get_value(section, k))
+			if not own.is_empty():
+				_own[section.substr(8)] = own
+
+
+static func _within(key: String, value: Variant) -> Variant:
+	if RANGES.has(key) and typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+		return clampf(value, RANGES[key][0], RANGES[key][1])
+	return value
 
 
 func v(key: String) -> Variant:

@@ -217,6 +217,19 @@ func _line(kind: String) -> Line:
 	return null
 
 
+## In a slalom one unlucky press can cost metres. Three drivers go, a little quicker and slower than each other, and
+## the middle one counts.
+func _middle(kind: String) -> Dictionary:
+	var usual := late
+	var all: Array[Dictionary] = []
+	for more: float in [-0.02, 0.0, 0.02]:
+		late = usual + more
+		all.append(await _follow(kind))
+	late = usual
+	all.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["far"] < b["far"])
+	return all[1]
+
+
 func _follow(kind: String) -> Dictionary:
 	var line := _line(kind)
 	await _reset()
@@ -366,7 +379,7 @@ func _round() -> Dictionary:
 ## Pulls away flat out with a corner held, and brakes hard in a bend: nothing may spin, lock or go straight on.
 func _together() -> Dictionary:
 	await _reset()
-	var r := {"spin": 0.0, "slide": 0.0, "lock": 0.0}
+	var r := {"spin": 0.0, "slide": 0.0, "lock": 0.0, "tail": 0.0, "turned": 0.0}
 	for i in int(4.0 * TICKS):
 		await _tick({"throttle": 1.0, "steer": 1.0})
 		for w in car.wheel_count:
@@ -378,12 +391,45 @@ func _together() -> Dictionary:
 	var began := t
 	while car.speed > 1.5 and t - began < 12.0:
 		await _tick({"brake": 1.0, "steer": 1.0})
-		r["slide"] = maxf(r["slide"], _slide())
+		r["turned"] += rad_to_deg(angle_difference(from, _heading()))
+		from = _heading()
+		r["tail"] = maxf(r["tail"], _slide())
 		for w in car.wheel_count:
 			r["lock"] = maxf(r["lock"], -car.wheel_value(w, Vehicle.W_SLIP_RATIO) if car.speed > 4.0 else 0.0)
-	r["turned"] = rad_to_deg(angle_difference(from, _heading()))
 	r["stop"] = t - began
 	return r
+
+
+## A full stop from 80 km/h, straight on, with the brake held down: metres, and seconds with a wheel standing still.
+func _stop() -> Dictionary:
+	await _reset()
+	await _up_to(80.0)
+	var from := car.global_position
+	var way := _heading()
+	var r := {"locked": 0.0}
+	var began := t
+	while car.speed > 0.5 and t - began < 15.0:
+		await _tick({"brake": 1.0})
+		if car.speed > 3.0:
+			for w in car.wheel_count:
+				if car.wheel_value(w, Vehicle.W_SLIP_RATIO) < -0.6:
+					r["locked"] += 1.0 / TICKS
+					break
+	r["metres"] = from.distance_to(car.global_position)
+	r["askew"] = absf(rad_to_deg(angle_difference(way, _heading())))
+	return r
+
+
+## An old settings file may hold a key speed that can no longer be chosen.
+func _old_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("controls", "key_steer_speed", 2.0)
+	cfg.set_value("vehicle.bus", "controls.key_steer_speed", 0.4)
+	Settings.read(cfg)
+	check(is_equal_approx(Settings.base("controls/key_steer_speed"), 1.6), "a key speed of 200 % from an older version becomes 160 %")
+	check(is_equal_approx(Settings.for_vehicle("bus", "controls/key_steer_speed"), 0.5), "and a vehicle's own 40 % becomes 50 %")
+	Settings.clear_own("bus")
+	Settings.put_base("controls/key_steer_speed", 1.0)
 
 
 ## How far the tail hangs out, degrees, measured over the rear axle.
@@ -412,12 +458,14 @@ func _run() -> void:
 	ground.add_child(shape)
 	ground.set_meta("surface", 0)
 	add_child(ground)
+	_old_settings()
 	var ids := VehicleSpecs.ORDER.duplicate()
 	if Args.has("vehicle"):
 		ids.assign(Args.text("vehicle").split(","))
 	for id: String in ids:
 		await _vehicle(id)
-	print("KEYS TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
+	var part := ["only", "tune", "late", "wet", "snow"].any(func(o: String) -> bool: return Args.has(o))
+	print("KEYS TEST ", "FAILED (%d)" % failures if failures > 0 else ("PART ONLY, not the whole test" if part else "PASSED"))
 	get_tree().quit(1 if failures > 0 else 0)
 
 
@@ -445,6 +493,7 @@ func _vehicle(id: String) -> void:
 	add_child(car)
 	car.setup(id)
 	car.wetness = Args.number("wet", 0.0)
+	car.snow_cover = Args.number("snow", 0.0)
 	Settings.set_vehicle(id)
 	driver = PlayerDriver.new()
 	add_child(driver)
@@ -463,7 +512,7 @@ func _vehicle(id: String) -> void:
 			_judge_answer(id, r)
 	for kind: String in KEYS:
 		if only == "" or kind in only.split(","):
-			var r := await _follow(kind)
+			var r := (await _middle(kind)) if kind == "slalom" else (await _follow(kind))
 			print("    %-11s %5.1f s, off the line by %.2f m at most, %.2f on average, %d presses, stability control %.1f s%s" % [kind, r["time"], r["far"], r["mean"], r["presses"], r["esc"], ", stands %.2f m aside, %.1f deg askew" % [r["aside"], r["askew"]] if kind == "bay" else ""])
 			_judge(id, kind, r)
 	if only == "" or only == "round":
@@ -472,8 +521,18 @@ func _vehicle(id: String) -> void:
 		_judge_round(id, r)
 	if only == "" or only == "together":
 		var r := await _together()
-		print("    both keys   pulling away: wheels slip %.2f; braking from 60 in a bend: %.1f s, turns %.0f deg, wheels slip %.2f; tail out %.1f deg" % [r["spin"], r["stop"], r["turned"], r["lock"], r["slide"]])
+		print("    both keys   pulling away: wheels slip %.2f, tail out %.1f deg; braking from 60 in a bend: %.1f s, turns %.0f deg, wheels slip %.2f; tail out %.1f deg" % [r["spin"], r["slide"], r["stop"], r["turned"], r["lock"], r["tail"]])
 		_judge_together(id, r)
+		r = await _stop()
+		print("    brake       stops from 80 in %.1f m, wheels locked %.2f s, %.1f deg askew" % [r["metres"], r["locked"], r["askew"]])
+		check(r["locked"] < 0.15 and r["askew"] < 4.0, "%s stops straight and without locking its wheels (%.2f s, %.0f degrees)" % [id, r["locked"], r["askew"]])
+		if car.spec["assists"]["abs"] == 0.0:
+			Settings.put_base("drive/steer_assist", false)
+			var alone := await _stop()
+			Settings.put_base("drive/steer_assist", true)
+			print("    without help %.1f m, wheels locked %.2f s" % [alone["metres"], alone["locked"]])
+			check(alone["locked"] > 0.5, "%s: with the help off the wheels do lock" % id)
+			check(r["metres"] < alone["metres"] * 1.1, "%s: the help does not cost much distance" % id)
 	driver.queue_free()
 	car.queue_free()
 	await get_tree().process_frame
@@ -492,7 +551,7 @@ const MOST := {
 	120.0: [[0.50, 0.65, 7.0, 1.5, 3.5], [0.8, 0.9, 7.0, 1.5, 3.5]]}
 ## How far off the line the course may be driven, metres at most and on average.
 const OFF := {"right": [[1.2, 0.30], [2.6, 0.80]], "left": [[1.2, 0.30], [2.9, 0.85]], "roundabout": [[1.6, 0.35], [3.6, 0.90]],
-	"lane": [[1.4, 0.45], [0.9, 0.30]], "slalom": [[3.6, 0.60], [0.9, 0.20]], "bend": [[1.5, 0.35], [2.0, 0.50]], "bay": [[1.5, 0.55], [2.4, 1.0]]}
+	"lane": [[1.4, 0.45], [0.9, 0.30]], "slalom": [[2.2, 0.55], [0.9, 0.20]], "bend": [[1.5, 0.35], [2.0, 0.50]], "bay": [[1.5, 0.55], [2.4, 1.0]]}
 ## Vehicles that are meant to be harder: skinny tyres and nothing to help.
 const HARDER := {"classic": 2.2}
 
@@ -516,7 +575,7 @@ func _judge(id: String, kind: String, r: Dictionary) -> void:
 	check(r["done"], "%s gets round %s" % [id, NAMES[kind]])
 	check(r["far"] < most[0] * slack and r["mean"] < most[1] * slack, "%s, %s: on the line (%.2f m off at most, %.2f on average; %.1f and %.2f allowed)" % [id, NAMES[kind], r["far"], r["mean"], most[0] * slack, most[1] * slack])
 	check(r["up"] > 0.96, "%s, %s: stays on its wheels" % [id, NAMES[kind]])
-	check(r["esc"] < 3.2, "%s, %s: the stability control has little to do (%.1f s)" % [id, NAMES[kind], r["esc"]])
+	check(r["esc"] < 2.5, "%s, %s: the stability control has little to do (%.1f s)" % [id, NAMES[kind], r["esc"]])
 
 
 func _judge_round(id: String, r: Dictionary) -> void:
@@ -526,7 +585,6 @@ func _judge_round(id: String, r: Dictionary) -> void:
 
 func _judge_together(id: String, r: Dictionary) -> void:
 	check(r["spin"] < 0.75, "%s pulls away flat out in a turn without spinning its wheels (%.2f)" % [id, r["spin"]])
-	if stick and id == "classic":
-		return # its brakes lock under a trigger pulled right in, as they should
 	check(r["turned"] > 12.0, "%s still turns while it brakes hard (%.0f degrees)" % [id, r["turned"]])
-	check(r["slide"] < (16.0 if id != "classic" else 22.0), "%s: the tail stays behind (%.0f degrees)" % [id, r["slide"]])
+	check(maxf(r["slide"], r["tail"]) < (16.0 if id != "classic" else 22.0), "%s: the tail stays behind (%.0f degrees pulling away, %.0f braking)" % [id, r["slide"], r["tail"]])
+	check(r["stop"] < (3.4 if _heavy() or id == "classic" else 2.8), "%s: and it does stop (%.1f s)" % [id, r["stop"]])

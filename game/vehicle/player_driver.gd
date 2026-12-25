@@ -27,6 +27,9 @@ var _hold_yaw := 0.0
 var _soft_throttle := 0.0
 var _soft_brake := 0.0
 var _eased := Vector2.ZERO # how much of the accelerator and the brake is being held back
+var _no_abs := false # nothing in the vehicle keeps its wheels from locking
+var _turned := 0.0 # how fast the vehicle turned a tick ago, and how quickly that changes
+var _swing := 0.0
 var _held := 0.0 # seconds a steering key has been down
 var _held_way := 0.0
 var _wheel_speed := 0.0 # how fast the wheel is being turned on keys, a stick or autodrive, degrees a second
@@ -83,6 +86,7 @@ func apply_settings() -> void:
 		abs_level *= float(a["abs"])
 		tc_level *= float(a["tc"])
 		esc_level *= float(a["esc"])
+	_no_abs = abs_level <= 0.0
 	# While autodrive looks after the speed it also changes gear.
 	if autodrive_on and auto_mode() != "lane":
 		mode = "auto"
@@ -284,10 +288,10 @@ func _physics_process(dt: float) -> void:
 		_soft_brake = move_toward(_soft_brake, b, dt * (lerpf(4.5, 2.8, weight) if b > _soft_brake else 7.0))
 		t = _soft_throttle
 		b = _soft_brake
-		if Settings.v("drive/steer_assist"):
-			var ease := _ease_off(dt, t, b)
-			t *= 1.0 - ease.x
-			b *= 1.0 - ease.y
+	if level <= Controls.Level.GAMEPAD and Settings.v("drive/steer_assist"):
+		var ease := _ease_off(dt, t, b)
+		t *= 1.0 - ease.x
+		b *= 1.0 - ease.y
 
 	# --- Gearbox ---
 	if auto == "" or auto == "lane":
@@ -370,7 +374,7 @@ func _physics_process(dt: float) -> void:
 		Controls.wheel.set_rev_leds(int(round(shift_light * 5.0)))
 
 
-## A foot feels the wheels spin, lock or run wide and gives a little; a key cannot. Returns the share of the
+## A foot feels the wheels spin, lock or run wide and gives a little; a key or a trigger cannot. Returns the share of the
 ## accelerator and of the brake to hold back, for vehicles whose own aids do not see to it.
 func _ease_off(dt: float, gas: float, braking: float) -> Vector2:
 	var want := Vector2.ZERO
@@ -386,13 +390,40 @@ func _ease_off(dt: float, gas: float, braking: float) -> Vector2:
 		# The second worst counts: a wheel with no weight on it says nothing.
 		if gas > 0.05:
 			want.x = 0.6 * smoothstep(0.22, 0.5, spin[-2])
-		if braking > 0.05:
+		if braking > 0.05 and not _no_abs:
 			want.y = 0.85 * smoothstep(0.15, 0.35, lock[-2])
-		if gas > 0.05 and Controls.steer_request != 0.0 and vehicle.speed > 3.0:
+		if braking > 0.05 and Controls.steer_request != 0.0 and vehicle.speed > 3.0:
+			# Tyres that have to turn the car as well cannot take all the braking.
+			want.y = maxf(want.y, WIDE_BRAKE * smoothstep(1.0, 1.8, absf(vehicle.out[Vehicle.O_FRONT_SLIDE])))
+		if gas > 0.05 and Controls.steer_request != 0.0 and vehicle.speed > 3.0 and Controls.level == Controls.Level.KEYBOARD:
 			want.x = maxf(want.x, EASE_GAS * smoothstep(0.75, 1.3, absf(vehicle.out[Vehicle.O_FRONT_SLIDE])))
+		if gas > 0.05 and vehicle.speed > 3.0 and float(vehicle.spec["assists"]["esc"]) == 0.0:
+			# Built without anything that would do it: a foot also lifts when the tail comes round.
+			want.x = maxf(want.x, 0.9 * smoothstep(0.9, 1.5, absf(vehicle.out[Vehicle.O_REAR_SLIDE])))
 	_eased.x = move_toward(_eased.x, want.x, dt * (8.0 if want.x > _eased.x else 2.0))
-	_eased.y = move_toward(_eased.y, want.y, dt * (12.0 if want.y > _eased.y else 3.0))
+	if _no_abs and braking > 0.05 and absf(vehicle.speed) > 1.5:
+		_eased.y = clampf(_eased.y + dt * _feel_for_lock(), 0.0, 0.95)
+	else:
+		_eased.y = move_toward(_eased.y, want.y, dt * (12.0 if want.y > _eased.y else 3.0))
 	return _eased
+
+
+## Brakes just short of locking, for a vehicle without anti-lock: off quickly when a wheel begins to lag behind the
+## road, on again gently. Returns how fast to let the brake go, a second; below zero is pressing it again.
+func _feel_for_lock() -> float:
+	var worst := 0.0
+	for axle in vehicle.wheel_count / 2:
+		# Both wheels by the weight on them: in a bend the light one inside may lag without harm.
+		var lag := 0.0
+		var weight := 1.0
+		for w: int in [axle * 2, axle * 2 + 1]:
+			var load_ := maxf(vehicle.wheel_value(w, Vehicle.W_LOAD), 0.0)
+			lag -= vehicle.wheel_value(w, Vehicle.W_SLIP_RATIO) * signf(vehicle.speed) * load_
+			weight += load_
+		worst = maxf(worst, lag / weight)
+	# A tyre that also has to turn the car has less left for braking.
+	var over := worst / (LOCKS_AT * (1.0 - 0.25 * absf(Controls.steer_request))) - 1.0
+	return minf(over * 8.0, 25.0) if over > 0.0 else over * PRESS_AGAIN
 
 
 ## Keys and sticks cannot hold a precise angle, so shape the request: the most lock offered is what the front
@@ -419,7 +450,12 @@ func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 	var basis := vehicle.global_transform.basis
 	var yaw := atan2(basis.z.x, basis.z.z) # grows to the left
 	var turning := vehicle.angular_velocity.dot(basis.y)
+	_swing = lerpf(_swing, (turning - _turned) / dt, 1.0 - exp(-40.0 * dt))
+	_turned = turning
 	var hurry := 0.0 # how badly the wheel is needed elsewhere, to catch a slide
+	if helped and v > 4.0 and not let_go:
+		# The front runs wide: more wheel would only make it worse.
+		target *= 1.0 - WIDE_WHEEL * smoothstep(1.05, 1.8, absf(vehicle.out[Vehicle.O_FRONT_SLIDE]))
 	if helped and vehicle.speed > 1.0:
 		var local_v := basis.inverse() * vehicle.linear_velocity
 		var slide := atan2(local_v.x, maxf(absf(local_v.z), 1.0))
@@ -443,7 +479,10 @@ func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 					target += clampf((off * 3.2 + turning * 1.1) * reach / max_steer, -0.2, 0.2) * smoothstep(1.0, 5.0, v)
 			else:
 				# Stop the swing before the wheels point straight again, or the car runs on for a second.
-				target += clampf(turning * reach / max_steer * 0.8, -0.25, 0.25) * smoothstep(10.0, 24.0, v)
+				# Looks a moment ahead, for wheel and tyres answer late: else it would swing back the other way.
+				var soon := turning + _swing * SWING_AHEAD
+				if soon * turning > 0.0:
+					target += clampf(soon * reach / max_steer * SWING_STOP, -0.25, 0.25) * smoothstep(10.0, 24.0, v)
 		else:
 			_holding = false
 	else:
@@ -457,8 +496,8 @@ const SPEEDS := [0.0, 3.0, 8.0, 14.0, 22.0, 33.0]
 ## How fast the wheel is wound, degrees a second at the rim.
 static var wind := [[900.0, 860.0, 720.0, 560.0, 380.0, 300.0], [700.0, 680.0, 560.0, 420.0, 280.0, 230.0]]
 ## Seconds to get going and to settle, with a key down and after letting go.
-static var settle := [[0.08, 0.08, 0.08, 0.09, 0.11, 0.13], [0.13, 0.13, 0.13, 0.14, 0.17, 0.20]]
-static var settle_back := [[0.07, 0.07, 0.06, 0.06, 0.07, 0.08], [0.11, 0.11, 0.10, 0.10, 0.11, 0.12]]
+static var settle := [[0.08, 0.08, 0.08, 0.09, 0.11, 0.13], [0.13, 0.13, 0.13, 0.15, 0.20, 0.23]]
+static var settle_back := [[0.07, 0.07, 0.06, 0.06, 0.07, 0.08], [0.11, 0.11, 0.10, 0.10, 0.14, 0.15]]
 ## Share of the lock a key asks for the moment it goes down, and the seconds until it asks for all of it.
 static var TAP := [1.0, 1.0, 0.75, 0.45, 0.35, 0.30]
 static var GROW := [0.10, 0.10, 0.20, 0.35, 0.45, 0.50]
@@ -525,8 +564,18 @@ func _useful_lock(v: float, analogue := false) -> float:
 ## back: right at the limit the front tyres go vague, and the car would answer late and then all at once. The
 ## faster, the more is kept back: nobody can judge the limit at 120 km/h with a key.
 static var KEY_SLIP := 0.36
-static var KEY_GRIP := [0.95, 0.95, 0.95, 0.86, 0.72, 0.56]
+static var KEY_GRIP := [0.95, 0.95, 0.95, 0.86, 0.66, 0.54]
 static var EASE_GAS := 0.7
+## Share of the brake and of the wheel given back while the front runs wide.
+static var WIDE_BRAKE := 0.8
+static var WIDE_WHEEL := 0.2
+## After letting go: how hard the swing is stopped, and how many seconds ahead that looks.
+static var SWING_STOP := 0.8
+static var SWING_AHEAD := 0.12
+## How far a wheel may lag behind the road under braking without anti-lock.
+static var LOCKS_AT := 0.16
+## How quickly that brake is pressed again, a second.
+static var PRESS_AGAIN := 4.0
 
 
 ## For autodrive, and for backing up with a trailer: moves the wheel towards an angle the way arms do. It gathers

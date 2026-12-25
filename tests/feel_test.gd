@@ -193,6 +193,10 @@ func _run() -> void:
 				print("    stops in %.1f s, nods %.2f degrees and bobs %d times after, anti-lock on for %.1f s" % [r["took"], r["nod"], r["bobs"], r["abs"]])
 			if not Args.has("table"):
 				_judge(id, kind, r)
+	if Args.has("table"):
+		print("TABLE ONLY, NOTHING CHECKED")
+		get_tree().quit(2)
+		return
 	print("FEEL TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
