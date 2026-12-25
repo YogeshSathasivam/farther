@@ -119,6 +119,9 @@ func _job(trade: String) -> void:
 	if not fit.is_empty():
 		list = fit
 	# The shortest of them, to save time.
+	if Args.has("kind"):
+		var same := list.filter(func(o: Dictionary) -> bool: return o.get("kind", "") == Args.text("kind", ""))
+		list = same if not same.is_empty() else list
 	var pick: Dictionary = list[0]
 	for o: Dictionary in list:
 		if float(o["km"]) + float(o["away"]) / 1000.0 < float(pick["km"]) + float(pick["away"]) / 1000.0:
@@ -170,6 +173,9 @@ func _job(trade: String) -> void:
 			for b: Node3D in v.get_colliding_bodies():
 				if not b is CollisionObject3D:
 					continue
+				if b is TrafficCar:
+					var car := b as TrafficCar
+					print("          a %s car, facing %.0f against %.0f, %s, it goes %.1f m/s" % ["passing" if car.temporary else "parked", car.global_rotation_degrees.y, v.global_rotation_degrees.y, car.get("state") if "state" in car else "", car.linear_velocity.length()])
 				var o := b as CollisionObject3D
 				for id in o.get_shape_owners():
 					var tf: Transform3D = o.global_transform * o.shape_owner_get_transform(id)
@@ -266,7 +272,10 @@ func _job(trade: String) -> void:
 	print("    %.1f stars, %s, %s" % [s["stars"], s["words"], s["lines"]])
 	check(int(s["total"]) > 0 and career.money == money + int(s["total"]), "it pays %s, and the money is there" % Economy.money(s["total"]))
 	check(career.xp > xp and career.jobs_done(trade) == jobs + 1, "with %d experience, and the rating is now %.2f" % [career.xp - xp, career.rating(trade)])
-	if hand != null:
+	if hand != null and Args.has("skip"):
+		check(float(s["stars"]) >= 4.7, "somebody who drives well gets full marks")
+		check(not job.helped, "without the helper") # the pay goes by the way driven, and some of that was left out
+	elif hand != null:
 		check(float(s["stars"]) >= 4.7, "somebody who drives well gets full marks")
 		var due := int(pick["pay"]) * (0.8 if job.helped else 1.0) * (Economy.LENT_SHARE if duty.lent else 1.0)
 		check(int(s["total"]) >= int(due) - 5, "and the full pay" + (", the lent vehicle's share taken off" if duty.lent else "") + (", but for the helper who parked it" if job.helped else ""))

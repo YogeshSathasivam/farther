@@ -801,6 +801,7 @@ func _each_second() -> void:
 	var gone := p.distance_to(_last) if _known else 0.0
 	_last = p
 	_known = true
+	link.look_round(p.x, p.y)
 	if career == null:
 		return
 	if gone < 120.0:
@@ -897,17 +898,22 @@ func button_words() -> Array:
 		return [asking.get("yes", "Take it"), asking.get("no", "No, thanks")]
 	if job is BusJob and (job as BusJob).use_label() != "":
 		return [(job as BusJob).use_label(), ""]
+	if _dry():
+		return ["Call for help" + (" (%s)" % Economy.money(Economy.HELP_PRICE) if career != null and not lent and career.money >= Economy.HELP_PRICE else ""), ""]
 	if not help.is_empty():
 		if help["id"] == "park":
 			return ["Normal view" if _on_top() else "View from above", help["label"]]
 		return [help["label"], ""]
 	if stranded > 0.0:
 		return ["", ""]
-	if vehicle.fuel_used and vehicle.fuel <= 0.0:
-		return ["Call for help" + (" (%s)" % Economy.money(Economy.HELP_PRICE) if career != null and not lent and career.money >= Economy.HELP_PRICE else ""), ""]
 	if not at_pump.is_empty() and absf(vehicle.speed) < 0.5 and vehicle.fuel < 0.995:
 		return ["", "Charge" if fuel.kind == "electric" else "Fill up"]
 	return ["", ""]
+
+
+## Out of fuel, and nobody on the way yet.
+func _dry() -> bool:
+	return vehicle.fuel_used and vehicle.fuel <= 0.0 and stranded <= 0.0
 
 
 func use() -> void:
@@ -915,6 +921,8 @@ func use() -> void:
 		accept()
 	elif job is BusJob and (job as BusJob).use():
 		pass
+	elif _dry(): # before anything else: with an empty tank there is no getting into a bay
+		call_help()
 	elif not help.is_empty():
 		match String(help["id"]):
 			"park":
@@ -926,8 +934,6 @@ func use() -> void:
 			"again":
 				if job is ParkingJob:
 					(job as ParkingJob).again()
-	elif vehicle.fuel_used and vehicle.fuel <= 0.0 and stranded <= 0.0:
-		call_help()
 	elif not result.is_empty():
 		result = {}
 	elif vehicle.spec.has("low_range_ratio") and career == null:

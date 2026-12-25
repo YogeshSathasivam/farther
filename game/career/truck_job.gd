@@ -78,7 +78,7 @@ func _ended(s: Dictionary) -> void:
 		score.loaded = true
 		duty.load_vehicle(float(offer["weight"]) if not tail else 0.0)
 		duty.sound("load_shut", 0.8)
-		duty.say("%s, %s t, for %s" % [offer["what"], _tonnes(), offer["to"]["name"]], 5.0)
+		duty.say("%s, %s t, for %s" % [String(offer["what"]).left(1).to_upper() + String(offer["what"]).substr(1), _tonnes(), offer["to"]["name"]], 5.0)
 	elif s["do"] == "stop" and s.get("drop", false):
 		score.loaded = false
 	elif s.has("left"):

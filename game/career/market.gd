@@ -343,6 +343,9 @@ func _tour(rng: RandomNumberGenerator, o: Dictionary, x: float, z: float) -> Dic
 	o["km"] = km
 	o["people"] = 2
 	o["wish"] = "gentle"
+	for i in names.size():
+		if names[i].begins_with("The "):
+			names[i] = "the " + names[i].substr(4)
 	o["line"] = "From %s past %s and back" % [start["name"], " and ".join(names) if names.size() < 3 else "%s, %s and %s" % [names[0], names[1], names[2]]]
 	o["sub"] = "%s ★%.1f" % [o["who"], o["stars"]]
 	return _offer("sights", o, start, x, z)

@@ -386,13 +386,14 @@ func _stop(s: Dictionary, dt: float) -> void:
 		_kerb["at"] = Vector3(w.x - duty.world.origin_x, (_kerb["at"] as Vector3).y, w.y - duty.world.origin_z)
 	duty.halt({"key": spot["road"], "along": float(spot["along"]), "shift": float(_kerb["shift"])})
 	_room_wait -= dt
-	if _room_wait <= 0.0 and far > 25.0:
+	if _room_wait <= 0.0 and far > 6.0:
 		# Room to pull in, too: cars appear along the street as one comes near.
 		_room_wait = 0.5
 		var half := (float(v.spec["length"]) + float(s.get("room", 5.0))) * 0.5
 		var fwd: Vector3 = _kerb["fwd"]
 		var at_kerb: Vector3 = _kerb["at"]
-		duty.link.clear_parked(at_kerb - fwd * (half + 12.0), at_kerb + fwd * (half + 3.0), 2.0)
+		# And room to pull out again, which takes a bus more than a taxi.
+		duty.link.clear_parked(at_kerb - fwd * (half + 12.0), at_kerb + fwd * (half + maxf(3.0, float(v.spec["length"]) - 2.0)), float(v.spec["width"]) * 0.5 + 1.4)
 	var c := ParkingJudge.compare(v.global_transform, _standing(_kerb), true)
 	var long := float(s.get("room", 5.0)) * 0.5 + 3.0
 	var there := absf(float(c["ahead"])) < long and absf(float(c["side"])) < 2.4 and absf(float(c["angle"])) < 40.0
@@ -505,6 +506,10 @@ func _waiting(s: Dictionary, dt: float) -> void:
 
 ## The place of a bay in the scene for something of a given length: {xform (the middle of it), room}.
 func bay_place(bay: Dictionary, long: float, wide: float) -> Dictionary:
+	return bay_at(duty, bay, long, wide)
+
+
+static func bay_at(duty: Duty, bay: Dictionary, long: float, wide: float) -> Dictionary:
 	var yaw := float(bay["yaw"])
 	var fwd := Vector3(sin(yaw), 0.0, cos(yaw))
 	var tail := duty.link.scene(float(bay["x"]), float(bay["z"]))

@@ -226,7 +226,7 @@ func reach() -> float:
 
 func _physics_process(dt: float) -> void:
 	legs = move_toward(legs, 0.0 if tow != null and _drawing < 0.0 else 1.0, dt * 0.7)
-	if tow == null:
+	if tow == null or not tow.can_process(): # the lorry is being put somewhere else
 		return
 	if _drawing >= 0.0:
 		_drawing += dt / DRAW_TIME

@@ -77,6 +77,8 @@ func step(dt: float) -> void:
 	if job.step().get("do", "") in ["dock", "hitch"] and not gave_up:
 		_dock(dt, duty, v)
 		return
+	if v.trailer != null and job.step().get("do", "") in ["via", "stop"] and _leave_yard(dt, duty, v):
+		return
 	if _turning >= 0 and path.size() >= 4:
 		_turn_round(v)
 		return
@@ -108,6 +110,39 @@ func _dock(dt: float, duty: Duty, v: Vehicle) -> void:
 			print("        by hand: not quite in place, %s" % duty.docking.get("c", {}))
 			in_yard = null
 			gave_up = tries >= 4
+
+
+var _leaving := -1 # the step for which the way to the gate was looked for
+
+
+## With a trailer out of a yard: to the gate first, then swinging wide round its post, as the career shows autodrive.
+func _leave_yard(dt: float, duty: Duty, v: Vehicle) -> bool:
+	var p := duty.where()
+	var yard := duty.link.yard_at(p.x, p.y)
+	if not yard.is_empty() and _leaving != _step:
+		_leaving = _step
+		var g := WorldLink.gate(yard)
+		var out := (g[2] - g[1]).normalized()
+		if (g[1] - p).dot(out) > 24.0:
+			in_yard = YardDriver.new(session)
+			# As if the trailer had to stand in line with the gate, well inside it.
+			var half := float(v.trailer.spec["length"]) * 0.5
+			var mid := g[1] - out * (half + float(v.spec["length"]) * 0.7) - Vector2(-out.y, out.x) * 1.0
+			var there := Transform3D(Basis.looking_at(Vector3(out.x, 0.0, out.y), Vector3.UP), Vector3(mid.x - session.world.origin_x, v.global_position.y, mid.y - session.world.origin_z))
+			if not in_yard.plan(there, yard):
+				in_yard = null
+			print("        by hand to the gate: %s" % (in_yard.said if in_yard != null else "no line"))
+	if in_yard != null:
+		if not in_yard.step(dt):
+			return true
+		in_yard = null
+	var way := duty.link.way_out(p.x, p.y, v)
+	if way.is_empty():
+		return false
+	var target := v.global_transform.affine_inverse() * Vector3(way[1].x - session.world.origin_x, v.global_position.y, way[1].y - session.world.origin_z)
+	var bend := atan(2.0 * float(v.spec["wheelbase"]) * sin(atan2(target.x, -target.z)) / maxf(Vector2(target.x, target.z).length(), 1.0))
+	Controls.script_input = {"throttle": clampf((2.4 - v.speed) * 0.5, 0.0, 0.5), "brake": clampf((v.speed - 3.0) * 0.4, 0.0, 0.6), "steer": clampf(bend / deg_to_rad(float(v.spec["max_steer_deg"])) / maxf(session.driver._useful_lock(absf(v.speed)), 0.02), -1.0, 1.0), "handbrake": 0.0}
+	return true
 
 
 ## Where it is on its way, for the log.
@@ -200,6 +235,9 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	over += _start_shift * (1.0 - smoothstep(4.0, 34.0, aim * 2.0))
 	var spot := path[aim] + _right(aim) * over + _way(aim) * maxf(reach - (aim - at) * 2.0, 0.0)
 	var target := v.global_transform.affine_inverse() * Vector3(spot.x - world.origin_x, v.global_position.y, spot.y - world.origin_z)
+	if target.z > 0.5 and at < 20 and absf(v.speed) < 4.0:
+		_turning = 0 # it is behind: turn round first
+		return
 	var bend := atan(2.0 * float(v.spec["wheelbase"]) * sin(atan2(target.x, -target.z)) / maxf(Vector2(target.x, target.z).length(), 1.0))
 	var steer := clampf(bend / deg_to_rad(float(v.spec["max_steer_deg"])) / maxf(session.driver._useful_lock(absf(v.speed)), 0.02), -1.0, 1.0)
 	# The pedals: towards the pull that is wanted, never all at once.
@@ -457,6 +495,12 @@ func _build(s: Dictionary) -> void:
 	_pedal = 0.0
 	var fwd := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
 	_turning = 0 if yard.is_empty() and fwd.dot(_way(at)) < -0.4 else -1
+	if Args.has("verbose"):
+		print("        legs: ", _route.slice(0, 6).map(func(l: Dictionary) -> String: return "%s %s %d m" % [l["key"], "on" if l["forward"] else "back", int(l["length"])]))
+		var job := session.acts.duty.job
+		if job.at > 0 and job.steps[job.at - 1].has("spot") and not spot.is_empty():
+			print("        measured for the offer: %.2f km" % link.road_km(job.steps[job.at - 1]["spot"], spot, job.profile))
+		print("        by hand: a way of %d points from %.0f, %.0f, %s, it starts %.2f with the nose%s" % [path.size(), me.x, me.y, "out of " + String(yard["name"]) if not yard.is_empty() else "from the road", fwd.dot(_way(at)), ", turning round" if _turning == 0 else ""])
 
 
 ## Straight on to a point, a point every metre.

@@ -74,6 +74,17 @@ func know_yards(x: float, z: float) -> void:
 			_yards_near(x + i * 200.0, z + j * 200.0)
 
 
+var _round := Vector2i(1 << 30, 0)
+
+
+## Keeps the yards round the vehicle known, so that no step of the drive has to wait for them. Asked once a second.
+func look_round(x: float, z: float) -> void:
+	var square := Vector2i(int(floor(x / 200.0)), int(floor(z / 200.0)))
+	if square != _round:
+		_round = square
+		world.jobs.add(3000.0, know_yards.bind(x, z), func(_r: Variant) -> void: pass)
+
+
 ## The yard that a point is in, or {}. past: metres that still count in front of its gate.
 func yard_at(x: float, z: float, past: float = 1.0) -> Dictionary:
 	for f: Dictionary in _yards_near(x, z):
@@ -355,6 +366,9 @@ func _measure(a: Dictionary, b: Dictionary, profile: String, either: bool, stric
 	if way.has("error") or (way.get("legs", []) as Array).is_empty():
 		return -1.0
 	if profile == "lorry" and maxf(float(way.get("climb", 0.0)), float(way.get("drop", 0.0))) > STEEP:
+		return -1.0
+	# A bus stops on the side of the street where its stop is.
+	if profile == "bus" and bool((way["legs"] as Array)[-1]["forward"]) != (side > 0):
 		return -1.0
 	if strict and profile != "car":
 		var last := Vector3i(0, 0, -1)

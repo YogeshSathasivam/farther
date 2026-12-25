@@ -6,7 +6,7 @@ extends RefCounted
 const GRID := 1.0 # metres between the points of the yard that are looked at
 const MOVE := 1.25 # metres of one move
 const TURNS := 30 # directions that count as different
-const MOST := 60000 # moves looked at before it gives up
+const MOST := 110000 # moves looked at before it gives up
 
 var said := ""
 var path: Array = [] # what to drive: [rear axle x, z, heading, trailer's heading, 1 ahead or -1 back]
@@ -83,6 +83,8 @@ func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null) -> bool:
 		_tight *= 0.92
 	_look_round(yard, waiting)
 	_straight = _heading(goal.basis)
+	var now := _now()
+	_clear_under(now)
 	# The end first: the vehicle straight in the place.
 	var h := _heading(goal.basis)
 	var mid := Vector2(goal.origin.x + session.world.origin_x, goal.origin.z + session.world.origin_z)
@@ -94,9 +96,10 @@ func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null) -> bool:
 	else:
 		var axle := mid - ahead(h) * _rear
 		last = [axle.x, axle.y, h, h]
-	var now := _now()
+	_clear_under(last) # at a door the tail all but touches the wall
 	var line := _search(last, now)
 	if line.is_empty():
+		draw(yard, last)
 		return false
 	line.reverse()
 	for i in line.size():
@@ -113,6 +116,36 @@ func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null) -> bool:
 			backs += 1
 	said = "%.0f m with %d changes between ahead and back" % [metres, backs]
 	return true
+
+
+## The yard from above, for the log: # is in the way, T where the trailer and L where the vehicle has to stand, o where it is now.
+func draw(yard: Dictionary, last: Array) -> void:
+	var c := Vector2(float(yard["x"]), float(yard["z"]))
+	var out := Vector2(sin(float(yard["yaw"])), cos(float(yard["yaw"])))
+	var along := Vector2(-out.y, out.x)
+	var now := _now()
+	var deep := float(yard["d"]) * -0.5 - 1.0
+	while deep < float(yard["d"]) * 0.5 + 13.0:
+		var row := ""
+		var u := float(yard["w"]) * -0.5 - 1.0
+		while u < float(yard["w"]) * 0.5 + 1.0:
+			var p := c + along * u + out * deep
+			var sign := "#" if _blocked.has(Vector2i(int(floor(p.x)), int(floor(p.y)))) else "."
+			for one: Array in [[last, "L", "T"], [now, "o", "o"]]:
+				var s: Array = one[0]
+				if _inside(p - Vector2(s[0], s[1]), s[2], _hull):
+					sign = one[1] if sign == "." else "X"
+				elif _with != null and _inside(p - Vector2(s[0], s[1]) - ahead(s[2]) * _hitch + ahead(s[3]) * _axle, s[3], _box):
+					sign = one[2] if sign == "." else "X"
+			row += sign
+			u += 1.0
+		print("          ", row)
+		deep += 1.5
+
+
+static func _inside(rel: Vector2, h: float, box: PackedVector2Array) -> bool:
+	var a := rel.dot(ahead(h))
+	return a < box[0].x and a > box[box.size() - 1].x and absf(rel.dot(right(h))) < box[0].y
 
 
 func _outline(front: float, back: float, half: float) -> PackedVector2Array:
@@ -157,7 +190,8 @@ func _look_round(yard: Dictionary, waiting: Trailer) -> void:
 	q.exclude = skip
 	var hw := float(yard["w"]) * 0.5
 	var hd := float(yard["d"]) * 0.5
-	var reach := int(ceil(Vector2(hw, hd).length()))
+	var gate := hw - float(WorldLink.GATED.get(yard.get("kind", ""), hw))
+	var reach := int(ceil(Vector2(hw, hd + 14.0).length()))
 	var mid := Vector2i(int(floor(c.x)), int(floor(c.y)))
 	var names := {}
 	for j in range(-reach, reach + 1):
@@ -165,8 +199,11 @@ func _look_round(yard: Dictionary, waiting: Trailer) -> void:
 			var cell := mid + Vector2i(i, j)
 			var p := Vector2(cell) + Vector2(0.5, 0.5) * GRID
 			var rel := p - c
-			# Outside there are the street and other people's gardens.
-			if absf(rel.dot(along)) > hw - 0.3 or absf(rel.dot(out)) > hd + 1.0:
+			# Outside there are the street, up to its middle in front of the gate, and other people's gardens.
+			var side := rel.dot(along)
+			var deep := rel.dot(out)
+			var street := deep > hd and deep < hd + 13.0 and absf(side - gate) < 13.0
+			if (absf(side) > hw - 0.3 or absf(deep) > hd + 0.5) and not street:
 				_blocked[cell] = true
 				continue
 			q.transform = Transform3D(Basis.IDENTITY, Vector3(p.x - session.world.origin_x, float(yard["y"]) + 1.15, p.y - session.world.origin_z))
@@ -175,6 +212,19 @@ func _look_round(yard: Dictionary, waiting: Trailer) -> void:
 				_blocked[cell] = true
 				names[(hit[0]["collider"] as Node).name] = true
 	touching = ", ".join(names.keys())
+
+
+## Where it stands already there is room.
+func _clear_under(now: Array) -> void:
+	var f := ahead(now[2])
+	var r := right(now[2])
+	for p in _hull:
+		_blocked.erase(Vector2i(int(floor(now[0] + f.x * p.x + r.x * p.y)), int(floor(now[1] + f.y * p.x + r.y * p.y))))
+	if _with != null:
+		var g := ahead(now[3])
+		var s := right(now[3])
+		for p in _box:
+			_blocked.erase(Vector2i(int(floor(now[0] + f.x * _hitch - g.x * _axle + g.x * p.x + s.x * p.y)), int(floor(now[1] + f.y * _hitch - g.y * _axle + g.y * p.x + s.y * p.y))))
 
 
 func _free(x: float, z: float, h: float, t: float) -> bool:
@@ -261,7 +311,7 @@ func _search(start: Array, goal: Array) -> Array:
 					continue
 				all.append(next)
 				var far := Vector2(x - float(goal[0]), z - float(goal[1])).length()
-				_push(open, [cost + maxf(far, absf(angle_difference(h, goal[2])) / _tight) * 1.15, all.size() - 1])
+				_push(open, [cost + maxf(far, absf(angle_difference(h, goal[2])) / _tight) * 1.6, all.size() - 1])
 	said = "no line found after %d moves; in the yard: %s" % [looked, touching]
 	return []
 

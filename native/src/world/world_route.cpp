@@ -261,7 +261,7 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 		}
 		open.push({ cost + guess(*n), slot });
 	};
-	auto side_cost = [&](bool fwd) { return to_side == 0 || (to_side > 0) == fwd ? 0.0 : (profile > 0 ? 400.0 : 25.0); };
+	auto side_cost = [&](bool fwd) { return to_side == 0 || (to_side > 0) == fwd ? 0.0 : (profile == 1 ? 3000.0 : (profile > 0 ? 400.0 : 25.0)); };
 	at = std::clamp(at, 0.0, first->length);
 	for (int turn = 0; turn < 2; turn++) {
 		const bool fwd = turn == 0 ? forward : !forward;

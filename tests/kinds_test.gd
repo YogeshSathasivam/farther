@@ -241,7 +241,7 @@ func _careful(duty: Duty, o: Dictionary) -> void:
 	var last := -1
 	var helped := -1
 	var lines: Array[String] = []
-	while duty.job != null and step_time < 45.0:
+	while duty.job != null and step_time < (130.0 if job is BusJob else 45.0): # a bus waits for its time
 		await get_tree().physics_frame
 		t += 1.0 / Engine.physics_ticks_per_second
 		step_time += 1.0 / Engine.physics_ticks_per_second
