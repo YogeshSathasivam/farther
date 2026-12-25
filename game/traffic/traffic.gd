@@ -307,9 +307,10 @@ func _look_ahead(car: TrafficCar) -> void:
 	var gap_speed := 0.0
 	var lead: Object = null
 	var step := 6.0
-	# Two that stand nose to nose, each in its own lane but too close to dare: they creep past each other.
-	if car.squeezing != null and (not is_instance_valid(car.squeezing) or here.distance_to(car.squeezing.global_position) > 16.0):
+	# Whoever has stood in front of another for a moment looks more closely whether there is room beside it.
+	if car.squeezing != null and (not is_instance_valid(car.squeezing) or here.distance_to(car.squeezing.global_position) > 18.0):
 		car.squeezing = null
+		car.squeezing_hard = false
 	while travelled < reach:
 		if not scan.step(step):
 			break
@@ -327,10 +328,15 @@ func _look_ahead(car: TrafficCar) -> void:
 			var seg_len := sqrt(seg2)
 			for o: TrafficCar in near:
 				var g := _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, car.half_w + 0.25)
-				if g >= 0.0 and car.squeezing == null and car.stopped_for > 4.0 and o.stopped_for > 4.0 and car.lead == o and o.lead == car and not o.passing and not car.passing and o.heading.dot(car.heading) < -0.4:
+				if g >= 0.0 and car.stopped_for > 2.0 and o.stopped_for > 2.0 and car.lead == o and o.is_moving_traffic() and not o.passing and not car.passing and o.heading.dot(car.heading) < -0.2 and o.trailer == null:
 					car.squeezing = o
-				if o == car.squeezing:
-					g = _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, 0.0, o.half_w, 0.0, car.half_w - 0.1)
+					# Nose to nose for long, each in its own lane: then a hand's breadth has to do.
+					car.squeezing_hard = car.squeezing_hard or (car.stopped_for > 8.0 and (o.lead == car or o.waiting))
+				if o == car.squeezing and o.speed < 1.0:
+					if not _brushes(car, prev_p, p, t, o):
+						g = -1.0
+					elif car.squeezing_hard:
+						g = _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, 0.0, o.half_w, 0.0, car.half_w - 0.1)
 				if g >= 0.0:
 					g = travelled + g * seg_len - (o.length + car.length) * 0.5
 					if o.passing and o.heading.dot(t) < -0.4:
@@ -400,6 +406,11 @@ func _look_ahead(car: TrafficCar) -> void:
 	# People on the road are given time to cross.
 	if world.people != null:
 		stop_gap = minf(stop_gap, world.people.on_road_ahead(here, car.heading, minf(reach, 60.0), car.half_w + 0.6, car.length * 0.5 - 0.2) - car.length * 0.5 - 2.5)
+	# A level crossing: wait at the line when the lights are on, or when there is no room beyond the tracks.
+	var tracks := _tracks_ahead(car)
+	if not tracks.is_empty() and _wait_at_tracks(car, tracks, gap, gap_speed):
+		stop_gap = minf(stop_gap, maxf(float(tracks[0]) - car.length * 0.5, 0.0))
+		car.waiting = true
 	_choose_lane(car, near, limit, gap, gap_speed)
 
 	# Moving across into a lane: never into the side of someone already there. Drop in
@@ -444,7 +455,7 @@ func _look_ahead(car: TrafficCar) -> void:
 			car.passing = false
 			car.pass_obj = null
 			car.lane_target = car.lane_home
-	elif lead != null and gap < 14.0 and car.stopped_for > 3.5 and not car.waiting and jd > 70.0 and c.lanes() == 1 and not bool(c.data()["one_way"]) and bool(Settings.v("traffic/overtaking")) and _is_blocker(lead):
+	elif lead != null and gap < 14.0 and car.stopped_for > 3.5 and not car.waiting and tracks.is_empty() and jd > 70.0 and c.lanes() == 1 and not bool(c.data()["one_way"]) and bool(Settings.v("traffic/overtaking")) and _is_blocker(lead):
 		var at_works: bool = site != null and site["truck"] == lead
 		var queue_beyond := false
 		if not at_works:
@@ -467,6 +478,25 @@ func _look_ahead(car: TrafficCar) -> void:
 	car.lead_gap = gap
 	car.lead_speed = gap_speed
 	car.stop_gap = stop_gap
+
+
+## The next level crossing on a vehicle's way, as Rails.crossing_ahead tells it. Empty when there is none near.
+func _tracks_ahead(car: TrafficCar) -> Array:
+	var rails: Variant = world.get("rails")
+	if rails == null or not car.cursor.valid():
+		return []
+	return rails.crossing_ahead(car.cursor, car.length * 0.5 + car.speed * car.speed / (2.0 * car.ease) + car.speed + 25.0)
+
+
+func _wait_at_tracks(car: TrafficCar, tracks: Array, gap: float, gap_speed: float) -> bool:
+	var room := float(tracks[0]) - car.length * 0.5
+	if room < -1.5:
+		return false # its nose is past the line: on, and off the tracks
+	var calm := car.speed * car.speed / (2.0 * car.ease)
+	if int(tracks[2]) == 0:
+		var whole := float(tracks[1]) - car.length * 0.5 + car.length + car.tail + 2.0
+		return gap_speed < 1.5 and gap < whole and room > calm * 0.7
+	return int(tracks[2]) == 2 or room > calm * 0.9
 
 
 ## Whether nothing stands within reach of a spot on the road (other than the vehicle asking).
@@ -517,6 +547,18 @@ func about_to_hit(car: TrafficCar, dist: float, margin: float) -> Object:
 			if _boxes_touch(Vector2(c.x, c.z), f, half, Vector2(w.global_position.x, w.global_position.z), Vector2(-wb.z.x, -wb.z.z).normalized(), Vector2(w.half_w, w.length * 0.5)):
 				return w
 	return null
+
+
+## Whether a vehicle on its way from one point to the next, where it goes in direction t, would touch another that stands there.
+func _brushes(car: TrafficCar, from: Vector3, to: Vector3, t: Vector3, o: TrafficCar) -> bool:
+	var at := Vector2(o.global_position.x, o.global_position.z)
+	var facing := Vector2(o.heading.x, o.heading.z).normalized()
+	var size := Vector2(o.half_w, o.length * 0.5)
+	var mine := Vector2(car.half_w + 0.08, car.length * 0.5 + 0.4)
+	var a := Vector2(from.x, from.z)
+	var b := Vector2(to.x, to.z)
+	var way := (b - a).normalized() if a.distance_to(b) > 0.1 else Vector2(t.x, t.z)
+	return _boxes_touch(a.lerp(b, 0.5), way, mine, at, facing, size) or _boxes_touch(b, Vector2(t.x, t.z).normalized(), mine, at, facing, size)
 
 
 ## Whether two boxes on the ground overlap. Each is a centre, the way it faces, and half its width and length.
@@ -1132,8 +1174,8 @@ func _must_yield(car: TrafficCar, node_id: Vector3i) -> bool:
 		if o == car or not o.is_moving_traffic() or o.cursor.key == car.cursor.key or o.cursor.junction_ahead() != node_id:
 			continue
 		var theirs := o.cursor.road_class()
-		if o.waiting and o.refused == "way out":
-			continue # it could not go if it were let through
+		if o.waiting and o.refused in ["way out", "others first"]:
+			continue # it would not go if it were let through; letting each other through they would stand for ever
 		if o.waiting:
 			var their_rank := o.stopped_for + (2 - theirs) * 10.0
 			if their_rank > my_rank + 0.01 or (absf(their_rank - my_rank) <= 0.01 and o.get_instance_id() < car.get_instance_id()):

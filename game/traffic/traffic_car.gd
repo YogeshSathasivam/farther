@@ -52,6 +52,7 @@ var _next: TurnWay
 var _next_from := Vector3i(1 << 30, 0, 0)
 var _next_forward := false
 var squeezing: TrafficCar # the one it creeps past, see Traffic._look_ahead
+var squeezing_hard := false
 var _next_wait := 0.0
 var body := {} # its size, for finding ways
 var conn := {}

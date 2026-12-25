@@ -3,7 +3,7 @@ extends Node
 ## the traffic keeps flowing: no pile-ups, no cars driving through each other,
 ## nobody stuck for long.
 ##   godot --headless --fixed-fps 30 --path . res://tests/traffic_test.tscn -- --minutes=10 --preset=realistic --start=6
-## --stand keeps the player parked (to watch one place); --time=, --wet, --snow set the conditions.
+## --stand keeps the player parked (to watch one place), --at=x,z,course begins there; --time=, --wet, --snow set the conditions.
 
 var failures := 0
 var impacts := 0
@@ -85,6 +85,9 @@ func _run() -> void:
 	session.start({"scene": "world", "vehicle": Args.text("vehicle", "coupe"), "seed": int(Args.number("seed", 20261224)), "start": int(Args.number("start", -1)), "time": Args.number("time", 13.0), "weather": "fair"})
 	var world: World = session.world
 	world.sync_loading = true
+	if Args.has("at"): # a place in the world and a compass course: --at=4085,3933,180
+		var at := Args.text("at", "").split_floats(",")
+		session.vehicle.place(world.teleport(at[0], at[1], Vector3.FORWARD.rotated(Vector3.UP, -deg_to_rad(at[2] if at.size() > 2 else 0.0))))
 	var stand := Args.has("stand")
 	session.driver.autodrive_on = not stand
 	if stand:
