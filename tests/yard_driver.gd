@@ -57,7 +57,7 @@ static func _heading(b: Basis) -> float:
 
 ## Works out how to stand in a place. goal: where the middle of the vehicle, or of its trailer, has to be. yard: the
 ## lot it may use, as places give it.
-func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null) -> bool:
+func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null, leaving: bool = false) -> bool:
 	var v := session.vehicle
 	path.clear()
 	done = false
@@ -96,7 +96,24 @@ func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null) -> bool:
 	else:
 		var axle := mid - ahead(h) * _rear
 		last = [axle.x, axle.y, h, h]
-	_clear_under(last) # at a door the tail all but touches the wall
+	for step: Vector2 in [Vector2.ZERO, ahead(h) * 0.7, ahead(h) * 1.4, ahead(h) * 2.1]: # at a door the tail all but touches the wall
+		_clear_under([last[0] + step.x, last[1] + step.y, h, h])
+	if leaving:
+		var way := _spread(now, 90000, 140.0, func(s: Array) -> bool:
+			return Vector2(float(s[0]) - float(last[0]), float(s[1]) - float(last[1])).length() < 1.4 and absf(angle_difference(s[2], last[2])) < 0.12 and absf(angle_difference(s[3], last[3])) < 0.16)
+		var end: Array = way[-1]
+		said = "no way ahead to the gate, %d places looked at" % way.size()
+		if Vector2(float(end[0]) - float(last[0]), float(end[1]) - float(last[1])).length() >= 1.4 or absf(angle_difference(end[2], last[2])) >= 0.12:
+			return false
+		var n := way.size() - 1
+		while n >= 0:
+			path.push_front([way[n][0], way[n][1], way[n][2], way[n][3], 1])
+			n = way[n][7]
+		_go()
+		return true
+	if _with != null and _ahead_and_back(now, last):
+		_go()
+		return true
 	var line := _search(last, now)
 	if line.is_empty():
 		draw(yard, last)
@@ -106,6 +123,11 @@ func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null) -> bool:
 		# A move that led away from the bay forwards is driven backwards.
 		path.append([line[i][0], line[i][1], line[i][2], line[i][3], -int(line[i - 1][4]) if i > 0 else 0])
 	path[0][4] = path[mini(1, path.size() - 1)][4]
+	_go()
+	return true
+
+
+func _go() -> void:
 	_begin_part(0)
 	_time = 0.0
 	var backs := 0
@@ -115,7 +137,6 @@ func plan(goal: Transform3D, yard: Dictionary, waiting: Trailer = null) -> bool:
 		if path[i][4] != path[i - 1][4]:
 			backs += 1
 	said = "%.0f m with %d changes between ahead and back" % [metres, backs]
-	return true
 
 
 ## The yard from above, for the log: # is in the way, T where the trailer and L where the vehicle has to stand, o where it is now.
@@ -314,6 +335,85 @@ func _search(start: Array, goal: Array) -> Array:
 				_push(open, [cost + maxf(far, absf(angle_difference(h, goal[2])) / _tight) * 1.6, all.size() - 1])
 	said = "no line found after %d moves; in the yard: %s" % [looked, touching]
 	return []
+
+
+## With a trailer, as drivers do it: ahead to a good place, then back in one go. Every place from which one goes straight
+## back is looked at first, by pulling out of the bay; then the way ahead to any of them.
+func _ahead_and_back(now: Array, last: Array) -> bool:
+	var out := _spread(last, 45000, 48.0)
+	var near := {}
+	for i in out.size():
+		if float(out[i][6]) < 6.0:
+			continue
+		var k := Vector2i(int(floor(float(out[i][0]) / 2.0)), int(floor(float(out[i][1]) / 2.0)))
+		if not near.has(k):
+			near[k] = PackedInt32Array()
+		(near[k] as PackedInt32Array).append(i)
+	var meet := [-1, -1]
+	var into := _spread(now, 60000, 110.0, func(s: Array) -> bool:
+		var best := INF
+		var cell := Vector2i(int(floor(float(s[0]) / 2.0)), int(floor(float(s[1]) / 2.0)))
+		for dz in range(-1, 2):
+			for dx in range(-1, 2):
+				for i: int in near.get(cell + Vector2i(dx, dz), PackedInt32Array()):
+					var o: Array = out[i]
+					var turn := absf(angle_difference(s[2], o[2]))
+					var fold := absf(angle_difference(s[3], o[3]))
+					var off := Vector2(float(s[0]) - float(o[0]), float(s[1]) - float(o[1])).length()
+					if off < 1.0 and turn < 0.10 and fold < 0.10 and off + turn * 8.0 + fold * 8.0 < best:
+						best = off + turn * 8.0 + fold * 8.0
+						meet[1] = i
+		return best < INF)
+	if meet[1] < 0:
+		said = "no place to set back from, %d looked at from the bay and %d from here" % [out.size(), into.size()]
+		return false
+	var line: Array = []
+	var n := into.size() - 1
+	while n >= 0:
+		line.append([into[n][0], into[n][1], into[n][2], into[n][3], 1])
+		n = into[n][7]
+	line.reverse()
+	n = out[meet[1]][7]
+	while n >= 0:
+		line.append([out[n][0], out[n][1], out[n][2], out[n][3], -1])
+		n = out[n][7]
+	path = line
+	return true
+
+
+## All the places that one gets to by driving ahead from a place, the nearest first. Stops at one that is good, the last of the list.
+func _spread(start: Array, most: int, long: float, good := Callable()) -> Array:
+	var all: Array = [[start[0], start[1], wrapf(start[2], -PI, PI), wrapf(start[3], -PI, PI), 1, 0.0, 0.0, -1]]
+	var shut := {_key(all[0]): true}
+	var bends: Array[float] = [0.0, -_tight, _tight, -_tight * 0.5, _tight * 0.5]
+	var n := 0
+	while n < all.size() and all.size() < most:
+		var s: Array = all[n]
+		if float(s[6]) < long:
+			for bend in bends:
+				var h: float = s[2]
+				var t: float = s[3]
+				var x: float = s[0]
+				var z: float = s[1]
+				for half in 2:
+					var ds := MOVE * 0.5
+					var m := h + bend * ds * 0.5
+					t += (ahead(m) + right(m) * bend * _hitch).dot(right(t)) / _axle * ds
+					x += sin(m) * ds
+					z -= cos(m) * ds
+					h += bend * ds
+				if absf(angle_difference(t, h)) > 0.95 or not _free(x, z, h, t):
+					continue
+				var next := [x, z, wrapf(h, -PI, PI), wrapf(t, -PI, PI), 1, bend, float(s[6]) + MOVE, n]
+				var k := _key(next)
+				if shut.has(k):
+					continue
+				shut[k] = true
+				all.append(next)
+				if good.is_valid() and good.call(next):
+					return all
+		n += 1
+	return all
 
 
 func _key(s: Array) -> int:

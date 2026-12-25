@@ -129,9 +129,10 @@ func _leave_yard(dt: float, duty: Duty, v: Vehicle) -> bool:
 			var half := float(v.trailer.spec["length"]) * 0.5
 			var mid := g[1] - out * (half + float(v.spec["length"]) * 0.7) - Vector2(-out.y, out.x) * 1.0
 			var there := Transform3D(Basis.looking_at(Vector3(out.x, 0.0, out.y), Vector3.UP), Vector3(mid.x - session.world.origin_x, v.global_position.y, mid.y - session.world.origin_z))
-			if not in_yard.plan(there, yard):
+			var found := in_yard.plan(there, yard, null, true)
+			print("        by hand to the gate: ", in_yard.said)
+			if not found:
 				in_yard = null
-			print("        by hand to the gate: %s" % (in_yard.said if in_yard != null else "no line"))
 	if in_yard != null:
 		if not in_yard.step(dt):
 			return true

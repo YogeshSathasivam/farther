@@ -371,6 +371,9 @@ func _measure(a: Dictionary, b: Dictionary, profile: String, either: bool, stric
 	if profile == "bus" and bool((way["legs"] as Array)[-1]["forward"]) != (side > 0):
 		return -1.0
 	if strict and profile != "car":
+		# Nor does it set off the other way than it stands at the kerb.
+		if turn > 0.0 and bool((way["legs"] as Array)[0]["forward"]) != forward:
+			return -1.0
 		var last := Vector3i(0, 0, -1)
 		for leg: Dictionary in way["legs"]:
 			if leg["key"] == last:

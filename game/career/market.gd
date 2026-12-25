@@ -646,28 +646,12 @@ func bus_line(rng: RandomNumberGenerator, kind: String, x: float, z: float, n: i
 		towns = link.places.places_near(x, z, 24000.0)
 	if towns.is_empty():
 		return {}
-	var town: Dictionary = towns[(n / 3) % mini(towns.size(), 3)]
+	# Not every place has a round that a bus can drive: then the next one is asked.
 	var stops: Array = []
-	match kind:
-		"city":
-			stops = _in_town(rng, town, 7, 260.0)
-		"suburb":
-			stops = _in_town(rng, town, 4, 420.0)
-		"night_bus":
-			stops = _in_town(rng, town, 5, 420.0) if rng.randf() < 0.5 else _country(rng, town, towns)
-		"school":
-			stops = _to_lot(rng, town, LotUse.SCHOOL, 4)
-			if hour >= 11.0:
-				stops.reverse()
-				stops = _joined(stops)
-		"match":
-			stops = _to_lot(rng, town, LotUse.STADIUM, 2)
-		"express":
-			var all := _country(rng, town, towns)
-			if all.size() >= 4:
-				stops = _joined([all[0], all[all.size() / 2], all[-1]])
-		_:
-			stops = _country(rng, town, towns)
+	for go in mini(towns.size(), 4):
+		stops = _stops_for(rng, kind, towns[(n / 3 + go) % mini(towns.size(), 5)], towns)
+		if stops.size() >= 3:
+			break
 	if stops.size() < 3:
 		return {}
 	var km := 0.0
@@ -702,6 +686,31 @@ func bus_line(rng: RandomNumberGenerator, kind: String, x: float, z: float, n: i
 	var minutes := "%d min" % roundi((km / 33.0 * 60.0) + stops.size() * 0.45)
 	o["sub"] = minutes if Kinds.text(kind, "sub") == "" else "%s, %s" % [Kinds.text(kind, "sub"), minutes]
 	return _offer(kind, o, stops[0], x, z)
+
+
+func _stops_for(rng: RandomNumberGenerator, kind: String, town: Dictionary, towns: Array) -> Array:
+	var stops: Array = []
+	match kind:
+		"city":
+			stops = _in_town(rng, town, 7, 260.0)
+		"suburb":
+			stops = _in_town(rng, town, 4, 420.0)
+		"night_bus":
+			stops = _in_town(rng, town, 5, 420.0) if rng.randf() < 0.5 else _country(rng, town, towns)
+		"school":
+			stops = _to_lot(rng, town, LotUse.SCHOOL, 4)
+			if hour >= 11.0:
+				stops.reverse()
+				stops = _joined(stops)
+		"match":
+			stops = _to_lot(rng, town, LotUse.STADIUM, 2)
+		"express":
+			var all := _country(rng, town, towns)
+			if all.size() >= 4:
+				stops = _joined([all[0], all[all.size() / 2], all[-1]])
+		_:
+			stops = _country(rng, town, towns)
+	return stops
 
 
 func _name_stop(s: Dictionary, town: String, used: Dictionary) -> Dictionary:
