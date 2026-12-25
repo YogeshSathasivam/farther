@@ -20,6 +20,7 @@ var _walk: Array[Vector3] = []
 var _late := 0.0
 var _figure: MeshInstance3D
 var _bob := 0.0
+var _tells := false # the body says itself when it is in and out
 
 
 func appear(w: World, at: Vector3, facing: Vector3, look_seed: int) -> void:
@@ -29,6 +30,14 @@ func appear(w: World, at: Vector3, facing: Vector3, look_seed: int) -> void:
 		look_at(at + Vector3(facing.x, 0.0, facing.z), Vector3.UP)
 	if "people" in w and w.get("people") != null and (w.get("people") as Object).has_method("spawn_waiting"):
 		body = (w.get("people") as Object).call("spawn_waiting", at, facing, look_seed)
+		if body != null and body.has_signal("boarded"):
+			_tells = true
+			body.connect("boarded", func() -> void:
+				if state == COMING:
+					_done())
+			body.connect("left", func() -> void:
+				if state == LEAVING:
+					_done())
 	if body == null:
 		_figure = MeshInstance3D.new()
 		var m := CapsuleMesh.new()
@@ -50,6 +59,12 @@ func wave() -> void:
 		body.call("wave")
 
 
+## The name of a door; null leaves the choice of the nearest to the people.
+static func _which(door: Dictionary) -> Variant:
+	var name := String(door.get("name", ""))
+	return name if name != "" else null
+
+
 ## Walks to the door and gets in.
 func board(v: Vehicle, door: Dictionary) -> void:
 	if state != WAITING:
@@ -57,7 +72,7 @@ func board(v: Vehicle, door: Dictionary) -> void:
 	state = COMING
 	_late = 0.0
 	if body != null and body.has_method("board"):
-		body.call("board", v, door.get("name", ""))
+		body.call("board", v, _which(door))
 	_walk = [v.global_transform * (door["step"] as Vector3)]
 
 
@@ -70,7 +85,7 @@ func leave(v: Vehicle, door: Dictionary, away: Array[Vector3]) -> void:
 	global_position = step
 	visible = true
 	if body != null and body.has_method("leave"):
-		body.call("leave", v, door.get("name", ""), away)
+		body.call("leave", v, _which(door), away)
 	_walk = away.duplicate()
 
 
@@ -99,14 +114,20 @@ func _physics_process(dt: float) -> void:
 			_figure.position.y = 0.86 + absf(sin(_bob)) * 0.03
 	elif not _walk.is_empty():
 		_walk.pop_front()
-	if not _walk.is_empty() and _late < LONGEST:
+	if (_tells or not _walk.is_empty()) and _late < LONGEST:
 		return
+	_done()
+
+
+func _done() -> void:
 	if state == COMING:
 		state = RIDING
 		visible = false
 		in_seat.emit()
 	else:
 		state = AWAY
+		if _tells and is_instance_valid(body) and body.has_method("release"):
+			body.call("release")
 		gone.emit()
 		_vanish()
 
@@ -125,4 +146,6 @@ func dismiss() -> void:
 	if body != null and body is Node and is_instance_valid(body) and state == WAITING and (body as Object).has_method("walk_to"):
 		var on := global_position + global_transform.basis.z * 9.0
 		body.call("walk_to", [on])
+	if body != null and is_instance_valid(body) and body.has_method("release"):
+		body.call("release")
 	queue_free()

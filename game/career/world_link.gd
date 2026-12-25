@@ -89,7 +89,6 @@ func town_at(x: float, z: float) -> String:
 	return String(p.get("name", ""))
 
 
-## The settlement nearest to a point, for telling where something is.
 ## Where a new career begins: at the roadside by a depot or a filling station of the nearest town, {x, z, fx, fz} or {}.
 func first_spot() -> Dictionary:
 	for reach: float in [6000.0, 15000.0, 30000.0]:
@@ -111,6 +110,7 @@ func first_spot() -> Dictionary:
 	return {}
 
 
+## The settlement nearest to a point, for telling where something is.
 func near_town(x: float, z: float) -> String:
 	var list: Array = places.places_near(x, z, 7000.0)
 	return String(list[0]["name"]) if not list.is_empty() else ""

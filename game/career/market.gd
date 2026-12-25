@@ -36,6 +36,9 @@ func find(trade: String, x: float, z: float, count: int = 6) -> Array[Dictionary
 	var rng := RandomNumberGenerator.new()
 	# Places a few hundred metres apart see the same offers.
 	rng.seed = hash([link.world_seed, trade, salt, roundi(x / 1500.0), roundi(z / 1500.0)])
+	var here := Vector2(x, z)
+	x = roundf(x / 1500.0) * 1500.0
+	z = roundf(z / 1500.0) * 1500.0
 	for i in count * 2:
 		if out.size() >= count:
 			break
@@ -55,6 +58,7 @@ func find(trade: String, x: float, z: float, count: int = 6) -> Array[Dictionary
 		for other in out:
 			twice = twice or other["line"] == o["line"]
 		if not twice:
+			o["away"] = Vector2(float(o["x"]), float(o["z"])).distance_to(here)
 			out.append(o)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["away"] < b["away"])
 	return out

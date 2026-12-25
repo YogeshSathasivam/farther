@@ -67,7 +67,9 @@ func _world(number: int) -> void:
 		var t := Time.get_ticks_msec()
 		out[trade] = Market.ask(link, c, 9.0).find(trade, x, z, 5)
 		slow = maxi(slow, Time.get_ticks_msec() - t)
-		var again := Market.ask(WorldLink.new(gen), c, 9.4).find(trade, x + 40.0, z - 30.0, 5)
+		# A little way off, but on the same patch of the map.
+		var near_x := x + (40.0 if fposmod(x / 1500.0 + 0.5, 1.0) < 0.5 else -40.0)
+		var again := Market.ask(WorldLink.new(gen), c, 9.4).find(trade, near_x, z, 5)
 		var ids := (out[trade] as Array).map(func(o: Dictionary) -> int: return int(o["id"]))
 		var same := again.map(func(o: Dictionary) -> int: return int(o["id"]))
 		ids.sort()

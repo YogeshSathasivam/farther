@@ -15,6 +15,7 @@ const NIGHT_CHAT := ["So quiet at this hour.", "Look at all the lights.", "What 
 var who := ""
 var want := ""
 var people := 1
+var _figures := 0
 var _meter_wait := 0.0
 var _chat_at := 0.4
 var _horn := 0.0
@@ -49,7 +50,7 @@ func _started(s: Dictionary) -> void:
 			_wait_there(duty.vehicle.global_transform)
 		duty.board_lamp(1)
 	elif s["do"] == "stop" and s.get("drop", false):
-		duty.meter("%d" % roundi(_fare()))
+		duty.meter("%d" % (int(_fare() / 10.0) * 10))
 
 
 func _kerb_known(s: Dictionary, k: Dictionary) -> void:
@@ -112,7 +113,12 @@ func tick(dt: float) -> void:
 	_meter_wait -= dt
 	if _meter_wait <= 0.0:
 		_meter_wait = 1.0
-		duty.meter("%d" % roundi(_fare()))
+		var figures := int(_fare() / 10.0) * 10 # it goes up in steps, each with a tick
+		if figures > _figures:
+			if _figures > 0:
+				duty.sound("meter", 0.3)
+			_figures = figures
+			duty.meter("%d" % figures)
 	if want == "quiet" and Controls.horn:
 		_horn += dt
 		if _horn > 0.25 and wish >= 0:
