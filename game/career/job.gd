@@ -180,7 +180,14 @@ func _guide(spot: Dictionary, dt: float) -> bool:
 			_way_known(_leg_km)
 		return true
 	_asked -= dt
-	if _asked <= 0.0 and _far(spot) > 90.0 and nav.on_road:
+	if _asked <= 0.0 and not nav.on_road:
+		_asked = 1.0
+		var w := duty.where()
+		if duty.link.yard_at(w.x, w.y).is_empty():
+			return true
+	elif _asked > 0.0:
+		return true
+	if _far(spot) > 90.0:
 		if nav.failed != "":
 			_tries += 1
 		if _tries >= 4:

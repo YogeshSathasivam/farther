@@ -97,6 +97,10 @@ var _leaving := false
 var _past := 1.0
 
 
+static func _gate_along(f: Dictionary) -> float:
+	return maxf(float(f["along"]) + int(f["side"]) * (float(f["w"]) * 0.5 - float(GATED[f["kind"]])), 0.0)
+
+
 func facility_spots(x: float, z: float, reach: float, kinds: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for f: Dictionary in places.facilities_near(x, z, reach, kinds):
@@ -107,7 +111,7 @@ func facility_spots(x: float, z: float, reach: float, kinds: Array) -> Array[Dic
 				var g := gate(f)
 				s["x"] = g[1].x
 				s["z"] = g[1].y
-				s["along"] = maxf(float(f["along"]) + int(f["side"]) * (float(f["w"]) * 0.5 - float(GATED[s["kind"]])), 0.0)
+				s["along"] = _gate_along(f)
 			s["dist"] = f["dist"]
 			out.append(s)
 	return out
@@ -190,6 +194,11 @@ func go(s: Dictionary, profile: String = "car") -> void:
 	nav.failed = ""
 	var to := s.duplicate()
 	to["profile"] = profile
+	nav.yard = {}
+	var p := nav.vehicle.global_position
+	var f := yard_at(p.x + world.origin_x, p.z + world.origin_z)
+	if not f.is_empty():
+		nav.yard = {"road": f["road"], "along": _gate_along(f)}
 	nav.go_to_point(to)
 
 
