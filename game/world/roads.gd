@@ -8,7 +8,7 @@ const CELL := 3000.0
 const LOD_DIST := [520.0, 1150.0, 2100.0]
 const LOD_STRIDE := [1, 2, 4]
 const TILE := 256.0 # streets and junctions are merged into squares of this size (WorldGen::TILE)
-const TILE_DIST := [260.0, 700.0, 2300.0] # from the nearest edge of the square
+const TILE_DIST := [260.0, 700.0, 2300.0] # from the nearest edge of what a square covers; only the first is solid
 const CUSTOM := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 
 var gen: WorldGen
@@ -58,7 +58,29 @@ func _load_cell(cell: Vector2i) -> Dictionary:
 	out["keys"] = keys
 	out["records"] = records
 	out["ids"] = ids
-	out["tiles"] = gen.get_street_tiles(cell.x, cell.y)
+	out["tiles"] = _tiles_of(cell, records)
+	return out
+
+
+## The squares of streets of a cell, each with the ground it really covers: a street belongs to the square
+## of its middle, and a long one reaches well out of it.
+func _tiles_of(cell: Vector2i, records: Array) -> Dictionary:
+	var out := {}
+	var squares := gen.get_street_tiles(cell.x, cell.y)
+	for i in range(0, squares.size(), 2):
+		out[Vector4i(cell.x, cell.y, squares[i], squares[i + 1])] = Rect2(squares[i] * TILE, squares[i + 1] * TILE, TILE, TILE)
+	for record: Dictionary in records:
+		if not record["data"]["in_town"]:
+			continue
+		var pts: PackedFloat64Array = record["data"]["points"]
+		var mid := int(record["n"]) / 2
+		var id := Vector4i(cell.x, cell.y, floori(pts[mid * 2] / TILE), floori(pts[mid * 2 + 1] / TILE))
+		if not out.has(id):
+			continue
+		var area: Rect2 = out[id]
+		for k in int(record["n"]):
+			area = area.expand(Vector2(pts[k * 2], pts[k * 2 + 1]))
+		out[id] = area
 	return out
 
 
@@ -76,9 +98,9 @@ func _accept_cell(result: Dictionary, cell: Vector2i) -> void:
 		roads[keys[i]] = records[i]
 		if int(records[i]["count"]) > 0:
 			_open[keys[i]] = true
-	var squares: PackedInt32Array = result["tiles"]
-	for i in range(0, squares.size(), 2):
-		_tiles[Vector4i(cell.x, cell.y, squares[i], squares[i + 1])] = {"lod": -1, "node": null}
+	var squares: Dictionary = result["tiles"]
+	for id: Vector4i in squares:
+		_tiles[id] = {"lod": -1, "node": null, "area": squares[id]}
 	if cell_added.is_valid():
 		cell_added.call(cell, result)
 
@@ -161,9 +183,7 @@ func update(fx: float, fz: float, dt: float) -> void:
 			_open.erase(key)
 		if cell_removed.is_valid():
 			cell_removed.call(cell)
-		var squares: PackedInt32Array = owned[cell]["tiles"]
-		for i in range(0, squares.size(), 2):
-			var id := Vector4i(cell.x, cell.y, squares[i], squares[i + 1])
+		for id: Vector4i in owned[cell]["tiles"]:
 			if _tiles[id].get("node") != null:
 				_tiles[id]["node"].queue_free()
 			_tiles.erase(id)
@@ -188,7 +208,10 @@ func _update_sections(fx: float, fz: float, now: bool) -> void:
 				if d < limit:
 					want = l
 					break
-			if want == current or sec.get("pending", -2) == want:
+			if want == current:
+				sec.erase("pending") # it came back before the other one was made
+				continue
+			if sec.get("pending", -2) == want and not now:
 				continue
 			if want < 0:
 				if sec.get("node") != null:
@@ -276,8 +299,9 @@ func _accept_section(result: Dictionary, key: Vector3i, s: int, lod: int) -> voi
 func _update_tiles(fx: float, fz: float, now: bool) -> void:
 	for id: Vector4i in _tiles:
 		var tile: Dictionary = _tiles[id]
-		var dx := maxf(absf((id.z + 0.5) * TILE - fx) - TILE * 0.5, 0.0)
-		var dz := maxf(absf((id.w + 0.5) * TILE - fz) - TILE * 0.5, 0.0)
+		var area: Rect2 = tile["area"]
+		var dx := maxf(maxf(area.position.x - fx, fx - area.end.x), 0.0)
+		var dz := maxf(maxf(area.position.y - fz, fz - area.end.y), 0.0)
 		var d := sqrt(dx * dx + dz * dz)
 		var current: int = tile["lod"]
 		var want := -1
@@ -285,12 +309,16 @@ func _update_tiles(fx: float, fz: float, now: bool) -> void:
 			if d < float(TILE_DIST[l]) * (1.12 if current >= 0 and current <= l else 1.0):
 				want = l
 				break
-		if want == current or tile.get("pending", -2) == want:
+		if want == current:
+			tile.erase("pending") # it came back before the other one was made
+			continue
+		# What was asked for on a thread is not waited for when it must be there at once.
+		if tile.get("pending", -2) == want and not (now and want < 2 and d < 400.0):
 			continue
 		if want < 0:
 			if tile["node"] != null:
 				tile["node"].queue_free()
-			_tiles[id] = {"lod": -1, "node": null}
+			_tiles[id] = {"lod": -1, "node": null, "area": area}
 			continue
 		tile["pending"] = want
 		if now and want < 2 and d < 400.0:
