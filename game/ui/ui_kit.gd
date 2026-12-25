@@ -65,11 +65,9 @@ static func font(kind: String = "body") -> Font:
 		"strong":
 			out.base_font = inter
 			out.variation_opentype = {ts.name_to_tag("wght"): 620}
-			out.opentype_features = {ts.name_to_tag("tnum"): 1}
 		_:
 			out.base_font = inter
 			out.variation_opentype = {ts.name_to_tag("wght"): 470}
-			out.opentype_features = {ts.name_to_tag("tnum"): 1}
 	_fonts[kind] = out
 	return out
 

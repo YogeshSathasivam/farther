@@ -64,6 +64,7 @@ func _gui_input(event: InputEvent) -> void:
 		var h := _at(event.position)
 		if h != _hover:
 			_hover = h
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _hover >= 0 else Control.CURSOR_ARROW
 			queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		var i := _at(event.position)

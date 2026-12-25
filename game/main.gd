@@ -38,6 +38,7 @@ func _ready() -> void:
 	pointer.driving = func() -> bool:
 		return session != null and overlay == null and pause == null and loading == null and not get_tree().paused
 	add_child(pointer)
+	ui.add_child(MenuArrow.new())
 	graphics = GraphicsControl.new()
 	graphics.name = "Graphics"
 	add_child(graphics)
@@ -67,6 +68,12 @@ func _ready() -> void:
 		add_child(director)
 		if want in ["title", "main"]:
 			show_menu(want == "title", warm)
+		elif Args.has("behind"): # with the country behind it, as when coming from the menu
+			director.begin(self)
+			await show_menu(false, warm)
+			await get_tree().create_timer(2.0).timeout
+			_open_named(want)
+			return
 		else:
 			# Straight to a screen, for checks: without the country behind the menu.
 			_make_menu(false)
@@ -82,7 +89,7 @@ func _ready() -> void:
 
 
 ## For checks: --menu=title, main, garage, customise:wheels, setup, settings:Traffic, wheel,
-## loading or pause, and begin, which starts a drive the way the menus do, opens straight at that screen.
+## loading or pause (with --behind also the country behind the menu), and begin, which starts a drive the way the menus do, opens straight at that screen.
 func _open_named(want: String) -> void:
 	var part := want.get_slice(":", 1) if want.contains(":") else ""
 	match want.get_slice(":", 0):
@@ -268,6 +275,7 @@ func begin_drive(opts: Dictionary) -> void:
 	await here.arrived()
 	here.finish()
 	loading = null
+	Fades.watched = true
 	Stock.let_go()
 	session.hud.hidden_for_photo = false
 	session.driver.active = true
@@ -301,6 +309,7 @@ func _leave_menus() -> void:
 
 
 func _new_session() -> DriveSession:
+	Fades.watched = false
 	var s := DriveSession.new()
 	s.name = "Session"
 	s.process_mode = Node.PROCESS_MODE_PAUSABLE

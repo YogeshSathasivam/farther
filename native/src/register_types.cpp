@@ -2,6 +2,7 @@
 #include "audio/synth_stream.h"
 #include "people/people_sim.h"
 #include "ui/map_mesher.h"
+#include "ui/sharp_cursor.h"
 #include "vehicle/vehicle_sim.h"
 #include "wheel/wheel_device.h"
 #include "world/building_kit.h"
@@ -26,6 +27,7 @@ static void initialize_farther(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SoundForge);
 	GDREGISTER_CLASS(MapMesher);
 	GDREGISTER_CLASS(PeopleSim);
+	GDREGISTER_ABSTRACT_CLASS(SharpCursor);
 }
 
 static void uninitialize_farther(ModuleInitializationLevel p_level) {

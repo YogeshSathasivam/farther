@@ -88,13 +88,14 @@ static func action(name: String, about_text: String, words: String, on_press: Ca
 
 
 func _ready() -> void:
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	custom_minimum_size.y = UiKit.px(tall)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	clip_contents = false
 	mouse_entered.connect(func() -> void:
-		if not editing:
+		if not editing and UiNav.mouse_leads():
 			grab_focus())
 	mouse_exited.connect(func() -> void:
 		_hover_way = 0

@@ -68,6 +68,7 @@ func _run() -> void:
 	check(main.overlay is WheelTest and focus() is UiButton, "wheel test opens with a button chosen")
 	await press("ui_cancel", 30)
 	check(main.overlay == null and focus() is UiTile, "back from the wheel test")
+	await _arrow()
 	await _drive()
 	print("ui test: %s" % ("PASSED" if failures == 0 else "%d FAILED" % failures))
 	get_tree().quit(1 if failures > 0 else 0)
@@ -158,6 +159,46 @@ func _settings() -> void:
 		await press("menu_page_right")
 	await press("ui_cancel", 30)
 	check(main.overlay == null and focus() is UiTile, "back to the menu")
+
+
+func _mouse(by: Vector2, at: Vector2) -> void:
+	var ev := InputEventMouseMotion.new()
+	ev.relative = by
+	ev.screen_relative = by
+	ev.position = at
+	ev.global_position = at
+	Input.parse_input_event(ev)
+	await wait(4)
+
+
+## The mouse arrow: there while the mouse is used, gone while anything else is.
+func _arrow() -> void:
+	await _mouse(Vector2(20, 0), Vector2(5, 5))
+	check(Pointer.me.use == Pointer.Use.SHOWN, "moving the mouse shows the arrow")
+	await press("ui_left")
+	await key(KEY_LEFT)
+	check(Pointer.me.use == Pointer.Use.HIDDEN, "keys put it away")
+	await _mouse(Vector2(1, 0), Vector2(6, 5))
+	check(Pointer.me.use == Pointer.Use.HIDDEN, "a nudge does not bring it back")
+	var tile: UiTile = main.menu._tiles[2]
+	var other: UiTile = main.menu._tiles[0]
+	other.grab_focus()
+	tile.mouse_entered.emit()
+	check(focus() == other, "a mouse lying still chooses nothing")
+	await _mouse(Vector2(30, 0), Vector2(8, 5))
+	check(Pointer.me.use == Pointer.Use.SHOWN, "moving it does")
+	tile.mouse_entered.emit()
+	check(focus() == tile and tile.mouse_default_cursor_shape == Control.CURSOR_POINTING_HAND, "and pointing at a tile chooses it, with the lit arrow")
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_LEFT_SHOULDER
+	pad.pressed = true
+	Input.parse_input_event(pad)
+	await wait(4)
+	check(Pointer.me.use == Pointer.Use.HIDDEN, "a gamepad puts it away")
+	for look: String in ["plain", "lit", "down"]:
+		var sharp := MenuArrow.picture(look, 2.0)
+		check(sharp != null and sharp.get_width() == 68, "the %s arrow is drawn at twice the fineness" % look)
+	other.grab_focus()
 
 
 func _drive() -> void:

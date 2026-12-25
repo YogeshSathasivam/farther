@@ -18,7 +18,10 @@ var _down := false
 func _ready() -> void:
 	focus_mode = Control.FOCUS_ALL
 	add_to_group("vehicle_pictures")
-	mouse_entered.connect(grab_focus)
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	mouse_entered.connect(func() -> void:
+		if UiNav.mouse_leads() and focus_mode != Control.FOCUS_NONE:
+			grab_focus())
 	focus_entered.connect(func() -> void:
 		UiKit.sound("move")
 		set_process(true))
@@ -50,6 +53,14 @@ func _gui_input(event: InputEvent) -> void:
 
 
 ## A slim tile: icon left, name right, lighting up as one.
+## The size at which the small line fits, or 0 when it would be too small to read.
+func _line_size(room: float) -> int:
+	var fs := UiKit.fs(13)
+	while fs >= 11 and UiKit.text_width("strong", line, fs) > room:
+		fs -= 1
+	return fs if fs >= 11 else 0
+
+
 func _draw_slim(e: float) -> void:
 	var box := Rect2(Vector2(0, -4.0 * e), size)
 	draw_rect(box, Color(UiKit.INK, 0.86).lerp(UiKit.PLATE, e))
@@ -62,9 +73,10 @@ func _draw_slim(e: float) -> void:
 	var fs := UiKit.fs(17)
 	while fs > 10 and UiKit.text_width("wide", title, fs) > size.x - x - 10.0:
 		fs -= 1
-	if line != "" and UiKit.text_width("strong", line, UiKit.fs(13)) < size.x - x - 8.0:
+	var small := _line_size(size.x - x - 10.0)
+	if line != "" and small > 0:
 		UiKit.write_mid(self, "wide", x, mid - UiKit.px(9.0), title, fs, ink)
-		UiKit.write_mid(self, "strong", x, mid + UiKit.px(12.0), line, UiKit.fs(13), Color(ink, 0.75))
+		UiKit.write_mid(self, "strong", x, mid + UiKit.px(12.0), line, small, Color(ink, 0.75))
 	else:
 		UiKit.write_mid(self, "wide", x, mid + 1.0, title, fs, ink)
 
@@ -103,7 +115,7 @@ func _draw() -> void:
 		fs -= 1
 	if line != "":
 		UiKit.write_mid(self, "wide", 16.0, base.position.y + foot * 0.36, title, fs, ink)
-		UiKit.write_mid(self, "strong", 16.0, base.position.y + foot * 0.73, line, UiKit.fs(13), Color(ink, 0.75), HORIZONTAL_ALIGNMENT_LEFT, size.x - 24.0)
+		UiKit.write_mid(self, "strong", 16.0, base.position.y + foot * 0.73, line, maxi(_line_size(size.x - 26.0), 10), Color(ink, 0.75), HORIZONTAL_ALIGNMENT_LEFT, size.x - 24.0)
 	else:
 		UiKit.write_mid(self, "wide", 16.0, base.get_center().y + 1.0, title, fs, ink)
 	if e > 0.0:

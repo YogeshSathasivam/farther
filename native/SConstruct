@@ -26,6 +26,7 @@ if env["platform"] == "macos":
             "-framework", "AppKit",
             "-framework", "CoreServices",
             "-liconv",
+            "-lobjc",
         ]
     )
 elif env["platform"] == "windows":
