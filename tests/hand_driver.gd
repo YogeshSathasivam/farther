@@ -51,6 +51,9 @@ func step(dt: float) -> void:
 		_route = nav.route
 		_build(job.step())
 	_buttons(duty, job)
+	if session.moving:
+		_hold()
+		return
 	if _turning >= 0 and path.size() >= 4:
 		_turn_round(v)
 		return
@@ -95,6 +98,12 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 		if d < best:
 			best = d
 			at = i
+	if best > 225.0: # put somewhere else: look along the whole way
+		for i in path.size():
+			var d := path[i].distance_squared_to(me)
+			if d < best:
+				best = d
+				at = i
 	var beside := absf((me - path[at]).dot(_right(at)))
 	if beside > 2.5 and not _lost:
 		_lost = true
