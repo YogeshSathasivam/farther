@@ -63,6 +63,7 @@ func _ready() -> void:
 	_camera.fov = 90.0
 	_camera.near = 0.5
 	_camera.far = 260.0
+	_camera.attributes = CameraAttributesPractical.new() # or it would adapt to the dark, on top of the view that shows the paint
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_view.add_child(_camera)
 	_fill = DirectionalLight3D.new()

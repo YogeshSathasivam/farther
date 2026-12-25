@@ -31,6 +31,9 @@ func setup(v: VehicleVisual, glass: ShaderMaterial) -> void:
 	_cam.fov = rad_to_deg(atan(SPAN.x)) * 2.0
 	_cam.near = 0.1
 	_cam.far = 420.0
+	# Without its own it would take the world's, which adapts to the dark, and so would the view that shows the mirror:
+	# the picture would be brightened twice, and the night behind would look like day.
+	_cam.attributes = CameraAttributesPractical.new()
 	_cam.cull_mask = 0xFFFFF & ~(1 << (Scatter.SMALL_LAYER - 1)) # no blades of grass
 	_view.add_child(_cam)
 	_mat.set_shader_parameter("rear", _view.get_texture())
