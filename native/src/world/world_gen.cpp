@@ -2006,7 +2006,7 @@ Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int
 			if (fast) {
 				// How it is painted: see road.gdshader. A slip road's own edge on the side of the motorway goes in place of hw.
 				const size_t ni = (size_t)near_i;
-				cw[vi] = Color(1.0f, r->bridge[ni] ? 1.0f : 0.0f, q.paved ? 1.0f : 0.0f, 1.0f);
+				cw[vi] = Color(1.0f, r->bridge[ni] ? 1.0f : 0.0f, q.paved ? 1.0f : 0.0f, cw[vi].a);
 				if (r->kind == 3) {
 					u2w[vi] = Vector2((float)hw, r->left[ni]);
 				}
