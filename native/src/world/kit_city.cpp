@@ -104,6 +104,7 @@ static void trim_round(Site &s, float u0, float n0, float u1, float n1, float v,
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_104(s, false);
 	std::vector<Vector2> p;
 	if (!s.left) {
 		p.push_back(Vector2(u0, n0));
@@ -128,6 +129,7 @@ static void back_yard(Site &s, float n0) {
 	}
 	s.ground(s.f, -s.w * 0.5f, back, s.w * 0.5f, n0, 0.02f, Paint(YARD, hex(0x9a9890)));
 	if (s.near() && n0 - back > 3.0f) {
+		Keep keep(s, true);
 		for (int k = 0; k < 3; k++) {
 			s.prop(P_WHEELIE, s.f.at(-s.w * 0.5f + 1.0f + 0.75f * k, 0.02f, n0 - 0.5f), yaw_of(-s.f.n));
 		}
@@ -144,6 +146,7 @@ static void back_yard(Site &s, float n0) {
 		}
 	}
 	if (s.d > 20.0f && s.lod < 2) {
+		Keep keep(s, false);
 		Paint cope;
 		Paint wall = garden_wall_of(s, cope);
 		low_wall(s, s.f, -s.w * 0.5f, back, s.w * 0.5f, back + 0.25f, 2.1f, wall, cope);
@@ -182,18 +185,26 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 		if (manner != 2 && f.wall.layer != RENDER && f.wall.layer != RENDER_ROUGH && k != 0 && f.wall.layer >= SANDSTONE) {
 			g.wall = Paint(BRICK_OLD, Color(0.52f, 0.5f, 0.48f)); // stone is only for the street
 		}
-		bool blank = joined || (k != 2 && manner != 2 && !r.chance(0.6f));
-		if (blank && k != 2 && f.wall.layer == PLAIN) {
+		if (joined && k != 2 && f.wall.layer == PLAIN) {
 			g.wall = Paint(CONCRETE, hex(0xb4b2ac)); // metal and glass are only for what shows
 		}
 		Frame q = side_of(L, b.u0, b.n0, b.u1, b.n1, k);
 		float len = k % 2 ? d : w;
-		wall(s, q, len, 0.0f, 1, b.ground, 3.4f, g, 0.5f, k != 2);
-		wall(s, q, len, b.ground, b.floors, b.storey, 3.4f, g, 0.0f, blank);
+		if (!joined && k != 2 && manner != 2) {
+			open_side(s, q, len, 0.0f, b.ground, b.floors, b.storey, g, k);
+		} else {
+			if (!joined && k != 2) {
+				service_side(s, q, len, b.ground, g.wall, k);
+			} else {
+				wall(s, q, len, 0.0f, 1, b.ground, 3.4f, g, 0.5f, k != 2);
+			}
+			wall(s, q, len, b.ground, b.floors, b.storey, 3.4f, g, 0.0f, joined);
+		}
 		s.m.panel(q, 0, top - 0.3f, len, top, g.wall);
 	}
 	s.lod = near;
 	if (balconies && b.floors > 1 && s.lod < 2) {
+		Keep keep(s, false);
 		int n = std::max(1, (int)std::floor(w / b.bay));
 		float margin = std::fmin((w - n * b.bay) * 0.5f, 0.6f), bay = (w - margin * 2.0f) / n;
 		bool all = r.chance(0.3f);
@@ -219,6 +230,7 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 		trim_round(s, b.u0, b.n0, b.u1, b.n1, b.ground - 0.05f, COURSE, f.trim);
 		trim_round(s, b.u0, b.n0, b.u1, b.n1, top - 0.45f, CORNICE, f.trim);
 		if (s.near() && b.floors > 0) {
+			Keep keep(s, true);
 			for (int e = 0; e < 2; e++) {
 				for (float v = b.ground + 0.25f; v < top - 0.9f; v += 0.62f) {
 					float len = (int)((v - b.ground) / 0.62f) % 2 ? 0.34f : 0.5f;
@@ -233,6 +245,7 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 	s.solid_box(L, b.u0, 0, b.n0, b.u1, top, b.n1);
 	// Down the front: a pipe.
 	if (s.near() && manner != 2) {
+		Keep keep(s, true);
 		s.m.rod(front.at(0.1f, 0.1f, 0.09f), front.at(0.1f, top - 0.4f, 0.09f), 0.05f, 0.05f, 6, Paint(PLAIN, hex(0x2a2c2c), GLOSS));
 	}
 	// Roof.
@@ -256,7 +269,13 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 	}
 	roof.pitch = std::fmin(roof.pitch, 0.75f);
 	float ridge = gable_roof(s, L, b.u0, b.n0, b.u1, b.n1, top, true, roof, f.wall);
+	for (int k = 1; k < 4; k += 2) {
+		if (!(k == 1 ? s.right : s.left)) {
+			gable_end(s, side_of(L, b.u0, b.n0, b.u1, b.n1, k), d, top, ridge, f, k);
+		}
+	}
 	if (s.lod < 2) {
+		Keep keep(s, false);
 		float nm = (b.n0 + b.n1) * 0.5f;
 		chimney(s, L, b.u1 - 0.4f, nm + 0.8f, top + 1.0f, ridge + 0.8f, f.wall.layer <= BRICK_BROWN ? f.wall : Paint(BRICK_OLD), 3 + r.i(3), false);
 		if (roof.pitch > 0.55f && r.chance(0.6f)) {
@@ -293,6 +312,7 @@ static void shop_front_things(Site &s, const Frame &w, float u0, float u1, int i
 	if (!s.near()) {
 		return;
 	}
+	Keep keep_312(s, true);
 	Rng &r = s.rng;
 	float len = u1 - u0;
 	switch (inside) {
@@ -338,6 +358,7 @@ static void hanging_sign(Site &s, const Frame &w, float u, float v, int number) 
 	if (!s.near()) {
 		return;
 	}
+	Keep keep_358(s, true);
 	Paint arm(PLAIN, hex(0x181818), METAL);
 	s.m.box(w, u - 0.015f, v + 0.5f, 0, u + 0.015f, v + 0.53f, 0.95f, arm, ALL);
 	s.m.box(w, u - 0.03f, v, 0.12f, u + 0.03f, v + 0.45f, 0.92f, Paint(PLAIN, hex(0x24302c), GLOSS), ALL);
@@ -405,7 +426,8 @@ void build_shop(Site &s) {
 		s.light(front.at((u0 + u1) * 0.5f, 2.6f, 1.6f), Color(1.0f, 0.84f, 0.62f), 7.0f);
 	}
 	upper(s, b, f, manner, manner == 2 ? r.chance(0.4f) : s.style == 1 || s.style == 3 ? r.chance(0.7f) : r.chance(0.3f));
-	if (s.near() && r.chance(0.05f)) {
+	if (r.chance(0.05f) && s.near()) {
+		Keep keep(s, true);
 		scaffolding(s, front, s.w, b.ground + b.floors * b.storey);
 	}
 	back_yard(s, b.n0);
@@ -437,6 +459,7 @@ void build_cafe(Site &s) {
 	float street = s.d * 0.5f;
 	s.m.box(s.f, -s.w * 0.5f, -0.1f, b.n1, s.w * 0.5f, 0.02f, street, paving_of(s), OPEN);
 	if (s.lod < 2) {
+		Keep keep(s, false);
 		float n = street - 0.6f;
 		for (float u = -s.w * 0.5f + 1.2f; u < s.w * 0.5f - 1.0f; u += 2.6f) {
 			if (std::fabs(u) > 1.6f) {
@@ -445,6 +468,7 @@ void build_cafe(Site &s) {
 		}
 	}
 	if (s.near()) {
+		Keep keep(s, true);
 		int rows = std::max(1, (int)((street - b.n1 - 1.4f) / 1.9f));
 		for (int j = 0; j < rows; j++) {
 			for (float u = b.u0 + 1.0f; u < b.u1 - 0.8f; u += 2.3f) {
@@ -535,6 +559,7 @@ void build_office(Site &s) {
 		storey(s, front, 0, w, 0, b.ground, low, items);
 		// A porch of two columns.
 		if (s.lod < 2) {
+			Keep keep(s, false);
 			float c = w * 0.5f;
 			Paint col(RENDER, hex(0xe2dac8));
 			for (float u : { c - 1.35f, c + 1.35f }) {
@@ -610,6 +635,7 @@ void build_tower(Site &s) {
 	m.deck(L, -pu, pn0, pu, pn1, podium, Paint(GRAVEL, Color(0.45f, 0.45f, 0.45f)));
 	s.solid_box(L, -pu, 0, pn0, pu, podium, pn1);
 	if (s.lod < 2) {
+		Keep keep(s, false);
 		m.box(front, pu - 4.0f, 4.3f, 0, pu + 4.0f, 4.55f, 3.2f, Paint(PLAIN, hex(0x3a3e42), METAL), ALL);
 		s.light(front.at(pu, 4.2f, 2.0f), Color(1.0f, 0.95f, 0.88f), 14.0f);
 	}
@@ -679,6 +705,7 @@ void build_tower(Site &s) {
 		float len = k % 2 ? kn * 2 : ku * 2;
 		m.box(w, 0, top + crown - 0.5f, 0, len, top + crown - 0.15f, 0.08f, strip, FRONT | TOP | BOTTOM);
 		if (s.lod < 2 && k % 2 == 0) {
+			Keep keep(s, false);
 			float len_s = std::fmin(len * 0.7f, 14.0f);
 			sign(s, w, (len - len_s) * 0.5f, top + crown * 0.4f, (len + len_s) * 0.5f, top + crown * 0.4f + len_s / 8.0f, 0.12f, p.sign);
 		}
@@ -739,6 +766,7 @@ void build_hotel(Site &s) {
 	}
 	float c = w * 0.5f, reach = std::fmin(4.2f, s.d * 0.5f - b.n1 + 1.5f);
 	if (s.lod < 2) {
+		Keep keep(s, false);
 		Paint metal(PLAIN, manner == 2 ? hex(0x34383c) : hex(0x5a1c20), manner == 2 ? METAL : MATT);
 		s.m.box(front, c - 3.0f, 3.25f, 0, c + 3.0f, 3.6f, reach, metal, ALL);
 		Paint bulbs(PLAIN, hex(0xffe0ac));
@@ -755,6 +783,7 @@ void build_hotel(Site &s) {
 			}
 		}
 		if (s.near()) {
+			Keep keep(s, true);
 			// A red carpet, trees in tubs, flags over the way in.
 			s.m.box(front, c - 1.0f, 0.02f, 0, c + 1.0f, 0.045f, reach, Paint(PLAIN, hex(0x7a1c22)), OPEN);
 			for (float u : { c - 1.7f, c + 1.7f }) {
@@ -766,6 +795,7 @@ void build_hotel(Site &s) {
 	float top = upper(s, b, f, manner, manner != 2 && r.chance(0.7f));
 	// The name, tall on the front or up on the roof.
 	if (s.lod < 2) {
+		Keep keep(s, false);
 		float len = std::fmin(w * 0.6f, 12.0f), v = b.ground + b.floors * b.storey - 0.1f;
 		sign(s, front, c - len * 0.5f, v - len / 16.0f, c + len * 0.5f, v + len / 16.0f, 0.12f, 104 + (s.seed & 3));
 	}

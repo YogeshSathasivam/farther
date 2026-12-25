@@ -11,7 +11,7 @@ const Window WINDOWS[W_COUNT] = {
 	{ "casement", 1.2f, 1.25f, 0.95f, 0.1f, 2, 1, 0.05f, 0.06f, ROOM_HOME, 0.6f, 0.5f, 0.25f, 0, 0.0f, 0, 0 },
 	{ "casement_wide", 1.85f, 1.3f, 0.9f, 0.1f, 3, 1, 0.05f, 0.06f, ROOM_HOME, 0.65f, 0.5f, 0.25f, 0, 0.0f, 0, 0 },
 	{ "french", 1.1f, 2.15f, 0.12f, 0.2f, 2, 3, 0.03f, 0.055f, ROOM_HOME, 0.6f, 0.6f, 0.1f, 0, 0.0f, 0, 0 },
-	{ "modern", 1.6f, 1.75f, 0.55f, 0.18f, 2, 1, 0.045f, 0.05f, ROOM_HOME, 0.62f, 0.35f, 0.35f, 0, 0.1f, 2, 0 },
+	{ "modern", 1.6f, 1.75f, 0.55f, 0.18f, 2, 1, 0.05f, 0.065f, ROOM_HOME, 0.62f, 0.55f, 0.35f, 0, 0.1f, 2, 0 },
 	{ "ribbon", 0.0f, 1.65f, 0.95f, 0.16f, 2, 1, 0.045f, 0.05f, ROOM_OFFICE, 0.6f, 0.0f, 0.4f, 0, 0.25f, 2, 0 },
 	{ "punched", 1.45f, 1.9f, 0.75f, 0.24f, 1, 1, 0.04f, 0.05f, ROOM_OFFICE, 0.6f, 0.0f, 0.4f, 0, 0.2f, 2, 0 },
 	{ "curtain", 0.0f, 0.0f, 0.0f, 0.06f, 1, 1, 0.04f, 0.025f, ROOM_OFFICE, 0.6f, 0.0f, 0.3f, 0.8f, 0.45f, 2, 0 },
@@ -21,7 +21,7 @@ const Window WINDOWS[W_COUNT] = {
 	{ "dormer", 0.0f, 0.0f, 0.0f, 0.08f, 2, 2, 0.035f, 0.06f, ROOM_HOME, 0.5f, 0.5f, 0.2f, 0, 0.0f, 0, 0 },
 	{ "factory", 0.0f, 0.0f, 0.0f, 0.12f, 5, 5, 0.03f, 0.05f, ROOM_WORKS, 0.7f, 0.0f, 0.0f, 0, 0.15f, 2, 0 },
 	{ "school", 2.1f, 1.7f, 0.85f, 0.14f, 3, 2, 0.05f, 0.06f, ROOM_SCHOOL, 0.25f, 0.0f, 0.3f, 0, 0.1f, 0, 0 },
-	{ "patio", 2.4f, 2.15f, 0.05f, 0.12f, 2, 1, 0.06f, 0.06f, ROOM_HOME, 0.7f, 0.4f, 0.2f, 0, 0.05f, 2, 0 },
+	{ "patio", 2.4f, 2.15f, 0.05f, 0.12f, 2, 1, 0.06f, 0.07f, ROOM_HOME, 0.7f, 0.55f, 0.2f, 0, 0.05f, 2, 0 },
 	{ "balcony", 1.7f, 2.15f, 0.08f, 0.16f, 2, 1, 0.06f, 0.06f, ROOM_HOME, 0.62f, 0.5f, 0.2f, 0, 0.05f, 2, 0 },
 	{ "hotel", 1.6f, 1.8f, 0.6f, 0.18f, 1, 1, 0.04f, 0.05f, ROOM_HOTEL, 0.5f, 0.7f, 0.1f, 0, 0.15f, 2, 0 },
 	{ "strip", 0.0f, 0.0f, 0.0f, 0.08f, 1, 1, 0.05f, 0.05f, ROOM_WORKS, 0.7f, 0.0f, 0.0f, 0, 0.2f, 2, 0 },
@@ -126,11 +126,13 @@ static Paint pane(uint8_t code) {
 void one_window(Site &s, const Frame &w, const Opening &o, float depth, uint8_t kind, uint8_t frame, uint8_t extra) {
 	float b = o.u1 - o.u0, h = o.v1 - o.v0;
 	Vector2 size(b, h);
-	Vector2 from(b * extra, h * (1 + s.rng.i(9)));
+	// Not from the building's own dice: this is not drawn at every distance, and the rest must not change with it.
+	Vector2 from(b * extra, h * (1 + Rng((uint64_t)s.seed * 31u + extra).i(9)));
 	s.m.quad(w.at(o.u0, o.v0, -depth), w.at(o.u1, o.v0, -depth), w.at(o.u1, o.v1, -depth), w.at(o.u0, o.v1, -depth), from, from + Vector2(b, 0), from + size, from + Vector2(0, h), pane((uint8_t)(kind | (frame << 6))), 1.0f, 1.0f, size);
 }
 
 void dress_window(Site &s, const Frame &w, const Opening &o, const Facade &f) {
+	Keep keep(s, true);
 	Mesher &m = s.m;
 	const Paint &t = f.trim;
 	if (f.sill) {
@@ -195,6 +197,7 @@ void windows(Site &s, const Frame &w, float u0, float v0, int nx, int ny, float 
 		// The shader draws the windows.
 		s.m.quad(w.at(u0, v0), w.at(u1, v0), w.at(u1, v1), w.at(u0, v1), Vector2(0, 0), Vector2(u1 - u0, 0), Vector2(u1 - u0, v1 - v0), Vector2(0, v1 - v0), grid, ao_low, 1.0f, cell);
 		if (s.lod == 0 && k.h <= 0.0f) {
+			Keep keep(s, true);
 			// Glass wall: upright and level bars stand out from it.
 			Paint bar(PLAIN, f.frame == F_DARK ? hex(0x23272b) : hex(0xb8bcc0), METAL);
 			for (int i = 0; i <= nx; i++) {
@@ -350,6 +353,7 @@ void bay_window(Site &s, const Frame &w, float at, float v0, float width, float 
 				m.panel(q, 0, y - 0.45f, len, y + 0.7f, f.surround ? f.trim : f.wall);
 			}
 			if (s.near()) {
+				Keep keep(s, true);
 				m.box(q, 0, o.v0 - 0.08f, 0, len, o.v0, 0.06f, f.trim, FRONT | TOP | BOTTOM);
 				m.panel(q, 0, o.v0, 0.09f, o.v1, white);
 				m.panel(q, len - 0.09f, o.v0, len, o.v1, white);
@@ -434,11 +438,13 @@ void door(Site &s, const Frame &w, const Opening &o, int kind, Color c, float de
 void garage_door(Site &s, const Frame &w, const Opening &o, Color c, bool roller) {
 	float depth = s.near() ? 0.16f : -0.02f;
 	if (s.near()) {
+		Keep keep(s, true);
 		reveal(s, w, o, depth, Paint(PLAIN, hex(0xc8c4ba)), false);
 	}
 	Paint p(roller ? SHUTTER : BOARDS, c, GLOSS);
 	s.m.panel(w, o.u0, o.v0, o.u1, o.v1, p, -depth, 0.7f, 0.85f);
 	if (s.near() && !roller) {
+		Keep keep(s, true);
 		for (int k = 1; k < 4; k++) {
 			float v = o.v0 + (o.v1 - o.v0) * k / 4.0f;
 			s.m.panel(w, o.u0, v - 0.012f, o.u1, v + 0.012f, p.shaded(0.35f), -depth + 0.004f);
@@ -459,6 +465,7 @@ void roller_door(Site &s, const Frame &w, const Opening &o, Color c) {
 	}
 	s.m.box(w, o.u0 - 0.09f, o.v1 - 0.02f, 0, o.u1 + 0.09f, o.v1 + 0.4f, 0.42f, steel, ALL);
 	if (s.near()) {
+		Keep keep(s, true);
 		// The rubber along its foot and a handle.
 		float c0 = (o.u0 + o.u1) * 0.5f;
 		s.m.box(w, o.u0 + 0.09f, o.v0, 0.08f, o.u1 - 0.09f, o.v0 + 0.09f, 0.12f, Paint(PLAIN, hex(0x15171a)), FRONT | TOP);
@@ -486,6 +493,7 @@ void awning(Site &s, const Frame &w, float u0, float u1, float v, float reach, C
 		s.m.both(w.at(x0, v - drop - 0.22f, reach + 0.01f), w.at(x1, v - drop - 0.22f, reach + 0.01f), w.at(x1, v - drop, reach), w.at(x0, v - drop, reach), p, 0.95f);
 	}
 	if (s.near()) {
+		Keep keep(s, true);
 		Paint rod(PLAIN, hex(0x909498), METAL);
 		s.m.rod(w.at(u0 + 0.05f, v - 0.9f, 0.02f), w.at(u0 + 0.05f, v - drop, reach - 0.02f), 0.015f, 0.015f, 4, rod);
 		s.m.rod(w.at(u1 - 0.05f, v - 0.9f, 0.02f), w.at(u1 - 0.05f, v - drop, reach - 0.02f), 0.015f, 0.015f, 4, rod);
@@ -600,6 +608,7 @@ void shopfront(Site &s, const Frame &w, float u0, float u1, const Shopfront &sho
 		}
 	}
 	if (shop.awning) {
+		Keep keep(s, true);
 		awning(s, w, u0 + 0.2f, u1 - 0.2f, f0 - 0.02f, 1.35f, shop.cloth, s.rng.chance(0.6f));
 	}
 	s.door(w, dc);
@@ -623,6 +632,7 @@ void railing(Site &s, const Frame &w, float u0, float u1, float v, float out, fl
 		s.cut.quad(w.at(u0, v, out), w.at(u1, v, out), w.at(u1, v + h, out), w.at(u0, v + h, out), Vector2(0, 0), Vector2(u1 - u0, 0), Vector2(u1 - u0, h), Vector2(0, h), p);
 	}
 	if (s.near()) {
+		Keep keep(s, true);
 		float t = kind == R_TIMBER ? 0.05f : 0.022f;
 		s.m.box(w, u0, v + h - 0.04f, out - t, u1, v + h, out + t, metal, ALL);
 		for (float u : { u0, u1 }) {
@@ -636,9 +646,11 @@ void balcony(Site &s, const Frame &w, float u0, float u1, float v, float depth, 
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_644(s, false);
 	float h = 1.05f;
 	railing(s, w, u0 + 0.03f, u1 - 0.03f, v, depth - 0.05f, h, kind, c);
 	if (s.near()) {
+		Keep keep(s, true);
 		// The two short sides, seen as walls of their own.
 		Frame r{ w.at(u1 - 0.03f, 0, depth - 0.05f), -w.n, w.up, w.r };
 		Frame l{ w.at(u0 + 0.03f, 0, 0), w.n, w.up, -w.r };
@@ -681,6 +693,7 @@ float gable_roof(Site &s, const Frame &w0, float u0, float n0, float u1, float n
 	if (s.lod == 2) {
 		return yr + lift;
 	}
+	Keep keep_691(s, false);
 	// Edges: boards along the eaves and up the gables, and the underside.
 	m.quad(w.at(a, ye, e1), w.at(b, ye, e1), w.at(b, ye + lift, e1), w.at(a, ye + lift, e1), r.edge);
 	m.quad(w.at(b, ye, e0), w.at(a, ye, e0), w.at(a, ye + lift, e0), w.at(b, ye + lift, e0), r.edge);
@@ -725,9 +738,11 @@ float hip_roof(Site &s, const Frame &w0, float u0, float n0, float u1, float n1,
 	m.tri(B, C, R1, Vector2(0, 0), Vector2(hs * 2, 0), Vector2(hs, run), r.top);
 	m.tri(D, A, R0, Vector2(0, 0), Vector2(hs * 2, 0), Vector2(hs, run), r.top);
 	if (s.lod < 2) {
+		Keep keep(s, false);
 		std::vector<Vector2> plan = { Vector2(u0, n1), Vector2(u1, n1), Vector2(u1, n0), Vector2(u0, n0) };
 		m.moulding(w, plan, true, v - r.eave * 0.15f, { Vector2(0.0f, 0.0f), Vector2(r.eave, 0.0f), Vector2(r.eave, r.thick) }, r.edge, 0.8f);
 		if (s.near()) {
+			Keep keep(s, true);
 			Paint ridge = r.top.shaded(0.85f);
 			m.rod(R0, R1, 0.1f, 0.1f, 7, ridge);
 			for (int i = 0; i < 4; i++) {
@@ -787,13 +802,15 @@ void dormer(Site &s, const Frame &w, float u, float v, float out, float back, co
 	Opening o{ u - half + 0.18f, v + 0.25f, u + half - 0.18f, v + h - 0.08f };
 	Paint cheek(r.top.layer == SLATE || r.top.layer == SEAM ? (uint8_t)SEAM : (uint8_t)RENDER, r.top.layer == SLATE || r.top.layer == SEAM ? hex(0x767c82) : hex(0xe8e2d4));
 	Frame q = w.moved(0, 0, out);
+	int room = 20 + Rng((uint64_t)s.seed * 131u + (uint64_t)(int64_t)(u * 10.0f + 9000.0f)).i(90);
 	if (s.near()) {
+		Keep keep(s, true);
 		band(s, q, u - half, v - 0.3f, u + half, v + h, { o }, Paint(PLAIN, hex(0xece8de)));
 		reveal(s, q, o, 0.08f, Paint(PLAIN, hex(0xece8de)));
-		one_window(s, q, o, 0.08f, W_DORMER, f.frame, (uint8_t)(20 + s.rng.i(90)));
+		one_window(s, q, o, 0.08f, W_DORMER, f.frame, (uint8_t)room);
 	} else {
 		s.m.panel(q, u - half, v - 0.3f, u + half, v + h, Paint(PLAIN, hex(0xece8de)));
-		one_window(s, q, o, -0.01f, W_DORMER, f.frame, (uint8_t)(20 + s.rng.i(90)));
+		one_window(s, q, o, -0.01f, W_DORMER, f.frame, (uint8_t)room);
 	}
 	s.m.box(w, u - half, v - 0.3f, back, u + half, v + h, out, cheek, LEFT | RIGHT);
 	Roof small = r;
@@ -839,11 +856,130 @@ void shed_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, 
 	if (s.lod == 2) {
 		return;
 	}
+	Keep keep_853(s, false);
 	m.quad(w.at(a, y1, e1), w.at(b, y1, e1), w.at(b, y1 + t, e1), w.at(a, y1 + t, e1), r.edge);
 	m.quad(w.at(b, y0, e0), w.at(a, y0, e0), w.at(a, y0 + t, e0), w.at(b, y0 + t, e0), r.edge);
 	m.quad(w.at(b, y1, e1), w.at(b, y0, e0), w.at(b, y0 + t, e0), w.at(b, y1 + t, e1), r.edge);
 	m.quad(w.at(a, y0, e0), w.at(a, y1, e1), w.at(a, y1 + t, e1), w.at(a, y0 + t, e0), r.edge);
 	m.quad(w.at(b, y1, e1), w.at(a, y1, e1), w.at(a, y0, e0), w.at(b, y0, e0), r.edge.shaded(0.7f), 0.7f, 0.7f);
+}
+
+static Rng side_luck(const Site &s, int k) {
+	return Rng((uint64_t)s.seed * 7919u + (uint64_t)k * 131u + 5u);
+}
+
+bool has_stack(const Site &s, int k) {
+	return s.style != 3 && s.style != 4 && side_luck(s, k).chance(0.38f);
+}
+
+void open_side(Site &s, const Frame &w, float len, float v0, float first, int floors, float each, const Facade &f, int k) {
+	Rng luck = side_luck(s, k + 10);
+	bool stack = has_stack(s, k);
+	s.m.panel(w, 0, -0.5f, len, v0, f.wall, 0.0f, 0.6f, 0.75f);
+	// Rows of windows, each with its place along the wall and its kind.
+	std::vector<Item> columns;
+	Item it;
+	it.at = len * luck.f(0.2f, 0.3f);
+	columns.push_back(it);
+	if (len > 6.0f) {
+		it.at = len * luck.f(0.6f, 0.68f);
+		it.win = luck.chance(0.6f) ? (int)W_BATH : -1; // a bathroom or the stairs
+		columns.push_back(it);
+	}
+	if (len > 10.0f) {
+		it.at = len * luck.f(0.82f, 0.86f);
+		it.win = -1;
+		columns.push_back(it);
+	}
+	for (int j = 0; j <= floors; j++) {
+		float v = j ? v0 + first + (j - 1) * each : v0;
+		std::vector<Item> row;
+		for (const Item &c : columns) {
+			bool there = luck.chance(j ? 0.88f : 0.55f);
+			if (there && !(stack && std::fabs(c.at - len * 0.5f) < 1.3f)) {
+				row.push_back(c);
+			}
+		}
+		storey(s, w, 0, len, v, j ? each : first, f, row, j ? 1.0f : 0.75f);
+	}
+	if (!s.near()) {
+		return;
+	}
+	Keep keep_902(s, true);
+	float top = v0 + first + floors * each;
+	Paint pipe(PLAIN, luck.chance(0.5f) ? hex(0x2a2c2c) : hex(0x6a6e6c), GLOSS), box(PLAIN, hex(0xcfcfc8));
+	float u = len * 0.93f;
+	s.m.rod(w.at(u, 0.05f, 0.08f), w.at(u, top - 0.15f, 0.08f), 0.045f, 0.045f, 6, pipe);
+	s.m.box(w, u - 0.13f, top - 0.35f, 0, u + 0.13f, top - 0.1f, 0.2f, pipe, ALL);
+	for (float v = 1.2f; v < top - 0.6f; v += 2.4f) {
+		s.m.box(w, u - 0.08f, v, 0, u + 0.08f, v + 0.05f, 0.13f, pipe, ALL);
+	}
+	if (floors > 0 && luck.chance(0.6f)) {
+		// The waste of the bathroom joins it.
+		float a = len * 0.7f, v = v0 + first + 0.25f;
+		s.m.rod(w.at(a, v + 0.12f, 0.07f), w.at(u, v, 0.07f), 0.035f, 0.035f, 5, pipe);
+	}
+	float m = len * 0.1f;
+	s.m.box(w, m, 0.55f, 0, m + 0.42f, 1.15f, 0.17f, box, OPEN);
+	if (luck.chance(0.5f)) {
+		s.m.box(w, m + 0.6f, 0.6f, 0, m + 0.9f, 1.05f, 0.14f, box.shaded(0.8f), OPEN);
+	}
+	for (int j = 0; j <= floors; j++) {
+		if (luck.chance(0.5f)) {
+			float a = len * luck.f(0.38f, 0.45f), v = (j ? v0 + first + (j - 1) * each : v0) + 2.1f;
+			s.m.panel(w, a, v, a + 0.22f, v + 0.16f, Paint(SHUTTER, hex(0x8a8a84)), 0.015f);
+		}
+	}
+}
+
+void service_side(Site &s, const Frame &w, float len, float height, const Paint &wall_paint, int k) {
+	Rng luck = side_luck(s, k + 20);
+	s.m.panel(w, 0, -0.5f, len, height, wall_paint, 0.0f, 0.65f, 1.0f);
+	if (s.lod > 1 || height < 3.0f) {
+		return;
+	}
+	Keep keep_935(s, false);
+	int n = std::max(1, (int)(len / 4.4f));
+	float bay = len / n;
+	for (int i = 0; i < n; i++) {
+		float a = bay * i + 0.6f, b = bay * (i + 1) - 0.6f;
+		if (luck.chance(0.28f)) {
+			s.m.panel(w, a, 0.5f, b, height - 0.7f, Paint(SHUTTER, hex(0x4a5054), METAL), 0.03f, 0.8f, 1.0f);
+		} else {
+			one_window(s, w, { a, height - 1.9f, b, height - 0.7f }, -0.02f, W_TALL, F_DARK, (uint8_t)i);
+		}
+		s.m.box(w, bay * i - 0.06f, 0, 0, bay * i + 0.06f, height, 0.05f, wall_paint.shaded(0.8f), FRONT | LEFT | RIGHT);
+	}
+	s.m.box(w, 0, height - 0.2f, 0, len, height, 0.1f, wall_paint.shaded(0.75f), FRONT | TOP | BOTTOM);
+}
+
+void gable_end(Site &s, const Frame &w, float len, float top, float ridge, const Facade &f, int k) {
+	float c = len * 0.5f;
+	if (!has_stack(s, k)) {
+		if (ridge - top > 2.4f && s.lod < 2) {
+			Keep keep(s, false);
+			Opening o{ c - 0.4f, top + 0.45f, c + 0.4f, top + 1.45f };
+			one_window(s, w, o, -0.02f, W_DORMER, f.frame, (uint8_t)(50 + k));
+			s.m.box(w, o.u0 - 0.1f, o.v0 - 0.08f, 0, o.u1 + 0.1f, o.v0, 0.09f, f.trim, OPEN | BOTTOM);
+			s.m.box(w, o.u0 - 0.1f, o.v1, 0, o.u1 + 0.1f, o.v1 + 0.14f, 0.04f, f.trim, OPEN | BOTTOM);
+		}
+		return;
+	}
+	Paint pt = f.wall.layer <= BRICK_BROWN ? f.wall : Paint(BRICK_OLD);
+	s.m.box(w, c - 0.75f, -0.5f, -0.05f, c + 0.75f, 2.6f, 0.42f, pt, OPEN, 0.65f, 1.0f);
+	// Sloping shoulders, then the flue.
+	s.m.quad(w.at(c - 0.75f, 2.6f, 0.42f), w.at(c + 0.75f, 2.6f, 0.42f), w.at(c + 0.42f, 3.3f, 0.42f), w.at(c - 0.42f, 3.3f, 0.42f), pt);
+	s.m.quad(w.at(c - 0.75f, 2.6f, 0.0f), w.at(c - 0.75f, 2.6f, 0.42f), w.at(c - 0.42f, 3.3f, 0.42f), w.at(c - 0.42f, 3.3f, 0.0f), pt);
+	s.m.quad(w.at(c + 0.75f, 2.6f, 0.42f), w.at(c + 0.75f, 2.6f, 0.0f), w.at(c + 0.42f, 3.3f, 0.0f), w.at(c + 0.42f, 3.3f, 0.42f), pt);
+	s.m.box(w, c - 0.42f, 3.3f, -0.25f, c + 0.42f, ridge + 0.9f, 0.42f, pt, SIDES | TOP);
+	if (s.near()) {
+		Keep keep(s, true);
+		s.m.box(w, c - 0.48f, ridge + 0.62f, -0.31f, c + 0.48f, ridge + 0.74f, 0.48f, pt.shaded(0.9f), ALL);
+		for (float e : { -0.2f, 0.2f }) {
+			Vector3 p = w.at(c + e, ridge + 0.9f, 0.08f);
+			s.m.rod(p, p + Vector3(0, 0.4f, 0), 0.11f, 0.09f, 8, Paint(PLAIN, hex(0xb5714a)), true);
+		}
+	}
 }
 
 void chimney(Site &s, const Frame &w, float u, float n, float v0, float v1, const Paint &pt, int pots, bool across) {
@@ -853,6 +989,7 @@ void chimney(Site &s, const Frame &w, float u, float n, float v0, float v1, cons
 	if (s.lod > 0) {
 		return;
 	}
+	Keep keep_986(s, true);
 	s.m.box(w, u - hu - 0.05f, v1 - 0.22f, n - hn - 0.05f, u + hu + 0.05f, v1 - 0.12f, n + hn + 0.05f, pt.shaded(0.9f), ALL);
 	s.m.box(w, u - hu - 0.04f, v1, n - hn - 0.04f, u + hu + 0.04f, v1 + 0.06f, n + hn + 0.04f, Paint(CONCRETE, hex(0xa8a49a)), ALL);
 	for (int k = 0; k < pots; k++) {
@@ -866,6 +1003,7 @@ void aerial(Site &s, const Vector3 &at, float h, int kind) {
 	if (s.lod > 0) {
 		return;
 	}
+	Keep keep_1000(s, true);
 	Paint p(PLAIN, hex(0x9a9ea2), METAL);
 	if (kind == 0) {
 		// A television aerial: a mast and a row of short rods.
@@ -896,6 +1034,8 @@ void roof_plant(Site &s, const Frame &w, float u0, float n0, float u1, float n1,
 	if (s.lod > 1 || u1 - u0 < 3.0f || n1 - n0 < 3.0f) {
 		return;
 	}
+	Keep keep(s, false);
+	Keep keep_1031(s, false);
 	Mesher &m = s.m;
 	Rng &rng = s.rng;
 	Paint grey(CLADDING, hex(0xa8adb0)), pale(PLAIN, hex(0xc4c8c8)), dark(SHUTTER, hex(0x585e62));

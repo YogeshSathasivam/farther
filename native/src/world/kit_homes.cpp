@@ -195,6 +195,7 @@ static void shed(Site &s, float u, float n) {
 	r.gutters = false;
 	gable_roof(s, w, -1.1f, -0.9f, 1.1f, 0.9f, 1.95f, true, r, p);
 	if (s.near()) {
+		Keep keep(s, true);
 		s.m.panel(w, -0.4f, 0.05f, 0.4f, 1.85f, p.shaded(0.75f), 0.91f);
 	}
 	s.solid_box(w, -1.1f, 0, -0.9f, 1.1f, 2.2f, 0.9f);
@@ -225,6 +226,7 @@ static void back_garden(Site &s, float back) {
 	if (s.lod > 1) {
 		return;
 	}
+	Keep keep_226(s, false);
 	if (back - n0 > 6.0f) {
 		if (s.rng.chance(0.55f)) {
 			shed(s, s.rng.chance(0.5f) ? u0 + 1.7f : u1 - 1.7f, n0 + 1.6f);
@@ -244,6 +246,7 @@ static void front_bed(Site &s, const Frame &w, float u0, float u1) {
 	if (!s.near()) {
 		return;
 	}
+	Keep keep_246(s, true);
 	int n = std::max(1, (int)((u1 - u0) / 0.8f));
 	for (int k = 0; k < n; k++) {
 		if (s.rng.chance(0.75f)) {
@@ -259,6 +262,7 @@ static void porch(Site &s, const Frame &w, float at, float v0, int kind, const R
 		// A flat hood on brackets.
 		m.box(w, at - 0.85f, v, 0, at + 0.85f, v + 0.12f, 0.8f, f.trim, ALL);
 		if (s.near()) {
+			Keep keep(s, true);
 			for (float u : { at - 0.7f, at + 0.62f }) {
 				m.box(w, u, v - 0.4f, 0, u + 0.08f, v, 0.1f, f.trim, ALL);
 				m.box(w, u, v - 0.12f, 0, u + 0.08f, v, 0.6f, f.trim, ALL);
@@ -380,15 +384,21 @@ void build_house(Site &s, bool semi, bool farm) {
 			}
 			wall(s, q, len, v, 1, height + (j == floors - 1 ? 0.12f : 0.0f), k % 2 ? 3.6f : s.style == 4 ? 3.2f : 2.7f, g, 0.0f, k % 2 && !r.chance(0.8f));
 		}
+		if (k % 2 && s.near()) {
+			Keep keep(s, true);
+			m.rod(q.at(len - 0.14f, 0, 0.07f), q.at(len - 0.14f, v0 + floors * height, 0.07f), 0.038f, 0.038f, 6, Paint(PLAIN, roof.gutter, GLOSS));
+		}
 		s.lod = near;
 	}
 	std::vector<Vector2> plan = plan_of(u0, n0, u1, n1);
 	if (s.lod < 2) {
+		Keep keep(s, false);
 		m.moulding(L, plan, true, 0, { Vector2(0.05f, -0.5f), Vector2(0.05f, v0 - 0.02f), Vector2(0.0f, v0 + 0.02f) }, plinth, 0.7f);
 	} else {
 		m.moulding(L, plan, true, 0, { Vector2(0, -0.5f), Vector2(0, v0) }, plinth, 0.7f);
 	}
 	if (upper_timber && s.near()) {
+		Keep keep(s, true);
 		m.moulding(L, plan, true, v0 + height, { Vector2(0.02f, -0.12f), Vector2(0.1f, -0.1f), Vector2(0.1f, 0.08f), Vector2(0.02f, 0.1f) }, f.trim);
 	}
 
@@ -439,16 +449,19 @@ void build_house(Site &s, bool semi, bool farm) {
 	for (float u : doors) {
 		steps(s, front, u, 1.5f, v0, stone);
 		if (s.lod < 2 && !(s.style == 2 && floors > 1)) {
+			Keep keep(s, false);
 			porch(s, front, u, v0, semi && porch_kind == 2 ? 1 : porch_kind, roof, f);
 		}
 		// The way from the gate to the door.
 		float x = u0 + u;
 		gaps.push_back(Vector2(x - 0.65f, x + 0.65f));
 		if (s.lod < 2 && s.foot <= 0.0f) {
+			Keep keep(s, false);
 			m.box(L, x - 0.6f, -0.05f, n1 + 0.3f, x + 0.6f, 0.04f, street, path, OPEN);
 		}
 	}
 	if (s.style == 2 && floors > 1 && s.lod < 2) {
+		Keep keep(s, false);
 		balcony(s, front, 0.4f, hw - 0.4f, v0 + height + 0.02f, 1.05f, R_TIMBER, Paint(BOARDS, hex(0x6a452a)), hex(0x6a452a));
 	}
 	front_bed(s, front, doors[0] + 1.2f, hw - 0.3f);
@@ -461,6 +474,7 @@ void build_house(Site &s, bool semi, bool farm) {
 		} else {
 			flat_roof(s, L, u0, n0, u1, n1, top, r.f(0.5f, 0.95f), up.wall, f.trim, Paint(YARD, hex(0xd8c8a8)));
 			if (s.near()) {
+				Keep keep(s, true);
 				roof_plant(s, L, u0 + 0.5f, n0 + 0.5f, u1 - 0.5f, n1 - 0.5f, top, 2);
 			}
 		}
@@ -476,7 +490,8 @@ void build_house(Site &s, bool semi, bool farm) {
 				float gw = hw * 0.36f, c = doors[0] < hw * 0.5f ? hw - gw * 0.5f - 0.1f : gw * 0.5f + 0.1f;
 				gable_roof(s, L, u0 + c - gw * 0.5f, n1 - hd * 0.45f, u0 + c + gw * 0.5f, n1 + 0.02f, top, false, roof, up.wall);
 			}
-			if (s.near() && r.chance(0.7f) && s.style != 2) {
+			if (r.chance(0.7f) && s.near() && s.style != 2) {
+				Keep keep(s, true);
 				// A small window high in the gable.
 				for (int k : { 1, 3 }) {
 					Frame q = side_of(L, u0, n0, u1, n1, along ? k : k == 1 ? 0 : 2);
@@ -487,6 +502,7 @@ void build_house(Site &s, bool semi, bool farm) {
 				}
 			}
 			if (along && floors == 1 && s.lod < 2 && roof.pitch > 0.6f) {
+				Keep keep(s, false);
 				int n = std::max(1, (int)(hw / 4.0f));
 				for (int k = 0; k < n; k++) {
 					float in = 1.0f;
@@ -495,6 +511,7 @@ void build_house(Site &s, bool semi, bool farm) {
 			}
 		}
 		if (s.style != 4 && s.lod < 2) {
+			Keep keep(s, false);
 			Paint stack = s.style == 0 || s.style == 5 ? (f.wall.layer <= BRICK_BROWN ? f.wall : Paint(BRICK_OLD)) : s.style == 2 ? Paint(RUBBLE) : f.wall;
 			float c = semi ? 0.5f * (u0 + u1) : r.chance(0.5f) ? u0 + 0.9f : u1 - 0.9f;
 			float nm = (n0 + n1) * 0.5f + (hip ? 0.0f : 0.3f);
@@ -504,6 +521,7 @@ void build_house(Site &s, bool semi, bool farm) {
 			}
 		}
 		if (s.near() && roof.gutters) {
+			Keep keep(s, true);
 			Paint p(PLAIN, roof.gutter, GLOSS);
 			for (float u : { u0 + 0.1f, u1 - 0.1f }) {
 				m.rod(L.at(u, 0, n1 + 0.07f), L.at(u, top - 0.15f, n1 + 0.07f), 0.038f, 0.038f, 6, p);
@@ -559,12 +577,14 @@ void build_house(Site &s, bool semi, bool farm) {
 	int edge = s.style == 2 ? 2 : s.style == 3 ? 1 : s.style == 4 ? r.i(2) : r.i(5);
 	if (street - n1 > 2.0f && !farm) {
 		front_edge(s, -w * 0.5f + 0.05f, w * 0.5f - 0.05f, street - 0.05f, gaps, edge);
-		if (s.lod < 2 && r.chance(0.35f)) {
+		if (r.chance(0.35f) && s.lod < 2) {
+			Keep keep(s, false);
 			float u = drive_right ? -w * 0.5f + 1.6f : w * 0.5f - 1.6f;
 			s.tree(L.at(u, 0, street - 2.0f), r.f(0.24f, 0.36f), s.style == 3 ? 3 : 1);
 		}
 	}
 	if (s.near()) {
+		Keep keep(s, true);
 		// Bins by the side of the house.
 		float u = drive_right ? u0 + 0.6f : u1 - 0.6f;
 		if (r.chance(0.6f)) {
@@ -648,10 +668,10 @@ void build_terrace(Site &s) {
 		wall(s, side_of(L, u0, n0, u1, n1, 2), part, v0, floors, height + 0.15f / floors, 2.7f, g, 0.5f);
 		s.lod = near;
 		if (!l) {
-			wall(s, side_of(L, u0, n0, u1, n1, 3), hd, v0, floors, height + 0.15f / floors, 4.0f, g, 0.5f, r.chance(0.5f));
+			open_side(s, side_of(L, u0, n0, u1, n1, 3), hd, v0, height, floors - 1, height + 0.15f / std::max(floors - 1, 1), g, 3);
 		}
 		if (!q) {
-			wall(s, side_of(L, u0, n0, u1, n1, 1), hd, v0, floors, height + 0.15f / floors, 4.0f, g, 0.5f, r.chance(0.5f));
+			open_side(s, side_of(L, u0, n0, u1, n1, 1), hd, v0, height, floors - 1, height + 0.15f / std::max(floors - 1, 1), g, 1);
 		}
 		// Party walls, seen where the next building is lower or stands further back.
 		if (h == 0 && s.left) {
@@ -662,11 +682,13 @@ void build_terrace(Site &s) {
 		}
 		steps(s, front, d.at, 1.3f, v0, stone);
 		if (s.lod < 2 && s.style != 4) {
+			Keep keep(s, false);
 			// A stone hood over the door.
 			m.box(front, d.at - 0.75f, v0 + 2.62f, 0, d.at + 0.75f, v0 + 2.76f, 0.35f, g.trim, ALL);
 		}
 		// Where one house ends and the next begins: a chimney stack, a pipe.
 		if (!flat && s.lod < 2 && s.style != 2 && (h % 2 == 0 || h == n - 1)) {
+			Keep keep(s, false);
 			float hs = hd * 0.5f;
 			ridge = top + hs * roof.pitch;
 			chimney(s, L, u1 - (h == n - 1 ? 0.35f : 0.0f), (n0 + n1) * 0.5f + 0.2f, top + 0.8f, ridge + 0.95f, g.wall.layer <= BRICK_BROWN ? g.wall : Paint(BRICK_OLD), 3 + r.i(3), false);
@@ -675,9 +697,11 @@ void build_terrace(Site &s) {
 			}
 		}
 		if (s.near()) {
+			Keep keep(s, true);
 			m.rod(front.at(0.12f, 0, 0.07f), front.at(0.12f, top - 0.1f, 0.07f), 0.038f, 0.038f, 6, Paint(PLAIN, roof.gutter, GLOSS));
 		}
 		if (setback > 1.0f && s.lod < 2) {
+			Keep keep(s, false);
 			// A small yard and a wall to the pavement.
 			float street = s.d * 0.5f;
 			float x = u0 + d.at;
@@ -685,6 +709,7 @@ void build_terrace(Site &s) {
 			std::vector<Vector2> gap = { Vector2(x - 0.6f, x + 0.6f) };
 			front_edge(s, u0 + 0.03f, u1 - 0.03f, street - 0.02f, gap, s.style == 0 || s.style == 5 ? 3 : 1);
 			if (s.near()) {
+				Keep keep(s, true);
 				if (r.chance(0.6f)) {
 					bush(s, L.at(u0 + at(0.62f), 0.03f, street - 0.7f), r.f(0.35f, 0.5f), r.chance(0.4f));
 				}
@@ -695,6 +720,7 @@ void build_terrace(Site &s) {
 		}
 		// A lean-to at the back.
 		if (s.d * 0.5f + n0 > 5.0f && s.lod < 2) {
+			Keep keep(s, false);
 			float e0 = n0 - 3.2f, x0 = mirror ? u0 : u0 + part * 0.45f, x1 = mirror ? u1 - part * 0.45f : u1;
 			for (int k = 1; k < 4; k++) {
 				Facade e = g;
@@ -713,14 +739,21 @@ void build_terrace(Site &s) {
 	if (flat) {
 		flat_roof(s, L, -s.w * 0.5f, n0, s.w * 0.5f, n1, top, 0.6f, f.wall, f.trim, s.style == 3 ? Paint(YARD, hex(0xd8c8a8)) : Paint(FELT));
 		if (s.near()) {
+			Keep keep(s, true);
 			roof_plant(s, L, -s.w * 0.5f, n0, s.w * 0.5f, n1, top, s.style == 3 ? 2 : 0);
 		}
 	} else {
-		gable_roof(s, L, -s.w * 0.5f, n0, s.w * 0.5f, n1, top, true, roof, f.wall);
+		float peak = gable_roof(s, L, -s.w * 0.5f, n0, s.w * 0.5f, n1, top, true, roof, f.wall);
+		for (int k = 1; k < 4; k += 2) {
+			if (!(k == 1 ? s.right : s.left)) {
+				gable_end(s, side_of(L, -s.w * 0.5f, n0, s.w * 0.5f, n1, k), hd, top, peak, f, k);
+			}
+		}
 	}
 	s.solid_box(L, -s.w * 0.5f, 0, n0, s.w * 0.5f, top, n1);
 	// Yards behind, one for each.
 	if (s.d * 0.5f + n0 > 4.0f && s.lod < 2) {
+		Keep keep(s, false);
 		Color c = hex(0x8a6a48, 1.6f);
 		for (int h = 0; h <= n; h++) {
 			float u = -s.w * 0.5f + part * h;
@@ -764,6 +797,7 @@ void build_barn(Site &s) {
 			Opening o{ c - half, 0.0f, c + half, std::fmin(h - 0.4f, 3.9f) };
 			band(s, q, 0, base > 0 ? 0.0f : -0.4f, len, h, s.near() ? std::vector<Opening>{ o } : std::vector<Opening>(), wall, 0.65f, 1.0f);
 			if (s.near()) {
+				Keep keep(s, true);
 				bool open = r.chance(0.4f);
 				reveal(s, q, o, 0.25f, wall, false);
 				m.panel(q, o.u0, 0, o.u1, o.v1, open ? Paint(PLAIN, Color(0.01f, 0.01f, 0.012f)) : Paint(BARN, Color(0.5f, 0.45f, 0.4f)), -0.25f);
@@ -782,6 +816,7 @@ void build_barn(Site &s) {
 		} else {
 			m.panel(q, 0, base > 0 ? 0.0f : -0.4f, len, h, wall, 0, 0.65f, 1.0f);
 			if (s.near() && k != 2) {
+				Keep keep(s, true);
 				one_window(s, q, { len * 0.5f - 0.6f, h - 1.3f, len * 0.5f + 0.6f, h - 0.5f }, -0.02f, W_FACTORY, F_DARK, 4);
 			}
 		}
@@ -794,6 +829,7 @@ void build_barn(Site &s) {
 		m.box(L, u0 - 1.0f, -0.05f, n1, u1 + 1.0f, 0.03f, s.d * 0.5f, yard, OPEN);
 	}
 	if (s.lod < 2 && s.foot <= 0.0f) {
+		Keep keep(s, false);
 		// Round bales, a trough, a tank.
 		int bales = 2 + r.i(4);
 		Paint straw(THATCH, Color(1.0f, 0.86f, 0.5f));
@@ -863,6 +899,7 @@ void build_flats(Site &s) {
 	steps(s, front, w * 0.5f, 2.8f, v0, Paint(GRANITE, hex(0xa8a6a0)));
 	m.box(front, w * 0.5f - 1.7f, v0 + 2.75f, 0, w * 0.5f + 1.7f, v0 + 2.92f, 1.5f, manner == 2 ? Paint(PLAIN, hex(0x3a3e42), METAL) : f.trim, ALL);
 	if (s.near()) {
+		Keep keep(s, true);
 		// House number and a light over the door.
 		Paint lamp(PLAIN, hex(0xffe0b0));
 		lamp.mode = GLOW;
@@ -872,6 +909,7 @@ void build_flats(Site &s) {
 	s.light(front.at(w * 0.5f, v0 + 2.6f, 0.9f), Color(1.0f, 0.82f, 0.6f), 6.0f);
 	// Balconies, in stacks.
 	if (floors > 2 && s.lod < 2) {
+		Keep keep(s, false);
 		int stacks = std::max(1, (int)(w / 7.5f));
 		for (int k = 0; k < stacks; k++) {
 			float c = w * (k + 0.5f) / stacks;
@@ -887,6 +925,7 @@ void build_flats(Site &s) {
 	// Bands and cornice.
 	std::vector<Vector2> plan = plan_of(u0, n0, u1, n1);
 	if (s.lod < 2) {
+		Keep keep(s, false);
 		if (manner != 2) {
 			m.moulding(L, plan, true, v0 + height - 0.1f, { Vector2(0, 0), Vector2(0.08f, 0.02f), Vector2(0.08f, 0.2f), Vector2(0, 0.24f) }, f.trim);
 			m.moulding(L, plan, true, top - 0.35f, { Vector2(0, 0), Vector2(0.1f, 0.05f), Vector2(0.14f, 0.16f), Vector2(0.36f, 0.24f), Vector2(0.4f, 0.35f), Vector2(0, 0.42f) }, f.trim);
@@ -905,6 +944,7 @@ void build_flats(Site &s) {
 		} else {
 			float ridge = hip_roof(s, L, u0, n0, u1, n1, top, roof);
 			if (s.lod < 2) {
+				Keep keep(s, false);
 				for (float t : { 0.28f, 0.72f }) {
 					chimney(s, L, u0 + w * t, (n0 + n1) * 0.5f + 0.6f, top + 1.0f, ridge + 0.8f, f.wall.layer <= BRICK_BROWN ? f.wall : Paint(BRICK_OLD), 4, true);
 				}
@@ -914,6 +954,7 @@ void build_flats(Site &s) {
 	// Grass, hedges and a path in front; bicycles; a yard with cars behind.
 	float street = s.d * 0.5f;
 	if (setback > 2.0f && s.lod < 2) {
+		Keep keep(s, false);
 		m.box(L, -1.4f, -0.05f, n1, 1.4f, 0.04f, street, paving_of(s), OPEN);
 		hedge(s, L, -s.w * 0.5f + 0.1f, street - 0.8f, -1.9f, street - 0.15f, 0.9f);
 		hedge(s, L, 1.9f, street - 0.8f, s.w * 0.5f - 0.1f, street - 0.15f, 0.9f);
@@ -924,12 +965,14 @@ void build_flats(Site &s) {
 			}
 		}
 	} else if (s.lod < 2) {
+		Keep keep(s, false);
 		m.box(L, -s.w * 0.5f, -0.05f, n1, s.w * 0.5f, 0.03f, street, paving_of(s), OPEN);
 	}
 	float back = n0 + s.d * 0.5f;
 	if (back > 5.0f) {
 		s.ground(L, -s.w * 0.5f + 0.2f, -s.d * 0.5f + 0.2f, s.w * 0.5f - 0.2f, n0, 0.03f, Paint(ASPHALT, Color(0.62f, 0.62f, 0.62f)));
 		if (s.lod < 2) {
+			Keep keep(s, false);
 			for (float u = -s.w * 0.5f + 1.0f; u < s.w * 0.5f - 0.5f; u += 2.5f) {
 				parked_line(s, L.moved(0, 0.036f), u, -s.d * 0.5f + 0.4f, u, -s.d * 0.5f + 5.0f);
 			}

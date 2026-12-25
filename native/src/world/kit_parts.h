@@ -38,6 +38,7 @@ struct Out {
 	std::vector<float> trees; // place, size, kind: five
 	std::vector<float> cars; // where one may be parked at home: place, turn, two chances: six
 	std::vector<Vector3> faces; // ground made for wheels
+	uint64_t dice = 0; // how the buildings' dice stood at the end: the same at every distance
 };
 
 struct Site {
@@ -62,6 +63,7 @@ struct Site {
 		cut.seed = seed;
 		out.loose.seed = seed;
 	}
+	int small = 0, middling = 0; // how many times Keep has set the dice aside, by kind
 	bool near() const { return lod == 0; }
 	// Something to bump into, given in a frame: middle of its foot, size.
 	void solid_box(const Frame &w, float u0, float v0, float n0, float u1, float v1, float n1);
@@ -72,6 +74,27 @@ struct Site {
 	void tree(const Vector3 &at, float size, int kind);
 	// Ground for wheels: a level piece, drawn and solid.
 	void ground(const Frame &w, float u0, float n0, float u1, float n1, float v, const Paint &pt);
+};
+
+// Stands at the head of whatever is built at some distances only: throws other dice while it lasts, and gives the
+// building its own back, so that a house does not change when it comes closer. close is for what only the nearest have.
+struct Keep {
+	Site &s;
+	Rng was;
+	int middling;
+	bool close;
+	Keep(Site &site, bool only_near) :
+			s(site), was(site.rng), middling(site.middling), close(only_near) {
+		s.rng.s ^= Rng((uint64_t)(close ? ++s.small + 7000 : ++s.middling)).next();
+	}
+	~Keep() {
+		s.rng = was;
+		if (close) {
+			s.middling = middling;
+		}
+	}
+	Keep(const Keep &) = delete;
+	Keep &operator=(const Keep &) = delete;
 };
 
 float yaw_of(const Vector3 &n);
@@ -154,6 +177,16 @@ float hip_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, 
 float mansard_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, const Roof &r, float h, const Facade &f, bool sides);
 // A flat roof behind a parapet.
 // The four corners of a rectangle, in order for moulding().
+// A side of a building that nothing stands against, k being which one: a few windows over one another, a pipe,
+// meters and vents. first is the height of the ground floor. The choice is the same at every distance.
+void open_side(Site &s, const Frame &w, float len, float v0, float first, int floors, float storey, const Facade &f, int k);
+// The ground floor of a modern building's side: high windows and louvres.
+void service_side(Site &s, const Frame &w, float len, float height, const Paint &wall, int k);
+// Whether a chimney runs up the outside of that wall, and the chimney, once the height of the ridge is known.
+// Without one there is a window to the attic. top is where the gable begins.
+bool has_stack(const Site &s, int k);
+void gable_end(Site &s, const Frame &w, float len, float top, float ridge, const Facade &f, int k);
+
 std::vector<Vector2> plan_of(float u0, float n0, float u1, float n1);
 void flat_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, float parapet, const Paint &wall, const Paint &cope, const Paint &top = Paint(FELT));
 void shed_roof(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float v, float rise, const Roof &r, const Paint &wall);

@@ -172,6 +172,7 @@ static Dictionary pack(const Out &o) {
 		std::memcpy(faces.ptrw(), o.faces.data(), o.faces.size() * sizeof(Vector3));
 	}
 	d["faces"] = faces;
+	d["dice"] = (int64_t)o.dice;
 	d["tris"] = (int64_t)(o.solid.triangles() + o.loose.triangles() + o.cut.triangles() + o.glass.triangles());
 	d["verts"] = (int64_t)(o.solid.pos.size() + o.loose.pos.size() + o.cut.pos.size() + o.glass.pos.size());
 	return d;
@@ -192,6 +193,7 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 	}
 	size_t first = out.boxes.size();
 	raise(s, (int)lot.get("use", 0));
+	out.dice = out.dice * 31 + s.rng.s;
 	if (s.foot > 0.0f) {
 		// Stone under the walls, down to wherever the ground falls to.
 		for (size_t i = first; i + 6 < out.boxes.size(); i += 7) {
