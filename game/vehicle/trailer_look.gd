@@ -29,11 +29,13 @@ func _process(_dt: float) -> void:
 		if _tow_visual != null and _tow_visual.lamps.has(n):
 			bright = (_tow_visual.lamps[n] as StandardMaterial3D).emission_energy_multiplier
 		set_lamp(n, bright)
-	set_legs(trailer.legs)
 
 
 func _physics_process(_dt: float) -> void:
-	if trailer != null and trailer.tow != null:
+	if trailer == null:
+		return
+	set_legs(trailer.legs)
+	if trailer.tow != null:
 		_move()
 
 

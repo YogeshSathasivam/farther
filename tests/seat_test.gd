@@ -3,7 +3,9 @@ extends Node
 ## 30 to 144 pictures a second, with frames held up for as long as 160 ms, and when the origin of the world moves.
 ## The driver's eye must stay within 0.10 m of its place at the seat, the movement of the head included; the bonnet,
 ## the bumper and the mirrors' camera must not move in the car at all, and the views from outside must not jump.
-## Also that a picture of a covered window, which is drawn on demand, shows the camera and the car of the same frame.
+## Also that nothing in a vehicle that a script moves in every frame is smoothed again by the
+## engine, and that a picture of a covered window, which is drawn on demand, shows the camera and the car of the same
+## frame.
 ##   tools/godot_run.sh 150 --headless res://tests/seat_test.tscn -- [--vehicle=coupe,lorry] [--csv=file]
 ##   tools/godot_run.sh 100 --windowed res://tests/seat_test.tscn -- --world=70 --x=3000 --z=-3000   autodrive in the country
 ## Never with --fixed-fps: the frames have to be as uneven as on a real, busy computer.
@@ -158,15 +160,51 @@ func _vehicle(id: String) -> void:
 	for i in rigs.size():
 		rigs[i].mode = i # spawning reads the vehicle's own settings, the camera among them
 		rigs[i].attach(session.vehicle)
-	# A camera placed by a script in every frame must not be smoothed once more by the engine.
-	for c: Camera3D in session.find_children("*", "Camera3D", true, false):
-		if c.is_physics_interpolated():
-			check(false, "%s: %s is smoothed twice" % [id, session.get_path_to(c)])
 	if id in THOROUGH:
 		for kmh: float in [50.0, 130.0, 250.0]:
 			for p: Array in PACES:
 				await _drive(id, kmh, p)
 	await _drive(id, 130.0, PACES[-1], true)
+	await _everything(id)
+
+
+## Moves all that can move in a vehicle: nothing that a script moves in every frame may be smoothed again by the engine.
+func _everything(id: String) -> void:
+	var v := session.vehicle
+	var watch := SmoothWatch.new(session)
+	add_child(watch)
+	Engine.max_fps = 60
+	speed = 0.0
+	v.place(Transform3D(Basis.IDENTITY, PLACE))
+	session.rig.camera.make_current()
+	session.rig.mode = CameraRig.COCKPIT
+	session.wiper_mode = 2
+	session.visual.doors.open_all()
+	Settings.put("drive/gearbox", "manual")
+	session.driver.apply_settings()
+	Controls.script_input = {"throttle": 0.6, "brake": 0.0, "steer": 1.0}
+	await get_tree().create_timer(0.25).timeout
+	Controls.action.emit("shift_up")
+	await get_tree().create_timer(0.25).timeout
+	session.rig.mode = 0 # from outside the driver has a head
+	Controls.script_input = {"throttle": 0.0, "brake": 1.0, "steer": -1.0}
+	await get_tree().create_timer(0.25).timeout
+	if v.trailer != null:
+		v.place(Transform3D(Basis.IDENTITY, PLACE))
+		await get_tree().physics_frame
+		await get_tree().physics_frame
+		check(v.unhitch(), id + ": unhitched")
+		await get_tree().create_timer(0.25).timeout
+	Controls.script_input = {}
+	Settings.put("drive/gearbox", "auto")
+	session.rig.mode = CameraRig.COCKPIT
+	watch.queue_free()
+	var names := " ".join(watch.moved.keys())
+	for part: String in ["wiper_", "steering_rim", "driver_torso", "driver_head", "gear_lever", "door_"]:
+		var has := not session.visual.find_children(part + "*", "", true, false).is_empty() and (part != "door_" or not session.visual.doors.names().is_empty())
+		if has and not names.contains(part):
+			check(false, "%s: %s was to move, and did not" % [id, part])
+	check(watch.found.is_empty(), "%s: nothing is smoothed twice, of %d things that move in every frame%s" % [id, watch.moved.size(), "" if watch.found.is_empty() else ": " + ", ".join(watch.found.keys())])
 
 
 func _drive(id: String, kmh: float, p: Array, moving_origin: bool = false) -> void:

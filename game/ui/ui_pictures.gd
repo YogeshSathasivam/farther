@@ -114,6 +114,8 @@ func _process(_dt: float) -> void:
 	if _wait > 0:
 		_wait -= 1
 		if _wait == 0:
+			if not DisplayServer.window_can_draw():
+				RenderingServer.force_draw(false) # a covered window draws nothing: this would be the last vehicle again
 			var img := _view.get_texture().get_image()
 			var t := ImageTexture.create_from_image(img)
 			_side_views[_now[1]] = t

@@ -128,6 +128,7 @@ static func build(visual: VehicleVisual, id: String, colour: Color) -> bool:
 	for n: String in ["wiper_l", "wiper_r"]:
 		if meshes.has(n):
 			visual.wipers.append(_on_holder(meshes[n]))
+			visual.wipers[-1].physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # so are these
 	visual.cluster = meshes.get("cluster")
 	if meshes.has("driver"):
 		(meshes["driver"] as MeshInstance3D).queue_free() # the stiff figure in older model files

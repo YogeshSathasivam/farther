@@ -175,6 +175,7 @@ func _build_sky() -> void:
 
 func _build_light() -> void:
 	light = DirectionalLight3D.new()
+	light.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # turned every frame
 	light.shadow_enabled = true
 	light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	light.directional_shadow_blend_splits = true

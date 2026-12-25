@@ -41,6 +41,7 @@ func add(part: String, node: Node3D) -> void:
 				share[n] = 0.0
 				_want[n] = 0.0
 				_kinds[n] = d["kind"]
+			node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # it moves in every frame
 			_parts[n].append([node, side, way, float(d.get("width", 1.2))])
 
 

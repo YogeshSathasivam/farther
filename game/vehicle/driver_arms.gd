@@ -129,6 +129,9 @@ static func seat(visual: VehicleVisual, root: Node3D, parts: Dictionary, own: Di
 	d.head = parts.get("driver_head")
 	DriverHead.put_on(d.head as MeshInstance3D)
 	d.lever = parts.get("gear_lever")
+	for part: Node3D in [d.torso, d.head, d.lever]:
+		if part != null:
+			part.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # moved every frame, like the arms
 	d._take_place()
 	if visual.driven:
 		d.seen = Seen.WHOLE

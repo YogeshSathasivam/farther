@@ -34,6 +34,8 @@ func _run() -> void:
 			world.atmosphere.call("set_weather", "snow" if Args.has("snow") else "rain")
 		world.wetness = 0.0 if Args.has("snow") else 1.0
 		world.snow_cover = 1.0 if Args.has("snow") else 0.0
+	var watch := SmoothWatch.new(session, 15)
+	get_tree().root.add_child(watch)
 	var v := session.vehicle
 	var total := 0.0
 	var stuck := 0.0
@@ -94,5 +96,6 @@ func _run() -> void:
 	check(recoveries == 0, "never got stuck (%d times, longest stop %.0f s)" % [recoveries, worst_stuck])
 	check(off_road < minutes * 60.0 * 0.02, "stayed on the road (%.0f s off it, furthest %.1f m past the edge)" % [off_road, max_lat])
 	check(world.shifts > 0 or total < 1500.0, "origin moved with the car (%d times)" % world.shifts)
+	check(watch.found.is_empty(), "nothing is smoothed twice%s" % ("" if watch.found.is_empty() else ": " + ", ".join(watch.found.keys())))
 	print("DRIVE TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
