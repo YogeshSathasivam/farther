@@ -618,6 +618,12 @@ class Piece:
                 base += len(v)
             yield mat, np.vstack(vs), np.vstack(ns), np.vstack(us), np.concatenate(as_), np.vstack(ts)
 
+    def join(self, same):
+        """Gives parts whose materials look the same one material: every material is a draw call of its own."""
+        for mat, other in same.items():
+            if mat in self.parts:
+                self.parts.setdefault(other, []).extend(self.parts.pop(mat))
+
     def triangles(self):
         return sum(len(t) for items in self.parts.values() for *_, t in items)
 

@@ -439,6 +439,10 @@ def flat_lamps(b, p):
                 put(it[1], np.tile(x, 2), np.repeat([it[4] + h, it[5] - h], 5), np.concatenate([np.stack([i, i + 1, i + 6], 1), np.stack([i, i + 6, i + 5], 1)]), it[8] if len(it) > 8 else .03)
 
 
+# Dark things that nobody can tell apart on a car in traffic.
+LIGHT_SAME = {"well": "gap", "under": "gap", "frit": "gloss_black", "lamp_dark": "gloss_black"}
+
+
 def build_light(b, pieces):
     """The copy for traffic and parked cars. It is seen from two metres away as well as from two hundred: clean outlines,
     sunk lamps and grilles, mirrors and plates, but dark windows, and as few triangles as that allows. The game's own
@@ -457,6 +461,7 @@ def build_light(b, pieces):
     parts.plates(b, p, True)
     parts.handles(b, p, True)
     parts.rails(b, p, True)
+    p.join(LIGHT_SAME)
     pieces.append(p)
 
 

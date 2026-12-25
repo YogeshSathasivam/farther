@@ -113,7 +113,12 @@ func _vehicle(id: String) -> void:
 	VehicleModel.show_brake(light, true)
 	check(lit >= 0 and body.get_surface_override_material(lit) == VehicleModel.light_material("brake"), id + ": traffic shows its brakes")
 	check(int(part["head"]) >= 0 and int(part["tail"]) >= 0 and (part["indicators"] as Dictionary).size() == 2, id + ": traffic has head and tail lamps and indicators")
-	check(body.get_aabb().size.x > float(spec["width"]) + 0.1, "%s: traffic has mirrors (%.2f m wide)" % [id, body.get_aabb().size.x])
+	var reach := 0.0 # of what stands out beside the cabin's front half
+	for f in body.mesh.get_surface_count():
+		for p: Vector3 in body.mesh.surface_get_arrays(f)[Mesh.ARRAY_VERTEX]:
+			if p.y > float(spec["height"]) * 0.55 and p.z < middle + 0.6:
+				reach = maxf(reach, absf(p.x))
+	check(reach > float(spec["width"]) * 0.5 + 0.02, "%s: traffic has mirrors (%.2f m from the middle)" % [id, reach])
 	var glow := VehicleModel.glow(light)
 	check(tris(glow.mesh) == 8, "%s: its two headlamps and two rear lamps glow from afar" % id)
 	var ahead := glow.get_aabb()

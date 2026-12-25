@@ -285,4 +285,5 @@ def build_light_wheel(S, D, pieces):
         else:
             rv, rn, rt, ao = light_rim(style)
             p.add("rim", rv * grow + [offs[0], 0, 0], unit(rn / grow), rt, None, ao)
+        p.join({"gap": "tyre"})
         pieces.append(p)
