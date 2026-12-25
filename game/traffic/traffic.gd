@@ -1329,11 +1329,14 @@ func _must_yield(car: TrafficCar, node_id: Vector3i, joining: bool) -> bool:
 
 ## The player gets the junction if they are coming up to it at speed.
 func _player_claims(node_id: Vector3i, car: TrafficCar, line: float) -> bool:
-	if line < 1.0 or absf(player.speed) < 1.5:
+	if line < 1.0:
 		return false
 	var info: Dictionary = world.roads.nodes.get(node_id, {})
 	if info.is_empty():
 		return false
+	if absf(player.speed) < 1.5:
+		# Waiting at the line on autodrive: it goes next, if it can go at all.
+		return _player_still > 2.0 and _player_still < 40.0 and driver != null and driver.autodrive_on and signal_state(node_id, car.cursor.key) < 0 and _player_cursor.valid() and _player_cursor.key != car.cursor.key and _player_cursor.junction_ahead() == node_id and _player_cursor.to_junction() < float(info.get("radius", 12.0)) + _player_length + 10.0 and _way_out_free(_next_road(driver.autodrive.cursor), node_id, _player_length + _player_tail, player)
 	var to_node := _node_pos(info) - player.global_position
 	if to_node.length() > 60.0 or to_node.dot(player.linear_velocity) <= 0.0:
 		return false
