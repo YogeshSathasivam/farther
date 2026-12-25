@@ -61,6 +61,8 @@ func _ready() -> void:
 		var want := Args.text("menu", "wheel" if Args.has("wheel-test") else "title")
 		var warm: WarmUp = null
 		if DisplayServer.get_name() != "headless":
+			if want in ["title", "main"] or Args.has("behind"):
+				Landing.look_ahead()
 			warm = WarmUp.new()
 			ui.add_child(warm)
 			await warm.finished
@@ -138,6 +140,7 @@ func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 		_make_menu(at_title)
 		return
 	_moving = true
+	Landing.look_ahead()
 	if cover == null:
 		cover = WarmUp.new()
 		cover.only_cover = true
@@ -253,12 +256,15 @@ func begin_drive(opts: Dictionary) -> void:
 	var fade := create_tween()
 	fade.tween_property(here, "modulate:a", 1.0, 0.35).set_trans(Tween.TRANS_SINE)
 	await fade.finished
+	Stages.tell("drive: asked for %.2f s ago, screen up" % ((Time.get_ticks_msec() - began) / 1000.0))
 	await _leave_menus()
+	Stages.mark("drive: menus put away")
 	Stock.begin(String(opts.get("vehicle", Settings.v("drive/vehicle"))))
 	while not Stock.ready():
 		here.progress = Stock.share * 0.18
 		here.stage = "Unpacking"
 		await get_tree().process_frame
+	Stages.mark("drive: stock ready")
 	session = _new_session()
 	here.stage = "Finding a road"
 	await session.start_slowly(opts, func(share: float) -> void:
@@ -266,6 +272,7 @@ func begin_drive(opts: Dictionary) -> void:
 	session.driver.active = false
 	session.hud.hidden_for_photo = true
 	graphics.drive_started()
+	Stages.mark("drive: car on the road")
 	var gate := ReadyGate.new()
 	gate.graphics = graphics
 	await gate.wait(session, func(share: float, what: String) -> void:
@@ -561,6 +568,7 @@ func quit_game() -> void:
 
 
 func _exit_tree() -> void:
+	Landing.stop()
 	Stock.stop()
 
 

@@ -4,7 +4,7 @@ extends RefCounted
 ## the ground, roads, walls and plants, the models of vehicles, the shapes of trees and the pattern of the
 ## clouds. The first world then finds it all ready. Started with the game; a drive waits for it.
 
-const FOLDERS := ["res://assets/terrain/", "res://assets/road/", "res://assets/rocks/", "res://assets/buildings/", "res://assets/foliage/"]
+const FOLDERS := ["res://assets/terrain/", "res://assets/road/", "res://assets/rocks/", "res://assets/buildings/", "res://assets/foliage/", "res://assets/people/", "res://assets/people/shapes/", "res://assets/animals/"]
 
 static var share := 0.0 # how much is done, 0 to 1
 static var spent := {} # what took how long, in ms, for --warm-log
@@ -97,6 +97,7 @@ static func _work(vehicle: String) -> void:
 	spent["scripts and grounds"] = Time.get_ticks_msec() - from
 	from = Time.get_ticks_msec()
 	Flora.prepare()
+	Scatter.rocks()
 	spent["plants"] = Time.get_ticks_msec() - from
 	share = 0.9
 	if _stop:

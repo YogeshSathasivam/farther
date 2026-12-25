@@ -113,27 +113,46 @@ func view_rid() -> RID:
 ## Builds the country and sets the car off, all out of sight, in pieces small enough not to hold up the picture.
 func _prepare() -> void:
 	var tree := get_tree()
+	Stages.mark("film: begun")
+	look_ahead()
 	while not Stock.ready():
 		share = Stock.share * 0.35
 		await tree.process_frame
 		if not is_inside_tree():
 			return
+	Stages.mark("film: stock ready")
 	world = World.new()
 	world.name = "World"
-	world.options = {"in_slices": true, "own_place": true, "time": _sunrise(), "time_speed": 0.0, "fill": 1.7, "weather": "fair", "season": "summer", "without": ["traffic"]}
+	world.options = {"in_slices": true, "own_place": true, "time": _sunrise(), "time_speed": 0.0, "fill": 1.7, "weather": "fair", "season": "summer", "without": ["traffic"], "gen": _search_gen}
+	# Asleep until there is a car in it: awake it would work out the country round nowhere in particular.
+	world.process_mode = Node.PROCESS_MODE_DISABLED
 	_view.add_child(world)
 	await Slices.run(self, world.build_steps())
 	if not is_inside_tree():
 		return
 	share = 0.45
-	var spot: Dictionary = await Slices.on_thread(tree, _find_road)
-	if not is_inside_tree():
-		return
+	Stages.mark("film: world's parts made")
+	while _search >= 0 and not WorkerThreadPool.is_group_task_completed(_search):
+		await tree.process_frame
+		if not is_inside_tree():
+			return
+	_end_search()
+	var found := FilmShots.best_road(_found)
+	_search_gen = null
+	var spot: Dictionary = found.get("spot", {})
+	_country = int(found.get("kind", -1))
+	if spot.is_empty():
+		spot = await Slices.on_thread(tree, world.find_spot.bind("spawn"))
+		if not is_inside_tree():
+			return
+	Stages.mark("film: road found")
 	var at: Transform3D = await world.arrive(spot)
 	if not is_inside_tree():
 		return
 	share = 0.55
+	Stages.mark("film: ground under the car")
 	_put_car(String(Settings.base("drive/vehicle")), at)
+	world.process_mode = Node.PROCESS_MODE_INHERIT
 	world.shifted.append(_on_shift)
 	await tree.process_frame
 	vehicle.linear_velocity = -at.basis.z * 14.0
@@ -145,10 +164,12 @@ func _prepare() -> void:
 			return
 		var done := 0.0
 		var report := world.ready_report()
+		Stages.watch(report)
 		for part: float in report.values():
 			done += part
 		share = maxf(share, 0.55 + 0.4 * done / maxf(report.size(), 1.0))
 		quiet = quiet + 1 if world.is_ready() else 0
+	Stages.tell("film: country finished" if world.is_ready() else "film: country not finished, going on without")
 	if graphics != null and graphics.unmeasured():
 		measuring = true
 		shot = FilmShots.Shot.new()
@@ -168,6 +189,7 @@ func _prepare() -> void:
 		shot = null
 		measuring = false
 		began = Time.get_ticks_msec()
+	world.jobs.hurry = false
 	# The first shot. In a poor place drive on and look again, still out of sight.
 	while Time.get_ticks_msec() - began < 14000:
 		_best = await _film.plan(0.0, where, size.x / maxf(size.y, 1.0))
@@ -178,6 +200,7 @@ func _prepare() -> void:
 		await tree.create_timer(0.6).timeout
 		if not is_inside_tree() or _film == null:
 			return
+	Stages.mark("film: shot chosen")
 	_cut()
 	# Even frames before anybody looks, and as sharp as this computer can hold.
 	var costs: Array[float] = []
@@ -214,16 +237,43 @@ static func _sunrise() -> float:
 	return 6.0
 
 
-## Where to begin. Runs on a thread, and asks the generator alone: the world itself is in use by the frame.
-func _find_road() -> Dictionary:
+const TRIES := 10
+static var _search := -1 # the group of tasks that look for a road, while they do
+static var _search_gen: WorldGen # what they have found out about the land is of use to the film as well
+static var _found: Array[Dictionary] = []
+static var _lock := Mutex.new()
+
+
+## Begins to look for a good road for the film, on threads. Called as early as it is known that there will be one.
+static func look_ahead() -> void:
+	if _search >= 0 or _search_gen != null:
+		return
+	_search_gen = World.make_gen({})
+	_found = []
 	var sun := Atmosphere.sun_direction(_sunrise(), float(Atmosphere.SEASONS["summer"]["declination"]))
 	var starts: Array = [int(Args.number("landing"))] if Args.has("landing") else STARTS
 	var luck := int(Args.number("film-seed")) if Args.has("film-seed") else randi()
-	var found := FilmShots.find_road(world.gen, sun, starts, luck)
-	if found.is_empty():
-		return world.find_spot("spawn")
-	_country = found["kind"]
-	return found["spot"]
+	_search = WorkerThreadPool.add_group_task(_try.bind(_search_gen, sun, starts, luck), TRIES, 6, true)
+
+
+static func _try(i: int, land: WorldGen, sun: Vector3, starts: Array, luck: int) -> void:
+	var one := FilmShots.try_road(land, sun, starts, luck, i)
+	_lock.lock()
+	_found.append(one)
+	_lock.unlock()
+
+
+static func _end_search() -> void:
+	if _search >= 0:
+		WorkerThreadPool.wait_for_group_task_completion(_search)
+		_search = -1
+
+
+## When the game closes.
+static func stop() -> void:
+	_end_search()
+	_search_gen = null
+	_found.clear()
 
 
 ## Lamps that glow but throw no beam: in this light a beam would only be a white patch on the road.

@@ -51,6 +51,7 @@ func wait(session: DriveSession, told: Callable) -> void:
 	var quiet := 0
 	while world != null:
 		var report := world.ready_report()
+		Stages.watch(report)
 		var total := VIEWS_WORTH + EVEN_WORTH
 		var done := 0.0
 		saying = "Nearly there"
@@ -72,12 +73,16 @@ func wait(session: DriveSession, told: Callable) -> void:
 		await tree.process_frame
 		if not is_instance_valid(session) or not session.is_inside_tree():
 			return
+	if world != null:
+		world.jobs.hurry = false
+	Stages.tell("drive: country finished")
 	var from := share
 	await _look_everywhere(session, func(u: float) -> void:
 		share = maxf(share, lerpf(from, 0.93, u))
 		told.call(share, "Trying every view"))
 	if not is_instance_valid(session) or not session.is_inside_tree():
 		return
+	Stages.mark("drive: every view drawn")
 	if graphics != null:
 		var view := session.get_viewport().get_viewport_rid()
 		var costs: Array[float] = []
@@ -89,6 +94,7 @@ func wait(session: DriveSession, told: Callable) -> void:
 				costs.append(graphics.cost_of(view))
 		costs.sort()
 		graphics.fit(costs[costs.size() / 2])
+	Stages.mark("drive: cost of a frame known")
 	# Even frames: none much longer than usual for a while.
 	from = share
 	var times: Array[float] = []
@@ -109,6 +115,7 @@ func wait(session: DriveSession, told: Callable) -> void:
 		even = even + 1 if times[-1] < maxf(usual * 1.7, usual + 7.0) else even / 3
 		share = maxf(share, lerpf(from, 1.0, float(even) / EVEN_FRAMES))
 		told.call(share, "Steadying the picture")
+	Stages.mark("drive: steady")
 	waited = (Time.get_ticks_msec() - began) / 1000.0
 	compiled_at_lift = compilations()
 	if Args.has("warm-log"):

@@ -62,16 +62,23 @@ func build_steps() -> Array[Callable]:
 	return steps
 
 
+## The land of the chosen world number.
+static func make_gen(from: Dictionary) -> WorldGen:
+	var made := WorldGen.new()
+	made.set_seed(int(from.get("seed", Settings.v("world/seed"))))
+	made.set_hilliness(float(from.get("hilliness", Settings.v("world/hilliness"))))
+	made.set_road_twist(float(from.get("road_twist", Settings.v("world/road_twist"))))
+	return made
+
+
 func _build_ground() -> void:
 	# Places can be chosen on the command line, for checks and screenshots.
 	if not bool(options.get("own_place", false)):
 		for key: String in ["start", "x", "z", "along", "seed"]:
 			if Args.has(key) and not options.has(key):
 				options[key] = Args.number(key, 0.0)
-	gen = WorldGen.new()
-	gen.set_seed(int(options.get("seed", Settings.v("world/seed"))))
-	gen.set_hilliness(float(options.get("hilliness", Settings.v("world/hilliness"))))
-	gen.set_road_twist(float(options.get("road_twist", Settings.v("world/road_twist"))))
+	jobs.hurry = bool(options.get("in_slices", false)) # until whoever hides the world shows it
+	gen = options.get("gen") if options.get("gen") != null else make_gen(options)
 	places = Places.new(gen)
 	terrain = TerrainStreamer.new()
 	terrain.name = "Terrain"

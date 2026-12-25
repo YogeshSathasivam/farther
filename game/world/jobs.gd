@@ -12,9 +12,15 @@ const ALONE := 12 # jobs of a script that run one at a time
 
 static var _finished: Dictionary = {} # script -> how many of its jobs have ended, up to ALONE
 
+const RUSH := 40 # jobs handed out at a time while hurrying
+
+## While nobody can see the world: as many threads as there are and most of every frame, instead of a few
+## threads and a sliver of each frame.
+var hurry := false
 var max_running := 4
 var _pending: Array = []
 var _sorted := true
+var _added := 0
 var _running := 0
 var _done: Array = []
 var _mutex := Mutex.new()
@@ -34,7 +40,8 @@ func _init() -> void:
 func add(priority: float, work: Callable, deliver: Callable) -> void:
 	if _closed:
 		return
-	_pending.append([priority, work, deliver])
+	_added += 1
+	_pending.append([-priority, -_added, work, deliver]) # sorts by itself: the last goes first
 	_sorted = false
 
 
@@ -48,25 +55,21 @@ func pending_count() -> int:
 
 func pump(budget_ms: float = 3.0) -> void:
 	if not _sorted:
-		_pending.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+		_pending.sort()
 		_sorted = true
-	while _running < max_running:
-		var job := _next()
-		if job.is_empty():
-			break
-		_running += 1
-		_number += 1
-		_tasks[_number] = WorkerThreadPool.add_task(_run.bind(_number, job[1], job[2]))
-		var script := _new_script(job[1])
-		if script != null:
-			_owners[_number] = script
-			_busy[script] = true
+	if hurry:
+		budget_ms = maxf(budget_ms, 9.0)
 	var start := Time.get_ticks_usec()
+	_hand_out()
 	while true:
 		_mutex.lock()
 		var item: Variant = _done.pop_front() if not _done.is_empty() else null
 		_mutex.unlock()
 		if item == null:
+			# Much of the work is small and leads to more: worth a moment's wait rather than a whole frame.
+			if hurry and _running > 0 and (Time.get_ticks_usec() - start) < budget_ms * 1000.0:
+				OS.delay_usec(150)
+				continue
 			break
 		_running -= 1
 		WorkerThreadPool.wait_for_task_completion(_tasks[item[2]]) # it has ended; this lets go of it
@@ -78,24 +81,36 @@ func pump(budget_ms: float = 3.0) -> void:
 			_owners.erase(item[2])
 		var from := Time.get_ticks_usec()
 		(item[0] as Callable).call(item[1])
-		if FrameProbe.on:
-			FrameProbe.note(_name_of(item[0]), from)
+		if FrameProbe.on or Stages.on:
+			var name := Stages.name_of(item[0])
+			FrameProbe.note(name, from)
+			Stages.count(name, item[3], Time.get_ticks_usec() - from)
 		if (Time.get_ticks_usec() - start) > budget_ms * 1000.0:
 			break
+		if hurry:
+			_hand_out()
 
 
-## For the list of slow frames: which part of the world, and what it did.
-func _name_of(work: Callable) -> String:
-	var object := work.get_object()
-	var script: Script = object.get_script() if object != null else null
-	return "%s.%s" % [script.resource_path.get_file().get_basename() if script != null else "?", work.get_method()]
+## Starts as many jobs as may run at once.
+func _hand_out() -> void:
+	while _running < (RUSH if hurry else max_running):
+		var job := _next()
+		if job.is_empty():
+			return
+		_running += 1
+		_number += 1
+		_tasks[_number] = WorkerThreadPool.add_task(_run.bind(_number, job[2], job[3]), hurry)
+		var script := _new_script(job[2])
+		if script != null:
+			_owners[_number] = script
+			_busy[script] = true
 
 
 ## Takes the first job whose script is free, or nothing.
 func _next() -> Array:
 	for i in range(_pending.size() - 1, -1, -1):
 		var job: Array = _pending[i]
-		if _busy.is_empty() or not _busy.has(_new_script(job[1])):
+		if _busy.is_empty() or not _busy.has(_new_script(job[2])):
 			_pending.remove_at(i)
 			return job
 	return []
@@ -143,7 +158,9 @@ func finish() -> void:
 
 
 func _run(number: int, work: Callable, deliver: Callable) -> void:
+	var from := Time.get_ticks_usec()
 	var result: Variant = work.call()
+	var took := Time.get_ticks_usec() - from
 	_mutex.lock()
-	_done.append([deliver, result, number])
+	_done.append([deliver, result, number, took])
 	_mutex.unlock()

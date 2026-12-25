@@ -43,7 +43,7 @@ func _ready() -> void:
 	jobs = world.jobs
 	world.terrain.chunk_ready = _on_chunk
 	Flora.prepare()
-	_load_rocks()
+	rock_meshes = rocks()
 	_build_grass_mesh()
 	grass_material = ShaderMaterial.new()
 	grass_material.shader = load("res://game/shaders/grass.gdshader")
@@ -85,7 +85,14 @@ func apply_quality() -> void:
 	_last_grass_cell = Vector2i(1 << 30, 0)
 
 
-func _load_rocks() -> void:
+static var _rocks: Array[Mesh] = []
+
+
+## The rocks at one metre each. Stock makes them ahead of time, on its thread.
+static func rocks() -> Array[Mesh]:
+	if not _rocks.is_empty():
+		return _rocks
+	var made: Array[Mesh] = []
 	for rock_name: String in ROCKS:
 		var path := "res://assets/rocks/%s.glb" % rock_name
 		if not ResourceLoader.exists(path):
@@ -96,8 +103,10 @@ func _load_rocks() -> void:
 			var mi: MeshInstance3D = found[0]
 			var box := mi.mesh.get_aabb()
 			# Scaled so that every rock is about a metre across before its own size is applied.
-			rock_meshes.append(_resized(mi.mesh, 1.0 / maxf(maxf(box.size.x, box.size.z), 0.01)))
+			made.append(_resized(mi.mesh, 1.0 / maxf(maxf(box.size.x, box.size.z), 0.01)))
 		scene.free()
+	_rocks = made
+	return _rocks
 
 
 ## A copy of a mesh at another size, keeping its coarser versions for further away.

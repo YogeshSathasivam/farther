@@ -258,34 +258,45 @@ static func spot_near(gen: WorldGen, x: float, z: float, kind: int) -> Dictionar
 ## A stretch of paved road to begin on: open to the sun, with trees here and there. Looks at tries places from a seed on,
 ## each in the next kind of country, and takes the best. Pure, for a thread. {"spot", "kind"}, or empty.
 static func find_road(gen: WorldGen, sun: Vector3, starts: Array, luck: int, tries: int = 10) -> Dictionary:
+	var found: Array[Dictionary] = []
+	for i in tries:
+		found.append(try_road(gen, sun, starts, luck, i))
+	return best_road(found)
+
+
+## One of those places: {"spot", "kind", "score"}, or empty. They can be tried side by side.
+static func try_road(gen: WorldGen, sun: Vector3, starts: Array, luck: int, i: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = luck
-	var best := {}
-	var most := -INF
 	var first := rng.randi() % starts.size()
 	var far := rng.randi() % 40
-	for i in tries:
-		var kind := int(starts[(first + i) % starts.size()])
-		var spot := spot_near(gen, (i + far) * 4700.0 + rng.randf() * 900.0, (i - far) * -3100.0 + rng.randf() * 900.0, kind)
-		if spot.is_empty():
-			continue
-		# Along the road for the first minute.
-		var line := road_line(gen, spot, 45.0, 28)[0]
-		if line.size() < 16:
-			continue
-		var stand := Stand.new()
-		stand.gen = gen
-		stand.ox = spot["x"]
-		stand.oz = spot["z"]
-		stand.plant(line, 70.0)
-		var light := 0.0
-		for n in line.size():
-			light += sunlit(stand, line[n], sun) * (1.6 if n < line.size() / 2 else 0.4)
-		# All sun is best; an empty plain is duller than one with some trees about.
-		var score := light / line.size() + 0.25 * smoothstep(0.0, 1500.0, float(stand.things.size() / 6)) + 0.2 * smoothstep(0.0, 25.0, absf(line[-1].y - line[0].y))
-		if score > most:
-			most = score
-			best = {"spot": spot, "kind": kind}
+	rng.seed = luck + 7919 * (i + 1)
+	var kind := int(starts[(first + i) % starts.size()])
+	var spot := spot_near(gen, (i + far) * 4700.0 + rng.randf() * 900.0, (i - far) * -3100.0 + rng.randf() * 900.0, kind)
+	if spot.is_empty():
+		return {}
+	# Along the road for the first minute.
+	var line := road_line(gen, spot, 45.0, 28)[0]
+	if line.size() < 16:
+		return {}
+	var stand := Stand.new()
+	stand.gen = gen
+	stand.ox = spot["x"]
+	stand.oz = spot["z"]
+	stand.plant(line, 70.0)
+	var light := 0.0
+	for n in line.size():
+		light += sunlit(stand, line[n], sun) * (1.6 if n < line.size() / 2 else 0.4)
+	# All sun is best; an empty plain is duller than one with some trees about.
+	var score := light / line.size() + 0.25 * smoothstep(0.0, 1500.0, float(stand.things.size() / 6)) + 0.2 * smoothstep(0.0, 25.0, absf(line[-1].y - line[0].y))
+	return {"spot": spot, "kind": kind, "score": score}
+
+
+static func best_road(found: Array[Dictionary]) -> Dictionary:
+	var best := {}
+	for one in found:
+		if not one.is_empty() and float(one["score"]) > float(best.get("score", -INF)):
+			best = one
 	return best
 
 

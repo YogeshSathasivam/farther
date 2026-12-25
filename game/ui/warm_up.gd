@@ -45,6 +45,7 @@ func _ready() -> void:
 	_line.modulate.a = 0.0
 	add_child(_line)
 	_began = Time.get_ticks_msec()
+	Stages.mark("dark picture")
 	if only_cover:
 		return
 	_build_view()

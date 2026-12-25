@@ -163,6 +163,8 @@ func take(find: Callable, id: String = "") -> void:
 	Fades.watched = false
 	if not is_inside_tree():
 		return
+	if world is World:
+		(world as World).jobs.hurry = true
 	var from := vehicle.global_position + Vector3(world.origin_x, 0.0, world.origin_z)
 	var spot: Dictionary = await Slices.on_thread(get_tree(), find)
 	if not is_inside_tree():
@@ -186,6 +188,8 @@ func take(find: Callable, id: String = "") -> void:
 		if not is_inside_tree():
 			return
 		quiet = quiet + 1 if not far or world.is_ready() else 0
+	if world is World:
+		(world as World).jobs.hurry = false
 	Fades.watched = true
 	fader.open()
 

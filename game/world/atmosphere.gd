@@ -69,6 +69,7 @@ var _night := 0 # counts the nights, so that each has its own luck
 var _look_wait := 0.0
 var _cold := 0.0 # how northern or high the land here is
 var _damp := 0.0
+var _country_known := false
 var _valley := 0.0 # height of the lowest ground around
 var _thunder: Callable
 
@@ -548,7 +549,8 @@ func _update(dt: float) -> void:
 	env.volumetric_fog_sky_affect = thick * 0.9 # lit mist hides the sky too
 	# In a tunnel the open sky no longer lights the car, and nothing falls on it.
 	var eye := get_viewport().get_camera_3d() if is_inside_tree() else null
-	if world != null and eye != null and world.has_method("space_at"):
+	# Not before there is a car: the roads round any other place would have to be made here and now.
+	if world != null and eye != null and world.has_method("space_at") and world.get("player") != null:
 		enclosed = world.space_at(eye.global_position)
 	env.ambient_light_energy = float(world.options.get("fill", 1.0)) * (1.0 + flash * 2.0) * lerpf(1.0, 0.07, enclosed)
 	rain_particles.visible = enclosed < 0.6
@@ -614,11 +616,13 @@ func _update(dt: float) -> void:
 ## Things only seen now and then: northern lights, rainbows, and fog lying in the valleys.
 func _update_wonders(dt: float, cover: float, through: float) -> void:
 	_look_wait -= dt
-	if _look_wait <= 0.0 and world is World and is_inside_tree():
+	if _look_wait <= 0.0 and world is World and is_inside_tree() and (world as World).player != null:
 		_look_wait = 4.0
 		var eye := get_viewport().get_camera_3d()
 		if eye != null:
 			_look_around((world as World), eye.global_position)
+		else:
+			_look_wait = 0.0
 	# Northern lights: dark, clear nights in cold country, on some of them.
 	var luck := fposmod(float(_night) * 0.618034, 1.0)
 	var often: float = {"winter": 0.7, "autumn": 0.4, "spring": 0.3}.get(season, 0.0)
@@ -636,19 +640,31 @@ func _update_wonders(dt: float, cover: float, through: float) -> void:
 
 
 func _look_around(w: World, eye: Vector3) -> void:
-	var x := eye.x + w.origin_x
-	var z := eye.z + w.origin_z
-	var here := w.gen.biome_at(x, z)
-	_cold = clampf(1.0 - here[5] + smoothstep(0.3, 0.8, here[2]) * 0.4, 0.0, 1.0)
-	_damp = smoothstep(0.25, 0.5, here[4]) * (1.0 - here[6])
+	w.jobs.add(200.0, _country_round.bind(w.gen, eye.x + w.origin_x, eye.z + w.origin_z), _know_country)
+
+
+## What the land is like round a place, on a thread: how cold, how damp, and how low its low ground lies.
+static func _country_round(gen: WorldGen, x: float, z: float) -> Vector3:
+	var here: PackedFloat32Array = gen.biome_at(x, z)
+	var cold := clampf(1.0 - here[5] + smoothstep(0.3, 0.8, here[2]) * 0.4, 0.0, 1.0)
+	var damp := smoothstep(0.25, 0.5, here[4]) * (1.0 - here[6])
 	var heights := PackedFloat32Array()
 	for ring in 3:
 		for k in 8:
 			var turn := TAU * (k + ring * 0.33) / 8.0
 			var far := 450.0 + 650.0 * ring
-			heights.append(w.gen.base_height(x + cos(turn) * far, z + sin(turn) * far))
+			heights.append(gen.base_height(x + cos(turn) * far, z + sin(turn) * far))
 	heights.sort()
-	_valley = maxf(heights[3], 0.0)
+	return Vector3(cold, damp, maxf(heights[3], 0.0))
+
+
+func _know_country(it: Vector3) -> void:
+	_cold = it.x
+	_damp = it.y
+	_valley = it.z
+	if not _country_known: # the first time at once, later little by little
+		_country_known = true
+		env.fog_height = _valley + 34.0
 
 
 ## A value that both the sky and the pictures of its clouds need.
