@@ -2,7 +2,7 @@ extends SceneTree
 ## Does anything the towns put up stand on the road? Draws up the tarmac of whole settlements from the
 ## triangles that are really there, junctions and roundabouts with it, and lays everything else over it:
 ## walls, posts, trees, bins, signs and parked cars, and also whatever is only drawn and has no body.
-##   godot --headless --path . -s tests/clear_road_test.gd [-- --seed=7 --only=village --list]
+##   godot --headless --path . -s tests/clear_road_test.gd [-- --seed=7 --only=village --at=644,1275 --list]
 
 const GRID := 0.5 # metres between the points of tarmac that are looked at
 const SIDE := int(TownPlan.TILE / GRID)
@@ -35,7 +35,12 @@ func _init() -> void:
 		var cells := {}
 		if s == 20261224 and not Args.has("only"):
 			cells[Vector2i(floori(8730.0 / Places.CELL), floori(1051.0 / Places.CELL))] = "the big roundabout"
+		if Args.has("at"):
+			var at := Args.text("at", "").split_floats(",")
+			cells = {Vector2i(floori(at[0] / Places.CELL), floori(at[1] / Places.CELL)): "the place asked for"}
 		for type: int in [3, 2, 1]:
+			if Args.has("at"):
+				break
 			if Args.has("only") and Args.text("only", "") != ["", "village", "town", "city"][type]:
 				continue
 			for reach: float in [6000.0, 12000.0, 24000.0]:

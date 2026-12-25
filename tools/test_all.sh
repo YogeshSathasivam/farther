@@ -46,6 +46,7 @@ run "traffic with its wheels on the road in junctions and roundabouts" godot res
 run "streets solid well ahead of a fast car" godot res://tests/solid_test.tscn
 run "towns shared out and built" godot -s tests/towns_test.gd
 run "benches and doors for people" godot --fixed-fps 30 res://tests/benches_test.tscn
+run "nothing solid where people drive, in the whole game" godot res://tests/free_road_test.tscn
 run "nothing on the tarmac of streets and junctions" godot -s tests/clear_road_test.gd
 run "the open sky is no tunnel" godot -s tests/open_sky_test.gd
 run "signs say what the map says" godot -s tests/signs_test.gd
