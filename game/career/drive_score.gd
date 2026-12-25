@@ -5,7 +5,7 @@ extends RefCounted
 
 signal noticed(what: String, text: String)
 
-const LIMITS := {"brake": 3.6, "throttle": 3.4, "side": 4.0} # m/s2 that people put up with
+const LIMITS := {"brake": 4.6, "throttle": 4.4, "side": 4.8} # m/s2 that people put up with
 const SPEED_SLACK := 1.08
 const SPEED_GRACE := 3.0 # seconds over the limit before it counts
 
@@ -29,11 +29,13 @@ var _a := Vector3.ZERO
 var _known := false
 var _over := 0.0
 var _quiet := 0.0 # seconds before anything is said again
+var _said := 0
 var _bad := {"brake": 0.0, "throttle": 0.0, "side": 0.0}
 var _road := Vector3i.ZERO
 var _node := Vector3i.ZERO
 var _was_red := false
 var _to_node := 0.0
+var _line := 12.0 # metres from the middle of the junction where the lights count
 
 
 func attach(v: Vehicle) -> void:
@@ -57,7 +59,9 @@ func knock(strength: float) -> void:
 
 
 func _say(what: String, text: String) -> void:
-	_quiet = 7.0
+	# The more has been said, the longer until the next word.
+	_quiet = 12.0 + 14.0 * minf(_said, 4.0)
+	_said += 1
 	noticed.emit(what, text)
 
 
@@ -94,7 +98,7 @@ func tick(dt: float, v: Vehicle, nav: Navigator, on_auto: bool) -> void:
 	if loaded and speed > 0.8:
 		_ride(dt, v)
 	_speed(dt, v, nav)
-	_lights(nav, speed)
+	_lights(nav, speed, float(v.spec["length"]))
 
 
 func _ride(dt: float, v: Vehicle) -> void:
@@ -131,22 +135,22 @@ func _speed(dt: float, v: Vehicle, nav: Navigator) -> void:
 		_over = 0.0 if _over > 0.0 else minf(_over + dt, 0.0)
 
 
-func _lights(nav: Navigator, speed: float) -> void:
+func _lights(nav: Navigator, speed: float, long: float) -> void:
 	if nav == null or not nav.on_road or not nav.cursor.valid():
 		return
 	var key := nav.cursor.key
 	if key != _road:
-		if _was_red and _to_node < 14.0 and speed > 2.0:
+		if _was_red and _to_node < _line + 6.0 and speed > 2.0:
 			reds += 1
 			noticed.emit("red", "That light was red!")
 		_road = key
 		_was_red = false
 	_node = nav.cursor.junction_ahead()
 	_to_node = nav.cursor.to_junction()
-	if _to_node < 60.0:
-		# What counts is the light while passing the line, not what it turned to in the middle.
-		if _to_node > 9.0 or not _was_red:
-			_was_red = link.light(_node, key) == 0 and _to_node > 9.0
+	_line = float(nav.cursor.data().get("b_radius" if nav.cursor.forward else "a_radius", 9.0)) + 2.5 + long * 0.5
+	# What counts is the light while the nose passes the line, not what it turns to in the middle.
+	if _to_node > _line and _to_node < _line + 50.0:
+		_was_red = link.light(_node, key) == 0
 
 
 ## The facts for Economy.stars_for().
