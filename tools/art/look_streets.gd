@@ -162,7 +162,7 @@ func _look(what: String, session: DriveSession, people: People, cam: Camera3D) -
 	cam.fov = 50.0
 	if what == "feet":
 		await _sit(session, people, cam)
-		await _feet(world, people)
+		await _feet(world, people, cam)
 		return
 	if what == "cost":
 		await _sit(session, people, cam)
@@ -308,7 +308,8 @@ func _sit(session: DriveSession, people: People, cam: Camera3D) -> void:
 
 
 ## Compares the feet of everybody near with the solid ground and with the ground that is drawn, for a while.
-func _feet(world: World, people: People) -> void:
+func _feet(world: World, people: People, cam: Camera3D) -> void:
+	var shots := 0
 	var solid := {} # mesh -> TriangleMesh
 	var out := {}
 	var over := PackedFloat32Array()
@@ -318,7 +319,7 @@ func _feet(world: World, people: People) -> void:
 		var meshes: Array[MeshInstance3D] = []
 		for n: Node in world.find_children("*", "MeshInstance3D", true, false):
 			var mi := n as MeshInstance3D
-			if mi.is_visible_in_tree() and mi.mesh != null and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			if mi.get_meta("part", "") not in ["glass", "cut"] and mi.is_visible_in_tree() and mi.mesh != null and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 				meshes.append(mi)
 		var eye := get_viewport().get_camera_3d().global_position
 		for p: Person in people.folk.values():
@@ -347,6 +348,16 @@ func _feet(world: World, people: People) -> void:
 			var ray := (hit["position"] as Vector3).y
 			over.append(here.y - drawn)
 			var key := "%.0f %.0f" % [at[0], at[2]]
+			if absf(here.y - drawn) > 0.06 and shots < 12 and p.busy != "enter" and not out.has(key) and here.distance_to(eye) < 75.0:
+				var keep := cam.global_transform
+				var side := Basis(Vector3.UP, at[3]) * Vector3(1.3, 0.0, -1.7)
+				cam.look_at_from_position(here + side + Vector3.UP * 0.9, here + Vector3.UP * 0.2)
+				await RenderingServer.frame_post_draw
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png("%s_%d.png" % [Args.text("out", "feet"), shots])
+				cam.global_transform = keep
+				print("    picture %d: %s, %.3f under what is drawn" % [shots, key, drawn - here.y])
+				shots += 1
 			if maxf(absf(here.y - drawn), absf(here.y - ray)) > 0.04 and not out.has(key):
 				out[key] = "    %s: feet over drawn %.3f, over solid %.3f, drawn by %s, solid %s, busy '%s', %.1f m away" % [key, here.y - drawn, here.y - ray, by, world.get_path_to(hit["collider"]), p.busy, here.distance_to(eye)]
 	over.sort()
