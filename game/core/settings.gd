@@ -148,6 +148,9 @@ const DEFAULTS: Dictionary = {
 	"ui/text_scale": 1.0,
 	"ui/colour_safe": false,
 	"ui/camera_shake": 1.0,
+	# New versions of the game
+	"updates/check": true, # look for one at every start
+	"updates/skipped": "", # the version the player does not want
 	# Keys: 0 = the usual key
 	"keys/throttle": 0,
 	"keys/brake": 0,
