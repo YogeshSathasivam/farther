@@ -926,7 +926,11 @@ void furnish_street(Site &s, const StreetSide &st) {
 				continue;
 			}
 		}
-		if (avenue && k % 2 == 0) {
+		bool view = false;
+		for (size_t q = 0; q + 1 < st.view.size(); q += 2) {
+			view = view || (x > st.view[q] - 2.0f && x < st.view[q + 1] + 2.0f);
+		}
+		if (avenue && k % 2 == 0 && !view) {
 			Frame w = frame(x, 0.95f);
 			s.tree(w.at(0, 0, 0), r.f(0.34f, 0.48f), tree_kind);
 			if (s.near()) {
@@ -963,7 +967,7 @@ void furnish_street(Site &s, const StreetSide &st) {
 				Frame b = frame(x, 0.6f).turned(2);
 				post_box(s.m, b, s.style);
 				s.solid_box(b, -0.25f, 0, -0.25f, 0.25f, 1.5f, 0.25f);
-			} else if (t < 0.45f && st.pave > 2.8f) {
+			} else if (t < 0.45f && st.pave > 2.8f && !view) {
 				phone_box(s, frame(x, 0.95f).turned(2), s.style);
 			} else if (t < 0.52f) {
 				bicycle_stand(s, frame(x, 0.75f), 4);
@@ -972,9 +976,9 @@ void furnish_street(Site &s, const StreetSide &st) {
 				static const uint32_t c[] = { 0xb03024, 0xb03024, 0xc8a020, 0xb03024, 0x8a9498, 0x2a5a8a };
 				hydrant(s.m, p, hex(c[s.style % 6]));
 				s.solid_box(Frame{ p, w.r, w.up, w.n }, -0.14f, 0, -0.14f, 0.14f, 0.75f, 0.14f);
-			} else if (t < 0.58f && st.pave > 4.0f) {
+			} else if (t < 0.58f && st.pave > 4.0f && !view) {
 				advert_pillar(s, frame(x, 1.3f), r.i(6));
-			} else if (t < 0.6f && st.pave > 4.5f) {
+			} else if (t < 0.6f && st.pave > 4.5f && !view) {
 				kiosk(s, frame(x, 1.6f).turned(2), r.i(4));
 			} else if (t < 0.65f && s.style == 4) {
 				s.prop(P_NEWS, w.o, yaw_of(-w.n));
@@ -994,7 +998,7 @@ void furnish_street(Site &s, const StreetSide &st) {
 				s.solid_box(Frame{ p, w.r, w.up, w.n }, -0.14f, 0, -0.14f, 0.14f, 0.75f, 0.14f);
 			} else if (t < 0.22f) {
 				s.prop(P_BIN, w.o, 0);
-			} else if (t < 0.27f && st.district == INDUSTRY) {
+			} else if (t < 0.27f && st.district == INDUSTRY && !view) {
 				billboard(s, frame(x, st.pave + 0.6f), 5.0f, 2.5f, 1.8f, r.i(8));
 			}
 		}

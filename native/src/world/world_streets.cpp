@@ -363,6 +363,9 @@ std::vector<double> across(const R &r, int lod) {
 // How far from its end a road gives way to the surface of its junction.
 double WorldGen::mouth_at(const Road &r, bool start) {
 	const NodeInfo &n = start ? r.a : r.b;
+	if (n.control == town::MERGE) {
+		return 0.0; // runs straight on into the next
+	}
 	double m = n.radius;
 	if (n.dead_end) {
 		double half = r.half_width + r.park;
@@ -407,7 +410,7 @@ PackedInt32Array WorldGen::get_street_tiles(int64_t ci, int64_t cj) {
 		}
 	}
 	for (const auto &n : it->second.nodes) {
-		if (!n->arms.empty()) {
+		if (!n->arms.empty() && n->control != town::MERGE) {
 			list.push_back({ (int64_t)std::floor(n->x / TILE), (int64_t)std::floor(n->z / TILE) });
 		}
 	}
@@ -658,7 +661,7 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 	// --- Junctions
 	for (const auto &np : it->second.nodes) {
 		const NodeInfo &n = *np;
-		if (n.arms.empty() || (int64_t)std::floor(n.x / TILE) != tx || (int64_t)std::floor(n.z / TILE) != tz) {
+		if (n.arms.empty() || n.control == town::MERGE || (int64_t)std::floor(n.x / TILE) != tx || (int64_t)std::floor(n.z / TILE) != tz) {
 			continue;
 		}
 		const P2 c{ n.x, n.z };
@@ -682,7 +685,7 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 			e.c = { q.x, q.z };
 			e.away = { q.tx * sign, q.tz * sign };
 			e.angle = std::atan2(q.z - n.z, q.x - n.x);
-			e.half = r->half_width + (r->in_town ? r->park : 0.0);
+			e.half = r->right.empty() ? r->half_width + (r->in_town ? r->park : 0.0) : r->paved(a.starts ? 0 : r->x.size() - 1);
 			e.pave = r->in_town ? r->pave : 0.0;
 			e.s = d;
 			e.y = q.y;

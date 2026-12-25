@@ -171,6 +171,7 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 		return it == c.nodes.end() ? nullptr : &it->second;
 	};
 	const bool heavy = profile == 2, bus = profile == 1;
+	const bool with = drive_side > 0.0; // one-way roads run the other way where people keep left
 	// Seconds to drive a length of a road.
 	auto drive = [&](const Edge &e, double metres) {
 		double v = e.limit / 3.6 * (e.in_town ? 0.72 : (e.kind == 2 ? 0.95 : 0.85));
@@ -265,7 +266,7 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 	at = std::clamp(at, 0.0, first->length);
 	for (int turn = 0; turn < 2; turn++) {
 		const bool fwd = turn == 0 ? forward : !forward;
-		if (turn == 1 && first->one_way) {
+		if (turn == 1 && (first->one_way || first->kind == 2)) {
 			break;
 		}
 		const double extra = turn == 0 ? 0.0 : turn_cost;
@@ -299,10 +300,16 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 		const double ix = -(s.fwd ? s.e->bx : s.e->ax), iz = -(s.fwd ? s.e->bz : s.e->az);
 		for (const NodeInfo::Arm &arm : n->arms) {
 			const Edge *e = edge(arm.ci, arm.cj, arm.n);
-			if (!e || (e->one_way && !arm.starts)) {
+			if (!e || (e->one_way && arm.starts != with)) {
 				continue;
 			}
 			double wait = 0.0;
+			if (n->control == town::MERGE) {
+				const double ox = arm.starts ? e->ax : e->bx, oz = arm.starts ? e->az : e->bz;
+				if (ix * ox + iz * oz < 0.3) {
+					continue; // the other carriageway
+				}
+			}
 			if (e == s.e && arm.starts != s.fwd) {
 				if (n->arms.size() > 1 && n->control != town::ROUNDABOUT) {
 					continue;
@@ -386,7 +393,7 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 				int exit = 1;
 				for (const NodeInfo::Arm &arm : n->arms) {
 					const Edge *o = edge(arm.ci, arm.cj, arm.n);
-					if (o && o != t.e && (o != s.e || arm.starts == s.fwd) && !(o->one_way && !arm.starts) && round(arm.starts ? o->ax : o->bx, arm.starts ? o->az : o->bz) < mine - 1e-6) {
+					if (o && o != t.e && (o != s.e || arm.starts == s.fwd) && !(o->one_way && arm.starts != with) && round(arm.starts ? o->ax : o->bx, arm.starts ? o->az : o->bz) < mine - 1e-6) {
 						exit++;
 					}
 				}

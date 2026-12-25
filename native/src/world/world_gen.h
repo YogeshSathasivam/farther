@@ -15,6 +15,7 @@
 
 #include "world_town.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -69,6 +70,7 @@ public:
 		bool dead_end = false;
 		double turn = 0.0; // how far its roads are turned from the points of the compass
 		double pop = 0.0; // how thickly settled the country is, 0 to 1
+		bool outside = false; // of the motorway net
 		struct Arm {
 			int64_t ci, cj;
 			int n;
@@ -93,6 +95,15 @@ public:
 		uint64_t salt = 0;
 	};
 
+	// Where a road between two cells crosses a motorway.
+	struct Crossing {
+		int64_t si, sj;
+		int dir; // which motorway
+		double along, along_m; // metres along the road and along the motorway
+		double sine; // of the angle between them
+		bool over; // the road passes over it, not under
+	};
+
 	struct Road {
 		int64_t ci = 0, cj = 0;
 		int dir = 0; // the last part of its key: see ROADS_OPEN
@@ -102,7 +113,12 @@ public:
 		bool one_way = false;
 		int district = 0;
 		int name = 0; // number of its name within the settlement, 0 for none
-		int64_t to_ci = 0, to_cj = 0; // roads from outside: the cell they come from
+		int64_t to_ci = 0, to_cj = 0; // roads from outside: the cell they come from; motorways: that of a place ahead
+		int64_t from_ci = 0, from_cj = 0; // motorways: that of a place the other way
+		double shoulder = 0.0; // motorways: the hard shoulder beyond the lanes
+		std::vector<float> left, right; // motorways and slip roads: how far it is paved each side of the middle
+		std::vector<uint8_t> beside; // slip roads: 1 while it lies against the motorway, on its left
+		std::vector<Crossing> crossings;
 		int rank = 0; // streets: see town::Street
 		bool in_town = false;
 		int cls = 1; // 0 main, 1 secondary, 2 gravel track
@@ -116,7 +132,9 @@ public:
 		std::vector<uint8_t> tunnel; // 1 from portal to portal, both included
 		std::vector<float> inside; // metres to the nearest portal, 0 outside
 		double length = 0.0;
-		double wide() const { return half_width + park + pave; }
+		double firm() const { return half_width + shoulder; } // for driving on
+		double wide() const { return half_width + park + pave + shoulder; }
+		double paved(size_t i) const { return right.empty() ? half_width + park : (double)std::max(left[i], right[i]); }
 		Site site; // kind 0 when it turned out to be in the way of something
 		Site planned;
 		std::vector<Site> spots, spots_planned; // the small places along it, and as first planned
@@ -124,12 +142,15 @@ public:
 	};
 
 	// Keys of roads: ci, cj and a number. 0 to 3 are the roads to the next cells to the
-	// east, south, south-east and north-east, and 4 to 7 their second halves where a
-	// hamlet lies on the way. Streets of the cell's own settlement come after ROADS_OPEN,
+	// east, south, south-east and north-east, and 4 to 7, 8 to 11 and so on their further
+	// parts where a hamlet or a motorway junction lies on the way. Streets of the cell's own settlement come after ROADS_OPEN,
 	// those of the hamlet on road d from (d + 1) * PER_PLACE. Nodes are numbered likewise,
 	// with 0 the middle of the cell's own settlement or its lonely junction.
-	static constexpr int ROADS_OPEN = 8;
+	static constexpr int ROADS_OPEN = 32;
 	static constexpr int PER_PLACE = 8192;
+	static constexpr int MOTORWAYS = 6 * PER_PLACE; // roads and nodes of the motorway net begin here
+	static constexpr double LANE_WIDE = 3.65, MEDIAN = 4.2; // of motorways
+	static constexpr double CLEAR = 7.2; // from the surface of a motorway to that of a bridge over it
 
 	// A road between the middles of two cells, before settlements cut it up.
 	typedef std::vector<std::unique_ptr<Road>> Roads;
@@ -159,6 +180,53 @@ public:
 		std::shared_ptr<const Settlements> places;
 		// The lots of each settlement as they stand once its streets are there: see settle_lots.
 		std::array<std::vector<town::Lot>, 5> lots, facilities;
+		std::vector<std::shared_ptr<const Settlement>> services; // beside motorways
+	};
+
+	// The motorway net: see world_motorway.cpp.
+	struct CurvePoint {
+		double x, z, y, bank;
+		double tx, tz, grade; // direction of travel, level, and metres climbed per metre
+	};
+	struct Hub {
+		bool exists = false;
+		int64_t si = 0, sj = 0;
+		double x = 0.0, z = 0.0, y = 0.0, turn = 0.0;
+		bool arm[4] = { false, false, false, false }; // to the east, south, west and north
+		double angle[4] = { 0.0, 0.0, 0.0, 0.0 };
+		int count = 0, through = -1; // the way that runs through it: 0 east to west, 1 south to north, 4 and more a bend
+		bool junction = false;
+	};
+	struct Motorway {
+		int64_t si = 0, sj = 0;
+		int dir = 0, number = 0, lanes = 2;
+		double shoulder = 3.0, length = 0.0;
+		std::vector<double> x, z, s;
+		std::vector<float> y, bank, inside; // inside: metres to the nearest mouth of the tunnel it is in
+		std::vector<uint8_t> bridge, tunnel;
+		double edge() const { return MEDIAN * 0.5 + lanes * LANE_WIDE + 0.35; }
+		CurvePoint at(double d) const;
+	};
+	struct Lay { // where slip roads run beside a motorway: at a junction or at services
+		double d; // metres along it to their middle
+		double reach, flat; // from there to their ends, and how much of that lies straight beside it
+	};
+	struct Interchange { // on a road between two cells
+		int64_t ci, cj;
+		int dir;
+		double s0, s1; // metres along it to its two roundabouts
+		NodeInfo a, b;
+	};
+	struct MotorwayPlan {
+		std::vector<std::shared_ptr<const Settlement>> services;
+		Roads roads;
+		std::vector<NodeInfo> nodes;
+		std::vector<Interchange> junctions;
+	};
+	struct Part { // of a road between two cells
+		double s0 = 0.0, s1 = 0.0;
+		int first = 0, last = 0; // what its ends are: 0 an outer end, 1 a hamlet, 2 and 3 the roundabouts of a junction
+		NodeInfo a, b; // for roundabouts only
 	};
 
 	struct SegRef {
@@ -171,6 +239,7 @@ public:
 		double weight = 0.0; // 1 on the road, falling to 0 at the edge of its earthworks
 		double target = 0.0; // height the terrain is pulled towards
 		double dist = 1e18; // lateral distance from the centre line
+		double beyond = 1e18; // the same from its edge, negative on it; the least of these picks the road
 		double verge = 0.0; // 1 on the road surface, falling to 0 a few metres beyond its edge
 		double lateral = 0.0; // signed, positive to the right of travel
 		double along = 0.0;
@@ -235,8 +304,10 @@ public:
 	String wood_at(double x, double z) const; // the kind of wood here, empty in the open
 	String crop_at(double x, double z) const; // what the field there is used for, or nothing outside farmland
 	PackedFloat32Array build_grass(int64_t gx, int64_t gz, double cell_size, double spacing);
+	Dictionary motorway_spawn(double near_x, double near_z);
 	Dictionary find_spawn(double near_x, double near_z, int64_t want_biome);
 	Dictionary nearest_road(double x, double z, double max_dist);
+	Dictionary road_under(Vector3 at, Vector3 facing, double origin_x, double origin_z, double max_dist);
 	Dictionary map_tile(double x0, double z0, double step, int64_t n) const;
 	Dictionary get_place(int64_t ci, int64_t cj) const;
 	PackedFloat64Array road_line(int64_t ci, int64_t cj, int64_t dir) const;
@@ -272,12 +343,35 @@ private:
 
 	// Steps on the way to a cell, each a pure function kept for the next time.
 	mutable std::shared_mutex steps_mtx;
+	mutable Land::Once motorways_made, motorway_plans_made;
 	mutable Land::Once raw_made[4], places_made; // so that no two threads lay out the same roads or streets
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Road>> raw_cache[4]; // by direction
 	mutable std::unordered_map<uint64_t, double> toil_cache; // edge_toil() by road
 	mutable std::unordered_map<uint64_t, bool> built_cache[4]; // edge_exists() by direction
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Settlements>> place_cache;
+	mutable std::unordered_map<uint64_t, Hub> hub_cache;
+	mutable std::unordered_map<uint64_t, Hub> first_hubs;
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const Motorway>> motorway_cache;
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const MotorwayPlan>> motorway_plans;
+	static int motorway_base(int64_t oi, int64_t oj, int64_t si, int64_t sj, int dir);
+	Hub hub_first(int64_t si, int64_t sj) const;
+	Hub hub_at(int64_t si, int64_t sj) const;
+	bool motorway_wanted(int64_t si, int64_t sj, int dir, Hub &a, Hub &b) const;
+	std::shared_ptr<const Motorway> motorway(int64_t si, int64_t sj, int dir) const;
+	std::vector<std::shared_ptr<const Motorway>> motorways_in(double minx, double minz, double maxx, double maxz) const;
+	std::shared_ptr<const MotorwayPlan> motorway_plan(int64_t si, int64_t sj, int dir) const;
+	void plan_motorway(int64_t si, int64_t sj, int dir, MotorwayPlan &out) const;
+	void plan_hub(int64_t si, int64_t sj, MotorwayPlan &out) const;
+	void plan_piece(const Motorway &m, double d0, double d1, const NodeInfo &a, const NodeInfo &b, const std::vector<Lay> &beside, float limit, int number, MotorwayPlan &out) const;
+	void plan_slips(const Motorway &m, double d, const NodeInfo ends[2], const NodeInfo &left, const NodeInfo &right, int number, MotorwayPlan &out) const;
+	void plan_services(const Motorway &m, double d, const NodeInfo &before, const NodeInfo &after, int number, MotorwayPlan &out) const;
+	void finish_road(Road &made, const Motorway &m, int number, MotorwayPlan &out) const;
+	static NodeInfo motorway_node(const Motorway &m, int number, double x, double z, double y);
+	std::vector<Part> raw_parts(int64_t ci, int64_t cj, int dir) const;
+	int part_number(int64_t ci, int64_t cj, int dir, int what, bool starts) const;
+	void add_motorways(int64_t ci, int64_t cj, Cell &out) const;
+	void bridge_motorways(Road &road, std::vector<double> &y, const std::vector<double> &s, const std::vector<std::shared_ptr<const Motorway>> &near, double gmax) const;
 	struct RouteCell; // the bare network of a cell, for finding routes
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const RouteCell>> route_cache;
 	std::shared_ptr<const RouteCell> route_cell(int64_t ci, int64_t cj) const;
@@ -293,6 +387,7 @@ private:
 	double place_radius(int64_t ci, int64_t cj, const NodeInfo &n) const;
 	int road_class(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const;
 	bool is_wet(double x, double z, double h) const;
+	void raw_ahead(std::vector<std::array<int64_t, 3>> want) const;
 	RawRoads raw_roads(int64_t ci, int64_t cj) const;
 	std::shared_ptr<const Road> raw_road(int64_t ci, int64_t cj, int dir) const;
 	bool raw_reaches(int64_t ci, int64_t cj, int dir, double x, double z, double room) const;
@@ -343,11 +438,9 @@ private:
 		}
 	}
 	const Road *find_road(int64_t ci, int64_t cj, int64_t dir) const;
+	struct Wish; // which of several roads close by is meant
+	Dictionary pick_road(double x, double z, double max_dist, const Wish *wish);
 	// A point on the smooth curve through a road's samples; f counts samples from the start.
-	struct CurvePoint {
-		double x, z, y, bank;
-		double tx, tz, grade; // direction of travel, level, and metres climbed per metre
-	};
 	static CurvePoint road_curve(const Road &r, double f);
 	static double mouth_at(const Road &r, bool start);
 	static std::shared_ptr<TurnFields> new_turn_fields();

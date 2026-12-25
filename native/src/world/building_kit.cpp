@@ -315,6 +315,8 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 		st.seed = (uint64_t)(int64_t)d.get("seed", 0);
 		PackedFloat32Array clear = d.get("clear", PackedFloat32Array());
 		st.clear.assign(clear.ptr(), clear.ptr() + clear.size());
+		PackedFloat32Array view = d.get("view", PackedFloat32Array());
+		st.view.assign(view.ptr(), view.ptr() + view.size());
 		Site s(out, level, 0, 0, lod, (((int)d.get("style", 0) % 6) + 6) % 6, st.seed, true);
 		furnish_street(s, st);
 	}

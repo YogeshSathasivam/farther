@@ -172,11 +172,14 @@ bool WorldGen::plant_room(double x, double z, double base, double room, bool tre
 	if (hit.town >= 2 || (hit.town && (tree || stone))) {
 		return false; // in a settlement trees are planted (towns.gd)
 	}
+	if (tree && hit.road && hit.road->kind >= 2) {
+		room += hit.road->kind == 2 ? 8.0 : 4.0; // a clear verge beside a motorway, so that its signs can be seen
+	}
 	const bool above = hit.inside > 26.0; // high over a tunnel, where the road does not matter
-	if (!above && (hit.junction || (hit.weight > 0.55 && !hit.site && room > 1.5) || (hit.road && hit.dist < hit.road->half_width + room))) {
+	if (!above && (hit.junction || (hit.weight > 0.55 && !hit.site && room > 1.5) || (hit.road && hit.dist < hit.road->firm() + room))) {
 		return false;
 	}
-	if (hit.road && hit.extra > 0.5 && hit.dist < hit.road->half_width + 1.6 + hit.extra + (room > 1.5 ? 9.0 : 3.0)) {
+	if (hit.road && hit.extra > 0.5 && hit.dist < hit.road->firm() + 1.6 + hit.extra + (room > 1.5 ? 9.0 : 3.0)) {
 		return false; // building ground
 	}
 	h = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;

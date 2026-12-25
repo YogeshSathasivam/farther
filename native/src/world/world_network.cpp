@@ -12,6 +12,7 @@
 #include "../util/noise.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <thread>
@@ -157,6 +158,35 @@ std::shared_ptr<const WorldGen::Road> WorldGen::raw_road(int64_t ci, int64_t cj,
 	return made;
 }
 
+// Lays out several roads that are about to be needed, with other threads helping where there are cores to spare.
+void WorldGen::raw_ahead(std::vector<std::array<int64_t, 3>> want) const {
+	{
+		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		want.erase(std::remove_if(want.begin(), want.end(), [&](const std::array<int64_t, 3> &w) {
+			const auto &cache = raw_cache[w[2]];
+			return cache.find(key(w[0], w[1])) != cache.end();
+		}), want.end());
+	}
+	if (want.size() < 2) {
+		return; // whoever wants it makes it
+	}
+	std::atomic<size_t> turn{ 0 };
+	auto work = [&]() {
+		for (size_t i = turn.fetch_add(1); i < want.size(); i = turn.fetch_add(1)) {
+			raw_road(want[i][0], want[i][1], (int)want[i][2]);
+		}
+	};
+	const size_t hands = std::min<size_t>({ want.size() - 1, std::max(1u, std::thread::hardware_concurrency() / 2) - 1, 3 });
+	std::vector<std::thread> help;
+	for (size_t t = 0; t < hands; t++) {
+		help.emplace_back(work);
+	}
+	work();
+	for (std::thread &t : help) {
+		t.join();
+	}
+}
+
 WorldGen::RawRoads WorldGen::raw_roads(int64_t ci, int64_t cj) const {
 	RawRoads out;
 	for (int dir = 0; dir < 4; dir++) {
@@ -214,7 +244,11 @@ std::shared_ptr<const WorldGen::Settlement> WorldGen::plan_place(const NodeInfo 
 			if (out < 2.0) {
 				continue;
 			}
-			if (out > far || raw->tunnel[i]) {
+			bool bridge = false; // of a motorway, whose ramps are not for building on
+			for (const Crossing &c : raw->crossings) {
+				bridge = bridge || std::fabs(s[i] - c.along) < 340.0;
+			}
+			if (out > far || raw->tunnel[i] || bridge) {
 				break;
 			}
 			a.x.push_back(raw->x[i]);
@@ -271,6 +305,14 @@ std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, i
 	auto made = std::make_shared<Settlements>();
 	NodeInfo n = place_at(ci, cj);
 	seat_node(n);
+	std::vector<std::array<int64_t, 3>> want; // its own roads, and for a settlement those that come in as well
+	for (int dir = 0; dir < 4; dir++) {
+		want.push_back({ ci, cj, dir });
+		if (n.exists && n.type >= 1 && n.type <= 3) {
+			want.push_back({ ci - DI[dir], cj - DJ[dir], dir });
+		}
+	}
+	raw_ahead(want);
 	if (n.exists && n.type >= 1 && n.type <= 3) {
 		std::vector<Settlement::Way> ways;
 		for (int dir = 0; dir < 4; dir++) {
@@ -321,6 +363,9 @@ std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, i
 				good = good && std::fabs(r->drop_l[i]) < 3.5 && std::fabs(r->drop_r[i]) < 3.5 && r->y[i] < 900.0f && r->y[i] > 3.0f;
 			}
 		}
+		for (const Crossing &c : r->crossings) {
+			good = good && std::fabs(c.along - at) > radius * 1.7 + 620.0;
+		}
 		if (!good || hi - lo > 6.0) {
 			continue;
 		}
@@ -353,6 +398,11 @@ std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, i
 						good = std::hypot(o->x[i] - m.x, o->z[i] - m.z) > room;
 					}
 				}
+			}
+		}
+		for (const auto &w : motorways_in(m.x - room - 120.0, m.z - room - 120.0, m.x + room + 120.0, m.z + room + 120.0)) {
+			for (size_t i = 0; i < w->x.size() && good; i += 5) {
+				good = std::hypot(w->x[i] - m.x, w->z[i] - m.z) > room + 100.0;
 			}
 		}
 		if (!good) {
@@ -423,7 +473,7 @@ WorldGen::NodeInfo WorldGen::lonely_node(int64_t ci, int64_t cj) const {
 			if (!edge_exists(fi, fj, dir, a, b)) {
 				continue;
 			}
-			n.arms.push_back({ fi, fj, in && has_hamlet(fi, fj, dir) ? dir + 4 : dir, in == 0 });
+			n.arms.push_back({ fi, fj, in ? part_number(fi, fj, dir, 0, false) : dir, in == 0 });
 			int cls = road_class(fi, fj, dir, a, b);
 			town::ArmRef r;
 			r.angle = COMPASS[dir] + n.turn + (in ? 3.14159265358979 : 0.0);
@@ -721,8 +771,7 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 				if (a.piece >= 0) {
 					n.arms.push_back({ ci, cj, w.first_piece + a.piece, a.starts == w.starts });
 				} else {
-					bool second = s.slot > 0 ? w.starts : (!w.starts && has_hamlet(w.ci, w.cj, w.dir));
-					n.arms.push_back({ w.ci, w.cj, second ? w.dir + 4 : w.dir, w.starts });
+					n.arms.push_back({ w.ci, w.cj, part_number(w.ci, w.cj, w.dir, s.slot > 0 ? 1 : 0, w.starts), w.starts });
 				}
 			}
 			out.nodes.push_back(std::make_unique<NodeInfo>(std::move(n)));
@@ -806,30 +855,41 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 		const int64_t bi = ci + DI[dir], bj = cj + DJ[dir];
 		std::shared_ptr<const Settlements> there = settlements(bi, bj);
 		const Settlement *hamlet = (*out.places)[(size_t)dir + 1].get();
-		NodeInfo ends[4];
-		double cut[4];
-		int parts = hamlet ? 2 : 1;
-		cut[0] = edge((*out.places)[0].get(), ci, cj, true, ends[0]);
-		if (hamlet) {
-			cut[1] = edge(hamlet, ci, cj, false, ends[1]);
-			cut[2] = edge(hamlet, ci, cj, true, ends[2]);
-		}
-		cut[parts * 2 - 1] = edge((*there)[0].get(), bi, bj, false, ends[parts * 2 - 1]);
-		for (int p = 0; p < parts; p++) {
-			auto r = cut_road(*raw, cut[p * 2], cut[p * 2 + 1]);
+		const std::vector<Part> parts = raw_parts(ci, cj, dir);
+		for (size_t p = 0; p < parts.size(); p++) {
+			const Part &q = parts[p];
+			NodeInfo a = q.a, b = q.b;
+			double s0 = q.s0, s1 = q.s1;
+			if (q.first < 2) {
+				s0 = q.first == 1 ? edge(hamlet, ci, cj, true, a) : edge((*out.places)[0].get(), ci, cj, true, a);
+			}
+			if (q.last < 2) {
+				s1 = q.last == 1 ? edge(hamlet, ci, cj, false, b) : edge((*there)[0].get(), bi, bj, false, b);
+			}
+			auto r = cut_road(*raw, s0, s1);
 			r->ci = ci;
 			r->cj = cj;
-			r->dir = dir + 4 * p;
-			r->a = ends[p * 2];
-			r->b = ends[p * 2 + 1];
+			r->dir = dir + 4 * (int)p;
+			r->a = a;
+			r->b = b;
 			settle_ends(*r, 60.0);
-			leave_land(*r);
-			add_farms(*r);
-			place_site(*r);
-			place_spots(*r);
+			// Where it crosses a motorway its height is settled already.
+			std::vector<std::array<double, 2>> keep;
+			for (const Crossing &c : raw->crossings) {
+				keep.push_back({ c.along - s0 - 340.0, c.along - s0 + 340.0 });
+			}
+			leave_land(*r, keep);
+			if (q.first != 2 || q.last != 3) {
+				add_farms(*r);
+				place_site(*r);
+				place_spots(*r);
+			} else {
+				r->speed_limit = std::min(r->speed_limit, 60.0f);
+			}
 			out.roads.push_back(std::move(r));
 		}
 	}
+	add_motorways(ci, cj, out);
 }
 
 void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
@@ -901,7 +961,7 @@ void WorldGen::each_entry(const Cell &made, Each &&each) {
 	for (const auto &r : made.roads) {
 		const Road *rp = r.get();
 		// The ground of a settlement is shaped as a whole, so its streets reach less far.
-		double reach = rp->in_town ? rp->wide() + 13.5 + 20.0 : rp->half_width + 1.5 + 64.0 + 40.0 + 26.0;
+		double reach = rp->in_town ? rp->wide() + 13.5 + 20.0 : rp->firm() + 1.5 + 64.0 + 40.0 + 26.0;
 		for (size_t i = 0; i + 1 < rp->x.size(); i++) {
 			over(std::min(rp->x[i], rp->x[i + 1]) - reach, std::max(rp->x[i], rp->x[i + 1]) + reach,
 					std::min(rp->z[i], rp->z[i + 1]) - reach, std::max(rp->z[i], rp->z[i + 1]) + reach, BUCKET,
@@ -909,17 +969,25 @@ void WorldGen::each_entry(const Cell &made, Each &&each) {
 		}
 	}
 	for (const auto &n : made.nodes) {
-		double reach = n->core + 1.0 + (n->k == 0 && n->type == 0 ? 64.0 : 14.0) + 40.0;
+		double reach = n->core + 1.0 + ((n->k == 0 && n->type == 0) || n->outside ? 64.0 : 14.0) + 40.0;
 		over(n->x - reach, n->x + reach, n->z - reach, n->z + reach, BUCKET, [&](uint64_t k) { each(node_buckets, k, (const NodeInfo *)n.get()); });
 	}
-	for (size_t i = 0; i < made.places->size(); i++) {
-		const auto &sp = (*made.places)[i];
+	std::vector<const Settlement *> all;
+	for (const auto &sp : *made.places) {
+		all.push_back(sp.get());
+	}
+	for (const auto &sp : made.services) {
+		all.push_back(sp.get());
+	}
+	for (size_t i = 0; i < all.size(); i++) {
+		const Settlement *sp = all[i];
+		const bool settled = i < made.places->size(); // services have no lots that settle_lots would move
 		if (!sp) {
 			continue;
 		}
 		const town::Ground &g = sp->plan.ground;
-		over(g.x0, g.x0 + g.w * g.step, g.z0, g.z0 + g.h * g.step, PLACE_BUCKET, [&](uint64_t k) { each(place_buckets, k, sp.get()); });
-		for (const auto *list : { &made.lots[i], &made.facilities[i] }) {
+		over(g.x0, g.x0 + g.w * g.step, g.z0, g.z0 + g.h * g.step, PLACE_BUCKET, [&](uint64_t k) { each(place_buckets, k, sp); });
+		for (const auto *list : { settled ? &made.lots[i] : &sp->plan.lots, settled ? &made.facilities[i] : &sp->plan.facilities }) {
 			for (const town::Lot &l : *list) {
 				if (l.use == town::BUS_STOP || l.use == town::TAXI_RANK) {
 					continue;
@@ -1015,7 +1083,21 @@ int64_t WorldGen::evict_far(double x, double z, double radius) {
 		prune(one);
 	}
 	prune(place_cache);
-	prune(route_cache);
+	{
+		// These are few, or small, and soon made again.
+		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		if (hub_cache.size() > 600) {
+			hub_cache.clear();
+			first_hubs.clear();
+		}
+		if (motorway_cache.size() > 90) {
+			motorway_cache.clear();
+			motorway_plans.clear();
+		}
+		if (route_cache.size() > 900) {
+			route_cache.clear();
+		}
+	}
 	std::vector<uint64_t> keys;
 	{
 		std::shared_lock<std::shared_mutex> lock(mtx);
@@ -1456,14 +1538,14 @@ Dictionary WorldGen::lot_dict(const Settlement &s, const town::Lot &l, const Cel
 			// Beside the open road just outside the last junction.
 			const auto &p = s.plan.pieces[(size_t)l.arm];
 			along -= p.empty() ? 0.0 : p.back().s1;
-			bool second = s.slot > 0 ? w.starts : (!w.starts && has_hamlet(w.ci, w.cj, w.dir));
-			road = Vector3i((int32_t)w.ci, (int32_t)w.cj, second ? w.dir + 4 : w.dir);
+			road = Vector3i((int32_t)w.ci, (int32_t)w.cj, part_number(w.ci, w.cj, w.dir, s.slot > 0 ? 1 : 0, w.starts));
 			if (!w.starts) {
 				// Its far end is this one. Its length needs only the plan at the other end.
 				const std::shared_ptr<const Road> raw = raw_road(w.ci, w.cj, w.dir);
-				double from = 0.0;
+				const Part part = raw_parts(w.ci, w.cj, w.dir)[(size_t)(road.z - w.dir) / 4];
+				double from = part.s0;
 				std::shared_ptr<const Settlements> there = settlements(w.ci, w.cj);
-				const Settlement *other = (*there)[second ? (size_t)w.dir + 1 : 0].get();
+				const Settlement *other = part.first > 1 ? nullptr : (*there)[part.first == 1 ? (size_t)w.dir + 1 : 0].get();
 				for (size_t k = 0; other && k < other->ways.size(); k++) {
 					const Settlement::Way &o = other->ways[k];
 					if (o.ci == w.ci && o.cj == w.cj && o.dir == w.dir && o.starts) {
@@ -1523,7 +1605,8 @@ Dictionary WorldGen::lot_dict(const Settlement &s, const town::Lot &l, const Cel
 		Array spaces;
 		const double SW = 2.6, SD = 5.0, LANE = 6.0;
 		int across = std::max(1, (int)((l.w - 9.0) / SW));
-		for (double v = l.d * 0.5 - 4.0; v - (SD * 2.0 + LANE) >= -l.d * 0.5 + 0.5; v -= SD * 2.0 + LANE + 0.4) {
+		const double back = l.kind == town::SERVICES ? -l.d * 0.5 + 34.0 : -l.d * 0.5 + 0.5; // the building stands behind
+		for (double v = l.d * 0.5 - 4.0; v - (SD * 2.0 + LANE) >= back; v -= SD * 2.0 + LANE + 0.4) {
 			for (int row = 0; row < 2; row++) {
 				double at = row == 0 ? v - SD * 0.5 : v - SD * 1.5 - LANE;
 				for (int i = 0; i < across; i++) {
@@ -1632,6 +1715,14 @@ Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
 				q["seed"] = (int64_t)b.seed;
 				q["district"] = b.district;
 				blocks.push_back(q);
+			}
+		}
+	}
+	if (it != cells.end()) {
+		for (const auto &sp : it->second.services) {
+			int64_t number = sp->first_node;
+			for (const town::Lot &l : sp->plan.facilities) {
+				facilities.push_back(lot_dict(*sp, l, it->second, ci, cj, number++));
 			}
 		}
 	}

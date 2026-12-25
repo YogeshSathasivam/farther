@@ -259,6 +259,7 @@ struct StreetSide {
 	int district = 0, side = 1;
 	float length = 1e9f; // of the whole street, to keep clear of its ends
 	std::vector<float> clear; // stretches with nothing on them: from, to, metres along the street
+	std::vector<float> view; // the same, with nothing tall: from there drivers read a road sign
 	uint64_t seed = 0; // the same for every piece of one street
 };
 void furnish_street(Site &s, const StreetSide &st);

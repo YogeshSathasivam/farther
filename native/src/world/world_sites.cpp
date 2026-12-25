@@ -585,7 +585,7 @@ void WorldGen::site_query(double x, double z, double base, double widen, bool ro
 		double drive = lerp(edge_y - 0.12, s.y - 0.12, t) - widen * 0.04;
 		// Beside a road the digging starts gradually, or its edge would be a ledge. The drive
 		// itself begins level with the road and needs no such care.
-		const double beside = hit.road ? smoothstep(0.0, 10.0, hit.dist - hit.road->half_width - 1.6 - widen) : 1.0;
+		const double beside = hit.road ? smoothstep(0.0, 10.0, hit.dist - hit.road->firm() - 1.6 - widen) : 1.0;
 		cur = lerp(before, cur, beside);
 		double blend = std::clamp(std::fabs(drive - cur) * 2.2, 5.0, 30.0);
 		hit.weight = 1.0;

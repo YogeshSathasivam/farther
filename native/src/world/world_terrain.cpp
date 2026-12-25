@@ -180,7 +180,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 			else if (hit.town) {
 				ground[(size_t)j * R + i] = hit.town == 2 ? 3 : 4;
 			}
-			inner[(size_t)j * R + i] = hit.road && hit.dist < hit.road->half_width + TUNNEL_SIDE + 0.4;
+			inner[(size_t)j * R + i] = hit.road && hit.dist < hit.road->firm() + TUNNEL_SIDE + 0.4;
 		}
 	}
 
@@ -588,10 +588,10 @@ PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_siz
 			}
 			RoadHit hit;
 			road_query(x, z, base, 0.0, hit);
-			if (hit.junction || (hit.road && hit.dist < hit.road->half_width + 0.75 + 0.45 * r3)) {
+			if (hit.junction || (hit.road && hit.dist < hit.road->firm() + 0.75 + 0.45 * r3)) {
 				continue;
 			}
-			if (hit.road && hit.extra > 0.5 && hit.built >= 2 && hit.built <= 3 && hit.dist < hit.road->half_width + 1.6 + hit.extra + 1.0) {
+			if (hit.road && hit.extra > 0.5 && hit.built >= 2 && hit.built <= 3 && hit.dist < hit.road->firm() + 1.6 + hit.extra + 1.0) {
 				continue; // paved and trodden ground in towns
 			}
 			if (hit.town >= 2) {
