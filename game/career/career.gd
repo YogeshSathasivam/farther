@@ -116,7 +116,7 @@ func _init() -> void:
 
 
 static func _new_vehicle(given: bool) -> Dictionary:
-	return {"given": given, "fitted": {}, "fuel": 1.0, "km": 0.0}
+	return {"given": given, "fitted": {}, "fuel": 1.0, "km": 0.0, "wear": 0.0}
 
 
 # --- Money ---

@@ -251,7 +251,10 @@ func _drive(offer: Dictionary, half: bool) -> void:
 			hand.gave_up = false
 		stood = stood + dt if absf(session.vehicle.speed) < 0.6 else 0.0
 		if stood > 100.0:
+			var v := session.vehicle
+			var a: Autodrive = session.driver.autodrive
 			print("    it stands at %.0f, %.0f: %s" % [duty.where().x, duty.where().y, hand.where()])
+			print("    keys %s, level %d, enabled %s, driver on %s; throttle %.2f brake %.2f handbrake %.2f, gear %d, %.0f rpm, stalled %s, fuel %.2f, held %s, %s; ahead %s; touches %s" % [Controls.script_input, Controls.level, Controls.enabled, session.driver.active, v.in_throttle, v.in_brake, v.in_handbrake, v.gear, v.rpm, v.out[Vehicle.O_STALLED], v.fuel, v.frozen_input, "paused" if get_tree().paused else "running", a.obstacle_ahead.call(v) if a.obstacle_ahead.is_valid() else [], v.get_colliding_bodies()])
 			break
 	hand.let_go()
 	if half:
