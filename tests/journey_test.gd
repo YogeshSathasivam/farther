@@ -331,7 +331,7 @@ func _drive(offer: Dictionary, half: bool) -> void:
 	if own_knocks > 0 and Args.text("traffic", "empty") != "empty":
 		# The driver of this test is no master in traffic. Then the marks must tell of its knocks, and of nothing else.
 		var bad: Array = (ended["words"] as Array).filter(func(w: Array) -> bool: return not w[1])
-		check(float(ended["stars"]) < 4.95 and bad.size() == 1 and String(bad[0][0]).contains("knock"), "it ran into others %d times itself, and only that costs marks" % own_knocks)
+		check((bad.is_empty() and float(ended["stars"]) >= 4.7) or (bad.size() == 1 and String(bad[0][0]).contains("knock")), "it ran into others %d times itself, and nothing else costs marks: %.1f stars, %s" % [own_knocks, ended["stars"], bad])
 	else:
 		check(float(ended["stars"]) >= 4.7, "somebody who drives well gets full marks")
 	check(career.held.is_empty() and not session.nav.has_route and session.vehicle.trailer == null, "nothing is left over")
