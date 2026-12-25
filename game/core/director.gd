@@ -40,6 +40,8 @@ func begin(m: Node) -> void:
 	if Args.has("spikes"):
 		_probe = FrameProbe.new()
 		add_child(_probe)
+	if Args.has("tally") and main.session.world is World:
+		FrameProbe.tally(main.session.world)
 	if drive == "auto":
 		_drive_itself()
 		drive = ""

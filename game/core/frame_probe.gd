@@ -4,6 +4,7 @@ extends Node
 ## into physics, scripts and drawing, and work that reports itself with note()
 ## is added up by name. Slow frames are listed when the run ends.
 ##   --bench=6 --quit=20 --spikes[=25]   list every frame over 25 ms
+##   --tally=8 --quit=60                 after 8 s, hide one kind of thing after another and print what each cost
 
 static var on := false
 static var _parts: Dictionary = {}
@@ -103,6 +104,61 @@ func report() -> void:
 	print("   %d frames over %.0f ms" % [count, limit])
 	for line in slow.slice(0, 40):
 		print("     ", line)
+
+
+## Hides one kind of thing after another and prints how much less there is to draw without it.
+static func tally(world: Node3D) -> void:
+	var tree := world.get_tree()
+	await tree.create_timer(Args.number("tally", 8.0)).timeout
+	var kinds: Dictionary = {} # what -> nodes
+	for node: Node in world.find_children("*", "GeometryInstance3D", true, false):
+		if not (node as GeometryInstance3D).visible:
+			continue
+		var what := String(node.name).trim_prefix("@").get_slice("@", 0)
+		var at := node.get_parent()
+		while at != null and at != world:
+			var file := ((at.get_script() as Script).resource_path if at.get_script() != null else "")
+			if file != "":
+				what = "%s %s" % [file.get_file().get_basename(), node.get_meta("tally", what)]
+				break
+			at = at.get_parent()
+		if not kinds.has(what):
+			kinds[what] = []
+		(kinds[what] as Array).append(node)
+	var all := await _measure(world)
+	print("tally: everything %s" % _figures(all))
+	for what: String in kinds:
+		for node: GeometryInstance3D in kinds[what]:
+			if is_instance_valid(node):
+				node.visible = false
+		var without := await _measure(world)
+		for node: Variant in kinds[what]:
+			if is_instance_valid(node):
+				(node as GeometryInstance3D).visible = true
+		var less: Array = []
+		for i in all.size():
+			less.append(float(all[i]) - float(without[i]))
+		print("tally: %s (%d) %s" % [what, (kinds[what] as Array).size(), _figures(less)])
+
+
+static func _figures(f: Array) -> String:
+	return "gpu %.2f ms, %d calls and %.2f M triangles seen, %d calls and %.2f M in shadows" % [f[0], f[1], float(f[2]) / 1e6, f[3], float(f[4]) / 1e6]
+
+
+static func _measure(world: Node3D) -> Array:
+	var vp := world.get_viewport()
+	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
+	for i in 8:
+		await RenderingServer.frame_post_draw
+	var sum := [0.0, 0.0, 0.0, 0.0, 0.0]
+	for i in 24:
+		await RenderingServer.frame_post_draw
+		sum[0] += RenderingServer.viewport_get_measured_render_time_gpu(vp.get_viewport_rid()) / 24.0
+		sum[1] += vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME) / 24.0
+		sum[2] += vp.get_render_info(Viewport.RENDER_INFO_TYPE_VISIBLE, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME) / 24.0
+		sum[3] += vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_DRAW_CALLS_IN_FRAME) / 24.0
+		sum[4] += vp.get_render_info(Viewport.RENDER_INFO_TYPE_SHADOW, Viewport.RENDER_INFO_PRIMITIVES_IN_FRAME) / 24.0
+	return sum
 
 
 class LateProbe extends Node:

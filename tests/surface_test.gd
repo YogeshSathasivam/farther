@@ -9,6 +9,7 @@ const STEP := 0.25
 
 var failures := 0
 var world: World
+var _felt := "" # what the last touch landed on
 
 
 func _ready() -> void:
@@ -25,7 +26,12 @@ func _feel(x: float, z: float, from_y: float) -> float:
 	var space := world.get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(Vector3(x, from_y + 1.5, z), Vector3(x, from_y - 4.0, z), 1)
 	var hit := space.intersect_ray(q)
+	_felt = str((hit["collider"] as Node).get_path()) if not hit.is_empty() else ""
 	return (hit["position"] as Vector3).y if not hit.is_empty() else NAN
+
+
+func _place(p: Vector3) -> String:
+	return "%.1f, %.1f" % [p.x + world.origin_x, p.z + world.origin_z]
 
 
 func _run() -> void:
@@ -61,11 +67,14 @@ func _follow(start: int, hit: Dictionary) -> void:
 	var kick_sum := 0.0
 	var worst_cross := 0.0
 	var worst_step := 0.0
+	var kick_at := ""
+	var step_at := ""
 	var missing := 0
 	var n := 0
 	var longest: float = c.lengths()[c.count() - 1]
 	for side: float in [0.5, -0.5]:
 		var ys: Array[float] = []
+		var met: Array[String] = []
 		var s := maxf(middle - REACH, 30.0)
 		c.set_along(s)
 		while s < minf(middle + REACH, longest - 30.0):
@@ -79,10 +88,13 @@ func _follow(start: int, hit: Dictionary) -> void:
 				missing += 1
 			else:
 				ys.append(y)
+				met.append(_felt)
 				var k := ys.size()
 				if k >= 3:
 					var kick := absf(ys[k - 1] - 2.0 * ys[k - 2] + ys[k - 3]) / STEP
-					worst_kick = maxf(worst_kick, kick)
+					if kick > worst_kick:
+						worst_kick = kick
+						kick_at = "%s, on %s" % [_place(p), met[k - 2]]
 					kick_sum += kick * kick
 					n += 1
 			# Every ten metres, look across: slope of the lane, and ledges out to the grass.
@@ -99,13 +111,16 @@ func _follow(start: int, hit: Dictionary) -> void:
 						var y2 := _feel(p.x + right.x * d * way, p.z + right.z * d * way, p.y)
 						# A steady bank is not a ledge: look for a sudden change of height.
 						if not is_nan(before) and not is_nan(last) and not is_nan(y2):
-							worst_step = maxf(worst_step, absf(y2 - 2.0 * last + before))
+							var ledge := absf(y2 - 2.0 * last + before)
+							if ledge > worst_step:
+								worst_step = ledge
+								step_at = "%s, %.1f m from the middle, bridge %s" % [_place(p), d * way, c.on_bridge()]
 						before = last
 						last = y2
 						d += 0.1
 			s += STEP
 	print("start %d, class %d road: worst change of slope %.2f %% in a quarter metre, typical %.3f %%, cross-slope up to %.1f %%, biggest ledge %.0f mm per 10 cm" % [start, c.road_class(), worst_kick * 100.0, sqrt(kick_sum / maxf(n, 1)) * 100.0, worst_cross * 100.0, worst_step * 1000.0])
 	check(missing == 0, "solid all the way (%d gaps)" % missing)
-	check(worst_kick < 0.006, "no kinks a wheel would feel at 200 km/h")
+	check(worst_kick < 0.006, "no kinks a wheel would feel at 200 km/h (the worst at %s)" % kick_at)
 	check(worst_cross <= 0.081, "cross-slope: at most 2 % crown and 6 % banking")
-	check(worst_step < 0.06, "no ledge at the road's edge (the foot of a cutting is the sharpest allowed)")
+	check(worst_step < 0.06, "no ledge at the road's edge (the foot of a cutting is the sharpest allowed; the worst at %s)" % step_at)
