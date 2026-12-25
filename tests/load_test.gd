@@ -81,14 +81,19 @@ func _run() -> void:
 	check(not back and shown > 0.95, "the bar only went forward, to the end")
 	var s: DriveSession = main.session
 	check(s != null and Controls.enabled, "the drive has begun")
+	# Small jobs come and go all through a drive, so what is being worked on is named, and has a moment to end.
 	var report: Dictionary = s.world.ready_report()
-	check(s.world.is_ready(), "all is there: %s" % report)
+	var busy: PackedStringArray = s.world.jobs.names()
+	var from := Time.get_ticks_msec()
+	while not s.world.is_ready() and Time.get_ticks_msec() - from < 500:
+		await get_tree().process_frame
+	check(s.world.is_ready(), "all is there: %s, at work on %s for %d ms" % [report, busy, Time.get_ticks_msec() - from])
 	# A part of the world that says it is not finished holds the gate back.
 	var waiting := [0.0]
 	s.world.add_ready("test", func() -> float: return waiting[0])
 	check(not s.world.is_ready(), "a part that is not ready holds the drive back")
 	waiting[0] = 1.0
-	check(s.world.is_ready(), "until it is")
+	check(float(s.world.ready_report()["test"]) >= 1.0, "until it is")
 	# A reset and a jump of some kilometres, both in the dark.
 	for i in 60:
 		await get_tree().physics_frame

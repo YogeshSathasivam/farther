@@ -29,6 +29,7 @@ var _done: Array = []
 var _mutex := Mutex.new()
 var _tasks: Dictionary = {} # job number -> worker task id
 var _owners: Dictionary = {} # job number -> the new script it belongs to
+var _handed: Dictionary = {} # job number -> the job, while it runs
 var _number := 0
 var _closed := false
 var _busy: Dictionary = {} # new scripts with a job running
@@ -51,6 +52,14 @@ func add(priority: float, work: Callable, deliver: Callable) -> void:
 
 func busy() -> bool:
 	return _running > 0 or not _pending.is_empty() or not _done.is_empty()
+
+
+## What is being worked on or waits, by name, for checks.
+func names() -> PackedStringArray:
+	var out: PackedStringArray = []
+	for job: Array in _pending + _handed.values():
+		out.append(Stages.name_of(job[3]))
+	return out
 
 
 func pending_count() -> int:
@@ -79,6 +88,7 @@ func pump(budget_ms: float = 3.0) -> void:
 		_running -= 1
 		WorkerThreadPool.wait_for_task_completion(_tasks[item[2]]) # it has ended; this lets go of it
 		_tasks.erase(item[2])
+		_handed.erase(item[2])
 		if _owners.has(item[2]):
 			var script: Script = _owners[item[2]]
 			_finished[script] = int(_finished.get(script, 0)) + 1
@@ -108,6 +118,7 @@ func _hand_out() -> void:
 			return
 		_running += 1
 		_number += 1
+		_handed[_number] = job
 		_tasks[_number] = WorkerThreadPool.add_task(_run.bind(_number, job[2], job[3]), hurry)
 		var script := _new_script(job[2])
 		if script != null:
