@@ -11,12 +11,14 @@ var failures := 0
 ## Stands in for a vehicle where only its size and doors matter.
 class Stand:
 	extends Node3D
+	var linear_velocity := Vector3.ZERO
 	var spec: Dictionary
 	var doors: Doors
 
 
 ## Doors that open at once when told to; a vehicle without them has doors that are only drawn on.
 class Doors extends RefCounted:
+	var stuck := false
 	var all: Array = []
 	var wide := {}
 
@@ -27,7 +29,7 @@ class Doors extends RefCounted:
 		wide[n] = on
 
 	func is_open(n: String) -> bool:
-		return wide.get(n, false)
+		return wide.get(n, false) and not stuck
 
 
 func _ready() -> void:
@@ -228,6 +230,8 @@ func _in_town() -> void:
 	await _at_stops(world, people)
 	print("  %d went into buildings" % people.stats["entered"])
 	await _boarding(world, people, session)
+	await _held_up(world, people, session)
+	await _driven_off(world, people, session)
 	await _on_benches(world, people, session)
 	aim = people.wanted()
 	world.atmosphere.set("time_hours", 3.0)
@@ -348,6 +352,110 @@ func _on_benches(world: World, people: People, session: DriveSession) -> void:
 	check(sitting.size() > 0 and off == 0, "%d sit on benches, %d of them beside one" % [sitting.size(), off])
 
 
+func _held_up(world: World, people: People, session: DriveSession) -> void:
+	var road := session.vehicle.global_transform
+	for what: String in ["by doors that stay shut", "by people in the way", "by a car that will not stop driving past them", "by a bus that moves on"]:
+		var v := Stand.new()
+		v.spec = VehicleSpecs.get_spec("bus")
+		v.doors = Doors.new()
+		v.doors.all = (v.spec["doors"] as Array).map(func(d: Dictionary) -> String: return d["name"])
+		v.doors.stuck = what.contains("doors")
+		world.add_child(v)
+		v.global_transform = road.translated_local(Vector3(0.0, 0.0, -14.0))
+		var p := people.spawn_waiting(v.to_global(Vector3(4.0, 0.0, -3.0)), Vector3.LEFT, 5)
+		var said := {}
+		p.boarded.connect(func() -> void: said["in"] = true)
+		p.left.connect(func() -> void: said["out"] = true)
+		p.board(v)
+		var crowd: Array[Person] = []
+		if what.contains("people"):
+			for i in 14:
+				var o := people.spawn_waiting(v.to_global(People._stand_at(p.door) + Vector3(0.1 + 0.45 * (i / 5), 0.0, 0.5 * (i % 5) - 1.0)), Vector3.LEFT, 20 + i)
+				if o != null:
+					crowd.append(o)
+		var took := PackedFloat32Array([0.0, 0.0])
+		for part in 2:
+			var word: String = ["in", "out"][part]
+			while took[part] < 90.0 and not said.has(word) and p.alive():
+				await get_tree().process_frame
+				took[part] += DT
+				if what.contains("car"):
+					var z := fposmod(took[part] * 9.0, 40.0) - 20.0
+					session.vehicle.global_transform = v.global_transform.translated_local(Vector3(4.0, 0.3, -z))
+					session.vehicle.linear_velocity = v.global_transform.basis.z * -9.0
+				elif what.contains("moves on") and part == 0 and took[0] > 1.0 and took[0] < 3.0:
+					v.global_position += v.global_transform.basis.z * -1.3 * DT
+			if part == 0 and said.has("in"):
+				p.leave(v, null, [v.to_global(Vector3(4.5, 0.0, 2.0))])
+			elif part == 0:
+				break
+		check(said.has("in") and said.has("out"), "in after %.0f s and out after %.0f s when held up %s%s" % [took[0], took[1], what, "" if said.has("out") else ": alive %s, busy '%s', stage %d" % [p.alive(), p.busy, p.stage]])
+		for o in crowd + [p]:
+			o.release()
+			if o.alive():
+				people._drop(o)
+		v.queue_free()
+	session.vehicle.global_transform = road
+	session.vehicle.linear_velocity = Vector3.ZERO
+	print("  %d were simply there after waiting too long" % people.stats["late"])
+
+
+## A bus that drives off for good takes nobody along who is still outside, and puts nobody down who is still inside.
+func _driven_off(world: World, people: People, session: DriveSession) -> void:
+	var road := session.vehicle.global_transform.translated_local(Vector3(0.0, 0.0, -14.0))
+	for opens in [true, false]:
+		for after: float in [1.0, 3.6, 4.3, 5.2, 7.0]:
+			var v := Stand.new()
+			v.spec = VehicleSpecs.get_spec("bus")
+			v.doors = Doors.new()
+			v.doors.all = (v.spec["doors"] as Array).map(func(d: Dictionary) -> String: return d["name"]) if opens else []
+			world.add_child(v)
+			v.global_transform = road
+			var p := people.spawn_waiting(v.to_global(Vector3(4.0, 0.0, -3.0)), Vector3.LEFT, 5)
+			var home := p.place()
+			var said := {}
+			for word: String in ["boarded", "left", "left_behind", "arrived"]:
+				p.connect(word, func() -> void: said[word] = said.get(word, 0) + 1)
+			p.board(v)
+			var time := 0.0
+			var wrong := 0
+			while time < 60.0 and not said.has("arrived") and not (said.has("boarded") and time > 12.0):
+				await get_tree().process_frame
+				time += DT
+				_drive(v, time > after)
+				if said.has("left_behind") and p.vehicle != null:
+					wrong += 1
+			if said.has("left_behind"):
+				var at := p.place()
+				check(not said.has("boarded") and wrong == 0 and p.busy == "wait" and p.shown > 0.99 and Vector2(at[0] - home[0], at[2] - home[2]).length() < 0.6, "left behind by a bus that drives off after %.1f s, and waiting again after %.0f s" % [after, time])
+			else:
+				check(said.get("boarded", 0) == 1 and p.busy == "ride", "already inside when the bus drives off after %.1f s" % after)
+				# Getting out: only when it stands, and never beside it while it moves.
+				p.leave(v, null, [v.to_global(Vector3(4.5, 0.0, 2.0))])
+				var beside := 0
+				var sat := 0
+				time = 0.0
+				while time < 70.0 and not said.has("left"):
+					await get_tree().process_frame
+					time += DT
+					_drive(v, time < 5.0 or time > 6.0 + after * 0.5 and time < 14.0)
+					if p.busy == "ride" or p.busy == "leave" and p.stage < 0:
+						sat += 1
+					if v.linear_velocity.length() > 0.6 and p.vehicle == null and p.busy != "off" and not said.has("left"):
+						beside += 1
+				check(said.has("left") and time > 5.0 and sat > 200 and beside == 0, "getting out of a bus that stands only for %.1f s and then again: out after %.0f s" % [after * 0.5 + 1.0, time])
+			p.release()
+			if p.alive():
+				people._drop(p)
+			v.queue_free()
+
+
+func _drive(v: Stand, on: bool) -> void:
+	var most := 7.0 if on else 0.0
+	v.linear_velocity = v.global_transform.basis.z * -move_toward(v.linear_velocity.length(), most, 2.5 * DT if on else 6.0 * DT)
+	v.global_position += v.linear_velocity * DT
+
+
 func _boarding(world: World, people: People, session: DriveSession) -> void:
 	var road := session.vehicle.global_transform
 	for k in VehicleSpecs.ORDER.size() + 2:
@@ -388,7 +496,7 @@ func _boarding(world: World, people: People, session: DriveSession) -> void:
 				v.global_position += v.global_transform.basis.z * -0.1
 				await get_tree().process_frame
 			p.leave(v, null, [v.to_global(Vector3(4.5, 0.0, 2.0))])
-			for i in 60 * 20:
+			for i in 60 * 45: # an old person needs 18 s to get out of a bus when nobody is in the way
 				await get_tree().process_frame
 				if said.has("out"):
 					break

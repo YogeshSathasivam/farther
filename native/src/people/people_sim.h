@@ -86,6 +86,10 @@ public:
 	void set_wet(double w) { wet = (float)w; }
 	// Light from a lamp close above, 0 to 1. It fades away unless it is told again within a second.
 	void set_lit(int id, double share);
+	// Somebody a job needs: when a car leaves them nowhere to go they are hidden for a moment, never taken away.
+	void set_kept(int id, bool on);
+	// Walks on through whoever and whatever stands in the way, but never through a car.
+	void set_pushing(int id, bool on);
 	// People further off are moved only every so many frames: those of the third shape, and those of the last.
 	void set_rests(int third, int last);
 	PackedInt32Array drawn() const;
@@ -110,7 +114,7 @@ private:
 		std::vector<float> data;
 	};
 	enum Doing { BUSY, WALKING, HELD, ARRIVED, CLEARING, SHAKEN, BACK };
-	enum News { N_ARRIVED, N_HELD, N_FRIGHT, N_LEAP, N_GONE };
+	enum News { N_ARRIVED, N_HELD, N_FRIGHT, N_LEAP, N_GONE, N_HIDDEN };
 	struct Threat {
 		double x, z;
 		float vx, vz, hx, hz, half_l, half_w;
@@ -163,6 +167,8 @@ private:
 		float lit = 0.0f, lit_want = 0.0f, lit_left = 0.0f;
 		float glance = 0.0f; // degrees the head turns by itself, now and then
 		float owed = 0.0f; // time not yet moved through
+		bool kept = false; // a job needs them
+		bool pushing = false;
 		bool posed = false; // has had a first pose
 		int level = 3;
 		uint32_t rng = 1;

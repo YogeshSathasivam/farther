@@ -550,6 +550,16 @@ void PeopleSim::set_lit(int id, double share) {
 	f.lit_left = 1.0f;
 }
 
+void PeopleSim::set_kept(int id, bool on) {
+	ERR_FAIL_COND(!alive(id));
+	folk[id].kept = on;
+}
+
+void PeopleSim::set_pushing(int id, bool on) {
+	ERR_FAIL_COND(!alive(id));
+	folk[id].pushing = on;
+}
+
 void PeopleSim::set_rests(int third, int last) {
 	rest_third = std::max(third, 1);
 	rest_last = std::max(last, 1);
@@ -625,6 +635,8 @@ void PeopleSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("draw", "dt", "eye", "origin_x", "origin_z"), &PeopleSim::draw);
 	ClassDB::bind_method(D_METHOD("set_wet", "wet"), &PeopleSim::set_wet);
 	ClassDB::bind_method(D_METHOD("set_lit", "id", "share"), &PeopleSim::set_lit);
+	ClassDB::bind_method(D_METHOD("set_kept", "id", "on"), &PeopleSim::set_kept);
+	ClassDB::bind_method(D_METHOD("set_pushing", "id", "on"), &PeopleSim::set_pushing);
 	ClassDB::bind_method(D_METHOD("set_rests", "third", "last"), &PeopleSim::set_rests);
 	ClassDB::bind_method(D_METHOD("drawn"), &PeopleSim::drawn);
 	ClassDB::bind_method(D_METHOD("in_box", "id", "origin_x", "origin_z"), &PeopleSim::in_box);

@@ -26,7 +26,7 @@ var gatherings: Gatherings
 var folk := {} # native id -> Person
 var waving := {} # native id -> when to put the arm down
 var clock := 0.0
-var stats := {"spawned": 0, "gone": 0, "frights": 0, "leaps": 0, "vanished": 0, "crossed": 0, "boarded": 0, "entered": 0}
+var stats := {"spawned": 0, "gone": 0, "frights": 0, "leaps": 0, "vanished": 0, "crossed": 0, "boarded": 0, "late": 0, "behind": 0, "entered": 0}
 var last_ms := 0.0 # of the latest frame, native part included
 var voices: Voices
 var _rng := RandomNumberGenerator.new()
@@ -100,6 +100,7 @@ func _process(dt: float) -> void:
 	_think -= dt
 	if _think <= 0.0:
 		_think = 0.25
+		_mind_late()
 		walkways.update(eye.x + world.origin_x, eye.z + world.origin_z)
 		_manage(cam)
 	walkways.search(crowd.sim, Vector2(eye.x + world.origin_x, eye.z + world.origin_z), 2500 if _filling else 150)
@@ -156,10 +157,67 @@ func _fade(dt: float) -> void:
 		if p.fading != 0.0:
 			p.shown = clampf(p.shown + p.fading * dt / FADE, 0.0, 1.0)
 			crowd.sim.set_visible(id, p.shown)
-			if p.shown <= 0.0:
+			if p.shown <= 0.0 and p.skips:
+				_be_there(p)
+			elif p.shown <= 0.0:
 				_drop(p)
 			elif p.shown >= 1.0:
 				p.fading = 0.0
+
+
+## Nobody whom a taxi or bus waits for may stay away for ever: whoever is held up for too long, by cars that go by, by
+## people in the way or by a door that does not open, makes their way through, and is helped along if that does not do.
+## They get into a vehicle only while it stands there with its door asked to open.
+func _mind_late() -> void:
+	for id: int in folk.keys():
+		var p: Person = folk[id]
+		if not p.job or p.skips:
+			continue
+		if p.busy in ["walk", "to_door", "off", "back"] and crowd.sim.doing(id) == 3: # there, but frightened just when they arrived
+			_on_arrived(p)
+		elif clock < p.due:
+			continue
+		elif p.busy in ["walk", "to_door", "off", "back"]:
+			var at := p.place()
+			var cam := get_viewport().get_camera_3d()
+			if p.busy == "off": # out they are: good enough
+				_be_there(p)
+			elif not p.pushes: # first they make their way through
+				p.pushes = true
+				crowd.sim.set_pushing(id, true)
+				p.due = clock + minf(crowd.sim.path_left(id) / p.pace, 20.0) + 5.0
+			elif clock > p.due + 10.0 or cam == null or not in_view(cam, world.to_local_pos(at[0], at[1] + 1.0, at[2])) or world.to_local_pos(at[0], at[1], at[2]).distance_to(eye) > 45.0:
+				p.skips = true # and only then they go, out of sight if that can be
+				p.fading = -1.0
+		elif p.busy == "at_door" or p.busy == "leave" and p.stage < 0:
+			p.past = true
+
+
+func _be_there(p: Person) -> void:
+	p.skips = false
+	if p.shown < 1.0:
+		p.fading = 1.0
+	if p.busy == "to_door":
+		if not is_instance_valid(p.vehicle):
+			return
+		if _speed(p.vehicle) > 0.4:
+			p.due = clock + 2.0
+			return
+		var to := p.vehicle.to_global(_stand_at(p.door))
+		to.y = _ground(to, to.y)
+		crowd.sim.place(p.id, to.x + world.origin_x, to.y, to.z + world.origin_z, p.place()[3])
+		_at_the_door(p)
+	elif p.busy == "off":
+		crowd.sim.play(p.id, p.idle, 0.3)
+		_is_out(p)
+	elif p.busy == "walk" or p.busy == "back":
+		var n := p.points.size()
+		crowd.sim.place(p.id, p.points[n - 3], p.points[n - 2], p.points[n - 1], p.place()[3])
+		crowd.sim.play(p.id, p.idle, 0.0)
+		crowd.sim.set_pushing(p.id, false)
+		p.busy = "wait"
+		p.arrived.emit()
+	stats["late"] += 1
 
 
 func _drop(p: Person) -> void:
@@ -186,9 +244,12 @@ func _hear() -> void:
 					crowd.sim.set_sit(p.id, -1.0, 0.0, 0.25)
 					p.busy = "about"
 				stats["frights" if news[i + 1] == 2 else "leaps"] += 1
-				if news[i + 2] == 0:
+				if news[i + 2] == 0 and crowd.sim.alive(p.id): # they may be gone in the same moment
 					var at := p.place()
 					voices.shout(world.to_local_pos(at[0], at[1] + 1.6 * p.scale, at[2]), news[i + 1] == 3, crowd.cast.names[p.model].begins_with("f_"), p.style == 3)
+			5: # nowhere to go, but a job needs them
+				p.shown = 0.0
+				p.fading = 1.0
 			4:
 				stats["vanished"] += 1
 				folk.erase(p.id)
@@ -675,6 +736,32 @@ func _rejoin(p: Person) -> void:
 	_start(p, w, best, forward)
 
 
+## For somebody whom a job has let go: on along the nearest pavement. True while there is nothing else to do for them.
+func _find_way(p: Person) -> bool:
+	var at := p.place()
+	var best: Walkways.Way = null
+	var least := 15.0
+	for w: Walkways.Way in walkways.ways.values():
+		if w.kind != Walkways.Kind.STREET or w.mid.distance_to(Vector2(at[0], at[2])) > w.length * 0.5 + 20.0:
+			continue
+		var along := 1.0
+		while along < w.length:
+			var s := Walkways.spot(w, along)
+			var d := Vector2(s[0] - at[0], s[2] - at[2]).length()
+			if d < least:
+				least = d
+				best = w
+			along += 3.0
+	if best != null:
+		p.way = best.id
+		_rejoin(p)
+		return true
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or world.to_local_pos(at[0], at[1], at[2]).distance_to(eye) > NEAR and not in_view(cam, world.to_local_pos(at[0], at[1] + 1.0, at[2])):
+		p.fading = -1.0 # no pavement here: forgotten when out of sight
+	return true
+
+
 func _mind_walk(p: Person) -> void:
 	var sim := crowd.sim
 	var doing := sim.doing(p.id)
@@ -711,6 +798,8 @@ func _mind_walk(p: Person) -> void:
 					sim.look_at(p.id, 55.0 * signf(sin(clock * 1.1 + p.id)), 0.0)
 			return
 	if clock > p.door_next and p.gates.is_empty() and p.on_crossing == 0 and _go_in(p):
+		return
+	if p.way == 0 and _find_way(p):
 		return
 	if sim.path_left(p.id) < 5.0:
 		sim.look_at(p.id, 0.0, 0.0)
@@ -823,13 +912,17 @@ func on_road_ahead(at: Vector3, heading: Vector3, reach: float, half_width: floa
 func spawn_waiting(at: Vector3, facing: Vector3, look_seed: int) -> Person:
 	var keep := _rng.state
 	_rng.seed = look_seed
+	var lately := _lately
+	_lately = [] # whoever else is about makes no difference
 	var p := _make(_pick(), PackedFloat64Array([at.x + world.origin_x, at.y, at.z + world.origin_z]), atan2(-facing.x, -facing.z), true, look_seed)
 	if p != null:
 		p.job = true
+		crowd.sim.set_kept(p.id, true)
 		p.busy = "wait"
 		_dress_up(p, false)
 		crowd.sim.play(p.id, p.idle, 0.0)
 	_rng.state = keep
+	_lately = lately
 	return p
 
 
@@ -850,11 +943,15 @@ func walk(p: Person, line: Variant, speed: float) -> void:
 	p.points = _world_line(p, line)
 	crowd.sim.set_loose(p.id, true)
 	crowd.sim.follow(p.id, p.points, speed if speed > 0.0 else p.pace, 0.0, 0.6, 0.6)
+	p.pushes = false
+	crowd.sim.set_pushing(p.id, false)
+	p.due = clock + crowd.sim.path_left(p.id) / minf(speed if speed > 0.0 else p.pace, p.pace) * 1.5 + PATIENCE
 
 
 # Getting in and out. While somebody is at it, they are placed by hand in the vehicle's own axes, step by step:
 # [seconds, position of the hips over the ground or floor, height of hips over feet (0 standing), way they face, clip]
 
+const PATIENCE := 12.0 # seconds that somebody of a job may take longer than the way needs
 const HIDE := 0.9 # seconds to go at a door that cannot open and be in the seat
 const FLOOR := 0.30 # a car's floor under its door sill, when the seat does not tell
 
@@ -949,7 +1046,7 @@ func _door_open(p: Person, on: bool) -> void:
 
 
 func _door_ready(p: Person) -> bool:
-	return not _opens(p.vehicle, p.door) or bool(_doors_of(p.vehicle).call("is_open", p.door["name"]))
+	return p.past or not _opens(p.vehicle, p.door) or bool(_doors_of(p.vehicle).call("is_open", p.door["name"]))
 
 
 ## Where somebody waits for a door to open: behind the space that a hinged one swings through.
@@ -965,6 +1062,11 @@ func board(p: Person, v: Node3D, which: Variant) -> void:
 	p.vehicle = v
 	p.door = find_door(v, which, world.to_local_pos(at[0], at[1], at[2]))
 	p.seat = find_seat(v, p.door)
+	p.home = at.slice(0, 3)
+	var there := v.to_global(p.door["step"])
+	p.door_was = Vector3(there.x + world.origin_x, there.y, there.z + world.origin_z)
+	p.driving = 0.0
+	p.again = false
 	walk(p, _way_round(v, world.to_local_pos(at[0], at[1], at[2]), _stand_at(p.door)), 0.0)
 	p.busy = "to_door"
 
@@ -1015,7 +1117,7 @@ func _steps_in(p: Person) -> Array:
 	var step: Vector3 = d["step"]
 	var sill: Vector3 = d["pos"]
 	var out := -side * PI * 0.5 # facing away from the vehicle
-	if not _opens(p.vehicle, d):
+	if p.past or not _opens(p.vehicle, d):
 		# The model's door is part of its side: gone at the door, and there in the seat.
 		var floor_y := clampf(p.seat.y - 0.30, 0.08, 1.2)
 		return [
@@ -1073,7 +1175,13 @@ func leave(p: Person, v: Node3D, which: Variant, line: Variant) -> void:
 	p.after = PackedFloat64Array()
 	if line != null:
 		p.after = _world_line(p, line).slice(3)
+	p.after_here = PackedVector3Array()
+	for i in range(0, p.after.size(), 3):
+		p.after_here.append(v.to_local(world.to_local_pos(p.after[i], p.after[i + 1], p.after[i + 2])))
+	var there := v.to_global(p.door["step"])
+	p.door_was = Vector3(there.x + world.origin_x, there.y, there.z + world.origin_z)
 	p.busy = "leave"
+	p.due = clock + PATIENCE
 	p.stage = -1
 	p.until = 0.0
 	_door_open(p, true)
@@ -1088,6 +1196,7 @@ func seat_down(p: Person, v: Node3D, which: Variant = null) -> void:
 
 
 func _settle(p: Person) -> void:
+	p.past = false
 	var last: Array = _steps_in(p).back()
 	crowd.sim.set_frame(p.id, _frame_of(p.vehicle), last[1], last[3])
 	crowd.sim.play(p.id, last[4], 0.3)
@@ -1107,12 +1216,17 @@ func _legs(_p: Person, step: Array) -> float:
 func _mind_doors(dt: float) -> void:
 	for id: int in folk.keys():
 		var p: Person = folk[id]
-		if p.busy != "board" and p.busy != "leave" and p.busy != "at_door":
+		if p.busy not in ["to_door", "at_door", "board", "leave"]:
 			continue
 		if not is_instance_valid(p.vehicle):
 			p.vehicle = null
 			p.busy = ""
 			p.fading = -1.0
+			continue
+		if (p.busy == "to_door" or p.busy == "at_door") and _gone_off(p, dt):
+			_leave_behind(p)
+			continue
+		if p.busy == "to_door":
 			continue
 		if p.busy == "at_door":
 			if _door_ready(p) and clock > p.until:
@@ -1128,6 +1242,16 @@ func _mind_doors(dt: float) -> void:
 				crowd.sim.overlay(p.id, 1, 0, 0.3)
 			continue
 		if p.busy == "leave" and p.stage < 0:
+			if _speed(p.vehicle) > 0.4: # not before it stands
+				p.due = clock + PATIENCE
+				p.past = false
+				if p.driving == 0.0:
+					_door_open(p, false)
+				p.driving = 1.0
+				continue
+			if p.driving != 0.0:
+				p.driving = 0.0
+				_door_open(p, true)
 			if not _door_ready(p):
 				continue
 			crowd.sim.overlay(p.id, 0, 0, 0.3)
@@ -1138,6 +1262,24 @@ func _mind_doors(dt: float) -> void:
 			if p.stage < 0:
 				p.stage = steps.size() - 1
 				p.until = 0.0
+		if _speed(p.vehicle) > 0.5: # it drives on
+			var through := steps.size() == 3 and maxi(p.stage, p.stage + way) == 2 # half of that step is on one side of the door
+			var inner := _inside(p, steps[p.stage + way]) if not through else (p.until < 0.5) == (way < 0)
+			if way < 0 and p.job and (inner if through else _inside(p, steps[p.stage])): # they sit down again and wait
+				p.stage -= 1
+				p.until = 1.0 - p.until if p.until > 0.0 else 0.999
+				p.busy = "board"
+				p.again = true
+				way = 1
+			elif not inner:
+				if p.shown < 1.0:
+					p.fading = 1.0
+				if way > 0:
+					_put_down(p)
+					_leave_behind(p)
+				else:
+					_step_off(p, true)
+				continue
 		var a: Array = steps[p.stage]
 		var b: Array = steps[p.stage + way]
 		if way > 0 and p.stage == 0:
@@ -1174,27 +1316,101 @@ func _mind_doors(dt: float) -> void:
 		if way > 0 and p.stage == steps.size() - 1:
 			_settle(p)
 			_door_open(p, false)
+			if p.again: # they still want to get out
+				p.again = false
+				p.busy = "leave"
+				p.stage = -1
+				p.until = 0.0
+				p.driving = 1.0
+				p.due = clock + PATIENCE
+				continue
 			stats["boarded"] += 1
 			p.boarded.emit()
 		elif way < 0 and p.stage == 0:
 			_step_off(p)
 
 
-## Back on their own feet, in the world.
-func _step_off(p: Person) -> void:
-	var at: Vector3 = p.vehicle.to_global(_stand_at(p.door))
+## Turns to the door and waits for it.
+func _at_the_door(p: Person) -> void:
+	var face := p.vehicle.global_transform.basis * Vector3(-float(p.door["side"]), 0.0, 0.0)
+	var at := p.place()
+	crowd.sim.play(p.id, p.idle, 0.25)
+	crowd.sim.place(p.id, at[0], at[1], at[2], atan2(-face.x, -face.z))
+	_door_open(p, true)
+	p.busy = "at_door"
+	p.until = clock + 0.35
+	p.due = clock + PATIENCE
+
+
+func _is_out(p: Person) -> void:
+	crowd.sim.set_pushing(p.id, false)
+	p.busy = "wait" if p.job else ""
+	p.left.emit()
+
+
+## From the vehicle's axes to the world, onto the ground.
+func _put_down(p: Person) -> void:
+	var at := p.vehicle.to_global(p.inside)
 	at.y = _ground(at, at.y)
 	var face := p.vehicle.global_transform.basis * Vector3(float(p.door["side"]), 0.0, 0.0)
 	crowd.sim.set_frame(p.id, -1, Vector3.ZERO, 0.0)
+	crowd.sim.set_sit(p.id, -1.0, 0.0, 0.2)
 	crowd.sim.place(p.id, at.x + world.origin_x, at.y, at.z + world.origin_z, atan2(-face.x, -face.z))
 	crowd.sim.set_props(p.id, p.carries)
 	crowd.sim.overlay(p.id, 1, PeopleCrowd.Over.BAG if p.carries & 0b11100 else 0, 0.3)
 	crowd.sim.play(p.id, p.idle, 0.3)
+
+
+## Whether a step of getting in is past the door.
+func _inside(p: Person, step: Array) -> bool:
+	return float(step[2]) > 0.0 or absf((step[1] as Vector3).x) < absf((p.door["pos"] as Vector3).x) - 0.05
+
+
+## Metres a second.
+static func _speed(v: Node3D) -> float:
+	var by: Variant = v.get("linear_velocity")
+	return (by as Vector3).length() if by is Vector3 else 0.0
+
+
+## Whether the vehicle that somebody is on the way to has gone for good: faster than people walk, or far from where it was.
+func _gone_off(p: Person, dt: float) -> bool:
+	p.driving = p.driving + dt if _speed(p.vehicle) > 1.5 else 0.0
+	var to := p.vehicle.to_global(p.door["step"])
+	return p.driving > 1.0 or Vector2(to.x + world.origin_x - p.door_was.x, to.z + world.origin_z - p.door_was.z).length() > 15.0
+
+
+## It has driven off without them: back to where they were, to wait on.
+func _leave_behind(p: Person) -> void:
 	_door_open(p, false)
 	p.vehicle = null
+	p.past = false
+	p.skips = false
+	if p.fading < 0.0:
+		p.fading = 1.0
+	stats["behind"] += 1
+	walk(p, p.home, 0.0)
+	p.busy = "back"
+	p.left_behind.emit()
+
+
+## Back on their own feet, in the world. here: right where they are, as it drives on.
+func _step_off(p: Person, here: bool = false) -> void:
+	var at: Vector3 = p.vehicle.to_global(p.inside if here else _stand_at(p.door))
+	p.inside = p.vehicle.to_local(at)
+	_put_down(p)
+	_door_open(p, false)
+	var door := p.vehicle.to_global(p.door["step"])
+	if Vector2(door.x + world.origin_x - p.door_was.x, door.z + world.origin_z - p.door_was.z).length() > 2.0:
+		for i in p.after_here.size(): # it has moved on: the same way from here
+			var to := p.vehicle.to_global(p.after_here[i])
+			to.y = _ground(to, to.y)
+			p.after[i * 3] = to.x + world.origin_x
+			p.after[i * 3 + 1] = to.y
+			p.after[i * 3 + 2] = to.z + world.origin_z
+	p.past = false
+	p.vehicle = null
 	if p.after.is_empty():
-		p.busy = "wait"
-		p.left.emit()
+		_is_out(p)
 	else:
 		walk(p, p.after, 0.0)
 		p.busy = "off"
@@ -1221,14 +1437,17 @@ func _mind_job(p: Person) -> void:
 		return
 	if p.busy == "to_door" and is_instance_valid(p.vehicle):
 		if crowd.sim.doing(p.id) == 3:
-			# Turn to the door and wait for it.
-			var face := p.vehicle.global_transform.basis * Vector3(-float(p.door["side"]), 0.0, 0.0)
 			var at := p.place()
-			crowd.sim.play(p.id, p.idle, 0.25)
-			crowd.sim.place(p.id, at[0], at[1], at[2], atan2(-face.x, -face.z))
-			_door_open(p, true)
-			p.busy = "at_door"
-			p.until = clock + 0.35
+			var off := p.vehicle.to_local(world.to_local_pos(at[0], at[1], at[2])) - _stand_at(p.door)
+			if Vector2(off.x, off.z).length() > 0.9: # it has moved on a little
+				var due := p.due
+				walk(p, _way_round(p.vehicle, world.to_local_pos(at[0], at[1], at[2]), _stand_at(p.door)), 0.0)
+				p.busy = "to_door"
+				p.due = due + 3.0
+				return
+			_at_the_door(p)
 	elif p.busy == "off" and crowd.sim.doing(p.id) == 3:
+		_is_out(p)
+	elif p.busy == "back" and crowd.sim.doing(p.id) == 3:
 		p.busy = "wait"
-		p.left.emit()
+		p.arrived.emit()

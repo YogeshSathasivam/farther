@@ -4,6 +4,7 @@ extends RefCounted
 
 signal arrived ## at the end of walk_to
 signal boarded ## in their seat
+signal left_behind ## the vehicle drove off while they were still outside; they go back to where they were and say "arrived" there
 signal left ## out of the vehicle and at the end of the way given to leave
 
 var id := -1 # in the native crowd; -1 once gone
@@ -35,10 +36,19 @@ var fading := 0.0 # -1 going, 1 coming
 var shown := 1.0
 var roofed := false # waits in a shelter
 var stage := 0 # steps of getting in and out
+var due := 0.0 # by when whoever belongs to a job should have done what they are at; after that they simply are there
+var pushes := false # walks on through whoever is in the way
+var skips := false # fades away to be there
+var again := false # sat down again, as it drove on while they were getting out
+var home := PackedFloat64Array() # where they were told to board
+var door_was := Vector3.ZERO # where the door was then, in the world's axes without its origin
+var driving := 0.0 # seconds that it has been driving off
+var past := false # gets by a door that does not open
 var vehicle: Node3D
 var door: Dictionary = {}
 var seat := Vector3.ZERO
-var after := PackedFloat64Array()
+var after := PackedFloat64Array() # the way from the vehicle, and the same in its own axes, if it moves on before they are out
+var after_here := PackedVector3Array()
 var people: Node
 
 
@@ -56,12 +66,13 @@ func walk_to(line: Variant, speed: float = 0.0) -> void:
 	people.walk(self, line, speed)
 
 
-## Gets into a vehicle by one of its doors: goes there, opens it, climbs in and sits. Says "boarded" at the end.
+## Gets into a vehicle by one of its doors: goes there, opens it, climbs in and sits. Says "boarded" at the end, or
+## "left_behind" when the vehicle drives off before they are inside.
 func board(v: Node3D, which: Variant = null) -> void:
 	people.board(self, v, which)
 
 
-## Gets out by a door and walks off along the points. Says "left" at the end.
+## Gets out by a door and walks off along the points. Says "left" at the end. While the vehicle moves they stay seated.
 func leave(v: Node3D, which: Variant = null, line: Variant = null) -> void:
 	people.leave(self, v, which, line)
 
@@ -82,4 +93,17 @@ func look(yaw: float, pitch: float = 0.0) -> void:
 ## Gives the person back to the street: they walk away on their own and are forgotten when out of sight.
 func release() -> void:
 	job = false
+	skips = false
+	if not alive():
+		return
+	people.crowd.sim.set_kept(id, false)
+	people.crowd.sim.set_pushing(id, false)
+	if busy == "leave" or busy == "off" and vehicle == null: # they finish that by themselves
+		return
+	if busy == "board" or busy == "ride":
+		fading = -1.0 # nobody asks for them any more
+		return
+	if vehicle != null:
+		people._door_open(self, false)
+		vehicle = null
 	busy = ""

@@ -267,6 +267,9 @@ void PeopleSim::gait_clip(Folk &f, float speed) {
 void PeopleSim::make_room(Folk &f, int id) {
 	f.lat_want = f.lat_free;
 	f.slow_for = 0;
+	if (f.pushing) {
+		return;
+	}
 	const float fx = -std::sin(f.yaw), fz = -std::cos(f.yaw);
 	float free = 1.0f;
 	// Where it is too narrow for all, they turn a shoulder after a moment and squeeze by.
@@ -425,6 +428,12 @@ void PeopleSim::keep_out(Folk &f, int id, float dt) {
 		// Moved further than legs could: they were as good as boxed in, so they are gone before anyone sees it.
 		if (std::sqrt(mx * mx + mz * mz) > 0.10f + 9.0f * dt) {
 			f.shown = 0.0f;
+			if (f.kept) {
+				news.push_back(id);
+				news.push_back(N_HIDDEN);
+				news.push_back(-1);
+				continue;
+			}
 			f.used = false;
 			living--;
 			news.push_back(id);
@@ -574,7 +583,7 @@ void PeopleSim::walk(Folk &f, int id, float dt) {
 			f.y = s.y + f.y_off;
 		}
 	}
-	if (!posts.empty() && (f.now > 0.05f || f.doing == CLEARING)) {
+	if (!posts.empty() && !f.pushing && (f.now > 0.05f || f.doing == CLEARING)) {
 		keep_off_posts(f);
 	}
 	if (!threats.empty()) {
