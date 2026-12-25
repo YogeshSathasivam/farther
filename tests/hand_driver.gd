@@ -39,6 +39,8 @@ var _think := 0.0
 var in_yard: YardDriver
 var gave_up := false # it could not get into the bay: the game's helper has to
 var tries := 0
+var _pull_out := 0.0
+var _pulled_from := Vector3.ZERO
 var _after := 0.0
 var _known := {} # junctions whose way is in the path
 var _line_p := PackedVector2Array()
@@ -67,6 +69,7 @@ func step(dt: float) -> void:
 		in_yard = null
 		gave_up = false
 		tries = 0
+		_pull_out = 0.0
 		_opened = false
 		path.clear()
 		_route = []
@@ -93,6 +96,13 @@ func step(dt: float) -> void:
 
 ## Into a bay tail first, or back under a trailer.
 func _dock(dt: float, duty: Duty, v: Vehicle) -> void:
+	if _pull_out > 0.0: # not well enough: out of the bay again, straight on, and back in
+		_pull_out -= dt
+		if v.global_position.distance_to(_pulled_from) < 13.0 and _pull_out > 0.0:
+			in_yard._drive(dt, v, 1.6, 0.0)
+			return
+		_pull_out = 0.0
+		in_yard = null
 	if in_yard == null:
 		_hold()
 		if duty.docking.is_empty() or absf(v.speed) > 0.1:
@@ -111,8 +121,12 @@ func _dock(dt: float, duty: Duty, v: Vehicle) -> void:
 		_after += dt
 		if _after > 2.5: # it stands, but not well enough
 			print("        by hand: not quite in place, %s" % duty.docking.get("c", {}))
-			in_yard = null
 			gave_up = tries >= 4
+			if not gave_up and v.trailer == null and float((duty.docking.get("c", {}) as Dictionary).get("off", 99.0)) < 3.0:
+				_pull_out = 14.0
+				_pulled_from = v.global_position
+			else:
+				in_yard = null
 
 
 var _leaving := -1 # the step for which the way to the gate was looked for
@@ -513,7 +527,9 @@ func _build(s: Dictionary) -> void:
 		_line(pts, g[1], 3.0)
 		_line(pts, g[2], 3.5)
 		_round(pts, 7.0)
+	var last_road := 0
 	for i in _route.size():
+		last_road = pts.size()
 		var leg: Dictionary = _route[i]
 		var k: Vector3i = leg["key"]
 		var d: Dictionary = gen.get_road(k.x, k.y, k.z)
@@ -543,7 +559,7 @@ func _build(s: Dictionary) -> void:
 		var goal := Vector2(float(spot["x"]), float(spot["z"]))
 		var end := pts.size() - 1
 		var near := INF
-		for j in range(maxi(pts.size() - 400, 0), pts.size()):
+		for j in range(mini(last_road, pts.size() - 1), pts.size()):
 			var far := pts[j].distance_squared_to(goal)
 			if far < near:
 				near = far

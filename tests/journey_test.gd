@@ -249,6 +249,10 @@ func _drive(offer: Dictionary, half: bool) -> void:
 			var r := v.to_local(other.global_position)
 			print("    touches %s, %.1f m ahead and %.1f m to the right, at %.0f km/h; it goes %.0f km/h, turned %.0f; mine: %s; %s" % [b.get_class(), -r.z, r.x, v._last_velocity.length() * 3.6, other.linear_velocity.length() * 3.6, rad_to_deg((-v.global_transform.basis.z).signed_angle_to(-other.global_transform.basis.z, Vector3.UP)), not v.not_mine, hand.where()])
 	session.vehicle.body_entered.connect(hits)
+	if Args.has("verbose"):
+		var spot: Dictionary = duty.job.target()
+		print("    the place: ", spot, "; its yard ", duty.link.yard_at(float(spot["x"]), float(spot["z"]), 12.0).get("name"), ", gate ", WorldLink.gate(duty.link.yard_at(float(spot["x"]), float(spot["z"]), 12.0)) if not duty.link.yard_at(float(spot["x"]), float(spot["z"]), 12.0).is_empty() else [])
+		session.nav.route_changed.connect(func() -> void: print("    route changed: ", session.nav.failed, " ", session.nav.route.slice(-3).map(func(l: Dictionary) -> String: return "%s %s %d m" % [l["key"], "on" if l["forward"] else "back", int(l["length"])]), " %.2f km" % (session.nav.remaining / 1000.0)))
 	session.vehicle.impact.connect(func(strength: float) -> void:
 		var v := session.vehicle
 		var state := PhysicsServer3D.body_get_direct_state(v.get_rid())
