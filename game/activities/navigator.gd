@@ -55,8 +55,8 @@ var _line_base := Vector2i.ZERO
 var _past := 0.0 # metres of the last road that lie beyond the destination
 var _plan_for_autodrive: Dictionary = {}
 var _leads_on := false # the route was asked for with autodrive on, so it does not begin by turning round
-var yard := {} # {road, along} of the gate, when the next route begins inside a depot; used once
-var _gate := {} # the same for the route being followed, until it is on the road
+var yard: Dictionary = {} # {road, along} of the gate, when the next route begins inside a depot; used once
+var _came_from: Dictionary = {} # the same for the route being followed, until it is on the road
 var replans := 0 # times a new way had to be found after leaving the route
 var replan_reason := ""
 
@@ -318,7 +318,7 @@ func _as_dest(point: Dictionary) -> Dictionary:
 
 
 func _go(dest: Dictionary) -> void:
-	var begin := yard
+	var begin: Dictionary = yard
 	yard = {}
 	if begin.is_empty() and not on_road:
 		failed = "Get onto a road first"
@@ -338,7 +338,7 @@ func _go(dest: Dictionary) -> void:
 	var forward := cursor.forward
 	var at := cursor.along()
 	_result = {}
-	_gate = begin
+	_came_from = begin
 	if not begin.is_empty():
 		key = begin["road"]
 		at = float(begin["along"])
@@ -519,9 +519,9 @@ func _accept(result: Dictionary) -> void:
 	has_route = true
 	leg = -1
 	_off = 0.0
-	if not _gate.is_empty() and not route.is_empty():
+	if not _came_from.is_empty() and not route.is_empty():
 		var first: Dictionary = route[0]
-		remaining = maxf(route_length() - _past - (float(_gate["along"]) if first["forward"] else float(first["length"]) - float(_gate["along"])), 0.0)
+		remaining = maxf(route_length() - _past - (float(_came_from["along"]) if first["forward"] else float(first["length"]) - float(_came_from["along"])), 0.0)
 	_plan_for_autodrive = {}
 	for i in range(0, route.size() - 1):
 		_plan_for_autodrive[route[i]["to"]] = [route[i + 1]["key"], route[i + 1]["forward"]]
@@ -558,10 +558,10 @@ func _guide(dt: float) -> void:
 	if driver != null and driver.autodrive != null:
 		driver.autodrive.cursor.plan = _plan_for_autodrive
 	if on_road and leg >= 0 and absf(cursor.tangent().dot(-vehicle.global_transform.basis.z)) > 0.8:
-		_gate = {}
+		_came_from = {}
 	if not on_road:
 		_off = 0.0
-		turn = "Go back to the road" if _gate.is_empty() else "Drive out of the gate"
+		turn = "Go back to the road" if _came_from.is_empty() else "Drive out of the gate"
 		turn_way = 0
 		turn_dist = 0.0
 		return
