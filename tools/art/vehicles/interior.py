@@ -3,6 +3,7 @@ driver's eye so every car fits its driver."""
 from surf import *
 from body import rolled, sunk, side_view, screen_view
 from parts import tube, quad, quat
+from arms import stitches
 
 
 class Cabin:
@@ -469,6 +470,26 @@ def steering(c, pieces, gear):
     ao = shade(fld, sk.v, n, (.008, .025, .06), .3)
     for i, nm in enumerate(sk.names):
         P.add("wheel_grip" if nm == "grip" else "wheel_leather", sk.v, n, sk.t[sk.lab == i], None, ao)
+    # The leather is sewn together along the inside of the rim, in a herringbone.
+    seam = []
+    for a in np.linspace(0, 2 * np.pi, 721)[:-1]:
+        lo, hi = R * .6, R
+        for _ in range(26):  # where the inner side of the rim is, in this direction
+            md = (lo + hi) / 2
+            lo, hi = (md, hi) if ring(md * np.sin(a), md * np.cos(a)) < -grip * .5 else (lo, md)
+        seam.append((lo * np.sin(a), lo * np.cos(a)))
+    seam = A(seam)
+    ln = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(np.vstack([seam, seam[:1]]), axis=0), axis=1))])
+    loop = np.vstack([seam, seam[:1]])
+    at = lambda q: A([np.interp(q % ln[-1], ln, loop[:, 0]), np.interp(q % ln[-1], ln, loop[:, 1])])
+    m = int(ln[-1] / .0052)
+    for k in range(m):
+        q = k * ln[-1] / m
+        if float(body(A([at(q)[0] * .93]), A([0.]), A([at(q)[1] * .93]))[0]) < .006:
+            continue  # a spoke is here
+        for s in (-1, 1):
+            p0, p1 = at(q), at(q + .0024)
+            stitches(P, "wheel_stitch", f, [(p0[0], s * .0006, p0[1]), ((p0[0] + p1[0]) / 2, s * .0026, (p0[1] + p1[1]) / 2), (p1[0], s * .0046, p1[1])], .0042, .0040, .00042)
     sk = mesh(body, (-R - .02, -.04, -R - .02), (R + .02, .05, .1), .0068)
     pad = lambda v: np.where(v[:, 1] < .004, (np.abs(v[:, 0]) ** 2.8 + (np.abs(v[:, 2] + .004) * 1.12) ** 2.8 + 1e-12) ** (1 / 2.8) - hub_w + .009, .12)
     sk.cut(pad, "leather_a", length=.007)
@@ -511,8 +532,8 @@ def steering(c, pieces, gear):
         return smax(box(p[..., 0], p[..., 1], p[..., 2], (0, .155, -.004), (.050, .105, .040), .024), c.hollow(x, y, z), .01)
     solid(K, "in_black", shroud, P.origin + [-.08, -.02, -.20], P.origin + [.08, .32, .10], .011)
     for s in (-1, 1):
-        tube(K, "in_black", [to((s * .045, .060, .004)), to((s * .110, .056, .012)), to((s * .165, .046, .020))], .0065, 8, 1.2)
-        tube(K, "gloss_black", [to((s * .165, .046, .020)), to((s * .178, .044, .022))], .0085, 8, 1.2)
+        tube(K, "in_black", [to((s * .045, .066, .004)), to((s * .110, .068, .012)), to((s * .165, .064, .020))], .0065, 8, 1.2)
+        tube(K, "gloss_black", [to((s * .165, .064, .020)), to((s * .178, .063, .022))], .0085, 8, 1.2)
     pieces.append(K)
     driver(c, pieces)
 
@@ -522,7 +543,7 @@ def driver(c, pieces):
     and turn them. The arms are one model for every vehicle (arms.py). The game finds the shoulders from the
     head's origin, at the bottom of the neck: .185 to each side, .050 forward and .030 down."""
     x0, y0, hip, eye = c.ex, c.ey, c.hip, c.ez
-    top = eye - .20
+    top = eye - .165
     seat = c.seat(x0, y0, hip, c.o.get("seats", "sport"), c.o.get("seat_w", .255))[0]
     def rest(z):  # how far back the body goes before it meets the seat
         for y in np.arange(y0 + .02, y0 - .50, -.005):
@@ -590,15 +611,13 @@ def driver(c, pieces):
             rolled(T, names[nm], sk.v + n * .004, n, t, None, ao, .006, .0002, .003, floor="driver_coat")
         else:
             T.add(names[nm], sk.v, n, t, None, ao)
-    # A stand-up collar.
+    # A thick rolled collar, all the way round.
     def collar(x, y, z):
-        q = z - neck[2] + .022 - .30 * (y - neck[1])
-        r_ = np.sqrt(((x - x0) / 1.0) ** 2 + ((y - neck[1] - .004) / 1.12) ** 2 + 1e-9)
-        ring = np.abs(r_ - .072 + .10 * np.clip(q, -.02, .05)) - .0042
-        gap = (.016 + .55 * np.maximum(q + .02, 0) - np.abs(x - x0)) * np.where(y > neck[1], 1, -1)
-        gap = np.where(y > neck[1], gap, -1)
-        return smax(smax(ring, np.abs(q - .008) - .026, .006), gap, .006)
-    solid(T, "driver_coat", collar, neck + [-.11, -.11, -.09], neck + [.11, .12, .07], .0055)
+        q = z - neck[2] - .012 - .42 * (y - neck[1]) * -1 * .9
+        r_ = np.sqrt((x - x0) ** 2 + ((y - neck[1] - .006) / 1.10) ** 2 + 1e-9)
+        ring = np.abs(r_ - .071 + .16 * np.clip(q, -.04, .04)) - .0105
+        return smax(ring, np.abs(q) - .026, .012) + .0012 * np.sin(np.arctan2(x - x0, y - neck[1]) * 9 + z * 60)
+    solid(T, "driver_coat", collar, neck + [-.11, -.12, -.10], neck + [.11, .13, .11], .0065)
     pieces.append(T)
 
     # ---- head
@@ -640,7 +659,7 @@ def face(P, m, neck):
         line = np.interp(Y, [-.12, -.055, -.022, -.004, .012, .022, .050, .070, .10], [-.062, -.055, -.018, .022, .020, .046, .066, .078, .080])
         return np.maximum(line - Z, -.2)
     sk.cut(hair, "hair", length=.005)
-    lips = lambda v: np.where(v[:, 1] > m[1] + .05, np.maximum(np.abs(v[:, 2] - m[2] + .0612) - .0085 * np.sqrt(np.clip(1 - ((v[:, 0] - m[0]) / .023) ** 2, .0, 1)), np.abs(v[:, 0] - m[0]) - .0225), .12)
+    lips = lambda v: np.where(v[:, 1] > m[1] + .05, np.maximum(np.abs(v[:, 2] - m[2] + .0612) - .0066 * np.sqrt(np.clip(1 - ((v[:, 0] - m[0]) / .021) ** 2, .0, 1)), np.abs(v[:, 0] - m[0]) - .0225), .12)
     sk.cut(lips, "lips", only="body", length=.0035)
     sk.simplify(None, SMALL * .8, .02, 14.0, .12)
     n = unit(gradient(skull, sk.v))
@@ -656,7 +675,7 @@ def face(P, m, neck):
         def lens(x, y, z):
             X, Y, Z = (x - m[0]) * s, y - m[1], z - m[2]
             f = outline_distance(fillet([(.009, -.016, .010), (.044, -.017, .012), (.058, .000, .010), (.057, .016, .008), (.010, .015, .006)]), X, Z)
-            return smax(np.abs(Y - .0925 + 5.0 * np.maximum(X - .012, 0) ** 2 + .10 * Z) - .0016, f, .0015)
-        solid(P, "driver_glasses", lens, m + [-.075, .045, -.035], m + [.075, .115, .035], .0034)
+            return smax(np.abs(Y - .0945 + 5.0 * np.maximum(X - .012, 0) ** 2 + .10 * Z) - .0020, f, .0015)
+        solid(P, "driver_glasses", lens, m + [-.075, .045, -.035], m + [.075, .115, .035], .0024)
         tube(P, "in_black", [m + [s * .056, .081, .008], m + [s * .072, .066, .010], m + [s * .078, .030, .010], m + [s * .0785, -.004, .010], m + [s * .076, -.020, -.004]], .0020, 6)
     tube(P, "in_black", [m + [-.012, .0930, .007], m + [0, .0965, .010], m + [.012, .0930, .007]], .0019, 6)

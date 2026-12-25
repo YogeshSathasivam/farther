@@ -27,4 +27,10 @@ func _ready() -> void:
 				rad_to_deg(angle), rad_to_deg(r.hand.at), "move" if r.hand.moving else "hold", r.hand.lift, r.raised,
 				rad_to_deg(l.hand.at), "move" if l.hand.moving else "hold", l.hand.lift, l.raised,
 				q[0].distance_to(q[1]) * 1000.0, q[0].distance_to(r.wrist) * 1000.0, q[1].distance_to(l.wrist) * 1000.0, "R" if d._on_top == r else "L"])
+	# What it costs on the main thread.
+	var began := Time.get_ticks_usec()
+	for k in 2000:
+		angle += rate if k % 1000 < 500 else -rate
+		d.follow(angle, 1.0 / 120.0)
+	print("%.0f microseconds a frame" % ((Time.get_ticks_usec() - began) / 2000.0))
 	get_tree().quit()

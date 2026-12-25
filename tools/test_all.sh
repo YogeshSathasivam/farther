@@ -52,6 +52,7 @@ run "autodrive lane keeping and cruise" godot --fixed-fps 30 res://tests/modes_t
 run "routes, deliveries and time trials" godot --fixed-fps 30 res://tests/activities_test.tscn -- --minutes=12
 run "knock-over signs, fences and skid marks" godot --fixed-fps 30 res://tests/knock_test.tscn
 run "through a tunnel both ways" godot --fixed-fps 30 res://tests/tunnel_test.tscn
+run "steering wheel and hands, every vehicle" godot --fixed-fps 60 res://tests/hands_test.tscn
 run "airfield, quarry and circuit" godot --fixed-fps 30 res://tests/landmark_test.tscn
 wait
 FAILED=0
