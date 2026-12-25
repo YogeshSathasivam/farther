@@ -672,7 +672,7 @@ func _assisted_steer(dt: float, request: float, analogue: bool) -> float:
 	var target := request * _useful_lock(v, analogue)
 	if not analogue:
 		# A tap asks for a little; only a key that stays down asks for everything.
-		target *= lerpf(_along(TAP, v), 1.0, smoothstep(0.0, _along(GROW, v) / clampf(quick, 0.5, 1.5), _held))
+		target *= lerpf(_along(TAP, v), 1.0, smoothstep(0.0, grow_time(vehicle.spec, v) / clampf(quick, 0.5, 1.5), _held))
 	var let_go := absf(request) < 0.02
 	var basis := vehicle.global_transform.basis
 	var yaw := atan2(basis.z.x, basis.z.z) # grows to the left
@@ -727,7 +727,12 @@ static var settle := [[0.08, 0.08, 0.08, 0.09, 0.11, 0.13], [0.13, 0.13, 0.13, 0
 static var settle_back := [[0.07, 0.07, 0.06, 0.06, 0.07, 0.08], [0.11, 0.11, 0.10, 0.10, 0.14, 0.15]]
 ## Share of the lock a key asks for the moment it goes down, and the seconds until it asks for all of it.
 static var TAP := [1.0, 1.0, 0.75, 0.45, 0.35, 0.30]
-static var GROW := [0.10, 0.15, 0.30, 0.60, 0.48, 0.53]
+static var GROW := [[0.10, 0.15, 0.30, 0.60, 0.70, 0.80], [0.10, 0.15, 0.30, 0.60, 0.36, 0.40]]
+
+
+## Seconds until a held key asks for all of it: a car's nose follows at once, so it gets longer than a heavy vehicle's.
+static func grow_time(spec: Dictionary, speed: float) -> float:
+	return lerpf(_along(GROW[0], speed), _along(GROW[1], speed), float(spec.get("steer_feel", 0.35)))
 
 
 static func _along(list: Array, v: float) -> float:
@@ -745,7 +750,7 @@ func _wind_wheel(dt: float, target: float, v: float, quick: float, hurry: float,
 	var top := lerpf(_along(wind[0], v), _along(wind[1], v), weight) * quick * (1.0 + hurry)
 	var soft: Array = settle_back if let_go else settle
 	# A slow rack is work for arms, not for a key: every car's wheel gets to the same place in about the same time.
-	top *= lerpf(1.0, clampf(half * 2.0 / RACK, 0.8, 2.0), RACK_SHARE * (0.7 if let_go else 1.0))
+	top *= lerpf(1.0, clampf(half * 2.0 / RACK, 0.8, 2.0), RACK_SHARE * (lerpf(0.5, 1.0, smoothstep(6.0, 9.0, v)) if let_go else 1.0))
 	if not let_go and target * steer < 0.0:
 		top *= ACROSS # the other way is asked for: no time to lose getting out of this one
 	top = minf(top, lerpf(1400.0, 445.0, smoothstep(8.0, 16.0, v)) * maxf(quick, 1.0) * (1.0 + hurry)) # on the open road no faster than hands

@@ -338,7 +338,7 @@ func _picture(line: Line, at: int, here: Vector2, v: float, lock: float, rate: f
 	var max_steer := deg_to_rad(float(car.spec["max_steer_deg"]))
 	var follow := STEP / ((0.15 if _heavy() else 0.10) + v * 0.003)
 	var tap := 1.0 if stick else PlayerDriver._along(PlayerDriver.TAP, v)
-	var grow := PlayerDriver._along(PlayerDriver.GROW, v)
+	var grow := PlayerDriver.grow_time(car.spec, v)
 	var down := driver._held # a key asks for more the longer it is down
 	var way := driver._held_way
 	var last := line.p.size() - 1
@@ -493,7 +493,8 @@ func _tune(what: String) -> void:
 			"back0": PlayerDriver.settle_back[0] = list
 			"back1": PlayerDriver.settle_back[1] = list
 			"tap": PlayerDriver.TAP = list
-			"grow": PlayerDriver.GROW = list
+			"grow0": PlayerDriver.GROW[0] = list
+			"grow1": PlayerDriver.GROW[1] = list
 			"grip": PlayerDriver.KEY_GRIP = list
 			"slip": PlayerDriver.KEY_SLIP = list[0]
 			"gas": PlayerDriver.EASE_GAS = list[0]

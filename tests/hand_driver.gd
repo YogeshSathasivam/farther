@@ -468,7 +468,7 @@ func _picture(v: Vehicle, here: Vector2, held: float, first: float, then: float)
 	var max_steer := deg_to_rad(float(spec["max_steer_deg"]))
 	var follow := STEP / ((0.15 if float(spec["mass"]) > 5000.0 else 0.10) + speed * 0.003)
 	var tap := PlayerDriver._along(PlayerDriver.TAP, speed)
-	var grow := PlayerDriver._along(PlayerDriver.GROW, speed)
+	var grow := PlayerDriver.grow_time(spec, speed)
 	var down := d._held
 	var way := d._held_way
 	var i := 0

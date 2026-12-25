@@ -3,12 +3,31 @@ extends "res://tests/keys_test.gd"
 ## or right when the car is about to leave the line, drives all 13 on keys: a winding road, a town corner, a roundabout,
 ## a swerve at 80, a stop at a line, an emergency stop, backing into a space and pulling away uphill.
 ##   tools/godot_run.sh 200 --headless --fixed-fps 30 res://tests/easy_test.tscn -- [--vehicle=coupe,bus] [--wet=1] [--snow=1] [--stick]
+## --only=road,swerve drives just those and --late, --far, --bear and --drift make another driver, to try figures out.
 
 const TASKS := ["road", "right", "roundabout", "swerve"]
 const TITLES := {"road": "a winding road", "right": "a town corner", "roundabout": "a roundabout", "swerve": "a swerve and back"}
 ## Metres off the line that are allowed at most and on average: cars, then what weighs more than five tonnes.
 const FAR := {"road": [[2.8, 0.9], [1.7, 0.55]], "right": [[2.4, 0.5], [2.6, 0.8]], "roundabout": [[2.4, 0.65], [2.6, 0.9]], "swerve": [[1.9, 0.6], [1.1, 0.45]]}
 const SLOPE := 0.12
+## Seconds from seeing to pressing. The worst metre of one drive is mostly luck, a wink sooner or later moves it a long
+## way, so each line is driven by three people and the one in the middle counts.
+const LATE := 0.15
+
+
+func _three(kind: String) -> Dictionary:
+	var all: Array[Dictionary] = []
+	for wink: float in ([0.0] if Args.has("late") else [-0.03, 0.0, 0.03]):
+		late = Args.number("late", LATE) + wink
+		all.append(await _follow(kind))
+	late = Args.number("late", LATE)
+	var out := all[0].duplicate()
+	for key: String in ["far", "mean", "esc", "presses", "up"]:
+		var list := all.map(func(r: Dictionary) -> float: return float(r[key]))
+		list.sort()
+		out[key] = list[list.size() / 2]
+	out["done"] = all.all(func(r: Dictionary) -> bool: return r["done"])
+	return out
 
 
 func _line(kind: String) -> Line:
@@ -172,7 +191,7 @@ func _pace(kind: String) -> float:
 
 func _vehicle(id: String) -> void:
 	title = "EASY"
-	late = Args.number("late", 0.15)
+	late = Args.number("late", LATE)
 	car = Vehicle.new()
 	add_child(car)
 	car.setup(id)
@@ -184,12 +203,18 @@ func _vehicle(id: String) -> void:
 	driver.attach(car)
 	var row := "%-10s" % id
 	var wide := 1.0 / sqrt(grip)
-	for kind: String in TASKS:
-		var r := await _follow(kind)
+	for kind: String in (Args.text("only").split(",") if Args.has("only") else PackedStringArray(TASKS)):
+		var r := await _three(kind)
 		row += " | %4.2f %4.2f %3.1fs %2d" % [r["far"], r["mean"], r["esc"], r["presses"]]
 		var most: Array = FAR[kind][1 if _heavy() else 0]
 		check(r["done"] and r["far"] < most[0] * wide and r["mean"] < most[1] * wide, "%s, %s: near the line (%.2f m off at most, %.2f on average; %.1f and %.2f allowed)" % [id, TITLES[kind], r["far"], r["mean"], most[0] * wide, most[1] * wide])
 		check(r["up"] > 0.95 and r["esc"] < 3.0, "%s, %s: calmly (%.1f s of stability control, leant %.0f degrees)" % [id, TITLES[kind], r["esc"], rad_to_deg(acos(r["up"]))])
+	if Args.has("only"):
+		print(row)
+		driver.queue_free()
+		car.queue_free()
+		await get_tree().process_frame
+		return
 	var line := await _at_the_line()
 	var hard := await _emergency()
 	var back := await _back()
