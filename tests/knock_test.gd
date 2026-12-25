@@ -42,7 +42,16 @@ func _run() -> void:
 		return
 	var here := v.global_position
 	signs.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.global_position.distance_to(here) < b.global_position.distance_to(here))
-	var target: Node3D = signs[0]
+	# The nearest that one can drive at: across a street there may well be a hedge or a wall in front of one.
+	var target: Node3D = null
+	for s: Node3D in signs:
+		if _free_before(s, v):
+			target = s
+			break
+	check(target != null, "one of them has a free run-up")
+	if target == null:
+		_end()
+		return
 	var at := target.global_position
 	var from_dir := target.global_transform.basis.z.normalized()
 	from_dir.y = 0.0
@@ -91,6 +100,20 @@ func _run() -> void:
 	await _through(session, "pieces", "fence")
 	await _through(session, "bush", "bush")
 	_end()
+
+
+## Nothing solid in the 18 m that lead up to a sign, over the width of the car, and level ground to start from.
+func _free_before(sign: Node3D, v: Vehicle) -> bool:
+	var out := sign.global_transform.basis.z
+	out = Vector3(out.x, 0.0, out.z).normalized()
+	var space := sign.get_world_3d().direct_space_state
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.3, 1.0, 18.0)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = box
+	q.transform = Transform3D(Basis.looking_at(-out, Vector3.UP), sign.global_position + out * 9.6 + Vector3.UP * 0.8)
+	q.exclude = [v.get_rid()]
+	return space.intersect_shape(q, 1).is_empty()
 
 
 ## In farmland: straight through the nearest thing of a kind.
