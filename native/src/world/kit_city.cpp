@@ -182,10 +182,14 @@ static float upper(Site &s, const Block &b, const Facade &f, int manner, bool ba
 		if (manner != 2 && f.wall.layer != RENDER && f.wall.layer != RENDER_ROUGH && k != 0 && f.wall.layer >= SANDSTONE) {
 			g.wall = Paint(BRICK_OLD, Color(0.52f, 0.5f, 0.48f)); // stone is only for the street
 		}
+		bool blank = joined || (k != 2 && manner != 2 && !r.chance(0.6f));
+		if (blank && k != 2 && f.wall.layer == PLAIN) {
+			g.wall = Paint(CONCRETE, hex(0xb4b2ac)); // metal and glass are only for what shows
+		}
 		Frame q = side_of(L, b.u0, b.n0, b.u1, b.n1, k);
 		float len = k % 2 ? d : w;
 		wall(s, q, len, 0.0f, 1, b.ground, 3.4f, g, 0.5f, k != 2);
-		wall(s, q, len, b.ground, b.floors, b.storey, 3.4f, g, 0.0f, joined || (k != 2 && !r.chance(0.6f)));
+		wall(s, q, len, b.ground, b.floors, b.storey, 3.4f, g, 0.0f, blank);
 		s.m.panel(q, 0, top - 0.3f, len, top, g.wall);
 	}
 	s.lod = near;

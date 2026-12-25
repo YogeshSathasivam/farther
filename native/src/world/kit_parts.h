@@ -48,6 +48,7 @@ struct Site {
 	bool left = false, right = false; // a neighbour stands wall to wall there
 	uint8_t seed;
 	int use = 0;
+	float foot = 0.0f; // stands alone on uneven ground: how far its foundations go down, and no garden
 	std::vector<float> extra; // bays or spaces of a facility: x, y, z, yaw, w, d in the lot's own measure
 
 	Site(Out &o, const Frame &frame, float width, float depth, int p_lod, int p_style, uint64_t s) :

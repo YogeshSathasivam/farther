@@ -652,7 +652,7 @@ void prop_mesh(Mesher &m, Mesher &c, int kind) {
 			}
 			break;
 		case P_NEWS:
-			m.box(w, -0.22f, 0.3f, -0.18f, 0.22f, 1.05f, 0.18f, Paint(PLAIN, hex(0xb83228), GLOSS), ALL);
+			m.box(w, -0.22f, 0.3f, -0.18f, 0.22f, 1.05f, 0.18f, Paint(PLAIN, hex(0x2a4f7a), GLOSS), ALL);
 			m.box(w, -0.03f, 0, -0.1f, 0.03f, 0.3f, 0.1f, black, SIDES);
 			m.panel(w, -0.17f, 0.55f, 0.17f, 0.95f, Paint(PLAIN, hex(0xe8e8e0)), 0.185f);
 			break;
@@ -882,7 +882,7 @@ void furnish_street(Site &s, const StreetSide &st) {
 				advert_pillar(s, frame(x, 1.3f), r.i(6));
 			} else if (t < 0.6f && st.pave > 4.5f) {
 				kiosk(s, frame(x, 1.6f).turned(2), r.i(4));
-			} else if (t < 0.65f) {
+			} else if (t < 0.65f && s.style == 4) {
 				s.prop(P_NEWS, w.o, yaw_of(-w.n));
 			}
 		} else {

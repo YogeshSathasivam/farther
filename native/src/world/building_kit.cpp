@@ -126,7 +126,20 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 	s.right = lot.get("right", false);
 	PackedFloat32Array extra = lot.get("extra", PackedFloat32Array());
 	s.extra.assign(extra.ptr(), extra.ptr() + extra.size());
+	s.foot = (float)(double)lot.get("foot", 0.0);
+	size_t first = out.boxes.size();
 	raise(s, (int)lot.get("use", 0));
+	if (s.foot > 0.0f) {
+		// Stone under the walls, down to wherever the ground falls to.
+		for (size_t i = first; i + 6 < out.boxes.size(); i += 7) {
+			float *b = &out.boxes[i];
+			if (b[4] < 2.0f || b[6] < 2.0f || b[1] - b[5] * 0.5f > 0.5f + f.o.y) {
+				continue;
+			}
+			Frame w = Frame{ Vector3(b[0], f.o.y, b[2]), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) }.spun(b[3]);
+			s.m.box(w, -b[4] * 0.5f - 0.06f, -s.foot, -b[6] * 0.5f - 0.06f, b[4] * 0.5f + 0.06f, 0.12f, b[6] * 0.5f + 0.06f, Paint(s.style == 3 ? RUBBLE_WARM : RUBBLE), OPEN, 0.7f, 1.0f);
+		}
+	}
 }
 
 Dictionary BuildingKit::build(const Dictionary &lot, int style, int lod) const {

@@ -315,7 +315,7 @@ void build_house(Site &s, bool semi, bool farm) {
 	Facade f = home_look(s, roof, false);
 	float w = s.w, d = s.d;
 	int homes = semi ? 2 : 1;
-	bool garage = !semi && w > 13.5f && r.chance(0.6f);
+	bool garage = !semi && s.foot <= 0.0f && w > 13.5f && r.chance(0.6f);
 	float garage_w = garage ? 3.3f : 0.0f;
 	float side = semi ? 2.6f : 1.2f;
 	float hw = std::fmin(std::fmax(w - side * 2.0f - garage_w, 6.0f), semi ? 13.0f : r.f(9.0f, 12.5f));
@@ -444,7 +444,7 @@ void build_house(Site &s, bool semi, bool farm) {
 		// The way from the gate to the door.
 		float x = u0 + u;
 		gaps.push_back(Vector2(x - 0.65f, x + 0.65f));
-		if (s.lod < 2) {
+		if (s.lod < 2 && s.foot <= 0.0f) {
 			m.box(L, x - 0.6f, -0.05f, n1 + 0.3f, x + 0.6f, 0.04f, street, path, OPEN);
 		}
 	}
@@ -511,6 +511,9 @@ void build_house(Site &s, bool semi, bool farm) {
 		}
 	}
 	s.solid_box(L, u0, 0, n0, u1, top, n1);
+	if (s.foot > 0.0f) {
+		return;
+	}
 
 	// Garage and drive.
 	float dc = drive_right ? u1 + garage_w * 0.5f : u0 - garage_w * 0.5f;
@@ -774,10 +777,10 @@ void build_barn(Site &s) {
 	s.solid_box(L, u0, 0, n0, u1, h, n1);
 	// The yard.
 	Paint yard = r.chance(0.5f) ? Paint(GRAVEL, Color(0.42f, 0.38f, 0.33f)) : Paint(YARD, hex(0x9a968c));
-	if (s.d * 0.5f - n1 > 1.0f) {
+	if (s.d * 0.5f - n1 > 1.0f && s.foot <= 0.0f) {
 		m.box(L, u0 - 1.0f, -0.05f, n1, u1 + 1.0f, 0.03f, s.d * 0.5f, yard, OPEN);
 	}
-	if (s.lod < 2) {
+	if (s.lod < 2 && s.foot <= 0.0f) {
 		// Round bales, a trough, a tank.
 		int bales = 2 + r.i(4);
 		Paint straw(THATCH, Color(1.0f, 0.86f, 0.5f));

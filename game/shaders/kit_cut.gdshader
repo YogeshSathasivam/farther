@@ -57,7 +57,7 @@ vec4 leaf_at(vec2 uv) {
 void fragment() {
 	float dots = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy) + 5.588 * float(int(TIME * 60.0) % 8), vec2(0.06711056, 0.00583715))));
 #ifdef FADE
-	if (fade >= 0.0 ? dots > fade : dots <= 1.0 + fade) {
+	if (fade >= 0.0 ? dots > fade : dots <= -fade) {
 		discard;
 	}
 #endif

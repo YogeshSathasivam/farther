@@ -110,7 +110,7 @@ void fragment() {
 	{
 		// The coming piece and the going one share the dots between them.
 		float dots = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
-		if (fade >= 0.0 ? dots > fade : dots <= 1.0 + fade) {
+		if (fade >= 0.0 ? dots > fade : dots <= -fade) {
 			discard;
 		}
 	}
@@ -129,6 +129,7 @@ void fragment() {
 	vec3 uvw = vec3(tuv.x + seed * 0.37, -tuv.y, info.x);
 	vec3 albedo = vec3(0.0), nmap = vec3(0.5, 0.5, 1.0), glow = vec3(0.0);
 	float rough = 0.7, metal = 0.0, wall = 1.0, spec = 0.5;
+	float mirror = 0.0; // how much of this is a sheet of glass
 	bool textured = mode == SOLID || mode == GRID || mode == PAINTED;
 	if (textured) {
 		albedo = textureGrad(albedo_tex, uvw, vec2(dux.x, -dux.y) / lay.x, vec2(duy.x, -duy.y) / lay.x).rgb;
@@ -166,9 +167,9 @@ void fragment() {
 		if (finish != WATER && finish != DARK_GLASS) {
 			// Years of weather: broad stains, dirt near the ground, runs down from the top.
 			float broad = noise(world_p * 0.23 + seed);
-			float runs = noise(vec3(world_p.xz * 2.6, world_p.y * 0.16 + seed));
+			float runs = noise(vec3(world_p.xz * 5.3, world_p.y * 0.35 + seed)) * noise(vec3(world_p.xz * 1.1, world_p.y * 0.5 + seed));
 			float upright = 1.0 - abs(n_world.y);
-			float dirt = (broad * 0.22 + smoothstep(0.45, 0.95, runs) * 0.2 * upright) * (finish == 0 ? 1.0 : 0.45);
+			float dirt = (broad * 0.22 + smoothstep(0.3, 0.8, runs) * 0.16 * upright) * (finish == 0 ? 1.0 : 0.45);
 			albedo *= 1.08 - dirt;
 			albedo = mix(albedo, albedo * vec3(0.86, 0.88, 0.82), smoothstep(0.55, 0.9, broad) * 0.5);
 		}
@@ -254,11 +255,11 @@ void fragment() {
 
 		float solid_foot = k3.x > 0.0 ? 1.0 - clamp((p.y - k3.x) / px.y + 0.5, 0.0, 1.0) : 0.0; // panel at the foot of a glass wall
 
-		vec3 behind = inside * mix(0.42, 0.2, k3.y);
+		vec3 behind = inside * mix(0.13, 0.05, k3.y);
 		vec3 lit_from_behind = inside * 1.5;
-		behind = mix(behind, cloth * 0.55, curtain);
+		behind = mix(behind, cloth * 0.42, curtain);
 		lit_from_behind = mix(lit_from_behind, cloth * 0.75, curtain);
-		behind = mix(behind, blind_colour * 0.6, blind);
+		behind = mix(behind, blind_colour * 0.5, blind);
 		lit_from_behind = mix(lit_from_behind, blind_colour * 0.6, blind);
 		// Shade under the head and at the side of the opening.
 		float shade = smoothstep(0.0, 0.3, centre.y + half_size.y - q.y) * 0.35 + 0.65;
@@ -297,6 +298,7 @@ void fragment() {
 		vec2 pane = floor(inner / max(size / max(k1.xy, vec2(1.0)), vec2(0.3)));
 		vec2 lean = (vec2(hash(vec3(cell + pane * 0.37, seed)), hash(vec3(cell.yx + pane * 0.61, seed + 5.0))) - 0.5) * 0.018 * near;
 		nmap.xy += lean * glass;
+		mirror = glass * (1.0 - coat);
 
 		float on = light_on(k2.x, r1, r2, r3, k2.y);
 		vec3 lamp = mix(vec3(1.0, 0.74, 0.46), vec3(1.0, 0.88, 0.7), fract(r2 * 31.0));
@@ -322,15 +324,17 @@ void fragment() {
 		float shut = (late ? 23.0 : 18.0) + r1 * (late ? 5.0 : 2.5);
 		float trading = step(7.0 + r2, h) * step(h, shut);
 		float lights = max(trading, a == 14 ? 1.0 : step(0.35, r2) * 0.22);
-		albedo = inside * 0.3;
-		glow = inside * vec3(1.0, 0.94, 0.86) * lights * mix(0.07, 1.25, night);
+		albedo = inside * 0.2;
+		glow = inside * vec3(1.0, 0.94, 0.86) * lights * mix(0.1, 1.25, night);
 		rough = 0.04;
 		wall = 0.0;
+		mirror = 1.0;
 		// Some pull a shutter down when they close.
 		if (trading < 0.5 && r2 < 0.3 && a != 14 && a != 15) {
 			vec3 s = texture(albedo_tex, vec3(UV / layers[L_SHUTTER].x, float(L_SHUTTER))).rgb;
 			albedo = s * mix(vec3(0.7), COLOR.rgb * 2.0, 0.4);
 			glow = vec3(0.0);
+			mirror = 0.0;
 			rough = 0.5;
 			nmap = vec3(texture(normal_tex, vec3(UV / layers[L_SHUTTER].x, float(L_SHUTTER))).xy, 1.0);
 		}
@@ -361,6 +365,16 @@ void fragment() {
 		rough = 0.3;
 		wall = 0.0;
 		glow = tint * 0.5 * (info.z / 255.0) * 7.0 * smoothstep(0.02, 0.35, night);
+	}
+
+	if (mirror > 0.0) {
+		// Glass gives back the sky, but low down only the houses over the way: guess at their roofs.
+		vec3 back = (INV_VIEW_MATRIX * vec4(reflect(view, NORMAL), 0.0)).xyz;
+		float around = atan(back.x, back.z) * 6.0;
+		float roofs = clamp((10.5 - UV.y) / 19.0, -0.05, 0.6) + (hash(vec3(floor(around), seed, 3.0)) - 0.5) * 0.12;
+		float sky = smoothstep(-0.015, 0.015, back.y / max(length(back.xz), 0.01) - roofs);
+		spec = mix(spec, mix(0.42, 1.0, sky), mirror);
+		albedo = mix(albedo, albedo + vec3(0.02, 0.018, 0.016) * (1.0 - sky), mirror);
 	}
 
 	// Rain darkens stone, shines on the ground and stands in the low places.

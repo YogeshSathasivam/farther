@@ -499,7 +499,7 @@ void shopfront(Site &s, const Frame &w, float u0, float u1, const Shopfront &sho
 		pane_at(g0, g1, foot, top, 0.0f);
 		m.panel(w, g0, top, g1, h, wood, 0.02f);
 		if (s.lod == 1) {
-			float len = std::fmin(wide - 0.5f, fascia * 8.0f);
+			float len = wide - (shop.look == 0 ? side * 2.0f + 0.1f : 0.12f);
 			sign(s, w, (u0 + u1 - len) * 0.5f, f0 + 0.03f, (u0 + u1 + len) * 0.5f, h - 0.06f, 0.06f, shop.sign);
 			if (shop.awning) {
 				awning(s, w, u0 + 0.2f, u1 - 0.2f, f0 - 0.02f, 1.25f, shop.cloth, true);
@@ -559,8 +559,8 @@ void shopfront(Site &s, const Frame &w, float u0, float u1, const Shopfront &sho
 	m.box(w, g0, top, -depth, g1, f0, 0.05f, wood, FRONT | BOTTOM);
 	// Sign board, with a lip above it and lamps over the older ones.
 	m.box(w, u0, f0, 0, u1, h - 0.02f, 0.1f, wood, FRONT | LEFT | RIGHT | BOTTOM);
-	float len = std::fmin(wide - side * 2.0f - 0.1f, (fascia - 0.1f) * 8.0f);
-	sign(s, w, (u0 + u1 - len) * 0.5f, f0 + 0.04f, (u0 + u1 + len) * 0.5f, h - 0.06f, 0.115f, shop.sign);
+	float len = wide - (shop.look == 0 ? side * 2.0f + 0.1f : 0.12f);
+	sign(s, w, (u0 + u1 - len) * 0.5f, f0 + 0.05f, (u0 + u1 + len) * 0.5f, h - 0.07f, 0.115f, shop.sign);
 	m.moulding(w, { Vector2(u0, 0), Vector2(u1, 0) }, false, h - 0.02f, { Vector2(0.0f, 0.0f), Vector2(0.14f, 0.02f), Vector2(0.22f, 0.09f), Vector2(0.22f, 0.13f), Vector2(0.0f, 0.17f) }, wood);
 	if (shop.look == 0 && !shop.awning) {
 		int n = std::max(2, (int)(len / 1.8f));
