@@ -52,9 +52,13 @@ static func me() -> Career:
 	return _me
 
 
-## Automated runs and tests have a file of their own, new every time.
+## Automated runs and tests have a file of their own, new every time. With --saves=<folder> it is kept in that folder,
+## for tests that quit the game and start it again.
 static func where() -> String:
-	if _path == "":
+	if _path == "" and Args.text("saves") != "":
+		DirAccess.make_dir_recursive_absolute(Args.text("saves"))
+		_path = Args.text("saves").path_join("career.json")
+	elif _path == "":
 		_path = PATH
 		if Settings.sandbox:
 			_path = "user://career_try_%d.json" % OS.get_process_id()
@@ -87,7 +91,7 @@ static func let_go() -> void:
 static func tidy_up() -> void:
 	if _me != null:
 		_me.settle()
-	if Settings.sandbox and _path != "" and _path != PATH:
+	if Settings.sandbox and _path != "" and _path != PATH and Args.text("saves") == "":
 		_remove(_path)
 	_me = null
 
@@ -546,6 +550,12 @@ func load_file() -> void:
 	var spoiled := FileAccess.file_exists(path)
 	if spoiled:
 		_copy(path, path + ".damaged")
+	# Ended in the moment when a new file takes the place of the old one: the new one is whole, and the newest there is.
+	var after := _read(path + ".new")
+	if not after.is_empty():
+		_take(after)
+		_dirty = true
+		return
 	var before := _read(path + ".bak")
 	if not before.is_empty():
 		_take(before)

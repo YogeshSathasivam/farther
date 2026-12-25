@@ -20,6 +20,7 @@ run() {
 }
 godot() { tools/godot_run.sh 900 --headless "$@"; }
 physics() { tools/physics_all.sh; }
+apart() { SAVES="$(mktemp -d)"; godot --fixed-fps 30 res://tests/apart_test.tscn -- --quit=900000 --saves="$SAVES"; rm -rf "$SAVES"; }
 
 physics_table() { OUT="$(physics)"; echo "$OUT"; echo "$OUT" | grep -q "did not pass" || echo "PASSED"; }
 run "vehicle physics, every vehicle, dry wet snow" physics_table
@@ -106,6 +107,12 @@ for t in taxi delivery truck lorry bus rest; do
 done
 run "into the bays of real yards by hand" godot --fixed-fps 30 res://tests/docks_test.tscn -- --drive=1 --yards=3
 run "service, breaks and questions on the way" godot --fixed-fps 30 res://tests/career_life_test.tscn
+for t in delivery taxi truck lorry bus; do
+	run "menu, job, pay, quit and again: $t" tools/journey.sh $t whole
+	run "quit in the middle of the job: $t" tools/journey.sh $t half
+done
+run "the game ended hard while it saves" tools/killed_save.sh
+run "free drive leaves the career alone" apart
 run "the career's screens" godot --fixed-fps 60 res://tests/career_ui_test.tscn
 run "fuel and charge used" godot --fixed-fps 30 res://tests/fuel_test.tscn
 for t in taxi delivery truck bus; do
