@@ -362,6 +362,10 @@ func _look_at_junction(auto: Autodrive) -> void:
 		var s := way.length * i / n
 		fresh.append(way.point(s) + way.direction(s) * behind + Vector2(way.ox, way.oz))
 		quick.append(clampf(sqrt(BEND / maxf(absf(way.bend(s)), 0.0005)), 2.2, 30.0))
+	for i in range(1, fresh.size()):
+		if fresh[i].distance_to(fresh[i - 1]) > 5.0: # it turns on the spot there: no line for the middle of a vehicle
+			print("        by hand: no use for the way through %s: %.0f m, bends up to 1/%.1f m, %.1f m behind" % [node, way.length, 1.0 / maxf(absf(way.bend(way.length * i / n)), 0.001), behind])
+			return
 	var a := _nearest(fresh[0], at, at + 130)
 	var b := _nearest(fresh[n], a, a + n * 2 + 30)
 	if a < at + 2 or b <= a or b >= path.size() - 1:
@@ -692,7 +696,6 @@ func _put(pts: PackedVector2Array, p: Vector2, fast: float) -> void:
 ## The lane of one road between its junctions: {points, pace}.
 func _lane(d: Dictionary, forward: bool, v: Vehicle) -> Dictionary:
 	var raw: PackedFloat64Array = d["points"]
-	var built: PackedByteArray = d["built"]
 	var n := raw.size() / 2
 	var side := RoadCursor.side
 	var lanes := int(d["lanes"])
@@ -714,10 +717,7 @@ func _lane(d: Dictionary, forward: bool, v: Vehicle) -> Dictionary:
 			gone += p.distance_to(before)
 		if gone < from or gone > to:
 			continue
-		var kind := built[mini(q, built.size() - 1)]
-		var fast := float(d["speed_limit"])
-		if kind >= 1 and kind <= 3:
-			fast = minf(fast, RoadCursor.TOWN_LIMIT)
+		var fast := RoadCursor.limit_at(d, q, gone if forward else float(d["length"]) - gone, float(d["length"])) # as the signs say
 		points.append(p + Vector2(-way.y, way.x) * off * side)
 		quick.append(fast * heavy / 3.6)
 	if points.is_empty():

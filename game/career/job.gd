@@ -661,6 +661,10 @@ func complete() -> void:
 	var xp := Economy.xp_for_job(driven / 1000.0, rated, score.auto_share())
 	var out := {"trade": trade, "title": title, "stars": rated, "words": _words(), "lines": sum["lines"], "total": sum["total"], "xp": xp, "km": driven / 1000.0, "time": time, "level": 0, "paid": career != null}
 	if career != null:
+		var back := career.back_from(sum["total"])
+		if back > 0:
+			(out["lines"] as Array).append(["Paid back of %s owed" % Economy.money(career.owed), -back])
+			out["total"] = int(sum["total"]) - back
 		if duty.lent:
 			career.bill = 0.0
 		var by := String(offer.get("by", ""))

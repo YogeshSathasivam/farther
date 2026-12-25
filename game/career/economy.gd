@@ -4,6 +4,9 @@ extends RefCounted
 ## and how one moves up. Only sums, nothing that changes anything, so a test can play it by itself.
 
 const START_MONEY := 1800
+const CREDIT_BACK := 0.25 # of every payment, until what is owed is paid back
+const CREDIT_MOST := 1500 # for fuel and help; beyond it they are on the house, so that nobody sinks
+const CREDIT_FUEL := 0.4 # of a tank that is filled for somebody without money
 
 ## Trades whose whole journey has not been proven yet: a player is offered no work for them. Tests have them all.
 const CLOSED := ["delivery", "truck", "lorry", "bus"]

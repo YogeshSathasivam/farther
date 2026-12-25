@@ -19,6 +19,7 @@ func check(ok: bool, what: String) -> void:
 func _run() -> void:
 	_file()
 	_dealer()
+	_credit()
 	_sums()
 	_play()
 	Career.tidy_up()
@@ -148,6 +149,61 @@ func _dealer() -> void:
 	c.money = 10
 	check(c.spend_what_there_is(500, "fines", "Fine") == 10 and c.money == 0, "money never goes below nothing")
 	check(Economy.money(1234567) == "1,234,567 cr" and Economy.money(-40) == "-40 cr", "money is written well")
+
+
+# --- Out of money ---
+
+## Spends everything in the worst way at each stage: there is always work that can be begun.
+func _credit() -> void:
+	print("out of money")
+	Economy.as_player = true
+	var c := Career.new()
+	c.path = Career.where()
+	var open := "" # the cheapest licence whose trade is open in this version
+	for l: String in Economy.LICENCES:
+		if l != "car" and not Economy.closed(l) and (open == "" or int(Economy.LICENCES[l]["price"]) < int(Economy.LICENCES[open]["price"])):
+			open = l
+	check(open != "", "some trade is open")
+	if Economy.closed("delivery"):
+		var price := int(Economy.LICENCES[open]["price"])
+		check(not c.has_work() and c.licence_on_credit() == "", "with enough money a licence is paid for")
+		c.money = price - 1
+		check(c.licence_on_credit() == open and c.licence_wait(open) == "", "with one credit too little it can be had and paid later")
+		c.money = 0
+		c.on_credit(5000)
+		check(c.owed == Economy.CREDIT_MOST, "fuel and help never pile up higher than %s" % Economy.money(Economy.CREDIT_MOST))
+		check(c.buy_licence(open) and c.has_work() and c.owed == Economy.CREDIT_MOST + price and c.money == 0, "even then the licence is given")
+		for l: String in Economy.LICENCES:
+			check(c.has_licence(l) or c.licence_on_credit() != l and c.licence_wait(l) != "", "and no second one: %s" % l)
+	else:
+		c.money = 0
+		check(c.has_work() and c.licence_on_credit() == "", "deliveries need no licence")
+		c.on_credit(700)
+	c.save()
+	Career.let_go()
+	c = Career.me()
+	var owed := c.owed
+	check(owed > 0 and c.has_work(), "what is owed is in the file: %s" % Economy.money(owed))
+	c.earn(400, "A job")
+	check(c.money == 300 and c.owed == owed - 100, "a quarter of a payment goes back")
+	var n := 0
+	while c.owed > 0 and n < 200:
+		c.spend_what_there_is(c.money, "bought", "All of it, at once")
+		c.earn(401, "A job")
+		n += 1
+		check(c.money >= 300 or c.owed == 0, "and three quarters stay") if n == 1 else null
+	check(c.owed == 0 and n < 200, "it is paid back after %d more jobs" % n)
+	var was := c.money
+	c.earn(400, "A job")
+	check(c.money == was + 400, "and then all the pay is one's own again")
+	# At any level, with nothing left: some work, or a licence for some.
+	for xp: int in [0, 500, 5000, 100000]:
+		var d := Career.new()
+		d.xp = xp
+		d.money = 0
+		check(d.has_work() or d.buy_licence(d.licence_on_credit()) and d.has_work(), "at level %d without a credit there is work" % d.level())
+	Economy.as_player = false
+	Career.tidy_up()
 
 
 # --- The sums ---

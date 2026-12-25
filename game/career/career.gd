@@ -18,6 +18,7 @@ var path := PATH
 var fresh := true # nothing has been done in it yet
 var trouble := "" # what to tell the player about a file that could not be read
 
+var owed := 0 # had on credit, and not paid back yet
 var money := Economy.START_MONEY
 var xp := 0
 var ratings := {} # trade -> [stars, jobs]
@@ -146,6 +147,51 @@ func _write(kind: String, amount: int, text: String) -> void:
 func earn(amount: int, text: String) -> void:
 	_write("income", maxi(amount, 0), text)
 	count("earned", maxi(amount, 0))
+	var back := back_from(amount)
+	if back > 0:
+		owed -= back
+		_write("bought", -back, "Paid back" if owed > 0 else "Paid back, nothing owed any more")
+
+
+# --- Credit ---
+# Nobody may come to a stop for want of money: the licence that opens work, fuel and help can be had now and paid later.
+
+## What goes towards the credit from a payment.
+func back_from(amount: int) -> int:
+	return mini(owed, ceili(maxi(amount, 0) * Economy.CREDIT_BACK))
+
+
+## Puts something on the credit. Beyond the most that anybody owes it is on the house.
+func on_credit(amount: int) -> void:
+	owed += clampi(amount, 0, maxi(Economy.CREDIT_MOST - owed, 0))
+	_dirty = true
+	changed.emit()
+
+
+## Whether there is any work with the licences held. A vehicle can always be borrowed for it.
+func has_work() -> bool:
+	return licences.any(func(l: String) -> bool: return not Economy.closed(_trade_of(l)))
+
+
+## The licence that is given now and paid later, or "": only without any work, and without the money for one that has some.
+func licence_on_credit() -> String:
+	if has_work():
+		return ""
+	var best := ""
+	for early: bool in [false, true]: # one that needs a higher level only if there is no other at all
+		for l: String in Economy.LICENCES:
+			var d: Dictionary = Economy.LICENCES[l]
+			if has_licence(l) or Economy.closed(_trade_of(l)) or level() < int(d["level"]) and not early:
+				continue
+			if best == "" or int(d["price"]) < int(Economy.LICENCES[best]["price"]):
+				best = l
+		if best != "":
+			break
+	return best if best != "" and money < int(Economy.LICENCES[best]["price"]) else ""
+
+
+static func _trade_of(licence: String) -> String:
+	return "delivery" if licence == "car" else licence
 
 
 ## Pays for something if there is enough. kind: fuel, repairs, fines, bought.
@@ -262,6 +308,8 @@ func licence_wait(id: String) -> String:
 		return "You have it"
 	if Economy.closed(id):
 		return "Not in this version yet"
+	if licence_on_credit() == id:
+		return ""
 	if level() < int(l["level"]):
 		return "From level %d" % int(l["level"])
 	if money < int(l["price"]):
@@ -270,7 +318,12 @@ func licence_wait(id: String) -> String:
 
 
 func buy_licence(id: String) -> bool:
-	if licence_wait(id) != "" or not spend(int(Economy.LICENCES[id]["price"]), "bought", "%s licence" % Economy.LICENCES[id]["name"]):
+	if licence_wait(id) != "":
+		return false
+	if licence_on_credit() == id:
+		owed += int(Economy.LICENCES[id]["price"]) # all of it, whatever else is owed
+		_write("bought", 0, "%s licence, to be paid later" % Economy.LICENCES[id]["name"])
+	elif not spend(int(Economy.LICENCES[id]["price"]), "bought", "%s licence" % Economy.LICENCES[id]["name"]):
 		return false
 	licences.append(id)
 	save()
@@ -442,7 +495,7 @@ func tell_time(hours: float) -> bool:
 # --- The file ---
 
 func _give() -> Dictionary:
-	return _with_unknown({"version": VERSION, "money": money, "xp": xp, "ratings": ratings, "licences": licences, "vehicles": vehicles, "active": active, "day": day, "clock": clock,
+	return _with_unknown({"version": VERSION, "money": money, "owed": owed, "xp": xp, "ratings": ratings, "licences": licences, "vehicles": vehicles, "active": active, "day": day, "clock": clock,
 		"home_seed": home_seed, "at": at, "days": days, "log": log, "stats": stats, "medals": medals, "seen": seen, "bill": bill, "fresh": fresh, "held": held, "known": known, "special_day": special_day})
 
 
@@ -486,6 +539,7 @@ func _take(d: Dictionary) -> void:
 		if not mine.has(k):
 			strange["parts"][k] = d[k]
 	money = clampi(int(_num(d.get("money"), Economy.START_MONEY)), 0, 999999999)
+	owed = clampi(int(_num(d.get("owed"), 0.0)), 0, 100000)
 	xp = clampi(int(_num(d.get("xp"), 0.0)), 0, 99999999)
 	day = clampi(int(_num(d.get("day"), 1.0)), 1, 999999)
 	clock = clampf(_num(d.get("clock"), 8.5), 0.0, 23.999)

@@ -1095,7 +1095,7 @@ func _fill() -> void:
 	var more := minf(dt / float(FILL_TIME[fuel.kind]), 1.0 - vehicle.fuel)
 	var price := more * fuel.tank * Economy.fuel_price(fuel.kind, at_pump)
 	var pays := career != null and not lent
-	if pays and fill_cost + price > career.money:
+	if pays and fill_cost + price > career.money and vehicle.fuel >= Economy.CREDIT_FUEL:
 		say("That is all your money for now", 3.0)
 		_stop_filling()
 		return
@@ -1115,8 +1115,10 @@ func _stop_filling() -> void:
 		if lent:
 			say("Full tank, on the firm" if vehicle.fuel > 0.99 else "Filled up, on the firm", 3.0)
 		else:
-			career.spend_what_there_is(cost, "fuel", "Charging" if fuel.kind == "electric" else "Fuel")
-			say("%s. %s" % [Economy.money(cost), "Full" if vehicle.fuel > 0.99 else "%d%% full" % roundi(vehicle.fuel * 100.0)], 3.0)
+			var short := cost - career.spend_what_there_is(cost, "fuel", "Charging" if fuel.kind == "electric" else "Fuel")
+			if short > 0:
+				career.on_credit(short)
+			say("%s%s. %s" % [Economy.money(cost), ", %s of it to be paid later" % Economy.money(short) if short > 0 else "", "Full" if vehicle.fuel > 0.99 else "%d%% full" % roundi(vehicle.fuel * 100.0)], 3.0)
 		career.count("fills")
 	fill_cost = 0.0
 	_keep_fuel()
@@ -1134,6 +1136,9 @@ func _helped() -> void:
 	if career != null and not lent and career.money >= Economy.HELP_PRICE:
 		career.spend(Economy.HELP_PRICE, "fuel", "Roadside help")
 		say("A little to get you going again. %s" % Economy.money(Economy.HELP_PRICE), 5.0)
+	elif career != null and not lent and career.owed < Economy.CREDIT_MOST:
+		career.on_credit(Economy.HELP_PRICE)
+		say("A little to get you going again. Pay later, from your next jobs", 5.0)
 	else:
 		say("A little to get you going again. This one is on the house", 5.0)
 
