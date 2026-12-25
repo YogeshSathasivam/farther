@@ -61,6 +61,11 @@ var _warned := 0
 var _last := Vector2.ZERO
 var _known := false
 var _loaded := 0.0
+var _chosen := {} # an offer to start as soon as the vehicle is on a road
+var _chosen_wait := 0.0
+var _refit := false
+var _beeping := false
+var _pressed_at := -1 # the last tick the button was looked at
 
 
 func _ready() -> void:
@@ -69,6 +74,7 @@ func _ready() -> void:
 	add_child(guide)
 	world.shifted.append(_shift)
 	taking = career != null
+	_chosen = session.options.get("job", {})
 	if career != null:
 		if career.home_seed == 0:
 			career.home_seed = link.world_seed
@@ -154,6 +160,20 @@ func say(text: String, seconds: float = 4.0) -> void:
 func sound(name: String, loud: float = 0.6) -> void:
 	if name != "" and session != null and session.audio != null:
 		session.audio.play_once(name, loud, 1.0, "Ambient")
+
+
+func _loop(name: String, loud: float) -> void:
+	if session != null and session.audio != null:
+		session.audio.set_loop(name, loud)
+
+
+## Something big that goes backwards says so.
+func _beep() -> void:
+	var on := vehicle.speed < -0.4 and Economy.category_of(vehicle.spec_id) in ["truck", "bus"]
+	if on != _beeping:
+		_beeping = on
+		if session.audio != null:
+			session.audio.set_loop("beeper", 0.28 if on else 0.0, float((vehicle.spec.get("sound", {}) as Dictionary).get("beeper", 1080.0)) / 1080.0)
 
 
 func visual() -> VehicleVisual:
@@ -322,6 +342,40 @@ func _dark(on: bool) -> void:
 
 func busy() -> bool:
 	return job != null
+
+
+## Why nothing new can be begun just now, or "".
+func busy_with() -> String:
+	return "Finish the job you have first" if job != null else ""
+
+
+## From the menus: changes to a vehicle, if it is another one, and starts an offer ({} for the change alone).
+func begin_with(id: String, offer: Dictionary) -> void:
+	if busy():
+		return
+	if vehicle.spec_id != id:
+		_swap(id, offer)
+	elif not offer.is_empty():
+		start(offer)
+
+
+func _swap(id: String, offer: Dictionary) -> void:
+	if moving:
+		return
+	moving = true
+	await _dark(true)
+	var xf := vehicle.global_transform
+	xf.origin += Vector3.UP * 0.6
+	session.spawn_vehicle(id, world.recover(xf))
+	await _dark(false)
+	moving = false
+	if not offer.is_empty():
+		_chosen = offer
+
+
+## After something was fitted in the workshop: the vehicle being driven gets it at once, or when the job is done.
+func fit_again() -> void:
+	_refit = true
 
 
 ## Which trade the vehicle being driven is for.
@@ -589,11 +643,22 @@ func _physics_process(delta: float) -> void:
 		help["t"] = float(help["t"]) - dt
 		if float(help["t"]) <= 0.0:
 			help = {}
+	if not _chosen.is_empty():
+		_chosen_wait += dt
+		if nav.on_road and not nav.planning and _chosen_wait > 0.6:
+			var o := _chosen
+			_chosen = {}
+			_chosen_wait = 0.0
+			start(o)
+	elif _refit and job == null and not moving:
+		_refit = false
+		session.spawn_vehicle(vehicle.spec_id, vehicle.global_transform)
 	_press()
 	if vehicle.fuel_used:
 		_fuel()
 	if job != null:
 		job.tick(dt)
+	_beep()
 	_requests()
 	_hailing()
 	if not result.is_empty():
@@ -632,6 +697,15 @@ func _each_second() -> void:
 
 func _press() -> void:
 	var held := Controls.use and Controls.enabled
+	# A button still down from a menu that was just closed says nothing to the drive.
+	var frame := Engine.get_physics_frames()
+	if held and not _was_held and frame - _pressed_at > 1 and _pressed_at >= 0 or _pressed_at < 0:
+		_held = 0.0
+		_spent = true
+		_was_held = held
+		_pressed_at = frame
+		return
+	_pressed_at = frame
 	if held:
 		if not _was_held:
 			_held = 0.0
@@ -824,7 +898,7 @@ func _at_pump() -> void:
 func _start_filling() -> void:
 	filling = true
 	fill_cost = 0.0
-	sound("pump", 0.6)
+	_loop("pump", 0.5)
 
 
 func _fill() -> void:
@@ -846,6 +920,7 @@ func _fill() -> void:
 
 
 func _stop_filling() -> void:
+	_loop("pump", 0.0)
 	filling = false
 	_warned = 0
 	var cost := roundi(fill_cost)

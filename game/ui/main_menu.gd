@@ -56,7 +56,7 @@ func _build() -> void:
 	add_child(_logo)
 	add_child(_line)
 	var list := [
-		["CAREER", "Build a haulage firm from one van", func() -> void: career.emit()],
+		["CAREER", "Taxi, truck, bus and deliveries", func() -> void: career.emit()],
 		["FREE DRIVE", "", func() -> void: setup.emit()],
 		["GARAGE", "", func() -> void: garage.emit()],
 		["RACE CIRCUIT", "Laps against the clock", func() -> void: drive.emit({"start": 9})],

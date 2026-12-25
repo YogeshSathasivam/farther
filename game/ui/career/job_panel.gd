@@ -103,8 +103,7 @@ static func glyph() -> String:
 		return "key:←"
 	if UiNav.device == "wheel":
 		return "key:×"
-	var custom := int(Settings.v("keys/use"))
-	return "key:" + (OS.get_keycode_string(custom) if custom > 0 else "Enter")
+	return "key:" + Controls.key_text("use").get_slice(" or ", 0)
 
 
 func _button_width(words: String, held: bool) -> float:

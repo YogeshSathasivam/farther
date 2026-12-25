@@ -13,7 +13,7 @@ const ACTION_NAMES := {
 	"handbrake": "Handbrake", "shift_up": "Gear up", "shift_down": "Gear down", "camera": "Change view",
 	"reset": "Back on the road", "lights": "Headlights", "full_beam": "Full beam", "horn": "Horn", "autodrive": "Autodrive on or off",
 	"autodrive_mode": "Autodrive mode", "map": "Map", "activities": "Things to do", "menu": "Pause",
-	"look_left": "Look left", "look_right": "Look right", "look_back": "Look behind", "low_range": "Low range, or hitch a trailer", "range": "Lorry: high or low gears",
+	"look_left": "Look left", "look_right": "Look right", "look_back": "Look behind", "low_range": "Low range, or hitch a trailer", "use": "Work: accept, doors, fill up", "range": "Lorry: high or low gears",
 	"photo": "Photo mode", "hud": "Input display", "next_vehicle": "Next vehicle", "time_forward": "Move time on",
 	"weather_next": "Next weather", "music": "Music play or pause", "music_next": "Next song",
 	"indicator_left": "Indicate left", "indicator_right": "Indicate right", "hazards": "Hazard lights", "wipers": "Wipers",
@@ -98,6 +98,7 @@ func _page_driving() -> void:
 	_add(UiRow.toggle("Aids follow the vehicle", "drive/assists_follow_vehicle", "On: each vehicle keeps its factory tuning, and the three sliders scale it. Off: the sliders are used as they are."))
 	_add(UiRow.toggle("Steering help", "drive/steer_assist", "On keys and gamepads: keeps to a straight line, stops the car swinging on when you let go, gives a little when the wheels spin, lock or run wide, and helps to catch a slide."))
 	_add(UiRow.toggle("Trailer reversing help", "drive/trailer_help", "On keys and gamepads, backing up with a trailer: press the way its rear should go, and the wheel is worked for you."))
+	_add(UiRow.toggle("Fuel runs down", "drive/fuel", "In free drive, vehicles use fuel or charge and have to be filled up: stop at a pump or a charger and hold the job button. In the career they always do."))
 	_heading("AUTODRIVE")
 	_add(UiRow.setting("Driving style", "drive/autodrive_style", [["relaxed", "Relaxed"], ["normal", "Normal"], ["brisk", "Brisk"]], "How fast autodrive takes bends and how hard it brakes."))
 	_add(UiRow.setting("What it does", "drive/autodrive_mode", [["full", "Steering + speed"], ["cruise", "Speed only"], ["lane", "Steering only"]], "Autodrive follows the road, keeps to speed limits, stops for traffic and follows a route if you have set one."))
@@ -141,7 +142,7 @@ func _page_vehicle() -> void:
 
 
 func _page_controls() -> void:
-	_note = "Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A handbrake, X and B change gear, Y changes view, Start pauses. The direction pad has headlights, map, autodrive and low range."
+	_note = "Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A handbrake, X and B change gear, Y changes view, Start pauses. The direction pad has headlights, map, autodrive and the job button, which also changes to low range."
 	_add(UiRow.setting("Drive with", "controls/level", [["auto", "Last used"], ["keyboard", "Keyboard"], ["gamepad", "Gamepad"], ["wheel", "Steering wheel"]], "Just now: %s." % Controls.level_name()))
 	_add(UiRow.slider("Key steering speed", "controls/key_steer_speed", 0.5, 1.6, 0.05, "How quickly the wheel is turned when you hold a key or a stick. A tap is a small correction; hold the key for a corner."))
 	_add(UiRow.toggle("Steering help", "drive/steer_assist", "On keys and gamepads: keeps to a straight line, stops the car swinging on when you let go, gives a little when the wheels spin, lock or run wide, and helps to catch a slide."))

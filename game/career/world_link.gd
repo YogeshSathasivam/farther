@@ -90,6 +90,27 @@ func town_at(x: float, z: float) -> String:
 
 
 ## The settlement nearest to a point, for telling where something is.
+## Where a new career begins: at the roadside by a depot or a filling station of the nearest town, {x, z, fx, fz} or {}.
+func first_spot() -> Dictionary:
+	for reach: float in [6000.0, 15000.0, 30000.0]:
+		for f: Dictionary in places.facilities_near(0.0, 0.0, reach, ["depot", "fuel", "station", "services"]):
+			if not _reachable(f):
+				continue
+			var key: Vector3i = f["road"]
+			var r := gen.get_road(key.x, key.y, key.z)
+			if not r.get("exists", false):
+				continue
+			var pts: PackedFloat64Array = r["points"]
+			var left := float(f["along"])
+			for i in range(1, pts.size() / 2):
+				var step := Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1])
+				if step.length() >= left or i == pts.size() / 2 - 1:
+					var way := step.normalized() * (1.0 if int(f["side"]) * RoadCursor.side > 0.0 else -1.0)
+					return {"x": pts[i * 2 - 2] + step.normalized().x * left, "z": pts[i * 2 - 1] + step.normalized().y * left, "fx": way.x, "fz": way.y}
+				left -= step.length()
+	return {}
+
+
 func near_town(x: float, z: float) -> String:
 	var list: Array = places.places_near(x, z, 7000.0)
 	return String(list[0]["name"]) if not list.is_empty() else ""

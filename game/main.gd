@@ -478,8 +478,17 @@ func open_drive_screen(kind: String) -> void:
 			m.acts = session.acts
 			m.vehicle = session.vehicle
 			screen = m
+		"activities" when session.acts.duty.career != null:
+			var c := CareerMenu.new()
+			c.duty = session.acts.duty
+			screen = c
+		"jobs":
+			var c := CareerMenu.new()
+			c.duty = session.acts.duty
+			screen = c
 		"activities":
 			var a := ActivitiesMenu.new()
+			a.open_jobs.connect(func() -> void: open_drive_screen.call_deferred("jobs"))
 			a.nav = session.nav
 			a.acts = session.acts
 			a.open_map.connect(func() -> void: open_drive_screen.call_deferred("map"))
@@ -560,7 +569,7 @@ func open_garage(from_setup: bool = false) -> void:
 			_set_under_overlay(true))
 
 
-## Your firm: jobs, garages, vehicles, people and money.
+## The career: work, vehicles of your own, the dealer and the record.
 func open_career() -> void:
 	if overlay != null or _moving:
 		return

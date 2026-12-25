@@ -1,19 +1,19 @@
 class_name Fuel
 extends RefCounted
-## What a vehicle uses: worked out from the work its engine does, so load, hills, speed and a heavy foot all
+## What a vehicle uses: worked out from the work it takes to move it, so load, hills, speed and a heavy foot all
 ## count by themselves. Tanks empty ten times faster than real ones, to suit roads and days that are short.
 
 const DENSITY := {"petrol": 34.2e6, "diesel": 38.6e6, "electric": 3.6e6} # joules in a litre, or a kWh
-const EFFICIENCY := {"petrol": 0.30, "diesel": 0.40, "electric": 0.88}
+const EFFICIENCY := {"petrol": 0.34, "diesel": 0.41}
 
 var kind := "petrol"
 var tank := 50.0
 var per_km := 0.8 # of late, for the range
 var used := 0.0 # litres or kWh, at the game's pace
-var _curve: Array = []
 var _idle := 850.0
 var _peak := 300.0
-var _regen := 0.0
+var _cda := 0.7 # how much air it pushes aside
+var _was := 0.0
 var _metres := 0.0
 var _since := 0.0
 var _wait := 0.0
@@ -22,12 +22,12 @@ var _wait := 0.0
 func setup(spec: Dictionary) -> void:
 	kind = String(spec.get("fuel", "electric" if spec.get("electric", false) else ("diesel" if float(spec["mass"]) > 2500.0 else "petrol")))
 	tank = float(spec.get("tank", 64.0 if kind == "electric" else (55.0 if float(spec["mass"]) < 2500.0 else 130.0)))
-	_curve = spec["torque_curve"]
+	var curve: Array = spec["torque_curve"]
 	_idle = float(spec.get("idle_rpm", 0.0))
-	_regen = float(spec.get("regen_torque", 0.0))
+	_cda = float(spec.get("cda", 0.7))
 	_peak = 0.0
-	for i in range(1, _curve.size(), 2):
-		_peak = maxf(_peak, float(_curve[i]))
+	for i in range(1, curve.size(), 2):
+		_peak = maxf(_peak, float(curve[i]))
 	per_km = usual(spec)
 
 
@@ -39,42 +39,42 @@ static func usual(spec: Dictionary) -> float:
 	return (0.035 + 0.024 * m / 1000.0) * Economy.FUEL_PACE * (1.0 if m < 2500.0 else 0.85)
 
 
-static func torque(curve: Array, rpm: float) -> float:
-	var n := curve.size() / 2
-	if rpm <= float(curve[0]):
-		return float(curve[1])
-	for i in range(1, n):
-		if rpm <= float(curve[i * 2]):
-			var a := float(curve[i * 2 - 2])
-			return lerpf(float(curve[i * 2 - 1]), float(curve[i * 2 + 1]), (rpm - a) / maxf(float(curve[i * 2]) - a, 1.0))
-	return float(curve[n * 2 - 1])
-
-
-## Litres or kWh in one second, in the game's pace.
-func rate(rpm: float, throttle: float) -> float:
-	var power := torque(_curve, rpm) * clampf(throttle, 0.0, 1.0) * rpm * TAU / 60.0
+## Litres or kWh in one second, in the game's pace. force: what pushes the vehicle along, in newtons; below zero when it is held back.
+func rate(force: float, speed: float, rpm: float, throttle: float) -> float:
+	var power := force * absf(speed)
 	if kind == "electric":
-		if throttle < 0.02:
-			power = -_regen * rpm * TAU / 60.0 * 0.6 # slowing down gives some of it back
-		return (power / float(EFFICIENCY[kind]) + 500.0) / float(DENSITY[kind]) * Economy.FUEL_PACE
-	# Just turning over also takes some, more for bigger engines and higher revs.
+		# Slowing down gives a good part of it back.
+		return ((power / 0.86 if power > 0.0 else power * 0.6) + 500.0) / float(DENSITY[kind]) * Economy.FUEL_PACE
+	# Just turning over also takes some: more for bigger engines and higher revs, none while the wheels turn the engine.
 	var turning := _peak / 262.0 * 0.8 / 3600.0 * rpm / maxf(_idle, 300.0)
-	return (power / (float(EFFICIENCY[kind]) * float(DENSITY[kind])) + turning) * Economy.FUEL_PACE
+	if throttle < 0.02:
+		return (turning if absf(speed) < 3.0 else turning * 0.15) * Economy.FUEL_PACE
+	return (maxf(power, 0.0) / (float(EFFICIENCY[kind]) * float(DENSITY[kind])) + turning) * Economy.FUEL_PACE
 
 
 ## Burns what a moment of driving takes. Returns the litres or kWh used.
 func burn(v: Vehicle, dt: float) -> float:
 	_wait += dt
 	_metres += absf(v.speed) * dt
-	if _wait < 0.1:
+	if _wait < 0.2:
 		return 0.0
-	var out := rate(v.rpm, v.out[Vehicle.O_THROTTLE] if v.out[Vehicle.O_STALLED] < 0.5 else 0.0) * _wait
+	var speed := v.speed
+	var gain := clampf((absf(speed) - absf(_was)) / _wait, -10.0, 10.0)
+	_was = speed
+	var weight := v.mass
+	var pulled: RigidBody3D = v.get("trailer") if "trailer" in v else null
+	if pulled != null and is_instance_valid(pulled):
+		weight += pulled.mass
+	var up := -v.global_transform.basis.z.y * (1.0 if speed >= 0.0 else -1.0)
+	var rolls := 0.011 if weight < 3500.0 else 0.007
+	var force := weight * (gain + 9.8 * (up + (rolls if absf(speed) > 0.3 else 0.0))) + 0.6 * _cda * speed * speed
+	var out := rate(force, speed, v.rpm, v.in_throttle) * _wait if v.out[Vehicle.O_STALLED] < 0.5 else 0.0
 	_wait = 0.0
 	v.fuel = clampf(v.fuel - out / tank, 0.0, 1.0)
 	used += out
 	_since += out
 	if _metres > 400.0:
-		per_km = lerpf(per_km, _since / (_metres / 1000.0), 0.18)
+		per_km = lerpf(per_km, maxf(_since / (_metres / 1000.0), 0.05), 0.18)
 		_metres = 0.0
 		_since = 0.0
 	return out

@@ -5,6 +5,7 @@ extends UiScreen
 signal open_map
 signal open_photo
 signal open_album
+signal open_jobs
 
 var _site_rows: Array = []
 var nav: Navigator
@@ -30,8 +31,8 @@ func _build() -> void:
 	elif acts.current == "trial":
 		_tile("STOP", "The time trial", "stopwatch", _stop)
 	else:
-		_tile("DELIVERY", "Carry something to a place some way off", "box", func() -> void:
-			acts.start_delivery()
+		_tile("JOBS", "Taxi, truck, bus, deliveries and parking", "taxi", func() -> void:
+			open_jobs.emit()
 			close())
 		_tile("TIME TRIAL", "This road, from a standing start", "stopwatch", func() -> void:
 			close()

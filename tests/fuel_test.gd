@@ -1,7 +1,7 @@
 extends Node3D
 ## What each vehicle uses on level ground: at a steady 50 and 90 km/h, in town with a stop every 300 m, standing
 ## still, and that an empty tank stops the engine pulling.
-##   godot --headless --fixed-fps 120 --path . res://tests/fuel_test.tscn
+##   godot --headless --fixed-fps 30 --path . res://tests/fuel_test.tscn
 
 var failures := 0
 ## Litres or kWh for 100 km that are right for a real one: [at 90 from, to].
@@ -25,34 +25,44 @@ func _run() -> void:
 	body.add_child(shape)
 	body.set_meta("surface", 0)
 	add_child(body)
-	for id in VehicleSpecs.ORDER:
-		var v := Vehicle.new()
-		add_child(v)
-		v.setup(id)
-		v.apply_settings(1.0, 1.0, 1.0, true, true, false)
-		v.place(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.15, 0.0)))
-		v.fuel_used = true
-		var f := Fuel.new()
-		f.setup(v.spec)
-		var idle := await _use(v, f, 0.0, 20.0)
-		var slow := await _use(v, f, 50.0, 25.0)
-		var fast := await _use(v, f, 90.0 if id != "bus" or true else 80.0, 25.0)
-		var town := await _town(v, f)
-		var reach := f.tank / (lerpf(fast[0], town[0], 0.5) / 100.0 * Economy.FUEL_PACE)
-		print("  %-10s idle %.1f an hour, 50: %.1f, 90: %.1f, town %.1f %s/100 km; a tank lasts %d km in the game (%.1f h at 50)" % [id, idle[1], slow[0], fast[0], town[0], f.unit(), reach, reach / 50.0])
-		var r: Array = REAL.get(id, [3.0, 60.0])
-		check(fast[0] > r[0] and fast[0] < r[1], "%s is believable at 90" % id)
-		check(town[0] > slow[0] * 0.9 and town[0] < fast[0] * 4.0 + 12.0, "and in town")
-		check(reach > 45.0 and reach < 330.0, "and the tank is right for the game")
-		v.fuel = 0.0
-		var before := v.speed
-		v.in_throttle = 1.0
-		await _wait(2.0)
-		check(v.speed < before + 0.3, "and with an empty tank it does not pull")
-		v.queue_free()
+	# All of them at once, each in a lane of its own.
+	var left := [VehicleSpecs.ORDER.size()]
+	for i in VehicleSpecs.ORDER.size():
+		_measure(VehicleSpecs.ORDER[i], i * 40.0, left)
+	while left[0] > 0:
 		await get_tree().physics_frame
 	print("FUEL TEST %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _measure(id: String, x: float, left: Array) -> void:
+	var v := Vehicle.new()
+	add_child(v)
+	v.setup(id)
+	v.apply_settings(1.0, 1.0, 1.0, true, true, false)
+	v.place(Transform3D(Basis.IDENTITY, Vector3(x, 0.15, 0.0)))
+	v.fuel_used = true
+	var f := Fuel.new()
+	f.setup(v.spec)
+	var idle := await _use(v, f, 0.0, 10.0)
+	var slow := await _use(v, f, 50.0, 12.0)
+	var fast := await _use(v, f, 90.0, 12.0)
+	var town := await _town(v, f)
+	var reach := f.tank / (lerpf(fast[0], town[0], 0.5) / 100.0 * Economy.FUEL_PACE)
+	print("  %-10s idle %.1f an hour, 50: %.1f, 90: %.1f, town %.1f %s/100 km; a tank lasts %d km in the game (%.1f h at 50)" % [id, idle[1], slow[0], fast[0], town[0], f.unit(), reach, reach / 50.0])
+	var r: Array = REAL.get(id, [3.0, 60.0])
+	check(fast[0] > r[0] and fast[0] < r[1], "%s is believable at 90" % id)
+	check(town[0] > slow[0] and town[0] < fast[0] * 4.0 + 12.0, "%s in town" % id)
+	check(reach > 45.0 and reach < 330.0, "%s has a tank that is right for the game" % id)
+	v.fuel = 0.0
+	v.in_brake = 0.0
+	v.in_throttle = 0.0
+	await _wait(1.0)
+	var before := v.speed
+	v.in_throttle = 1.0
+	await _wait(2.0)
+	check(v.speed < before + 0.3, "%s does not pull with an empty tank" % id)
+	left[0] -= 1
 
 
 func _wait(seconds: float) -> void:
@@ -63,7 +73,7 @@ func _wait(seconds: float) -> void:
 ## Holds a speed and measures: [for 100 km, for an hour], as a real one would use.
 func _use(v: Vehicle, f: Fuel, kmh: float, seconds: float) -> Array:
 	var hold := 0.0
-	for i in int(70.0 * Engine.physics_ticks_per_second):
+	for i in int(45.0 * Engine.physics_ticks_per_second):
 		await get_tree().physics_frame
 		hold = _pedal(v, kmh, hold)
 		if absf(v.speed_kmh() - kmh) < 1.0 and i > 1200:
@@ -89,10 +99,14 @@ func _pedal(v: Vehicle, kmh: float, hold: float) -> float:
 
 
 func _town(v: Vehicle, f: Fuel) -> Array:
+	while v.speed > 0.5:
+		v.in_throttle = 0.0
+		v.in_brake = 0.6
+		await get_tree().physics_frame
 	var used := f.used
 	var metres := 0.0
 	v.fuel = 1.0
-	for go in 4:
+	for go in 3:
 		var gone := 0.0
 		for i in 9000:
 			await get_tree().physics_frame

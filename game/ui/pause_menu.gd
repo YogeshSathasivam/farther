@@ -90,7 +90,7 @@ func _draw_side() -> void:
 	y += UiKit.px(32.0)
 	var list: Array = []
 	if UiNav.device == "pad":
-		list = [["RT", "Accelerate"], ["LT", "Brake, reverse"], ["L", "Steer"], ["A", "Handbrake"], ["B", "Gear up"], ["X", "Gear down"], ["Y", "Change view"], ["R", "Look round"], ["↑", "Headlights"], ["↓", "Autodrive"], ["→", "Map"], ["←", "Low range"], ["BACK", "Back on the road"], ["START", "Pause"]]
+		list = [["RT", "Accelerate"], ["LT", "Brake, reverse"], ["L", "Steer"], ["A", "Handbrake"], ["B", "Gear up"], ["X", "Gear down"], ["Y", "Change view"], ["R", "Look round"], ["↑", "Headlights"], ["↓", "Autodrive"], ["→", "Map"], ["←", "Job, low range"], ["BACK", "Back on the road"], ["START", "Pause"]]
 	else:
 		for c: Array in CONTROLS:
 			if Controls.KEYS.has(c[0]):
