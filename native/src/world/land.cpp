@@ -575,6 +575,8 @@ std::shared_ptr<const Land::Tile> Land::make_tile(int level, int64_t ix, int64_t
 	}
 	const int BL = 8;
 	std::vector<const Piece *> near;
+	// The pieces near a block, laid out number by number, so that all of them are measured at once.
+	std::vector<float> nx, nz, ndx, ndz, nil, nb0, nb1, nw0, nw1, nin, dist2, least, bed;
 	for (int bj = 0; bj < R; bj += BL) {
 		for (int bi = 0; bi < R; bi += BL) {
 			const double x0 = (bi - B - 1) * step - 170.0, x1 = (std::min(bi + BL, R) - 1 - B - 1) * step + 170.0;
@@ -586,6 +588,23 @@ std::shared_ptr<const Land::Tile> Land::make_tile(int level, int64_t ix, int64_t
 				if (dx * dx + dz * dz < NEAR * NEAR) {
 					near.push_back(&q);
 				}
+			}
+			const size_t many = near.size();
+			for (std::vector<float> *v : { &nx, &nz, &ndx, &ndz, &nil, &nb0, &nb1, &nw0, &nw1, &nin, &dist2, &least, &bed }) {
+				v->resize(many);
+			}
+			for (size_t k = 0; k < many; k++) {
+				const Piece &q = *near[k];
+				nx[k] = q.x;
+				nz[k] = q.z;
+				ndx[k] = q.dx;
+				ndz[k] = q.dz;
+				nil[k] = q.il2;
+				nb0[k] = q.b0 + (q.water ? 1.0f : 0.2f);
+				nb1[k] = q.b1;
+				nw0[k] = q.w0 * 1.5f + 8.0f;
+				nw1[k] = q.w1 * 1.5f;
+				nin[k] = q.len;
 			}
 			for (int j = bj; j < std::min(bj + BL, R); j++) {
 				for (int i = bi; i < std::min(bi + BL, R); i++) {
@@ -612,28 +631,57 @@ std::shared_ptr<const Land::Tile> Land::make_tile(int level, int64_t ix, int64_t
 					const double floor_w = lerp(lerp(5.0, 3.2, foot), 6.0, f.mesa);
 					double best = 1e9, gap = 400.0, lk = -1e9;
 					float nearest2 = (float)(NEAR * NEAR);
-					for (const Piece *q : near) {
-						float ex = px - q->x, ez = pz - q->z;
-						float s = std::clamp((ex * q->dx + ez * q->dz) * q->il2, 0.0f, 1.0f);
-						ex -= q->dx * s;
-						ez -= q->dz * s;
-						float d2 = ex * ex + ez * ez;
-						if (d2 > (float)(NEAR * NEAR)) {
+					{
+						// How far off each stream is, and the lowest the land could possibly lie because of it.
+						const float fside = (float)side, fcap = (float)std::max(cap, 0.0), ftoe = (float)toe, ffloor = (float)floor_w;
+						const float *ax = nx.data(), *az = nz.data(), *adx = ndx.data(), *adz = ndz.data(), *ail = nil.data(), *ab0 = nb0.data(), *ab1 = nb1.data(), *aw0 = nw0.data(), *aw1 = nw1.data(), *ain = nin.data();
+						float *od = dist2.data(), *ol = least.data(), *ob = bed.data();
+						for (size_t k = 0; k < many; k++) {
+							float ex = px - ax[k], ez = pz - az[k];
+							float s = (ex * adx[k] + ez * adz[k]) * ail[k];
+							s = s < 0.0f ? 0.0f : s;
+							s = s > 1.0f ? 1.0f : s;
+							ex -= adx[k] * s;
+							ez -= adz[k] * s;
+							const float d2 = ex * ex + ez * ez;
+							float out = std::sqrt(d2) - aw0[k] - aw1[k] * s - ffloor * ain[k];
+							out = out < 0.0f ? 0.0f : out;
+							const float up = fside * out * out / (out + ftoe);
+							const float bottom = ab0[k] + ab1[k] * s;
+							od[k] = d2;
+							ob[k] = bottom;
+							ol[k] = bottom + up * fcap / (up + fcap + 1e-3f); // 1 - exp(-t) is never less than t / (1 + t)
+						}
+					}
+					// The likeliest first; after it few of the others need the exact sum.
+					size_t first = 0;
+					for (size_t k = 1; k < many; k++) {
+						if (least[k] < least[first] && dist2[k] <= (float)(NEAR * NEAR)) {
+							first = k;
+						}
+					}
+					for (size_t turn = 0; turn <= many && many > 0; turn++) {
+						const size_t k = turn == 0 ? first : turn - 1;
+						const float d2 = dist2[k];
+						if (d2 > (float)(NEAR * NEAR) || (turn > 0 && k == first)) {
 							continue;
 						}
 						nearest2 = std::min(nearest2, d2);
-						const double bottom = q->b0 + q->b1 * s + (q->water ? 1.0 : 0.2);
-						if (bottom >= best && !q->water) {
-							continue; // the ground here is already lower than this stream
+						const Piece *q = near[k];
+						const bool may_win = (double)least[k] < best + 0.05;
+						if (!may_win && !q->water) {
+							continue;
 						}
-						double d = std::sqrt((double)d2);
-						double w = q->w0 + q->w1 * s;
+						const float s = std::clamp(((px - q->x) * q->dx + (pz - q->z) * q->dz) * q->il2, 0.0f, 1.0f);
+						const double d = std::sqrt((double)d2);
+						const double w = q->w0 + q->w1 * s;
 						if (q->water) {
 							gap = std::min(gap, d - w);
 						}
-						if (bottom >= best) {
+						if (!may_win) {
 							continue;
 						}
+						const double bottom = q->b0 + q->b1 * s + (q->water ? 1.0 : 0.2);
 						double out = std::max(0.0, d - w * 1.5 - 8.0 - floor_w * q->len);
 						double up = side * out * out / (out + toe);
 						up = cap > 0.01 ? cap * (1.0 - std::exp(-up / cap)) : 0.0;
