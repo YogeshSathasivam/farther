@@ -55,12 +55,12 @@ func _run() -> void:
 	c.xp = Economy.xp_for(5)
 	var only := Args.text("only", "taxi,delivery,truck,bus").replace("+", ",").split(",")
 	for trade in only:
-		var id: String = {"taxi": "taxi", "delivery": "hatchback", "truck": "truck", "bus": "bus"}[trade]
+		var id: String = {"taxi": "taxi", "delivery": "hatchback", "truck": "truck", "lorry": "lorry", "bus": "bus"}[trade]
 		if not VehicleSpecs.ORDER.has(id):
 			print("  (there is no %s yet; a stand-in drives)" % id)
-			id = {"taxi": "sedan_ev", "bus": "truck"}[trade]
+			id = {"taxi": "sedan_ev", "bus": "truck", "lorry": "truck"}[trade]
 		await _begin(id)
-		await _job(trade)
+		await _job("truck" if trade == "lorry" else trade)
 	Career.tidy_up()
 	print("JOBS TEST %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	get_tree().quit(1 if failures > 0 else 0)
@@ -76,6 +76,9 @@ func _job(trade: String) -> void:
 		print("    %s | %s | %s | %.1f km | %s | %.1f km away" % [o["title"], o["line"], o["sub"], o["km"], Economy.money(o["pay"]), float(o["away"]) / 1000.0])
 	if list.is_empty():
 		return
+	var fit := list.filter(func(o: Dictionary) -> bool: return duty.cannot(o) == "")
+	if not fit.is_empty():
+		list = fit
 	# The shortest of them, to save time.
 	var pick: Dictionary = list[0]
 	for o: Dictionary in list:
@@ -118,6 +121,15 @@ func _job(trade: String) -> void:
 	var over_two := 0
 	var noise_over := 0
 	var replans := session.nav.replans
+	if Args.has("verbose"):
+		var hit := func(strength: float) -> void:
+			var v := session.vehicle
+			var names: Array[String] = []
+			for b: Node3D in v.get_colliding_bodies():
+				names.append("%s in %s" % [b.name, b.get_parent().name])
+			var c := session.driver.autodrive.cursor
+			print("        hits with %.1f at t=%d: %s; %.1f m beside road %s (half %.1f), %.0f m along of %.0f, at %.0f, %.0f" % [strength, int(session.acts.duty.job.time) if session.acts.duty.job != null else -1, names, c.follow(v.global_position) if c.valid() else INF, c.key, c.half_width() if c.valid() else 0.0, c.along() if c.valid() else 0.0, c.length() if c.valid() else 0.0, v.global_position.x + session.world.origin_x, v.global_position.z + session.world.origin_z])
+		session.vehicle.impact.connect(hit)
 	while t < limit and not over[0]:
 		await get_tree().physics_frame
 		var t0 := Time.get_ticks_usec()
