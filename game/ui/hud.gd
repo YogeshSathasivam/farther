@@ -53,6 +53,8 @@ var _speed := Control.new()
 var _lamps := Control.new()
 var _limit := Control.new()
 var _map: NavFace
+var _nav_turn := 0 # what stands round the sat-nav now: see places()
+var _nav_beside := 0
 var _at := {} # where each part stands: name -> Rect2
 var _status := Control.new()
 var _route := Control.new()
@@ -128,8 +130,9 @@ func say(text: String, seconds: float = 3.5) -> void:
 	_calm = 0.0
 
 
-## Where every part goes, for a display of this size. unit is the size of words and signs, wide_nav the size of
-## the sat-nav; with says which parts are there: nav, banner, cards (how many). The sides come in on very wide screens.
+## Where every part goes, for a display of this size. unit is the size of words and signs, nav_size that of the
+## sat-nav; with says which parts are there: nav, turn (1 the card over the sat-nav, 2 with lanes on it), beside (lines
+## next to it: the arrival, the job), banner, cards (how many). The sides come in on very wide screens.
 static func places(room: Vector2, unit: float, nav_size: float, with: Dictionary) -> Dictionary:
 	var out := {}
 	var side := maxf(36.0, (room.x - 2300.0) * 0.5)
@@ -140,13 +143,22 @@ static func places(room: Vector2, unit: float, nav_size: float, with: Dictionary
 	var left := side
 	if with.get("nav", false):
 		var k := unit * nav_size
-		var box := Vector2(minf(390.0 * k, room.x * 0.36), minf(306.0 * k, room.y * 0.46))
-		out["nav"] = Rect2(Vector2(side, foot - box.y), box)
-		left += box.x + 22.0 * unit
+		var across := minf(NavFace.ROUND * k, room.y * 0.46)
+		out["nav"] = Rect2(side, foot - across, across, across)
+		left += across + 20.0 * unit
+		var turn := int(with.get("turn", 0))
+		if turn > 0:
+			k = minf(k, unit * 1.2) # a large map does not need larger words
+			var card := Vector2(NavFace.CARD.x, NavFace.CARD.y + (NavFace.LANES if turn > 1 else 0.0)) * k
+			out["turn"] = Rect2(side, foot - across - 12.0 * k - card.y, card.x, card.y)
 	elif not with.get("seat", false):
 		out["limit"] = Rect2((out["dial"] as Rect2).position + Vector2(-67.0, d / unit * 0.73 - 33.0) * unit, Vector2(66.0, 66.0) * unit)
 	var right: float = (out["limit"] as Rect2).position.x if out.has("limit") else (out["dial"] as Rect2).position.x
 	out["status"] = Rect2(left, foot - 45.0 * unit, 190.0 * unit, 50.0 * unit)
+	var stack := 45.0 * unit
+	if out.has("nav") and int(with.get("beside", 0)) > 0:
+		stack += NavFace.BESIDE * unit * int(with["beside"]) + 6.0 * unit
+		out["beside"] = Rect2(left, foot - stack, 190.0 * unit, stack - 51.0 * unit)
 	# The pedals stand in the middle when there is room, otherwise between the clock and the dial, or over the clock.
 	var pedals := Vector2(400.0, 92.0) * unit
 	var gap := 18.0 * unit
@@ -157,7 +169,7 @@ static func places(room: Vector2, unit: float, nav_size: float, with: Dictionary
 		var most := right - gap - left
 		pedals *= minf(1.0, most / pedals.x)
 		x = clampf(room.x * 0.5 - pedals.x * 0.5, left, right - gap - pedals.x)
-		y = foot - 45.0 * unit - gap - pedals.y
+		y = foot - stack - gap - pedals.y
 	out["inputs"] = Rect2(x, y, pedals.x, pedals.y)
 	var top := 26.0
 	if with.get("banner", false):
@@ -180,10 +192,14 @@ static func places(room: Vector2, unit: float, nav_size: float, with: Dictionary
 	# Tips stand over whatever is lowest in the middle.
 	var tip := Vector2(minf(720.0 * unit, room.x - 2.0 * side), 56.0 * unit)
 	var low: float = (out["inputs"] as Rect2).position.y - gap
-	for name: String in ["nav", "dial"]:
-		if out.has(name) and Rect2(room.x * 0.5 - tip.x * 0.5, 0, tip.x, room.y).intersects(out[name]):
+	var from := room.x * 0.5 - tip.x * 0.5
+	if out.has("nav"): # past a large sat-nav rather than over it
+		var past := maxf((out["nav"] as Rect2).end.x, (out["turn"] as Rect2).end.x if out.has("turn") else 0.0) + gap
+		from = clampf(from, side, maxf(side, room.x - side - tip.x)) if past + tip.x > room.x - side else maxf(from, past)
+	for name: String in ["nav", "turn", "beside", "dial"]:
+		if out.has(name) and Rect2(from, 0, tip.x, room.y).intersects(out[name]):
 			low = minf(low, (out[name] as Rect2).position.y - gap)
-	out["tip"] = Rect2(room.x * 0.5 - tip.x * 0.5, low - tip.y, tip.x, tip.y)
+	out["tip"] = Rect2(from, low - tip.y, tip.x, tip.y)
 	out["corner"] = Rect2(side, 30.0, 200.0 * unit, 24.0 * unit)
 	return out
 
@@ -198,7 +214,7 @@ func _banner_shown() -> bool:
 
 
 func _lay_out() -> void:
-	var with := {"nav": _nav_shown(), "banner": _banner_shown(), "cards": _cards, "seat": nav_in_car}
+	var with := {"nav": _nav_shown(), "banner": _banner_shown(), "cards": _cards, "seat": nav_in_car, "turn": _nav_turn, "beside": _nav_beside}
 	_at = places(size, _u, float(_set["nav_size"]), with)
 	var dial: Rect2 = _at["dial"]
 	_dial.size = dial.size
@@ -214,6 +230,9 @@ func _lay_out() -> void:
 		_map.warn = _alert()
 		_map.show_turns = _set["route_hints"]
 		_map.show_limit = _set["speed_limit"]
+		_map.words = _u
+		_map.card = Rect2((_at["turn"] as Rect2).position - box.position, (_at["turn"] as Rect2).size) if _at.has("turn") else Rect2()
+		_map.beside = Rect2((_at["beside"] as Rect2).position - box.position, (_at["beside"] as Rect2).size) if _at.has("beside") else Rect2()
 		_map.position = box.position
 		if _map.size != box.size:
 			_map.size = box.size
@@ -455,6 +474,7 @@ func _step_map(dt: float, on: bool) -> void:
 	var there := _nav_shown() and on
 	if there and _map == null:
 		_map = NavFace.new()
+		_map.is_round = true
 		add_child(_map)
 		move_child(_map, 0)
 		_map.setup(world, nav, acts)
@@ -471,6 +491,10 @@ func _step_map(dt: float, on: bool) -> void:
 		_map.vehicle = vehicle
 		_map.modulate.a = maxf(_fade, 0.55)
 		_map.step(dt)
+		if _map.turn_part() != _nav_turn or _map.beside_parts() != _nav_beside:
+			_nav_turn = _map.turn_part()
+			_nav_beside = _map.beside_parts()
+			_lay_out()
 
 
 func _step_status(dt: float, on: bool) -> void:

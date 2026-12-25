@@ -213,22 +213,25 @@ func _display() -> void:
 	var tried := 0
 	for room: Vector2 in [Vector2(1600, 900), Vector2(1600, 1000), Vector2(2100, 900), Vector2(3200, 900), Vector2(1600, 1200)]:
 		for text: float in [0.85, 1.0, 1.2, 1.4]:
-			for nav: float in [0.0, 0.85, 1.0, 1.2]:
+			for nav: float in [0.0, 0.85, 1.0, 1.25, 1.55]:
 				for cards: int in [0, 1, 2]:
-					for seat: bool in [false, true]:
+					for more: int in 8 if nav > 0.0 else 2: # in the seat or not; with a turn, lanes, and lines beside it or not
+						var seat := more % 2 == 1
+						var turn: int = [0, 0, 1, 2][more / 2]
+						var beside: int = [0, 1, 2, 3][more / 2]
 						var unit := 0.3 + 0.7 * text
-						var at := Hud.places(room, unit, nav, {"nav": nav > 0.0, "banner": nav == 0.0 and not seat, "cards": cards, "seat": seat})
+						var at := Hud.places(room, unit, nav, {"nav": nav > 0.0, "banner": nav == 0.0 and not seat, "cards": cards, "seat": seat, "turn": turn, "beside": beside})
 						tried += 1
 						var names := at.keys()
 						for i in names.size():
 							var a: Rect2 = at[names[i]]
 							if not Rect2(Vector2.ZERO, room).grow(9.0).encloses(a) and names[i] != "dial":
-								bad = "%s leaves the screen at %s, words %.2f, sat-nav %.2f, %d cards" % [names[i], room, text, nav, cards]
+								bad = "%s leaves the screen at %s, words %.2f, sat-nav %.2f, %d cards, %d" % [names[i], room, text, nav, cards, more]
 							for j in range(i + 1, names.size()):
 								if "corner" in [names[i], names[j]]:
 									continue # figures for checking
 								if a.grow(-1.0).intersects(at[names[j]]):
-									bad = "%s over %s at %s, words %.2f, sat-nav %.2f, %d cards" % [names[i], names[j], room, text, nav, cards]
+									bad = "%s over %s at %s, words %.2f, sat-nav %.2f, %d cards, %d" % [names[i], names[j], room, text, nav, cards, more]
 	check(bad == "", "nothing on the display lies over anything else in %d layouts%s" % [tried, "" if bad == "" else ": " + bad])
 
 

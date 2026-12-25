@@ -291,7 +291,7 @@ func _page_interface() -> void:
 	_add(UiRow.toggle("Driving display", "ui/hud", "Speed, gear and revs."))
 	_add(UiRow.toggle("Fade when nothing changes", "ui/hud_auto_hide", "The display dims on a steady cruise and comes back when something happens."))
 	_add(UiRow.toggle("Sat-nav", "ui/minimap", "The road ahead, the way to go and the next turn, in the corner."))
-	_add(UiRow.setting("Sat-nav size", "ui/nav_size", [[0.85, "Small"], [1.0, "Normal"], [1.2, "Large"]]))
+	_add(UiRow.setting("Sat-nav size", "ui/nav_size", [[0.85, "Small"], [1.0, "Normal"], [1.25, "Large"], [1.55, "Largest"]]))
 	_add(UiRow.setting("Sat-nav turns", "ui/nav_north_up", [[false, "With the car"], [true, "North stays up"]]))
 	_add(UiRow.toggle("Sat-nav in the driver's seat", "ui/nav_inside", "Keeps the corner sat-nav in the driver's seat, beside the one on the car's own screen."))
 	_add(UiRow.setting("Map colours", "ui/map_colours", [["auto", "By the time of day"], ["day", "Always light"], ["night", "Always dark"]]))

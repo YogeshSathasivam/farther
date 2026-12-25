@@ -2,7 +2,8 @@ extends Node
 ## The map over a city, a town, mountains, a coast and a river, by day and at night, and the sat-nav at real
 ## junctions and roundabouts.
 ##   tools/godot_run.sh 280 --windowed --resolution 1600x900 res://tests/probes/map_tour.tscn -- --menu=none --quit=270 --start=7 --part=places
-## --part=turns drives a way from the city instead, stopping short of junctions with advice on lanes and of
+## --part=corner shows the display with the sat-nav: with and without a way, by day and night, from inside, and in
+## windows of several sizes. --part=turns drives a way from the city instead, stopping short of junctions with advice on lanes and of
 ## roundabouts. --north keeps north up, --weather=rain has it rain, --label= goes in front of the names.
 
 var main: Node
@@ -31,7 +32,8 @@ func _ready() -> void:
 func _run() -> void:
 	main = load("res://game/main.tscn").instantiate()
 	add_child(main)
-	await _wait(1.0)
+	while main.menu == null: # it comes when the first pictures are drawn, and would lie over the drive
+		await _wait(0.2)
 	Settings.put_base("world/start", int(Args.number("start", 7)))
 	Settings.put_base("ui/nav_north_up", Args.has("north"))
 	main.begin_drive({"scene": "world", "vehicle": "coupe"})
@@ -39,10 +41,13 @@ func _run() -> void:
 		await get_tree().process_frame
 	await _wait(2.0)
 	s = main.session
-	if Args.text("part", "places") == "places":
-		await _places()
-	else:
-		await _turns()
+	match Args.text("part", "places"):
+		"places":
+			await _places()
+		"corner":
+			await _corner()
+		_:
+			await _turns()
 	get_tree().quit()
 
 
@@ -137,3 +142,52 @@ func _turns() -> void:
 				await _shot("%s%d" % [kind, got[kind]])
 			if int(got.get("ring", 0)) >= 3 and int(got.get("lanes", 0)) >= 3:
 				return
+
+
+## The sat-nav in the corner as the player sees it, with the job line it has in a career.
+func _corner() -> void:
+	var t: Dictionary = _towns()[0]
+	s.vehicle.place(s.world.teleport(t["x"], t["z"]))
+	await _wait(6.0)
+	await _shot("corner_free")
+	var n := s.nav.nearest_node(float(t["x"]) + 9000.0, float(t["z"]))
+	s.nav.go_to(n["cell"], n["name"], int(n["type"]))
+	var face: NavFace = s.hud._map
+	for i in 60:
+		await _wait(0.25)
+		if face.route != null and not s.nav.planning:
+			break
+	await _wait(2.0)
+	await _shot("corner_way")
+	var route := face.route
+	var turn := route.turn_after(face._metres + 250.0)
+	var at := route.at(float(turn["at"]) - 140.0)
+	var on := route.at(float(turn["at"]) - 130.0) - at
+	s.vehicle.place(s.world.teleport(at.x, at.y, Vector3(on.x, 0.0, on.y), 30.0))
+	s.driver.autodrive_on = true
+	await _wait(1.5)
+	await _shot("corner_turn")
+	s.rig.set_mode(CameraRig.COCKPIT)
+	await _wait(1.5)
+	await _shot("corner_inside")
+	Settings.put_base("ui/nav_inside", true)
+	await _wait(0.5)
+	print("the car's own screen in sight: %s" % s.hud.nav_in_car)
+	await _shot("corner_inside_too")
+	s.rig.set_mode(0)
+	s.driver.autodrive_on = false
+	s.world.atmosphere.time_hours = 22.5
+	s.vehicle.place(s.world.teleport(at.x, at.y, Vector3(on.x, 0.0, on.y), 0.0))
+	await _wait(5.0)
+	await _shot("corner_night")
+	for box: Vector2i in [Vector2i(1024, 576), Vector2i(1280, 800), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]:
+		get_window().size = box
+		await _wait(1.5)
+		print("window %s, drawn %s, picture of the map %s" % [box, get_viewport().get_texture().get_size(), face.painter.view.size])
+		await _shot("corner_%d" % box.y)
+	for size: float in [0.85, 1.55]:
+		get_window().size = Vector2i(1600, 900)
+		Settings.put_base("ui/nav_size", size)
+		await _wait(1.5)
+		await _shot("corner_size_%.2f" % size)
+	Settings.put_base("ui/nav_size", 1.0)

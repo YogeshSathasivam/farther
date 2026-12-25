@@ -31,7 +31,8 @@ func _run() -> void:
 	Settings.put_base("ui/text_scale", Args.number("text", 1.0))
 	main = load("res://game/main.tscn").instantiate()
 	add_child(main)
-	await _wait(1.0)
+	while main.menu == null: # it comes when the first pictures are drawn, and would lie over the drive
+		await _wait(0.2)
 	Settings.put_base("world/start", int(Args.number("start", 7)))
 	main.begin_drive({"scene": "world", "vehicle": Args.text("vehicle", "coupe")})
 	while main.session == null or main.loading != null or main.session.vehicle == null:

@@ -27,6 +27,8 @@ var names := true # false writes only roads and places
 var visited: Callable # label -> whether the player has been there
 var kept_clear: Array[Rect2] = [] # where nothing may be written
 var bounds := Rect2() # where writing may stand; the whole control when empty
+var ball := 0.0 # when above 0, only within a circle of this radius round the middle of bounds
+var sign_words := true # false leaves signs without their names
 var steady := 0.13 # seconds between choosing again
 var share_out := false # chooses a little in each picture instead of all at once, for a map that must never cost much
 var cost := 0.0 # milliseconds spent drawing since somebody last set it to 0
@@ -238,7 +240,7 @@ func _offer_sign(l: Dictionary, kind: String, id: String, mpp: float, box: Rect2
 	var at := Vector2(float(l["x"]), float(l["z"]))
 	if not box.has_point(at):
 		return
-	var it := _item("%s:%s:%.0f:%.0f" % [id, kind, at.x, at.y], l, "sign", String(l["text"]) if names else "", float(limit[1]) + (2000.0 if wanted else 0.0))
+	var it := _item("%s:%s:%.0f:%.0f" % [id, kind, at.x, at.y], l, "sign", String(l["text"]) if names and sign_words else "", float(limit[1]) + (2000.0 if wanted else 0.0))
 	it.font = "strong"
 	it.size = _px(12.0)
 	it.dot = (11.0 if mpp < 3.0 or wanted else 9.5) * text_size
@@ -350,6 +352,9 @@ func _all_free(boxes: Array[Rect2]) -> bool:
 
 
 func _within(r: Rect2) -> bool:
+	if ball > 0.0:
+		var from := (r.get_center() - bounds.get_center()).abs() + r.size * 0.5 # to the corner furthest out
+		return from.length_squared() <= ball * ball
 	return (bounds if bounds.has_area() else Rect2(Vector2.ZERO, size)).encloses(r)
 
 
@@ -383,7 +388,7 @@ func _lay(it: Item, freely: bool) -> bool:
 		return false
 	if it.width <= 0.0:
 		it.boxes = [sign]
-		return true
+		return _within(sign)
 	for o in first:
 		var gap := it.dot + (3.0 if it.dot > 0.0 else 0.0)
 		var p := Vector2.ZERO # top left of the words
@@ -408,6 +413,8 @@ func _lay(it: Item, freely: bool) -> bool:
 			return true
 	if it.kind == "sign" and it.dot > 0.0:
 		# The sign alone still helps.
+		if not _within(sign):
+			return false
 		it.boxes = [sign]
 		it.words = Vector2.INF
 		return true
