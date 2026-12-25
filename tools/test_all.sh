@@ -93,6 +93,7 @@ for t in box flatbed tanker container; do
 done
 run "autodrive hauls a full trailer" godot --fixed-fps 30 res://tests/haul_test.tscn -- --minutes=$MINUTES
 run "round a roundabout: car, bus and lorry" godot --fixed-fps 30 res://tests/ring_test.tscn
+run "no barrier across a road or a roundabout" godot res://tests/barriers_test.tscn
 run "autodrive switched on in odd places" godot --fixed-fps 30 res://tests/switch_on_test.tscn
 for b in car van bus rig traffic; do
 	run "turns of every kind: $b" godot --fixed-fps 30 res://tests/turns_test.tscn -- --body=$b --each=1

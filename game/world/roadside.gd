@@ -233,14 +233,25 @@ func _work(d: Dictionary, key: Vector3i, i0: int, i1: int) -> Dictionary:
 
 
 ## A motorway or a slip road: steel barriers back to back down the middle, and along each side
-## where the ground falls away or a bridge carries it, but never where two roads run together.
+## where the ground falls away or a bridge carries it, but never where two roads run together, nor
+## into a roundabout: the road's own line goes on to the middle of that.
 func _fast(d: Dictionary, i0: int, i1: int, ox: float, oz: float, rails: PackedFloat32Array) -> void:
 	var bridge: PackedByteArray = d["bridge"]
 	var beside: PackedByteArray = d["beside"]
 	var gen := world.gen
+	var keep_out: Array[Vector3] = [] # x, z and how far around
+	var lanes := others(gen, d, i0, i1)
+	for end: String in ["a_node", "b_node"]:
+		var id: Vector3i = d[end]
+		var node := gen.get_node(id.x, id.y, id.z)
+		if int(node.get("control", RoadStreamer.MERGE)) != RoadStreamer.MERGE and (node["arms"] as Array).size() > 2:
+			keep_out.append(Vector3(float(node["x"]), float(node["z"]), float(node["radius"]) + 2.0))
 	for i in range(i0, i1):
 		for k in 2:
 			var f := i + k * 0.5
+			var here := TownBuilder.road_at(d, f + 0.25)
+			if keep_out.any(func(c: Vector3) -> bool: return Vector2(float(here["x"]) - c.x, float(here["z"]) - c.y).length() < c.z):
+				continue
 			if float(d["median"]) > 1.0:
 				for face: float in [-1.0, 1.0]:
 					_place(rails, _beside(gen, d, f, face * 0.12, ox, oz, true), _beside(gen, d, f + 0.5, face * 0.12, ox, oz, true), 4.0, face)
@@ -252,7 +263,49 @@ func _fast(d: Dictionary, i0: int, i1: int, ox: float, oz: float, rails: PackedF
 				var up := bridge[i] == 1 or bridge[i + 1] == 1
 				if up or (drops[i] < -2.0 and drops[i + 1] < -2.0):
 					var out := side * (lerpf(edge[i], edge[i + 1], k * 0.5 + 0.25) + (0.25 if up else 0.8))
+					if on_lane(lanes, _beside(gen, d, f, out, 0.0, 0.0, true)) or on_lane(lanes, _beside(gen, d, f + 0.5, out, 0.0, 0.0, true)):
+						continue
 					_place(rails, _beside(gen, d, f, out, ox, oz, true), _beside(gen, d, f + 0.5, out, ox, oz, true), 4.0, -side)
+
+
+## The roads at the ends of a motorway or a slip road and at the ends of those, near one stretch of it: pieces of
+## [from, to, half the width, height]. A slip road may run beside a motorway that it only meets further on.
+static func others(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Array:
+	var pts: PackedFloat64Array = d["points"]
+	var middle := Vector2(pts[i0 * 2] + pts[i1 * 2], pts[i0 * 2 + 1] + pts[i1 * 2 + 1]) * 0.5
+	var reach := (i1 - i0) * 3.0 + 60.0
+	var out: Array = []
+	var seen := {}
+	var ends: Array = [d["a_node"], d["b_node"]]
+	for hop in 2:
+		var beyond: Array = []
+		for id: Vector3i in ends:
+			for arm: Array in gen.get_node(id.x, id.y, id.z).get("arms", []):
+				if seen.has(arm[0]):
+					continue
+				seen[arm[0]] = true
+				var o := gen.get_road(arm[0].x, arm[0].y, arm[0].z)
+				if o.is_empty() or o["points"] == pts:
+					continue
+				if hop == 0:
+					beyond.append(o["a_node"])
+					beyond.append(o["b_node"])
+				var line: PackedFloat64Array = o["points"]
+				var ys: PackedFloat32Array = o["y"]
+				for i in line.size() / 2 - 1:
+					var a := Vector2(line[i * 2], line[i * 2 + 1])
+					if a.distance_to(middle) < reach:
+						out.append([a, Vector2(line[i * 2 + 2], line[i * 2 + 3]), float(o["half_width"]), ys[i]])
+		ends = beyond
+	return out
+
+
+static func on_lane(lanes: Array, p: Vector3) -> bool:
+	var at := Vector2(p.x, p.z)
+	for piece: Array in lanes:
+		if Geometry2D.get_closest_point_to_segment(at, piece[0], piece[1]).distance_to(at) < float(piece[2]) + 0.3 and absf(p.y - float(piece[3])) < 3.0:
+			return true
+	return false
 
 
 ## A point beside the road, on the ground or level with the road's own edge.
