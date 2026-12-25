@@ -44,7 +44,7 @@ func step(dt: float) -> void:
 		_route = []
 	if nav.has_route and not nav.route.is_empty() and not is_same(nav.route, _route):
 		_route = nav.route
-		_build(job.step().get("spot", {}))
+		_build(job.step())
 	_buttons(duty, job)
 	if path.size() < 4 or not (job.step().get("do", "") in ["via", "stop"]):
 		_hold()
@@ -134,7 +134,8 @@ func _right(i: int) -> Vector2:
 
 # --- The way, worked out from the route ---
 
-func _build(spot: Dictionary) -> void:
+func _build(s: Dictionary) -> void:
+	var spot: Dictionary = s.get("spot", {})
 	var world := session.world
 	var gen: WorldGen = world.gen
 	var v := session.vehicle
@@ -182,7 +183,7 @@ func _build(spot: Dictionary) -> void:
 			if far < near:
 				near = far
 				end = j
-		if WorldLink.GATED.has(spot.get("kind", "")):
+		if s.get("yard", false) and WorldLink.GATED.has(spot.get("kind", "")):
 			var f: Dictionary = {}
 			for g: Dictionary in link.places.facilities_near(goal.x, goal.y, 130.0, WorldLink.GATED.keys()):
 				if WorldLink.gate(g)[1].distance_to(goal) < 3.0:

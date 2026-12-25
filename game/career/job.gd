@@ -220,7 +220,7 @@ func _stop(s: Dictionary, dt: float) -> void:
 		return
 	var v := duty.vehicle
 	var far := _far(spot)
-	if s.get("yard", false) and far < 130.0:
+	if (s.get("yard", false) or WorldLink.GATED.has(spot.get("kind", ""))) and far < 130.0:
 		# Whoever drives in through the gate has arrived, without a stop at the kerb.
 		_yard_wait -= dt
 		if _yard_wait <= 0.0:

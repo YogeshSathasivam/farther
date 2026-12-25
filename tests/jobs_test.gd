@@ -124,6 +124,7 @@ func _job(trade: String) -> void:
 	var calls := 0
 	var over_two := 0
 	var noise_over := 0
+	var stood := 0.0
 	var replans := session.nav.replans
 	if Args.has("verbose"):
 		var hit := func(strength: float) -> void:
@@ -151,6 +152,10 @@ func _job(trade: String) -> void:
 		if us > 2000 and Args.has("verbose"):
 			print("        %.1f ms at t=%d: step %d, planning %s, second %.2f, kerb %s" % [us / 1000.0, int(t), duty.job.at if duty.job != null else -1, session.nav.planning, duty._second, duty.job != null and not duty.job._kerb.is_empty()])
 		calls += 1
+		stood = stood + 1.0 / Engine.physics_ticks_per_second if absf(session.vehicle.speed) < 0.6 else 0.0
+		if stood > 100.0:
+			print("    it has stood still for a long time at %.0f, %.0f, for: %s" % [session.vehicle.global_position.x + session.world.origin_x, session.vehicle.global_position.z + session.world.origin_z, duty.job.step() if duty.job != null else {}])
+			break
 		t += 1.0 / Engine.physics_ticks_per_second
 		if duty.job != null:
 			var card := duty.job.card()
