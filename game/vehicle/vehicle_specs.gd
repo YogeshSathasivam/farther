@@ -10,7 +10,7 @@ extends RefCounted
 ## "axles", for those with more than two or with two tyres a side: see axles() below.
 
 ## The camper, bus and lorry below join this list when their models are finished.
-const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "classic", "taxi", "truck"]
+const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "classic", "taxi", "truck", "lorry"]
 
 const SPECS: Dictionary = {
 	"hatchback": {
@@ -244,9 +244,9 @@ const SPECS: Dictionary = {
 		"gears": [3.75, 2.20, 1.42, 1.0], "final_drive": 4.11, "reverse_ratio": 3.75, "shift_time": 0.30,
 		"clutch_capacity": 150.0,
 		"brake_torque": 2700.0, "brake_bias_front": 0.66, "handbrake_torque": 1300.0,
-		"tyre_mu": 0.82, "tyre_peak_slip_angle_deg": 10.5, "tyre_offroad": 0.2, "tyre_relax_length": 0.35,
+		"tyre_mu": 0.82, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.2, "tyre_relax_length": 0.35,
 		"ride_freq_front": 1.35, "ride_freq_rear": 1.5, "damping_ratio": 0.50, "travel_up": 0.085, "travel_down": 0.11,
-		"arb_front": 4200.0, "arb_rear": 1500.0,
+		"arb_front": 6500.0, "arb_rear": 300.0,
 		"cda": 0.68, "cda_side": 1.6, "cp_height": 0.1, "max_steer_deg": 38.0, "steer_ratio": 16.0, "lock_to_lock_deg": 1000.0,
 		"ffb_ref": 5.5, "power_steering": 0.0,
 		"sound": {"layout": "i4", "level": 1.15, "exhaust": 1.0, "intake": 0.7, "mech": 0.75, "pipe": 1.9, "muffle": 0.50, "bright": 0.35, "drive": 0.35, "body": [150.0, 330.0, 760.0], "airbox": 240.0, "roughness": 0.65, "uneven": 0.55, "crackle": 0.25, "cabin": 104.0, "insulation": 0.15},
@@ -254,12 +254,12 @@ const SPECS: Dictionary = {
 		"seat": Vector3(-0.29, 1.11, 0.02), "dial_kmh": 160.0, "paint": Color(0.30, 0.58, 0.60), "bonnet_cam": Vector3(0.0, 1.04, -0.62),
 		"look": {"rim": "rim_hubcap", "rim_colour": Color(0.82, 0.81, 0.76), "caliper": Color(0.1, 0.1, 0.11), "sidewall": 0.100, "roof": 2, "finish": 1, "trim": Color(0.52, 0.10, 0.07), "insert_dark": 0.0, "accent": "paint", "gauges": "vintage", "spoiler": 1},
 		"roll_centre": 0.12,
-		"measured": {"top": 146.0, "t100": 12.7, "brake": 47.4, "lat_g": 0.90}, # from tests/physics_test.gd
+		"measured": {"top": 146.0, "t100": 13.1, "brake": 51.7, "lat_g": 0.85}, # from tests/physics_test.gd
 	},
 	"camper": {
 		"name": "Norrin Meander", "make": "Norrin", "model": "Meander", "kind": "Camper van",
 		"blurb": "A bed, a kettle and a wide view. In no hurry, and it will tell you so in a side wind.",
-		"category": "van", "seats": 4, "seat_points": [Vector3(0.47, 1.07, -1.20), Vector3(-0.62, 1.03, -0.12), Vector3(-0.20, 1.03, -0.12)],
+		"category": "van", "seats": 4, "seat_points": [Vector3(0.47, 1.03, -0.74), Vector3(-0.62, 1.03, -0.03), Vector3(-0.20, 1.03, -0.03)],
 		"doors": [{"name": "driver", "pos": Vector3(-1.02, 0.42, -1.30), "step": Vector3(-1.60, 0.0, -1.30), "side": -1, "kind": "hinged"}, {"name": "passenger", "pos": Vector3(1.02, 0.42, -1.30), "step": Vector3(1.60, 0.0, -1.30), "side": 1, "kind": "hinged"},
 			{"name": "side", "pos": Vector3(1.02, 0.36, 0.02), "step": Vector3(1.65, 0.0, 0.02), "side": 1, "kind": "slide"}],
 		"fuel": "diesel", "tank": 90.0, "price": 68000, "licence": "car", "overhang": 0.95,
@@ -280,7 +280,7 @@ const SPECS: Dictionary = {
 		"ffb_ref": 14.0, "power_steering": 0.7,
 		"sound": {"layout": "i4", "fuel": "diesel", "level": 1.10, "exhaust": 0.85, "intake": 0.5, "mech": 0.7, "pipe": 3.8, "muffle": 0.65, "bright": 0.25, "drive": 0.35, "body": [82.0, 190.0, 440.0], "airbox": 120.0, "roughness": 0.5, "uneven": 0.35, "clatter": 0.65, "turbo": 0.45, "cabin": 62.0, "insulation": 0.4},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
-		"seat": Vector3(-0.47, 1.80, -1.20), "dial_kmh": 180.0, "paint": Color(0.80, 0.79, 0.75), "bonnet_cam": Vector3(0.0, 1.62, -1.95), "eye_pitch": -0.09,
+		"seat": Vector3(-0.47, 1.76, -0.74), "dial_kmh": 180.0, "paint": Color(0.80, 0.79, 0.75), "bonnet_cam": Vector3(0.0, 1.62, -1.95), "eye_pitch": -0.09,
 		"look": {"rim": "rim_van", "rim_colour": Color(0.50, 0.51, 0.53), "sidewall": 0.130, "blocky": 0.3, "finish": 1, "stripe": Color(0.16, 0.27, 0.27), "trim": Color(0.34, 0.31, 0.27), "accent": "rubber", "gauges": "dials", "spoiler": 1},
 		"roll_centre": 0.18,
 		"measured": {"top": 158.0, "t100": 15.0, "brake": 48.0, "lat_g": 0.74}, # from tests/physics_test.gd
@@ -362,16 +362,37 @@ const SPECS: Dictionary = {
 		"tyre_mu": 0.84, "tyre_peak_slip_angle_deg": 8.5, "tyre_offroad": 0.3, "tyre_relax_length": 0.9, "tyre_load_sens": 0.07,
 		"ride_freq_front": 1.35, "ride_freq_rear": 1.55, "damping_ratio": 0.62, "travel_up": 0.11, "travel_down": 0.12,
 		"arb_front": 120000.0, "arb_rear": 140000.0,
-		"cda": 5.4, "cda_side": 15.0, "cp_height": 0.55, "cp_forward": 0.7, "max_steer_deg": 48.0, "steer_ratio": 20.0, "lock_to_lock_deg": 1700.0,
+		"cda": 5.4, "cda_side": 15.0, "cp_height": 0.55, "cp_forward": 0.7, "max_steer_deg": 46.0, "steer_ratio": 18.0, "lock_to_lock_deg": 1440.0,
 		"ffb_ref": 28.0, "power_steering": 0.85,
 		"sound": {"layout": "i6", "fuel": "diesel", "level": 1.50, "exhaust": 1.05, "intake": 0.65, "mech": 0.8, "pipe": 4.8, "muffle": 0.5, "bright": 0.2, "drive": 0.45, "body": [48.0, 118.0, 290.0], "airbox": 72.0, "roughness": 0.45, "uneven": 0.35, "clatter": 0.65, "turbo": 1.0, "cabin": 48.0, "insulation": 0.6, "air": 1.0, "beeper": 1250.0},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.62, 2.72, -2.08), "dial_kmh": 120.0, "paint": Color(0.03, 0.12, 0.30), "bonnet_cam": Vector3(0.0, 2.45, -3.22), "eye_pitch": -0.16,
 		"look": {"rim": "rim_hgv_front", "rim_rear": "rim_hgv_rear", "rim_colour": Color(0.66, 0.67, 0.68), "sidewall": 0.230, "blocky": 0.5, "grille": 1, "finish": 0, "stripe": Color(0.70, 0.71, 0.72), "trim": Color(0.11, 0.10, 0.095), "accent": "wood", "gauges": "heavy"},
 		"roll_centre": 0.45,
-		"measured": {"top": 126.0, "t100": 20.0, "brake": 53.0, "lat_g": 0.62}, # from tests/physics_test.gd
+		"measured": {"top": 141.0, "t100": 18.6, "brake": 51.2, "lat_g": 0.83}, # from tests/physics_test.gd
 	},
 }
+
+
+## The less common vehicles on the road: what a new one should be, for a throw of 0..1, or "" to choose among the
+## ordinary ones. heavy: this one is to be a lorry. Buses and taxis belong in towns.
+static func traffic_pick(throw: float, heavy: bool, town: bool) -> String:
+	var shares: Array = [["bus", 0.30 if town else 0.06], ["lorry", 0.10 if town else 0.50]] if heavy else [["taxi", 0.12 if town else 0.02], ["camper", 0.015 if town else 0.04], ["classic", 0.03]]
+	for s: Array in shares:
+		if throw < float(s[1]):
+			return s[0] if ORDER.has(s[0]) else ""
+		throw -= float(s[1])
+	return ""
+
+
+## The colour one of them wears in traffic: working vehicles keep their own, or None (alpha 0) to choose any.
+static func traffic_colour(id: String, throw: float) -> Color:
+	match id:
+		"taxi": return SPECS[id]["paint"]
+		"bus": return [SPECS[id]["paint"], Color(0.05, 0.20, 0.42), Color(0.06, 0.26, 0.17), Color(0.78, 0.76, 0.70)][int(throw * 3.99)]
+		"camper": return [SPECS[id]["paint"], Color(0.42, 0.44, 0.45), Color(0.24, 0.32, 0.30), Color(0.60, 0.55, 0.46)][int(throw * 3.99)]
+		"classic": return [SPECS[id]["paint"], Color(0.42, 0.55, 0.50), Color(0.50, 0.06, 0.05), Color(0.70, 0.66, 0.54), Color(0.10, 0.20, 0.32)][int(throw * 4.99)]
+	return Color(0, 0, 0, 0)
 
 
 ## The paint a vehicle should wear: the player's choice for it, or its factory colour.

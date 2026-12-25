@@ -1,6 +1,7 @@
 """Car bodies as one smooth surface. A design (see designs.py) gives curves and outlines; this file
 turns them into the shell with real shut lines, recessed grilles, lamps with depth, glass with a
 painted border, and the cabin lining behind it."""
+import re
 import numpy as np
 from surf import *
 
@@ -288,8 +289,15 @@ def material_of(b, label):
             "frit": ("frit", "glass", {}), "seal": ("seal", "sink", {"depth": 0.004})}.get(base, ("paint", "panel", {}))
 
 
+def tidy(name):
+    """A label's own name, then the panel it belongs to, then its second colour, whichever was cut first."""
+    marks = re.findall(r"[@:][^@:]+", name)
+    return re.split("[@:]", name)[0] + "".join(m for m in marks if m[0] == ":") + "".join([m for m in marks if m[0] == "@"][-1:])
+
+
 def finish_shell(b, sk, pieces, side=None):
     """Turns the labelled skin into the body, glass and lamp pieces."""
+    sk.names = [tidy(n) for n in sk.names]
     f = b
     around = lambda x, y, z: np.minimum(b(x, y, z), z + 0.0)
     sk.simplify(around)
@@ -355,6 +363,14 @@ def finish_shell(b, sk, pieces, side=None):
         frit = sk.t[np.isin(sk.lab, [i for i in glass_ids if sk.names[i].split(":")[0] == "frit"])]
         if len(frit):
             out["body"].add("frit", sk.v - n * 0.005, -n, frit[:, ::-1], None, None)
+    # Tall raked screens are seen from low down inside, past the edge of the lining: panel backs near glass are lined too.
+    if len(clear) and b.D.get("lined"):
+        key = lambda q: ((np.floor(q / .06).astype(np.int64) + 1000) * [1, 4000, 16000000]).sum(1)
+        near = np.unique(sk.v[np.unique(e[~mid])], axis=0)
+        cells = np.unique(np.concatenate([key(near + A(o) * .06) for o in np.ndindex(3, 3, 3)] + [key(near - A(o) * .06) for o in np.ndindex(3, 3, 3)]))
+        t = sk.t[np.isin(sk.lab, [i for (m, how, nm), (opt, ids) in groups.items() if how == "panel" for i in ids])]
+        t = t[np.isin(key(sk.v[t].mean(1)), cells)]
+        out["body"].add("in_black", sk.v - n * .007, -n, t[:, ::-1], None, None)
     for p in out.values():
         sided(p, side)
     for p in out.values():
@@ -418,6 +434,7 @@ def light_half(b, pieces, side=None):
     p = Piece("lod_body")
     for i, nm in enumerate(sk.names):
         t = sk.t[sk.lab == i]
+        nm = tidy(nm)
         base = nm.split("@")[0]
         mat, how, _ = material_of(b, base)
         if "@" in nm:

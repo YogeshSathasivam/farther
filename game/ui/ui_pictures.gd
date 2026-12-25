@@ -142,7 +142,7 @@ func _process(_dt: float) -> void:
 	var l := float(_car.spec["length"])
 	# Every vehicle at the same scale, so a truck looks like a truck; only the tallest is shrunk to fit.
 	_cam.size = maxf(maxf(5.6 * 240.0 / 560.0, h * 1.12), l * 1.06 * 240.0 / 560.0)
-	_cam.position = Vector3(12.0, _cam.size * 0.5 - 0.12, 0.0)
+	_cam.position = Vector3(12.0, _cam.size * 0.5 - 0.12, VehicleSpecs.body_middle(_car.spec))
 	_cam.rotation_degrees = Vector3(0, 90, 0)
 	_cam.far = 40.0
 	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS

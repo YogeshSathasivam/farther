@@ -134,8 +134,8 @@ def camper(S):
         "handles": [(1.95, 1.02, .085)], "handle_mat": "trim", "mirror": {"at": 1.24, "rise": .185, "size": 1.25, "tall": .118, "mat": "trim", "out": .035}, "exhausts": [(-.62, .27, .032, 1.0, .10)],
         "plate_front": (.40, -2), "plate_rear": (.66, 0, .004), "fin": 2.95, "wheel": {"sidewall": .130}, "spoiler": {"at": 5.80, "half": .62},
         "wipers": {"arms": (("wiper_l", -.70, .74, 85), ("wiper_r", .02, .66, 85)), "z": 1.215},
-        "cabin_in": {"gear": "none", "handbrake": False, "console": False, "seats": "comfort", "seat_w": .255, "seat_tall": .62, "cabin_back": 5.90 - y0 - S["seat"][2], "back_lean": 0.0, "floor": .66, "ceil": 2.55, "net": .022, "eye_drop": .73, "arm": -.02, "door": .075,
-                     "walls": {"carpet": "bus_floor"}, "dash": .55, "dash_drop": .30, "dash_deep": .60, "hood_h": .080, "hood_w": .205, "cluster_h": .064, "wheel_r": .192, "wheel_tilt": 32, "wheel_drop": .37, "wheel_fwd": .40, "flat_bottom": False, "spokes": 4, "paddles": False,
+        "lined": True, "cabin_in": {"gear": "none", "handbrake": False, "console": False, "seats": "comfort", "seat_w": .255, "seat_tall": .62, "cabin_back": 5.90 - y0 - S["seat"][2], "back_lean": 0.0, "floor": .66, "ceil": 2.55, "net": .022, "eye_drop": .73, "arm": -.02, "door": .075,
+                     "walls": {"carpet": "bus_floor"}, "dash": .62, "dash_drop": .30, "dash_deep": .95, "hood_h": .080, "hood_w": .205, "cluster_h": .064, "wheel_r": .192, "wheel_tilt": 32, "wheel_drop": .37, "wheel_fwd": .40, "flat_bottom": False, "spokes": 4, "paddles": False,
                      "screen": (0.02, .000, .130, .078, 8, 9), "strip": .150, "strip_h": .016, "vents": [(-.80, .050, .028), (.80, .050, .028), (-.075, .062, .020, .175), (.095, .062, .020, .175)], "knob_z": .225, "buttons": .262, "visor": -.02, "inner_mirror": True, "fit": camper_fit},
     }
 
@@ -154,19 +154,19 @@ def camper_fit(c, P, pieces):
         m = (d0 + d1) / 2
         brick(P, handle, (x - side * .014, y0 - m - .05, z1 - .055), (x - side * .026, y0 - m + .05, z1 - .043), .004)
     # Bench with two belted places behind the driver.
-    cabinet(-.955, .02, 2.42, 2.98, fl, .925)
-    f = lambda X, Y, Z: box(X, Y, Z, (-.415, y0 - 2.655, .975), (.425, .275, .062), .045) - .004 * np.cos(X * 24) * np.cos((Y - y0) * 24)
-    solid(P, "bedding", f, (-.88, y0 - 2.97, .88), (.05, y0 - 2.35, 1.08), .024)
-    f = lambda X, Y, Z: box(X, *turn(Y, Z, y0 - 2.935, 1.36, 8), (-.415, 0, 0), (.425, .055, .33), .045)
-    solid(P, "bedding", f, (-.88, y0 - 3.08, .98), (.05, y0 - 2.80, 1.74), .024)
+    cabinet(-.955, .02, 2.510, 3.070, fl, .925)
+    f = lambda X, Y, Z: box(X, Y, Z, (-.415, y0 - 2.745, .975), (.425, .275, .062), .045) - .004 * np.cos(X * 24) * np.cos((Y - y0) * 24)
+    solid(P, "bedding", f, (-.88, y0 - 3.060, .88), (.05, y0 - 2.440, 1.08), .024)
+    f = lambda X, Y, Z: box(X, *turn(Y, Z, y0 - 3.025, 1.36, 8), (-.415, 0, 0), (.425, .055, .33), .045)
+    solid(P, "bedding", f, (-.88, y0 - 3.170, .98), (.05, y0 - 2.890, 1.74), .024)
     for x in (-.62, -.20):
-        f = lambda X, Y, Z: box(X, *turn(Y, Z, y0 - 2.965, 1.78, 8), (x, 0, 0), (.115, .035, .070), .04)
-        solid(P, "bedding", f, (x - .15, y0 - 3.05, 1.68), (x + .15, y0 - 2.88, 1.89), .018)
-        tube(P, "belt", [(x - .17, y0 - 2.87, 1.05), (x - .15, y0 - 2.855, 1.35), (x - .14, y0 - 2.905, 1.68)], .022, 6, .12)
-    # Table on one leg.
-    f = lambda X, Y, Z: smax(outline_distance(fillet([(-.93, y0 - 2.42, .02), (-.18, y0 - 2.42, .10), (-.18, y0 - 2.10, .10), (-.93, y0 - 2.10, .02)]), X, Y), np.abs(Z - 1.345) - .013, .006)
-    solid(P, "worktop", f, (-.96, y0 - 2.45, 1.32), (-.15, y0 - 2.07, 1.37), .012, relax=0)
-    tube(P, "metal", [(-.50, y0 - 2.26, fl), (-.50, y0 - 2.26, 1.33)], .026, 14)
+        f = lambda X, Y, Z: box(X, *turn(Y, Z, y0 - 3.055, 1.78, 8), (x, 0, 0), (.115, .035, .070), .04)
+        solid(P, "bedding", f, (x - .15, y0 - 3.140, 1.68), (x + .15, y0 - 2.970, 1.89), .018)
+        tube(P, "belt", [(x - .17, y0 - 2.960, 1.05), (x - .15, y0 - 2.945, 1.35), (x - .14, y0 - 2.995, 1.68)], .022, 6, .12)
+    # The table, folded down flat against the wall for the road.
+    brick(P, "worktop", (-.945, y0 - 2.46, .84), (-.915, y0 - 2.12, 1.17), .010)
+    for d in (2.18, 2.40):
+        brick(P, "metal", (-.95, y0 - d - .018, 1.165), (-.905, y0 - d + .018, 1.185), .004)
     # Kitchen: fridge and drawers below, a hob and a sink in the top.
     k0, k1, kx, kz = 3.50, 4.56, .43, 1.50
     cabinet(kx, .955, k0, k1, fl, kz - .03)

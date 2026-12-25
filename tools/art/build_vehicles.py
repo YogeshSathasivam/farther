@@ -75,7 +75,8 @@ def main():
             wheels.build_wheel(spec, b.D, pieces)
             if "--outside" not in args:
                 interior.build_cabin(b, pieces)
-                doors.split_doors(b, interior.Cabin(b), pieces)
+                if "--inside" not in args:
+                    doors.split_doors(b, interior.Cabin(b), pieces)
             if "--count" in args:
                 for p in pieces:
                     print("   ", p.name, {m: sum(len(i[4]) for i in it) for m, it in p.parts.items()})

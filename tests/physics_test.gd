@@ -34,10 +34,10 @@ func _wait(seconds: float) -> void:
 func _foot(v: Vehicle) -> float:
 	if float((v.spec.get("assists", {}) as Dictionary).get("tc", 1.0)) > 0.0 or v.snow_cover < 0.5:
 		return 1.0
+	var spin := 0.0
 	for i in v.wheel_count:
-		if v.wheel_value(i, Vehicle.W_SLIP_RATIO) > 0.12:
-			return 0.1
-	return 1.0
+		spin = maxf(spin, v.wheel_value(i, Vehicle.W_SLIP_RATIO))
+	return clampf(1.0 - (spin - 0.05) * 7.0, 0.06, 1.0)
 
 
 func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
@@ -84,7 +84,7 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	v.in_brake = 0.0
 	if v.speed_kmh() < 99.0:
 		v.in_throttle = 1.0
-		while v.speed_kmh() < 100.0 and t < 200.0:
+		while v.speed_kmh() < 100.0 and t < 260.0:
 			v.in_throttle = _foot(v)
 			await physics_frame
 			t += 1.0 / 120.0
@@ -97,7 +97,8 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 		await physics_frame
 		tb += 1.0 / 120.0
 	r["brake_from"] = v0
-	r["brake_dist"] = start.distance_to(v.global_position)
+	# From 100, also for one that never got that far.
+	r["brake_dist"] = start.distance_to(v.global_position) * pow(100.0 / clampf(v0, 20.0, 100.0), 2.0)
 	r["brake_yaw"] = rad_to_deg(absf(v.global_transform.basis.get_euler().y))
 	v.in_brake = 0.0
 

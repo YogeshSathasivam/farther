@@ -312,6 +312,7 @@ func _chase(xf: Transform3D, speed: float, dt: float) -> float:
 	var rise := height * (0.95 if far else 0.50) + (0.65 if far else 0.34) + _tail * 0.16
 	var turn := _yaw + _peek - _look_side * 1.35 + _behind * PI
 	var dir := Vector3(-sin(turn), 0.0, -cos(turn))
+	dist += VehicleSpecs.body_middle(spec)
 	var focus := Vector3(xf.origin.x, _height + height * 0.62, xf.origin.z)
 	var tilt := _pitch * (0.85 - 1.7 * _behind) * cos(_peek)
 	# How far out and how high the camera stands; the mouse swings it over the car on the same arm.
@@ -369,7 +370,7 @@ func _on_board(xf: Transform3D, speed: float) -> float:
 			pitch = float(spec.get("eye_pitch", -0.055))
 			fov += 4.0 + 5.0 * smoothstep(10.0, 75.0, speed)
 		_:
-			place = xf * Vector3(0.0, float(spec["clearance"]) + 0.38, -length * 0.5 - 0.02)
+			place = xf * Vector3(0.0, float(spec["clearance"]) + 0.38, VehicleSpecs.body_middle(spec) - length * 0.5 - 0.02)
 			fov += 4.0 + 11.0 * smoothstep(10.0, 75.0, speed)
 	var yaw := lead + left_behind.y + _peek - _look_side * 1.25 + _behind * PI
 	var dir := fwd.rotated(up, yaw)

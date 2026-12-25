@@ -84,9 +84,11 @@ def running(P, S, light):
         for y in np.linspace(a + .15, b - .15, 4):
             brick(P, IRON, (s * 1.16, y - .03, .52), (s * 1.215, y + .03, deck - .10), .006)
             brick(P, IRON, (s * .54, y - .03, deck - .16), (s * 1.215, y + .03, deck - .10), .006)
-        for y in np.linspace(-H + .5, H - .6, 7):
-            f = lambda X, Y, Z: box(X, Y, Z, (s * 1.262, y, deck - .075), (.012, .05, .018), .007)
-            solid(P, "marker", f, (s * 1.262 - .03, y - .07, deck - .11), (s * 1.262 + .03, y + .07, deck - .04), .011, relax=0)
+        on_bars = S.get("id") == "tanker"  # nothing runs along a tanker's edge but its side guards
+        for y in np.linspace(a + .2, b - .2, 4) if on_bars else np.linspace(-H + .5, H - .6, 7):
+            c = A([s * 1.246, y, .86] if on_bars else [s * 1.262, y, deck - .075])
+            f = lambda X, Y, Z: box(X, Y, Z, c, (.012, .05, .018), .007)
+            solid(P, "marker", f, c - [.03, .07, .035], c + [.03, .07, .035], .011, relax=0)
     # Behind: the bar, the lamps, flaps, plate.
     brick(P, "galvanised" if not light else "frame", (-1.20, -H + .06, .44), (1.20, -H + .14, .56), .015)
     for s in (1, -1):
@@ -107,6 +109,7 @@ def running(P, S, light):
     yb = leg - 1.2
     f = lambda X, Y, Z: box(X, Y, Z, (.92, yb - .35, .80), (.22, .42, .26), .03)
     solid(P, "trim", f, (.66, yb - .82, .5), (1.18, yb + .12, 1.1), .04, relax=1)
+    brick(P, IRON, (-.60, H - .07, deck - .18), (.60, H - .012, deck - .03), .008)
     for s in (-1, 1):  # couplings for the air lines at the very front
         q = s * .17
         brick(P, "hose_red" if s < 0 else "hose_yellow", (q - .03, H - .035, deck - .10), (q + .03, H + .012, deck - .045), .006)
@@ -354,13 +357,35 @@ def load_bales(S, light):
     rng = np.random.default_rng(3)
     made = []
     for k in range(1 if light else 4):
-        a = rng.random(3) * 9
-        f = lambda X, Y, Z: box(X, Y, Z, (0, 0, .44), (.60, .74, .43), .07) + (0 if light else .014 * np.sin(X * 43 + a[0]) * np.sin(Y * 57 + a[1]) + .008 * np.sin(Z * 90 + X * 60 + a[2]) + .012 * (np.abs(np.abs(X) - .3) < .012))
+        a = rng.random(6) * 9
         T = Piece("bale")
         if light:
             brick(T, "straw", (-.60, -.74, .01), (.60, .74, .87), .05)
         else:
-            solid(T, "straw", f, (-.68, -.82, -.04), (.68, .82, .94), .045, relax=0)
+            half, mid = A([.598, .745, .432]), A([0, 0, .44])
+            for ax in range(3):  # six pressed faces, uneven and round at the edges
+                for way in (1, -1):
+                    m = 12
+                    q = np.linspace(-1, 1, m)
+                    u, w = np.meshgrid(q, q, indexing="ij")
+                    c = np.empty((m, m, 3))
+                    c[..., ax] = way
+                    c[..., (ax + 1) % 3], c[..., (ax + 2) % 3] = u, w
+                    v = c * half
+                    edge = np.clip((1 - np.maximum(np.abs(u), np.abs(w))) / .3, 0, 1)
+                    lump = .016 * np.sin(v[..., 0] * 17 + a[0]) * np.sin(v[..., 1] * 15 + a[1]) + .012 * np.sin(v[..., 2] * 24 + v[..., 0] * 9 + v[..., 1] * 7 + a[2 + ax])
+                    v[..., ax] += way * (lump - .010) * edge
+                    for o in ((ax + 1) % 3, (ax + 2) % 3):
+                        v[..., ax] -= way * .035 * np.clip((np.abs(c[..., o]) - .86) / .14, 0, 1) ** 2
+                    n = np.cross(np.gradient(v, axis=0), np.gradient(v, axis=1)) * way
+                    n = unit(n.reshape(-1, 3)) * .8 + unit(c.reshape(-1, 3)) * .2 * edge.reshape(-1, 1)
+                    idx = np.arange(m * m).reshape(m, m)
+                    p0, p1, p2, p3 = idx[:-1, :-1].ravel(), idx[1:, :-1].ravel(), idx[1:, 1:].ravel(), idx[:-1, 1:].ravel()
+                    t = np.concatenate([np.stack([p0, p1, p2], 1), np.stack([p0, p2, p3], 1)])
+                    if way < 0:
+                        t = t[:, ::-1]
+                    ao = .55 + .45 * edge.reshape(-1)
+                    T.add("straw", v.reshape(-1, 3) + mid, unit(n), t, None, ao)
             for q in (-.42, -.14, .14, .42):
                 for lo, hi in (((q, -.745, .02), (q, -.745, .86)), ((q, -.72, .872), (q, .72, .872)), ((q, .745, .86), (q, .745, .02))):
                     tube(T, "hose_yellow", [lo, hi], .004, 4)
@@ -583,7 +608,7 @@ def container_body(pieces, S, light):
             a = -L + .14 + k * per
             u += [a, a + per * .32, a + per * .50, a + per * .82]
             d += [0, 0, .036, .036]
-        u, d = A(u + [L - .14]), A(d + [0.0])
+        u, d = A([-L + .09] + u + [L - .14, L - .09]), A([0.0] + d + [0.0, 0.0])
         a = np.stack([s * (W - .006 - d), u, u * 0 + z0 + .14], 1)
         grid(C, mat, a, a + [0, 0, z1 - z0 - .20], None, s < 0)
     # Roof and front wall, folded the same way.
@@ -604,7 +629,7 @@ def container_body(pieces, S, light):
         a = -W + .13 + k * per
         u += [a, a + per * .32, a + per * .50, a + per * .82]
         d += [0, 0, .036, .036]
-    u, d = A(u + [W - .13]), A(d + [0.0])
+    u, d = A([-W + .09] + u + [W - .13, W - .09]), A([0.0] + d + [0.0, 0.0])
     a = np.stack([u, L - .012 - d, u * 0 + z0 + .12], 1)
     grid(C, mat, a, a + [0, 0, z1 - z0 - .20], None, True)
     brick(C, mat, (-W, L - .10, z0), (W, L, z0 + .14), .008)
@@ -626,6 +651,7 @@ def build(specs, out, only=()):
     wheels.build_light_wheel(S, {"wheel": {"sidewall": .215}}, shared)
     write_glb(os.path.join(out, "running.glb"), shared)
     for name, S in specs.items():
+        S = dict(S, id=name)
         if only and name not in only:
             continue
         for light in (False, True):

@@ -178,7 +178,7 @@ def wipers(b, pieces):
         y_at = lambda X, Z: _screen(b, X, Z)
         zb = o.get("z", b.belt(A(b.y0 - 1.5)) + .03)
         px, pz = x, zb
-        c = [(px + ln * r * np.sin(a), pz + ln * r * np.cos(a) * .55) for a in np.radians([5, 30, 55, 78]) for r in (.55, .8, 1)]
+        c = [(px + np.sign(park) * ln * r * np.sin(a), pz + ln * r * np.cos(a) * .55) for a in np.radians([5, 30, 55, 78]) for r in (.55, .8, 1)]
         pts = A([(cx, y_at(cx, cz), cz) for cx, cz in c])
         q = np.hstack([pts[:, [0, 2]], np.ones((len(pts), 1))])
         co, *_ = np.linalg.lstsq(q, pts[:, 1], rcond=None)

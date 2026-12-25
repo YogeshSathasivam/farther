@@ -1325,7 +1325,10 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	var variety := float(Settings.v("traffic/variety"))
 	var r := _rng.randf()
 	var id := "hatchback"
-	if r < trucks:
+	var heavy := VehicleSpecs.traffic_pick(_rng.randf(), r < trucks, c.built_up())
+	if heavy != "":
+		id = heavy
+	elif r < trucks:
 		id = "truck"
 	elif r < trucks + 0.14 * variety:
 		id = "pickup"
@@ -1342,6 +1345,9 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 		elif q < 0.33 + 0.40 * variety:
 			id = "muscle"
 	var colour: Color = TRUCK_COLOURS[_rng.randi() % TRUCK_COLOURS.size()] if id == "truck" else COLOURS[_rng.randi() % COLOURS.size()]
+	var own := VehicleSpecs.traffic_colour(id, _rng.randf())
+	if own.a > 0.0:
+		colour = own
 	var car := TrafficCar.new()
 	car.setup(self, id, colour, bool(Settings.v("traffic/collisions")))
 	car.cursor = c
@@ -1352,7 +1358,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	car.lawful = _rng.randf() < float(Settings.v("traffic/law_abiding"))
 	car.cruise = clampf(0.86 + 0.12 * _rng.randf() * variety + 0.14 * car.bold, 0.7, 1.2)
 	car.headway = lerpf(1.7, 0.7, car.bold)
-	car.push = lerpf(1.3, 2.9, car.bold) * (0.55 if id == "truck" else 1.0)
+	car.push = lerpf(1.3, 2.9, car.bold) * (0.55 if float(car.spec["mass"]) > 3500.0 else 1.0)
 	car.ease = lerpf(2.2, 4.0, car.bold)
 	lane = car._lane()
 	car.lane = lane

@@ -184,7 +184,7 @@ def lorry(S):
         "handles": [(1.46, 1.40, .085)], "handle_mat": "trim", "mirror": {"at": .30, "rise": .62, "size": 1.35, "tall": .185, "mat": "trim", "out": .13}, "exhausts": [],
         "plate_front": (.88, 0), "wheel": {"sidewall": .230, "blocky": True, "drum": True}, "spoiler": {"at": 1.9, "half": .8},
         "wipers": {"arms": (("wiper_l", -.86, .80, 86), ("wiper_r", -.02, .80, 86)), "z": 2.085},
-        "cabin_in": {"gear": "none", "handbrake": False, "seats": "comfort", "seat_w": .265, "seat_tall": .66, "cabin_back": 1.06, "back_lean": -.01, "floor": 1.40, "eye_drop": .76, "arm": .09, "door": .07, "dash": .50, "dash_drop": .28, "hood_h": .100, "hood_w": .260, "cluster_h": .080, "dash_deep": .45,
+        "lined": True, "cabin_in": {"gear": "none", "handbrake": False, "seats": "comfort", "seat_w": .265, "seat_tall": .66, "cabin_back": 1.06, "back_lean": -.01, "floor": 1.40, "eye_drop": .76, "arm": .09, "door": .07, "dash": .50, "dash_drop": .28, "hood_h": .100, "hood_w": .260, "cluster_h": .080, "dash_deep": .45,
                      "console": False, "visors": False, "inner_mirror": False, "wheel_r": .228, "wheel_tilt": 40, "wheel_drop": .42, "wheel_fwd": .37, "flat_bottom": False, "spokes": 4, "hub": .070, "paddles": False, "grip": .0155,
                      "screen": (.02, -.070, .115, .070, 8, 14), "strip": .155, "strip_h": .024, "vents": [(-1.05, .045, .034), (1.0, .06, .034), (-.17, .060, .024, .235), (.21, .060, .024, .235)], "knobs": (-.04, .01, .06), "knob_z": .235, "buttons": .290, "fit": lorry_fit},
     }
