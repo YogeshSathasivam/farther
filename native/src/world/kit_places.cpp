@@ -1546,7 +1546,8 @@ void build_taxi_rank(Site &s) {
 		return;
 	}
 	Keep keep_1492(s, false);
-	Vector3 p = s.f.at(-s.w * 0.5f + 1.0f, 0, s.d * 0.5f - 0.45f);
+	// Close to the middle, where the kerb of a street that bends is where the lot takes it to be.
+	Vector3 p = s.f.at(-std::fmin(s.w * 0.5f - 1.0f, 2.4f), 0, s.d * 0.5f - 0.45f);
 	Frame q{ p, s.f.r, s.f.up, s.f.n };
 	s.m.rod(p, p + Vector3(0, 2.9f, 0), 0.045f, 0.045f, 8, Paint(PLAIN, hex(0x24282c), GLOSS), true);
 	s.m.box(q, -0.75f, 2.45f, -0.08f, 0.75f, 2.85f, 0.08f, Paint(PLAIN, hex(0x1a1a1a), GLOSS), ALL);

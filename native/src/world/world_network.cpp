@@ -1281,7 +1281,7 @@ void WorldGen::settle_lots(Cell &out) const {
 						l.y = front[1];
 						break;
 					default: {
-						const double most = std::clamp(l.d * 0.03, 0.3, 1.6);
+						const double most = l.use == town::CHURCH ? 0.3 : std::clamp(l.d * 0.03, 0.3, 1.6); // a church has its door at the street
 						l.y = std::clamp(l.y, front[1] - most, front[1] + most);
 					}
 				}

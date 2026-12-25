@@ -72,9 +72,9 @@ func _words() -> PackedStringArray:
 func _signs(built: Dictionary) -> Array:
 	var out: Array = []
 	for part: String in built:
-		var mesh := built[part] as ArrayMesh
-		if mesh == null:
+		if not built[part] is ArrayMesh:
 			continue
+		var mesh: ArrayMesh = built[part]
 		for s in mesh.get_surface_count():
 			var marks: Variant = mesh.surface_get_arrays(s)[Mesh.ARRAY_CUSTOM0]
 			if not marks is PackedByteArray:

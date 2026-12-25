@@ -428,7 +428,11 @@ static func _farm(gen: WorldGen, tiles: Dictionary, road: Dictionary, i0: int, i
 			pos += 1.0
 			continue
 		var yaw := atan2(-out.x, -out.y)
-		_tile(tiles, c.x, c.y)["lots"].append({"x": c.x, "z": c.y, "y": hi - 0.1, "yaw": yaw, "w": wide, "d": deep, "use": number_of("farmhouse" if house else "barn"), "name": "farmhouse" if house else "barn", "seed": rng.randi() % 1000000, "style": style_at(cell, c.x, c.y), "left": false, "right": false, "foot": hi - lo + 0.8})
+		# The ground at the two corners towards the road, as the house sees them, and a floor not too high over it.
+		var front_l := gen.surface_at(c.x + along.x * side * wide * 0.5 - out.x * deep * 0.5, c.y + along.y * side * wide * 0.5 - out.y * deep * 0.5)[6]
+		var front_r := gen.surface_at(c.x - along.x * side * wide * 0.5 - out.x * deep * 0.5, c.y - along.y * side * wide * 0.5 - out.y * deep * 0.5)[6]
+		var floor_y := minf(hi - 0.1, maxf(front_l, front_r) + 0.9)
+		_tile(tiles, c.x, c.y)["lots"].append({"x": c.x, "z": c.y, "y": floor_y, "front_l": front_l - floor_y, "front_r": front_r - floor_y, "yaw": yaw, "w": wide, "d": deep, "use": number_of("farmhouse" if house else "barn"), "name": "farmhouse" if house else "barn", "seed": rng.randi() % 1000000, "style": style_at(cell, c.x, c.y), "left": false, "right": false, "foot": floor_y - lo + 0.9})
 		if first:
 			var yard := c + along * (wide * 0.5 + 4.0)
 			_tile(tiles, yard.x, yard.y)["spots"].append([yard.x, gen.surface_at(yard.x, yard.y)[6] + 0.03, yard.y, Vector3(out.x, 0.0, out.y), rng.randf() * 0.5, 0.6])
