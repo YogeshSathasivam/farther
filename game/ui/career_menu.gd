@@ -340,11 +340,19 @@ func _home() -> void:
 		_make_big(r, String(held["title"]))
 	if duty == null:
 		var id := career.active
-		var r := _add(UiRow.action("Go to work" if not career.fresh else "Start your first day", "Drive your %s. Work comes to you on the way, and the job board is one button away." % VehicleSpecs.get_spec(id)["model"], "Drive", func() -> void:
+		# No work for any licence in hand: then the first thing to do is to get one.
+		var first := "" if _has_work() or not held.is_empty() else _first_licence()
+		if first != "":
+			var d: Dictionary = Economy.LICENCES[first]
+			var wait := career.licence_wait(first)
+			var row := _add(UiRow.action("Get the %s licence" % String(d["name"]).to_lower(), String(d["about"]) + "  A vehicle for it is lent to you until you have your own.", wait if wait != "" else Economy.money(int(d["price"])), _take_licence.bind(first)))
+			_vehicles[row] = _for_licence(first)
+			_make_big(row, "There is work for it at once")
+		var r := _add(UiRow.action("Take a drive" if first != "" else "Go to work" if not career.fresh else "Start your first day", ("Drive your %s." if first != "" else "Drive your %s. Work comes to you on the way, and the job board is one button away.") % VehicleSpecs.get_spec(id)["model"], "Drive", func() -> void:
 			close()
 			start.emit(_options(id))))
 		_vehicles[r] = id
-		if held.is_empty():
+		if held.is_empty() and first == "":
 			_make_big(r, "Work comes to you on the way")
 	else:
 		_make_big(_add(UiRow.action("Drive on", "Back to the road.", "Drive", close)), "Back to the road")
@@ -363,7 +371,8 @@ func _home() -> void:
 	var next := _next_goal()
 	_stage.goal = []
 	if not next.is_empty():
-		_add(UiRow.action(next[0], next[1], next[2], next[3])).value_from = 0.6
+		if duty != null or _has_work(): # otherwise it is the first row of the page already
+			_add(UiRow.action(next[0], next[1], next[2], next[3])).value_from = 0.6
 		_stage.goal = [String(next[0]).trim_prefix("Next: ").trim_prefix("the ").trim_prefix("your own ").capitalize() if String(next[0]).contains("licence") else String(next[0]).trim_prefix("Next: your own "), next[4], next[5]]
 	_heading("LICENCES")
 	for l: String in Economy.LICENCES:
@@ -373,19 +382,35 @@ func _home() -> void:
 			continue # nothing is shown that this version does not have
 		var words := "Yours" if have else ("From level %d" % int(d["level"]) if career.level() < int(d["level"]) else Economy.money(int(d["price"])))
 		var r := _add(UiRow.action(String(d["name"]), String(d["about"]) + ("" if have else "  A vehicle for it is lent to you until you have your own."), words, func() -> void:
-			if have:
-				return
-			var wait := career.licence_wait(l)
-			if wait != "":
-				_tell(wait)
-				return
-			career.buy_licence(l)
-			_look_again()
-			_refresh()
-			_reward = Reward.give(self, "LICENCE PASSED", String(d["name"]).to_upper(), "There is work for it on the Jobs page, and a vehicle is lent to you for it.", _for_licence(l))
-			_tell("You have the %s licence. There is work for it on the Jobs page." % String(d["name"]).to_lower())))
+			if not have:
+				_take_licence(l)))
 		r.plain = not have
 		_vehicles[r] = _for_licence(l)
+
+
+func _take_licence(l: String) -> void:
+	var wait := career.licence_wait(l)
+	if wait != "":
+		_tell(wait)
+		return
+	var title := String(Economy.LICENCES[l]["name"])
+	career.buy_licence(l)
+	_look_again()
+	_refresh()
+	_reward = Reward.give(self, "LICENCE PASSED", title.to_upper(), "There is work for it on the Jobs page, and a vehicle is lent to you for it.", _for_licence(l))
+	_tell("You have the %s licence. There is work for it on the Jobs page." % title.to_lower())
+
+
+func _has_work() -> bool:
+	return _trades().any(func(t: String) -> bool: return career.has_licence(Economy.TRADES[t]["licence"]))
+
+
+## The first licence with work that one does not have yet.
+func _first_licence() -> String:
+	for t: String in _trades():
+		if not career.has_licence(Economy.TRADES[t]["licence"]):
+			return Economy.TRADES[t]["licence"]
+	return ""
 
 
 ## The one thing a page is about.

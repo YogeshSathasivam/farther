@@ -10,7 +10,10 @@ const CLOSED := ["delivery", "truck", "lorry", "bus"]
 
 
 static func closed(id: String) -> bool:
-	return id in CLOSED and not Settings.sandbox
+	return id in CLOSED and (as_player or not Settings.sandbox)
+
+
+static var as_player := false # for tests: closed for them as well, without touching a player's files
 
 ## What a driver starts with, and what a trade needs: a licence from this level on, for this much.
 const LICENCES := {

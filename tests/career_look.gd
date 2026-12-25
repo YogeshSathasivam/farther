@@ -63,7 +63,11 @@ func _run() -> void:
 	var only := Args.text("only", "pages,ask,dock,fill")
 	Traffic.apply_preset(Args.text("traffic", "relaxed"))
 	var c := Career.me()
-	_dress(c)
+	if Args.has("player"): # the first day, with the trades that are still closed
+		Economy.as_player = true
+		c.start_again()
+	else:
+		_dress(c)
 	main = load("res://game/main.tscn").instantiate()
 	add_child(main)
 	while main.menu == null or main._moving:
@@ -88,7 +92,7 @@ func _run() -> void:
 				await _wait(1.8)
 			await shot("page_%s" % String(m.pages[i]).to_lower())
 			if String(m.pages[i]) == "Vehicles":
-				m._open = "coupe"
+				m._open = c.active
 				m._refresh()
 				await _wait(0.6)
 				await shot("page_vehicle")

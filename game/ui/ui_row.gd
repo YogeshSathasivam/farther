@@ -343,7 +343,7 @@ func _draw() -> void:
 		UiKit.write_mid(self, "body", 20.0, size.y * 0.70, big, UiKit.fs(15), Color(ink, 0.8), HORIZONTAL_ALIGNMENT_LEFT, size.x - 40.0)
 		UiKit.write_mid(self, "bold", 20.0, size.y * 0.36, value_text(), UiKit.fs(18), ink, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 40.0)
 		return
-	UiKit.write_mid(self, "strong", 20.0, mid, title, fsize, ink, HORIZONTAL_ALIGNMENT_LEFT, size.x * value_from - 34.0)
+	UiKit.write_mid(self, "strong", 20.0, mid, UiKit.fitted("strong", title, fsize, size.x * value_from - 34.0), fsize, ink)
 	var v := _value_box()
 	if kind == "range":
 		var b := _bar()

@@ -245,6 +245,46 @@ func _run() -> void:
 	check(c.money == worth, "and the career's money stays as it was")
 	main.show_menu()
 	await wait(30)
+	await _first_day(c)
+	check(not Economy.as_player, "that was gone through to the end")
 	Career.tidy_up()
 	print("CAREER SCREENS TEST %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+## What a player sees on the first day, with some trades still closed: nothing of those, and always something to do.
+func _first_day(c: Career) -> void:
+	print("a player's first day")
+	Economy.as_player = true
+	c.start_again()
+	main.open_career()
+	await wait(20)
+	var since := Time.get_ticks_msec()
+	while menu()._looking and Time.get_ticks_msec() - since < 90000:
+		await get_tree().process_frame
+	var hidden: Array[String] = []
+	for id: String in Economy.CLOSED:
+		hidden.append(String(Economy.LICENCES[id]["name"] if Economy.LICENCES.has(id) else Economy.TRADES[id]["name"]))
+	for id: String in VehicleSpecs.ORDER:
+		if Economy.closed(Economy.licence_of(id)):
+			hidden.append(String(VehicleSpecs.get_spec(id)["name"]))
+	for page: String in menu().pages.duplicate():
+		await to_page(page)
+		await wait(30)
+		var rows := menu().find_children("*", "UiRow", true, false).filter(func(r: UiRow) -> bool: return r.is_visible_in_tree())
+		check(not rows.is_empty() and get_viewport().gui_get_focus_owner() is UiRow, "%s: %d rows, one of them chosen" % [page, rows.size()])
+		var wrong := rows.map(func(r: UiRow) -> String: return r.title).filter(func(t: String) -> bool: return t in hidden)
+		check(wrong.is_empty(), "%s: nothing that is closed %s" % [page, wrong])
+	await to_page("Home")
+	if not menu()._has_work():
+		await press("ui_accept", 40)
+		check(menu()._has_work() and c.licences.size() == 2, "without work for any licence, the first row of Home gets one: %s" % [c.licences])
+		await press("ui_accept", 40)
+		await to_page("Record")
+		await to_page("Home")
+	await press("ui_accept", 60)
+	check(main.session != null, "the first row of Home sets out")
+	check(main.session != null and main.session.acts.duty.career != null, "in the career")
+	Economy.as_player = false
+	main.show_menu()
+	await wait(30)

@@ -76,6 +76,15 @@ static func text_width(kind: String, text: String, size: int) -> float:
 	return font(kind).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 
 
+## The words, or as many of them as there is room for, with three dots behind.
+static func fitted(kind: String, text: String, size: int, room: float) -> String:
+	if text_width(kind, text, size) <= room:
+		return text
+	while text.length() > 1 and text_width(kind, text + "…", size) > room:
+		text = text.left(-1).strip_edges(false, true)
+	return text + "…"
+
+
 # --- Sounds ---
 
 ## Menu sounds: "move", "select", "back" or "start". Silent when the sound script is not there.
