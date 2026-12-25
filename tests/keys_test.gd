@@ -12,6 +12,7 @@ const NAMES := {"right": "a town corner to the right", "left": "a town corner to
 	"slalom": "a slalom", "bend": "a mountain bend", "bay": "a parking bay"}
 
 var failures := 0
+var title := "KEYS"
 var car: Vehicle
 var driver: PlayerDriver
 var stick := false # the same course with a stick, held as exactly as a thumb can
@@ -231,13 +232,18 @@ func _middle(kind: String) -> Dictionary:
 	return all[1]
 
 
+## Speed to begin with, km/h; 0 is from a standstill.
+func _pace(kind: String) -> float:
+	return (80.0 if _heavy() else 100.0) if kind == "lane" else 0.0
+
+
 func _follow(kind: String) -> Dictionary:
 	var line := _line(kind)
 	for i in line.fast.size():
 		line.fast[i] *= sqrt(grip)
 	await _reset()
-	if kind == "lane":
-		var pace := (80.0 if _heavy() else 100.0) * sqrt(grip)
+	if _pace(kind) > 0.0:
+		var pace := _pace(kind) * sqrt(grip)
 		await _up_to(pace)
 		await _hold_speed(pace, 0.3, 0.0)
 	var from := car.global_position
@@ -470,7 +476,7 @@ func _run() -> void:
 	for id: String in ids:
 		await _vehicle(id)
 	var part := ["only", "tune", "late"].any(func(o: String) -> bool: return Args.has(o))
-	print("KEYS TEST ", "FAILED (%d)" % failures if failures > 0 else ("PART ONLY, not the whole test" if part else "PASSED"))
+	print(title, " TEST ", "FAILED (%d)" % failures if failures > 0 else ("PART ONLY, not the whole test" if part else "PASSED"))
 	get_tree().quit(1 if failures > 0 else 0)
 
 
