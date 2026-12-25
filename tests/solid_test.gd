@@ -15,6 +15,7 @@ var path_y := PackedFloat64Array()
 var speed := 250.0 / 3.6
 var felt := 0
 var missing := 0 # places under the wheels without a road
+var missing_at := Vector2.ZERO
 var driven := 0.0 # seconds
 var nearest := INF # the shortest way ahead that was solid
 var nearest_at := Vector2.ZERO
@@ -63,7 +64,7 @@ func _run() -> void:
 
 func _tell(where: String) -> void:
 	check(felt > 100, "%s: there is a way to follow (%d places felt)" % [where, felt])
-	check(missing == 0, "%s: the road is always there under the wheels (%d of %d times not)" % [where, missing, felt])
+	check(missing == 0, "%s: the road is always there under the wheels (%d of %d times not%s)" % [where, missing, felt, ", last at %v" % missing_at if missing > 0 else ""])
 	check(nearest >= AHEAD, "%s: it is solid well ahead (at least %.0f m of %.0f, at %v)" % [where, minf(nearest, LOOK), LOOK, nearest_at])
 
 
@@ -178,6 +179,10 @@ func _road_at(i: int) -> int:
 			return -1
 	var from := Vector3(x - world.origin_x, path_y[i] + 1.0, z - world.origin_z)
 	var hit := get_viewport().find_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from - Vector3(0.0, 2.5, 0.0), 1))
+	if hit.is_empty() or world.terrain.is_ancestor_of(hit["collider"]):
+		# A ray has no width and may slip through exactly along a seam; a real hole is there beside it too.
+		from += Vector3(0.003, 0.0, 0.003)
+		hit = get_viewport().find_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from - Vector3(0.0, 2.5, 0.0), 1))
 	return 0 if hit.is_empty() or world.terrain.is_ancestor_of(hit["collider"]) else 1
 
 
@@ -207,6 +212,8 @@ func _drive(from: Transform3D, seconds: float, pick: int) -> void:
 		if here >= 0:
 			felt += 1
 			missing += 1 - here
+			if here == 0:
+				missing_at = Vector2(path_x[i], path_z[i])
 		frame += 1
 		if frame % 4 == 0:
 			for k in range(5, int(LOOK / 2.0), 5):

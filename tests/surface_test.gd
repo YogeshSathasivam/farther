@@ -28,7 +28,9 @@ func check(ok: bool, what: String) -> void:
 func _feel(x: float, z: float, from_y: float) -> float:
 	var y := _ray(x, z, from_y)
 	if is_nan(y):
-		return _ray(x + 0.02, z + 0.02, from_y) # on a bridge or in a tunnel there is no land below
+		# Exactly along the seam of two pieces a ray may slip through. So close beside it even a steep
+		# road is as high as here. (On a bridge or in a tunnel there is no land below.)
+		return _ray(x + 0.003, z + 0.003, from_y)
 	if _felt.contains("/Terrain/"):
 		var first := _felt
 		var beside := _ray(x + 0.02, z + 0.02, from_y)
