@@ -10,7 +10,8 @@ extends RefCounted
 ## "axles", for those with more than two or with twin tyres: "z", "track" (between the middles of the wheels or pairs),
 ## "steer" (share of the front axle's angle), "drive" (share of the engine), "dual" (two tyres a side).
 
-const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "classic", "camper", "taxi", "truck", "bus", "lorry"]
+## The camper, bus and lorry below join this list when their models are finished.
+const ORDER: Array[String] = ["hatchback", "coupe", "muscle", "supercar", "sedan_ev", "suv", "pickup", "classic", "taxi", "truck"]
 
 const SPECS: Dictionary = {
 	"hatchback": {
@@ -307,7 +308,7 @@ const SPECS: Dictionary = {
 		"sound": {"layout": "i4", "level": 0.80, "exhaust": 0.7, "intake": 0.5, "mech": 0.4, "pipe": 2.9, "muffle": 0.75, "bright": 0.35, "drive": 0.3, "body": [110.0, 250.0, 590.0], "airbox": 160.0, "roughness": 0.35, "uneven": 0.4, "cabin": 74.0, "insulation": 0.68},
 		"assists": {"abs": 1.0, "tc": 1.0, "esc": 1.0},
 		"seat": Vector3(-0.38, 1.38, 0.04), "dial_kmh": 200.0, "paint": Color(0.93, 0.60, 0.03), "bonnet_cam": Vector3(0.0, 1.24, -1.10),
-		"look": {"rim": "rim_cover", "rim_colour": Color(0.52, 0.53, 0.55), "sidewall": 0.110, "roof": 0, "finish": 1, "stripe": Color(0.012, 0.012, 0.014), "trim": Color(0.05, 0.055, 0.07), "accent": "black", "gauges": "dials", "stripe_finish": 3, "spoiler": 1},
+		"look": {"rim": "rim_cover", "rim_colour": Color(0.52, 0.53, 0.55), "sidewall": 0.110, "roof": 0, "finish": 1, "stripe": Color(0.012, 0.012, 0.014), "trim": Color(0.05, 0.055, 0.07), "accent": "black", "gauges": "dials", "stripe_finish": 4, "spoiler": 1},
 		"roll_centre": 0.12,
 		"measured": {"top": 190.0, "t100": 9.8, "brake": 42.0, "lat_g": 0.86}, # from tests/physics_test.gd
 	},

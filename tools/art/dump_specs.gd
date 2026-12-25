@@ -6,7 +6,7 @@ extends SceneTree
 
 func _initialize() -> void:
 	var out := {}
-	for id: String in VehicleSpecs.ORDER:
+	for id: String in VehicleSpecs.SPECS:
 		var spec: Dictionary = VehicleSpecs.SPECS[id]
 		var d := {}
 		for key: String in ["length", "width", "height", "clearance", "wheelbase", "track", "wheel_radius", "wheel_width", "travel_up", "redline_rpm", "overhang"]:

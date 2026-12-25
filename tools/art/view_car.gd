@@ -102,7 +102,7 @@ func _run() -> void:
 			chosen[key] = Args.number(short, 0)
 	car.dress(id, spec, colour, chosen)
 	if car.driver != null:
-		car.driver.visible = Args.has("driver")
+		car.driver.seen = DriverArms.Seen.WHOLE if Args.has("driver") else (DriverArms.Seen.OWN_EYES if Args.has("hands") else DriverArms.Seen.NOTHING)
 	car.set_lights(Args.has("lights"))
 	if Args.has("lights"):
 		for l in car.headlights:
