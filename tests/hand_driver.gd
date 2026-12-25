@@ -323,7 +323,7 @@ func _round(pts: PackedVector2Array, cut: float, from: int = 0) -> void:
 	for again in 2:
 		for i in range(maxi(from, 1), pts.size() - 1):
 			var sum := Vector2.ZERO
-			var reach := mini(r, mini(i, pts.size() - 1 - i))
+			var reach := mini(r, mini(i - from, pts.size() - 1 - i))
 			for k in range(-reach, reach + 1):
 				sum += old[i + k]
 			pts[i] = sum / (reach * 2 + 1)
