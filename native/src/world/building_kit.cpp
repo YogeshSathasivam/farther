@@ -294,7 +294,7 @@ static void raise_all(Out &out, const Array &lots, double ox, double oz, int lod
 	}
 }
 
-Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, double ox, double oz, int lod) const {
+Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, double ox, double oz, int lod, int shadow_lod) const {
 	Out out;
 	const Frame level{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
 	raise_all(out, lots, ox, oz, lod);
@@ -324,7 +324,7 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 	if (lod < 2) {
 		// The same buildings one step plainer, to throw the shadows of these: a small part of the work.
 		Out plain;
-		raise_all(plain, lots, ox, oz, lod + 1);
+		raise_all(plain, lots, ox, oz, std::max(lod + 1, shadow_lod));
 		d["shadow"] = shadow_mesh(plain.solid);
 	}
 	return d;
@@ -358,7 +358,7 @@ PackedStringArray BuildingKit::use_names() const {
 
 void BuildingKit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("build", "lot", "style", "lod"), &BuildingKit::build);
-	ClassDB::bind_method(D_METHOD("build_all", "lots", "streets", "ox", "oz", "lod"), &BuildingKit::build_all);
+	ClassDB::bind_method(D_METHOD("build_all", "lots", "streets", "ox", "oz", "lod", "shadow_lod"), &BuildingKit::build_all, DEFVAL(0));
 	ClassDB::bind_method(D_METHOD("prop_mesh", "kind"), &BuildingKit::prop_mesh);
 	ClassDB::bind_method(D_METHOD("window_table"), &BuildingKit::window_table);
 	ClassDB::bind_method(D_METHOD("use_names"), &BuildingKit::use_names);

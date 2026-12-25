@@ -149,8 +149,8 @@ float set_back(Site &s, const Frame &L, float u0, float n0, float u1, float n1, 
 	float top = v + floors * h;
 	// A thin roof that stands out all round.
 	s.m.box(L, a - (left ? 0.0f : 0.5f), top, c, b + (right ? 0.0f : 0.5f), top + 0.24f, d + 0.8f, Paint(PLAIN, hex(0x54595d), METAL), s.lod == 2 ? OPEN : ALL);
-	if (s.lod < 2) {
-		Keep keep(s, false);
+	if (s.near()) {
+		Keep keep(s, true);
 		railing(s, side_of(L, u0, n0, u1, n1, 0), 0.2f, u1 - u0 - 0.2f, v + 0.75f, -0.4f, 0.5f, R_BARS, hex(0x3a3e42));
 	}
 	return top + 0.24f;

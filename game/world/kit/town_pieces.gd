@@ -4,6 +4,9 @@ extends RefCounted
 ## meshes, shapes and rows of instances. Runs on a worker thread and hands back plain things to put up.
 
 const SOLID_LAYER := 4 # things to bump into
+
+static var shadow_lod := 0 # shadows come from buildings at least this plain, 0 to 2
+
 ## Trees of each kind of the kit: which of the woods' own trees stand in for them.
 const TREES := [["fir", 0], ["broadleaf", 1], ["broadleaf", 3], ["acacia", 1], ["pine", 0]]
 
@@ -23,7 +26,7 @@ static func build(squares: Array, ox: float, oz: float, lod: int) -> Dictionary:
 			var one := s.duplicate()
 			one["kerb"] = kerb
 			streets.append(one)
-	var out := BuildingKit.new().build_all(lots, streets, ox, oz, lod)
+	var out := BuildingKit.new().build_all(lots, streets, ox, oz, lod, shadow_lod)
 	out["ox"] = ox
 	out["oz"] = oz
 	var trees: PackedFloat32Array = out["trees"]

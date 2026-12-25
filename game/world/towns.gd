@@ -13,7 +13,7 @@ const KEEP := 1.14 # how much further something must be to go than it was when i
 const FADE_TIME := 0.45
 const PARK_NEAR := 380.0
 const PARK_FAR := 470.0
-const MAX_PARKED := 40
+const MAX_PARKED := [18, 30, 40, 40, 40] # by quality level, like those below
 ## By quality level: metres to the edge of a square or a group for each level of detail.
 const NEAR := [60.0, 85.0, 115.0, 150.0, 220.0]
 const MIDDLE := [330.0, 450.0, 600.0, 760.0, 1000.0]
@@ -88,6 +88,7 @@ func set_player(v: Vehicle, _d: PlayerDriver) -> void:
 
 func _apply_quality() -> void:
 	_level = maxi(["low", "medium", "high", "ultra", "cinematic"].find(String(Settings.v("graphics/preset"))), 0)
+	TownPieces.shadow_lod = 2 if _level < 2 else 0 # the plainest walls throw the shadows on Low and Medium
 	_reach = clampf(float(Settings.v("graphics/draw_distance")), 0.5, 1.6)
 	var count: int = LAMPS[_level]
 	_lamps.resize(LAMPS[-1])
@@ -352,7 +353,7 @@ func _pieces(result: Dictionary, lod: int) -> Node3D:
 		mi.mesh = result[part[0]]
 		mi.material_override = part[1]
 		mi.set_meta("part", part[0])
-		if lod == 2 or part[0] == "glass" or part[0] == "solid" or (part[0] == "cut" and _level < 2):
+		if lod == 2 or part[0] == "glass" or part[0] == "solid" or (part[0] == "cut" and (_level < 2 or lod > 0)):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 	if result.get("shadow") != null:
@@ -723,7 +724,7 @@ func _update_parked() -> void:
 	free.sort_custom(by_distance)
 	there.sort_custom(by_distance)
 	for i in mini(free.size(), 3): # a car is a lot to put together: a few at a time
-		if parked_count >= MAX_PARKED:
+		if parked_count >= int(MAX_PARKED[_level]):
 			# One far away makes room, if it is out of the way by a good deal.
 			if there.is_empty() or float(there[-1][0]) < float(free[i][0]) + 90.0:
 				break
@@ -733,7 +734,7 @@ func _update_parked() -> void:
 		var spot: Array = free[i][1]["what"]["spots"][free[i][2]]
 		free[i][1]["cars"][free[i][2]] = world.traffic.add_parked(Vector3(float(spot[0]), float(spot[1]), float(spot[2])), spot[3], float(spot[5]))
 		parked_count += 1
-	if parked_count > 0 and (free.size() <= 3 or parked_count >= MAX_PARKED):
+	if parked_count > 0 and (free.size() <= 3 or parked_count >= int(MAX_PARKED[_level])):
 		_streets_full = true
 
 
