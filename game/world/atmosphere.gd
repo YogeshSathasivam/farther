@@ -52,7 +52,7 @@ var flash := 0.0
 var env: Environment
 var sky_material: ShaderMaterial
 var dome: CloudDome
-var night_fill := 0.25 # light from everywhere on a night without a moon, so that a road between two lamps is not black
+var night_fill := 0.4 # light from everywhere on a night without a moon, so that a road between two lamps is not black
 var enclosed := 0.0 # 1 when the camera is well inside a tunnel
 var light: DirectionalLight3D
 var attributes: CameraAttributesPractical
