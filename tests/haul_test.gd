@@ -16,6 +16,13 @@ func check(ok: bool, what: String) -> void:
 		failures += 1
 
 
+func _name(world: World, key: Vector3i) -> String:
+	if not world.roads.roads.has(key):
+		return str(key)
+	var d: Dictionary = world.roads.roads[key]["data"]
+	return "%s (class %d, kind %d, rank %d, %.1f m wide, parking %.1f%s)" % [key, d["cls"], d["kind"], d["rank"], float(d["half_width"]) * 2.0, d["park"], ", in town" if d["in_town"] else ""]
+
+
 func _run() -> void:
 	await get_tree().process_frame
 	Traffic.apply_preset("empty")
@@ -36,6 +43,8 @@ func _run() -> void:
 	var outside := 0.0 # metres a wheel went past the edge of the tarmac
 	var over := 0.0 # metres the trailer's wheels went past the middle of the road
 	var off_time := 0.0
+	var ruler := TarmacRuler.new(world)
+	var place := ""
 	var hairpin := 0.0
 	var hairpin_out := 0.0
 	var still := 0.0
@@ -66,10 +75,27 @@ func _run() -> void:
 		if i % 12 != 0:
 			continue
 		var out := 0.0
-		for w: Vector3 in [v.wheel_contact_pos[0], v.wheel_contact_pos[1], t.wheel_contact_pos[2], t.wheel_contact_pos[3]]:
-			var s := world.gen.surface_at(w.x + world.origin_x, w.z + world.origin_z)
-			if s[1] >= 0.0:
-				out = maxf(out, absf(s[2]) - s[3])
+		var old := 0.0
+		var say := ""
+		for body: WheeledBody in [v, t]:
+			for w in body.wheel_count:
+				# From where the body is now: what its wheels last touched is a step old, and the world may have moved since.
+				var p := body.global_transform * Vector3(body.ray_setup[w * 6], 0.0, body.ray_setup[w * 6 + 2])
+				var x := p.x + world.origin_x
+				var z := p.z + world.origin_z
+				var far := ruler.past(x, z)
+				if Args.has("why"):
+					var c: Vector3 = body.wheel_contact_pos[w]
+					var s := world.gen.surface_at(c.x + world.origin_x, c.z + world.origin_z)
+					if s[1] >= 0.0 and absf(s[2]) - s[3] > old:
+						old = absf(s[2]) - s[3]
+						say = "%s wheel %d, nearest middle line %.1f m, half width %.1f, surface %d, contact %.1f m from the wheel" % ["lorry" if body == v else "trailer", w, s[4], s[3], int(s[0]), Vector2(c.x - p.x, c.z - p.z).length()]
+				if float(far[0]) > out:
+					out = far[0]
+					place = "%s wheel %d at (%.0f, %.0f) by road %s" % ["lorry" if body == v else "trailer", w, x, z, _name(world, far[1])]
+		if Args.has("why") and maxf(out, old) > 0.4:
+			var auto := session.driver.autodrive
+			print("    %.1f s: old measure %.2f m, tarmac %.2f m; %.0f km/h, fold %.0f, bend 1/%.0f, wide %.2f, steer %.2f, on %s; %s; %s" % [i / 120.0, old, out, v.speed_kmh(), rad_to_deg(t.fold_angle()), 1.0 / auto.bend if auto.bend != 0.0 else INF, auto._wide, v.in_steer, _name(world, auto.cursor.key), place if out > 0.0 else "-", say])
 		if absf(session.driver.autodrive.bend) > 1.0 / 16.0:
 			hairpin = 8.0
 		hairpin -= 0.1
@@ -80,9 +106,6 @@ func _run() -> void:
 		outside = maxf(outside, out)
 		if out > 0.4:
 			off_time += 0.1
-			if Args.has("why"):
-				var tr: Vector3 = t.global_position
-				print("    %.1f s: %.2f m past the edge at %.0f km/h, fold %.0f, wide %.2f, steer %.2f" % [i / 120.0, out, v.speed_kmh(), rad_to_deg(t.fold_angle()), session.driver.autodrive._wide, v.in_steer])
 	if hairpin_out > 0.0:
 		print("  Hairpins under 16 m: cuts them by %.2f m at most" % hairpin_out)
 	print("Hauled %.1f t for %.1f km, top %.0f km/h" % [v.train_mass() / 1000.0, far / 1000.0, top])
