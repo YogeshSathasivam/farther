@@ -17,6 +17,9 @@ func check(ok: bool, what: String) -> void:
 		failures += 1
 
 
+var touched: Array[String] = []
+
+
 func _run() -> void:
 	await get_tree().process_frame
 	var minutes := Args.number("minutes", 5.0)
@@ -53,6 +56,19 @@ func _run() -> void:
 	var ticks := int(minutes * 60.0 * 120.0)
 	var last_report := 0
 	var t0 := Time.get_ticks_msec()
+	v.contact_monitor = true
+	v.max_contacts_reported = 6
+	v.body_entered.connect(func(what: Node) -> void:
+		if touched.size() > 20:
+			return
+		var state := PhysicsServer3D.body_get_direct_state(v.get_rid())
+		for k in state.get_contact_count():
+			if state.get_contact_collider_object(k) == what:
+				var at := state.get_contact_local_position(k)
+				var up := what.get_parent()
+				touched.append("%s of %s in %s at (%.1f, %.1f, %.1f), facing %s, push %.0f, %.0f km/h" % [what.name, up.name, up.get_parent().name, at.x + world.origin_x, at.y, at.z + world.origin_z, state.get_contact_local_normal(k), state.get_contact_impulse(k).length(), v.speed_kmh()])
+				print("  touches ", touched[-1])
+				break)
 	for i in ticks:
 		await get_tree().physics_frame
 		if not is_instance_valid(session.vehicle):
@@ -83,7 +99,7 @@ func _run() -> void:
 				speeding += 0.2
 		if i % 12 == 0:
 			var s := world.gen.surface_at(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
-			if Args.has("trace") and i / 120.0 > Args.number("trace", 0.0) and i / 120.0 < Args.number("trace", 0.0) + 8.0:
+			if Args.has("trace") and i / 120.0 > Args.number("trace", 0.0) and i / 120.0 < Args.number("trace", 0.0) + Args.number("for", 8.0):
 				var auto: Autodrive = session.driver.get("autodrive")
 				print("  t=%.1f at (%.1f, %.1f, %.1f) speed %.0f km/h (wants %.0f), steer %.2f thr %.2f brk %.2f, from centre %.1f m of %.1f, yaw rate %.2f, slope %.0f%%, wheels on %s, wind %s" % [i / 120.0, v.global_position.x + world.origin_x, v.global_position.y, v.global_position.z + world.origin_z, v.speed_kmh(), (auto.target_speed * 3.6) if auto != null else -1.0, v.in_steer, v.in_throttle, v.in_brake, s[2], s[3], v.angular_velocity.y, -v.global_transform.basis.z.y * 100.0, v.wheel_surface, v.wind])
 				if auto != null:
@@ -94,6 +110,9 @@ func _run() -> void:
 				if off_road == 0.0:
 					print("  first left the road at t=%.0f s, %.0f km/h" % [i / 120.0, v.speed_kmh()])
 				off_road += dt * 12.0
+		if Args.has("shot") and i == int(Args.number("shot", 0.0) * 120.0):
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("res://tests/output/drive_%d.png" % int(Args.number("shot", 0.0)))
 		if i - last_report >= 120 * 60:
 			last_report = i
 			print("    %2d min: %.1f km, %.0f km/h, %s, origin shifts %d, cells %d" % [i / 7200, total / 1000.0, v.speed_kmh(), world.describe(v.global_position), world.shifts, world.gen.get_cached_cell_count()])
