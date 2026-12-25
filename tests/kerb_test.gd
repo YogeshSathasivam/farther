@@ -13,6 +13,7 @@ var failures := 0
 var car: Vehicle
 var driver: PlayerDriver
 var trailer: Trailer
+var who := ""
 var grounds := {}
 var t := 0.0
 
@@ -25,6 +26,27 @@ func check(ok: bool, what: String) -> void:
 	if not ok:
 		print("  FAIL  ", what)
 		failures += 1
+
+
+## Each try begins with a new vehicle, at a new clock and on the same step of a picture, so that what was tried before
+## cannot change it. --shift=0.02 starts everything that many metres further back, --spec=rake:0.2 changes the vehicle.
+func _fresh() -> void:
+	if car != null:
+		driver.queue_free()
+		car.queue_free()
+		await get_tree().process_frame
+	await get_tree().process_frame
+	t = 0.0
+	car = Vehicle.new()
+	add_child(car)
+	var spec := Upgrades.apply(VehicleSpecs.get_spec(who), car.fitted).duplicate(true)
+	for part in Args.text("spec", "").split("/", false):
+		spec[part.get_slice(":", 0)] = float(part.get_slice(":", 1))
+	car.setup_from(who, spec)
+	Settings.set_vehicle(who)
+	driver = PlayerDriver.new()
+	add_child(driver)
+	driver.attach(car)
 
 
 func _tick(input: Dictionary) -> void:
@@ -56,7 +78,7 @@ func _strip(profile: Array, surface: int, at: Vector3, parent: Node) -> void:
 ## Street, kerb, pavement with its back edge, and grass that lies `drop` below the pavement.
 func _ground(drop: float) -> Vector3:
 	if not grounds.has(drop):
-		var at := Vector3(1000.0 * grounds.size(), 0.0, 0.0)
+		var at := Vector3(5000.0 * drop, 0.0, 0.0) # always the same place, whatever was tried before
 		grounds[drop] = at
 		_strip([Vector2(-PAVE - 0.14, KERB - 0.4), Vector2(-PAVE, KERB), Vector2(-0.012, KERB), Vector2(0.0, -0.03)], 0, at, self)
 		_strip([Vector2(0.0, 0.0), Vector2(120.0, 0.0)], 0, at, self)
@@ -74,7 +96,7 @@ func _cross(inward: bool, degrees: float, pace: String, drop: float) -> Dictiona
 	var wide := float(car.spec["width"])
 	var edge := -PAVE - 0.14 if inward else 0.0
 	# The corner that comes first stands a hand's breadth from the edge, or far enough back to get up speed.
-	var back := (long * 0.5 * cos(a) + wide * 0.5 * sin(a)) + (0.3 if pace == "stand" else (1.5 if pace == "walk" else (14.0 if pace == "20" else 0.5)) * cos(a))
+	var back := (long * 0.5 * cos(a) + wide * 0.5 * sin(a)) + (0.3 if pace == "stand" else (1.5 if pace == "walk" else (14.0 if pace == "20" else 0.5)) * cos(a)) + Args.number("shift", 0.0)
 	var start := at + Vector3(edge - way * back, 0.05 + (KERB - drop if inward else 0.0), 0.0)
 	car.place(Transform3D(Basis.looking_at(ahead, Vector3.UP), start))
 	driver.put(car.global_transform)
@@ -126,12 +148,13 @@ func _cross(inward: bool, degrees: float, pace: String, drop: float) -> Dictiona
 
 ## Off a ramp a metre high at speed: comes down on its wheels, not through the ground, and drives on.
 func _jump(id: String) -> void:
+	await _fresh()
 	var at := Vector3(0.0, 0.0, -3000.0)
 	if not grounds.has("ramp"):
 		grounds["ramp"] = at
 		_strip([Vector2(-150.0, 0.0), Vector2(-7.0, 0.0), Vector2(0.0, 1.0), Vector2(0.02, 0.0), Vector2(400.0, 0.0)], 0, at, self)
 	var pace := 40.0 if float(car.spec["mass"]) > 5000.0 else 60.0
-	car.place(Transform3D(Basis.looking_at(Vector3.RIGHT, Vector3.UP), at + Vector3(-35.0, 0.05, 0.0)))
+	car.place(Transform3D(Basis.looking_at(Vector3.RIGHT, Vector3.UP), at + Vector3(-35.0 - Args.number("shift", 0.0), 0.05, 0.0)))
 	driver.put(car.global_transform)
 	for i in 60:
 		await _tick({})
@@ -149,6 +172,8 @@ func _jump(id: String) -> void:
 		g = lerpf(g, (car.linear_velocity.y - was) * TICKS / 9.81, 0.25)
 		shaken = maxf(shaken, g)
 		up = minf(up, car.global_transform.basis.y.y)
+		if Args.has("trace") and i % 15 == 0:
+			print("    %4.2f s at %6.1f, %.3f m from rest, nose %5.1f, side %5.1f, %d wheels down, %d contacts, %.0f km/h" % [i / TICKS, car.global_position.x, car.global_position.y - rest, rad_to_deg(asin(-car.global_transform.basis.z.y)), rad_to_deg(asin(car.global_transform.basis.x.y)), car.wheels_on_ground(), car.get_contact_count(), car.speed_kmh()])
 		if car.wheels_on_ground() == 0:
 			air += 1.0 / TICKS
 		if car.global_position.x > at.x + 2.0:
@@ -164,6 +189,7 @@ func _jump(id: String) -> void:
 
 ## A bus full of people and a lorry with a full trailer, over a normal kerb.
 func _loaded(id: String) -> void:
+	await _fresh()
 	if id == "bus":
 		car.mass += 5000.0
 	else:
@@ -189,6 +215,7 @@ func _loaded(id: String) -> void:
 
 ## Kerbs give way to wheels, walls and posts do not. Drives into one with the key held; metres that the nose got past it.
 func _into(size: Vector3) -> float:
+	await _fresh()
 	var at := Vector3(0.0, 0.0, 3000.0)
 	var ground := StaticBody3D.new()
 	for b: Array in [[Vector3(200.0, 1.0, 200.0), Vector3(0.0, -0.5, 0.0)], [size, Vector3(0.0, size.y * 0.5, 0.0)]]:
@@ -203,7 +230,7 @@ func _into(size: Vector3) -> float:
 	add_child(ground)
 	await get_tree().physics_frame
 	var half := float(car.spec["length"]) * 0.5
-	car.place(Transform3D(Basis.IDENTITY, at + Vector3(0.0, 0.05, half + 10.0)))
+	car.place(Transform3D(Basis.IDENTITY, at + Vector3(0.0, 0.05, half + 10.0 + Args.number("shift", 0.0))))
 	driver.put(car.global_transform)
 	var past := -INF
 	for i in int(7.0 * TICKS):
@@ -228,13 +255,7 @@ func _run() -> void:
 	if Args.has("vehicle"):
 		ids.assign(Args.text("vehicle").split(","))
 	for id: String in ids:
-		car = Vehicle.new()
-		add_child(car)
-		car.setup(id)
-		Settings.set_vehicle(id)
-		driver = PlayerDriver.new()
-		add_child(driver)
-		driver.attach(car)
+		who = id
 		var worst := {"time": 0.0, "jolt": 0.0, "air": 0.0, "turn": 0.0, "roll": 0.0}
 		var stuck := 0
 		var stiff := 2.2 if id == "supercar" else 0.0 # its springs are hard and short, and it stands low: a kerb is felt in it
@@ -245,6 +266,7 @@ func _run() -> void:
 					continue
 				for pace: String in PACES:
 					for degrees: float in ([90.0, 45.0, 20.0] if pace != "50" and (full or pace == "stand") else ([90.0] if pace == "50" else [90.0, 20.0])):
+						await _fresh()
 						var r := await _cross(inward, degrees, pace, drop)
 						n += 1
 						stuck += int(not r["over"])
@@ -268,6 +290,7 @@ func _run() -> void:
 		print("%-10s %d of %d over; at worst %.1f s, %.2f g, %.2f s in the air, turned %.0f degrees, leant %.0f" % [id, n - stuck, n, worst["time"], worst["jolt"], worst["air"], worst["turn"], worst["roll"]])
 		driver.queue_free()
 		car.queue_free()
+		car = null
 		await get_tree().process_frame
 	print("KERB TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)

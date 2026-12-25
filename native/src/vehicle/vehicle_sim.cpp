@@ -772,7 +772,7 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 			double into = w.hub - (total - 0.025);
 			if (into > 0.0) {
 				// The rubber stop swallows most of a blow: it does not throw the body back up.
-				double back = v > 0.0 ? 1.0 : std::max(0.6, 1.0 + 1.5 * v);
+				double back = v > 0.0 ? 1.0 : std::max(0.1, 1.0 + 1.5 * v);
 				fs += w.spring * 4.0 * into * (1.0 + into * 60.0) * back + (v > 0.0 ? w.damp_bump * 1.5 * v : 0.0);
 			}
 			double squash = contact ? g - w.hub + w.tyre_sag : 0.0;

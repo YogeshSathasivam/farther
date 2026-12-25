@@ -4,6 +4,7 @@ extends "res://tests/keys_test.gd"
 ## a swerve at 80, a stop at a line, an emergency stop, backing into a space and pulling away uphill.
 ##   tools/godot_run.sh 200 --headless --fixed-fps 30 res://tests/easy_test.tscn -- [--vehicle=coupe,bus] [--wet=1] [--snow=1] [--stick]
 ## --only=road,swerve drives just those and --late, --far, --bear and --drift make another driver, to try figures out.
+## --shift=0.005 presses every key that much later, to see how near a limit something is, --spec=rake:0.2/drag:1 changes the vehicle.
 
 const TASKS := ["road", "right", "roundabout", "swerve"]
 const TITLES := {"road": "a winding road", "right": "a town corner", "roundabout": "a roundabout", "swerve": "a swerve and back"}
@@ -14,15 +15,45 @@ const SLOPE := 0.12
 ## way, so each line is driven by three people and the one in the middle counts.
 const LATE := 0.15
 
+var who := ""
+
+
+## Each drive begins with a new vehicle, at a new clock and on the same step of a picture, so that what was driven before
+## cannot change it: a drive gives the same whatever else is asked for, and on a busy computer.
+func _fresh() -> void:
+	if car != null:
+		driver.queue_free()
+		car.queue_free()
+		await get_tree().process_frame
+	await get_tree().process_frame
+	t = 0.0
+	car = Vehicle.new()
+	add_child(car)
+	var spec := Upgrades.apply(VehicleSpecs.get_spec(who), car.fitted).duplicate(true)
+	for part in Args.text("spec", "").split("/", false):
+		spec[part.get_slice(":", 0)] = float(part.get_slice(":", 1))
+	car.setup_from(who, spec)
+	car.wetness = Args.number("wet", 0.0)
+	car.snow_cover = Args.number("snow", 0.0)
+	Settings.set_vehicle(who)
+	driver = PlayerDriver.new()
+	add_child(driver)
+	driver.attach(car)
+
+
+func _reset() -> void:
+	await _fresh()
+	await super._reset()
+
 
 func _three(kind: String) -> Dictionary:
 	var all: Array[Dictionary] = []
 	for wink: float in ([0.0] if Args.has("late") else [-0.03, 0.0, 0.03]):
-		late = Args.number("late", LATE) + wink
+		late = Args.number("late", LATE) + Args.number("shift", 0.0) + wink
 		all.append(await _follow(kind))
-	late = Args.number("late", LATE)
+	late = Args.number("late", LATE) + Args.number("shift", 0.0)
 	var out := all[0].duplicate()
-	for key: String in ["far", "mean", "esc", "presses", "up"]:
+	for key: String in ["far", "mean", "esc", "presses", "up", "time"]:
 		var list := all.map(func(r: Dictionary) -> float: return float(r[key]))
 		list.sort()
 		out[key] = list[list.size() / 2]
@@ -156,6 +187,7 @@ func _back() -> Dictionary:
 
 ## Pulls away uphill after letting go of the brake for half a second.
 func _uphill() -> Dictionary:
+	await _fresh()
 	var up := atan(SLOPE * (0.4 if grip < 0.5 else 1.0))
 	var tilt := Basis(Vector3.RIGHT, up)
 	var ground := StaticBody3D.new()
@@ -191,28 +223,25 @@ func _pace(kind: String) -> float:
 
 func _vehicle(id: String) -> void:
 	title = "EASY"
-	late = Args.number("late", LATE)
-	car = Vehicle.new()
-	add_child(car)
-	car.setup(id)
-	car.wetness = Args.number("wet", 0.0)
-	car.snow_cover = Args.number("snow", 0.0)
-	Settings.set_vehicle(id)
-	driver = PlayerDriver.new()
-	add_child(driver)
-	driver.attach(car)
+	patience = 180.0 # a lorry takes its time in snow
+	late = Args.number("late", LATE) + Args.number("shift", 0.0)
+	who = id
+	await _fresh()
 	var row := "%-10s" % id
+	var took := ""
 	var wide := 1.0 / sqrt(grip)
 	for kind: String in (Args.text("only").split(",") if Args.has("only") else PackedStringArray(TASKS)):
 		var r := await _three(kind)
 		row += " | %4.2f %4.2f %3.1fs %2d" % [r["far"], r["mean"], r["esc"], r["presses"]]
+		took += " %.0f" % r["time"]
 		var most: Array = FAR[kind][1 if _heavy() else 0]
-		check(r["done"] and r["far"] < most[0] * wide and r["mean"] < most[1] * wide, "%s, %s: near the line (%.2f m off at most, %.2f on average; %.1f and %.2f allowed)" % [id, TITLES[kind], r["far"], r["mean"], most[0] * wide, most[1] * wide])
+		check(r["done"] and r["far"] < most[0] * wide and r["mean"] < most[1] * wide, "%s, %s: near the line (%.2f m off at most, %.2f on average; %.1f and %.2f allowed; %.0f s)" % [id, TITLES[kind], r["far"], r["mean"], most[0] * wide, most[1] * wide, r["time"]])
 		check(r["up"] > 0.95 and r["esc"] < 3.0, "%s, %s: calmly (%.1f s of stability control, leant %.0f degrees)" % [id, TITLES[kind], r["esc"], rad_to_deg(acos(r["up"]))])
 	if Args.has("only"):
-		print(row)
+		print(row + " | seconds" + took)
 		driver.queue_free()
 		car.queue_free()
+		car = null
 		await get_tree().process_frame
 		return
 	var line := await _at_the_line()
@@ -226,4 +255,5 @@ func _vehicle(id: String) -> void:
 	check(hill["rolled"] < 0.25 and hill["time"] < (12.0 if _heavy() else 6.0) / grip, "%s pulls away uphill (back %.2f m, 10 km/h after %.1f s)" % [id, hill["rolled"], hill["time"]])
 	driver.queue_free()
 	car.queue_free()
+	car = null
 	await get_tree().process_frame

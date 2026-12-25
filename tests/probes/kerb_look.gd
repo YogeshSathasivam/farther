@@ -35,6 +35,22 @@ func _ahead(car: Vehicle, dir: Vector3) -> String:
 	return text
 
 
+## Why it stands: every point where the body touches something, and what the wheels do. Forward and up are seen from the car.
+func _tell(car: Vehicle, dir: Vector3) -> void:
+	var state := PhysicsServer3D.body_get_direct_state(car.get_rid())
+	var to := car.global_transform.affine_inverse()
+	print("      %.1f km/h, turned %.0f degrees, nose %.0f, side %.0f, gear %d, %d wheels down" % [car.speed_kmh(), rad_to_deg((-car.global_transform.basis.z).angle_to(dir)), rad_to_deg(asin(-car.global_transform.basis.z.y)), rad_to_deg(asin(car.global_transform.basis.x.y)), int(car.out[Vehicle.O_GEAR]), car.wheels_on_ground()])
+	for i in state.get_contact_count():
+		var p := to * state.get_contact_collider_position(i)
+		var n := to.basis * state.get_contact_local_normal(i)
+		var who := state.get_contact_collider_object(i) as Node
+		print("      touches %s at %.2f right, %.2f up, %.2f forward, pushed %.2f right %.2f up %.2f forward" % ["/".join(str(who.get_path()).split("/").slice(-3)) if who != null else "?", p.x, p.y, -p.z, n.x, n.y, -n.z])
+	var text := "      wheels"
+	for i in car.wheel_count:
+		text += " | slip %.2f load %.0f surface %d" % [car.wheel_value(i, Vehicle.W_SLIP_RATIO), car.wheel_value(i, Vehicle.W_LOAD), car.wheel_surface[i]]
+	print(text)
+
+
 func _run() -> void:
 	await get_tree().process_frame
 	Traffic.apply_preset("empty")
@@ -121,6 +137,7 @@ func _run() -> void:
 	spots.shuffle()
 	var ok := 0
 	var tried := 0
+	var walled := 0
 	var long := float(car.spec["length"])
 	for s: Array in spots:
 		if tried >= int(Args.number("drives", 30)):
@@ -135,12 +152,15 @@ func _run() -> void:
 		var spot: Vector3 = h["position"]
 		# Room for the car itself?
 		var box := BoxShape3D.new()
-		box.size = Vector3(float(car.spec["width"]), 1.0, long)
+		# As far as the kerb: whatever stands higher than any kerb is a wall, and not what is asked here.
+		var run := long + 2.5
+		box.size = Vector3(float(car.spec["width"]) + 0.2, 1.4, run)
 		var ask := PhysicsShapeQueryParameters3D.new()
 		ask.shape = box
-		ask.transform = Transform3D(Basis.looking_at(dir, Vector3.UP), spot + Vector3.UP * 1.25)
+		ask.transform = Transform3D(Basis.looking_at(dir, Vector3.UP), Vector3(spot.x, maxf(spot.y, float(s[2])), spot.z) + dir * (run - long) * 0.5 + Vector3.UP * 1.05)
 		ask.collision_mask = 1 | 4
 		if not world.get_world_3d().direct_space_state.intersect_shape(ask, 1).is_empty():
+			walled += 1
 			continue
 		tried += 1
 		session.driver.put(Transform3D(Basis.looking_at(dir, Vector3.UP), spot + Vector3.UP * 0.05))
@@ -163,5 +183,7 @@ func _run() -> void:
 			over = least > 0.6
 		ok += int(over)
 		print("  %s %2.0f degrees, step %.2f, %4.1f s, at %.0f %.0f%s" % ["over " if over else "STUCK", degrees, float(s[2]) - spot.y, time, spot.x + world.origin_x, spot.z + world.origin_z, ", touched %s" % [touched.keys().slice(-1)] if not touched.is_empty() else ""])
-	print("%s: %d of %d back on the pavement" % [car.spec_id, ok, tried])
+		if not over:
+			_tell(car, dir)
+	print("%s: %d of %d back on the pavement; %d other places have a wall in the way" % [car.spec_id, ok, tried, walled])
 	get_tree().quit()
