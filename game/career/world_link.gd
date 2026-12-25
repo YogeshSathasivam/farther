@@ -91,7 +91,7 @@ var _way := PackedVector2Array() # a point for every metre
 var _way_at := 0
 var _way_route: Array = [] # the route it was made for
 
-const SWING := 9.0 # metres: the turn of a lorry's front out of a gate
+const SWING := 8.0 # metres: the turn of a lorry's front out of a gate
 
 
 func _way_with_trailer(f: Dictionary) -> PackedVector2Array:
@@ -108,10 +108,10 @@ func _way_with_trailer(f: Dictionary) -> PackedVector2Array:
 		if nav != null and nav.has_route and not nav.route.is_empty() and nav.route[0]["key"] == hit["key"]:
 			t = t if nav.route[0]["forward"] else -t
 			along = along if t.dot(along) > 0.0 else -along
-	# Out on the side away from the turn, round into the far half of the road, and over to the own lane from there.
+	# Out on the side away from the turn, round to the middle of the road, and over to the own lane from there.
 	var near_side := along.dot(Vector2(-out.y, out.x) * RoadCursor.side) > 0.0
 	var from := g[1] - along * 2.0
-	var deep := middle + lane # how far out the turn ends
+	var deep := middle + (0.5 if near_side else 0.0) # how far out the turn ends: worked out for gates 10 m and roads 7.5 m wide
 	var pts := PackedVector2Array()
 	for i in range(-24, int(deep - SWING) + 1):
 		pts.append(from + out * float(i))
@@ -120,7 +120,7 @@ func _way_with_trailer(f: Dictionary) -> PackedVector2Array:
 		var a := PI * 0.5 * i / 14.0
 		pts.append(hub - along * cos(a) * SWING + out * sin(a) * SWING)
 	for i in 46:
-		var back := lane * 2.0 * smoothstep(0.0, 24.0, float(i)) if near_side else 0.0
+		var back := (lane + 0.5 if near_side else -lane) * smoothstep(0.0, 24.0, float(i))
 		pts.append(hub + out * (SWING - back) + along * float(i))
 	return pts
 
