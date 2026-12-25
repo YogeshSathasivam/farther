@@ -1130,12 +1130,14 @@ func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 		if o.refused == "no room" and o.stopped_for < car.stopped_for:
 			continue # each in the other's way: whoever has waited longer
 		var half := o.heading * o.length * 0.5
-		var need := car.half_w + o.half_w + 0.15 + (0.4 if way.way != 0 and car.length + car.tail > 7.5 else 0.0)
+		var need := car.half_w + o.half_w + 0.15
+		# Something long swings out in the turn. On the road beyond both keep to their lanes, narrow as they may be.
+		var swing := 0.4 if way.way != 0 and car.length + car.tail > 7.5 else 0.0
 		var s := way.length * 0.4
 		while s < way.length + o.length:
 			var p := way.scene_point(s, world.origin_x, world.origin_z)
 			var on := Geometry3D.get_closest_point_to_segment(p, Vector3(o.global_position.x - half.x, 0.0, o.global_position.z - half.z), Vector3(o.global_position.x + half.x, 0.0, o.global_position.z + half.z))
-			if on.distance_to(p) < need:
+			if on.distance_to(p) < need + (swing if s < way.length else 0.0):
 				return true
 			s += 1.0
 	return false
@@ -1150,25 +1152,27 @@ func _room_for_long(car: TrafficCar, node_id: Vector3i, line: float) -> float:
 		var way := h.lock_way
 		if h.length + h.tail <= 8.0 or way == null or way.to != car.cursor.key or way.to_forward == car.cursor.forward:
 			continue
-		var need := car.half_w + h.half_w + 0.9
+		var need := car.half_w + h.half_w + 0.15
 		var stand := car.cursor.copy()
 		if not stand.advance(maxf(line - back, 0.1)):
 			continue
 		var out := -stand.tangent()
 		var at := stand.lane_point(car.lane)
-		while back < minf(line, 20.0):
-			var free := true
+		var free := false
+		while not free and back < minf(line, 20.0):
+			free = true
 			var s := way.length * 0.4
 			while free and s < way.length + 4.0:
 				var p := way.scene_point(s, world.origin_x, world.origin_z)
 				var rel := Vector2(p.x - at.x, p.z - at.z)
 				var along := clampf(rel.dot(Vector2(out.x, out.z)), -car.length * 0.5, car.length * 0.5)
-				free = rel.distance_to(Vector2(out.x, out.z) * along) >= need
+				free = rel.distance_to(Vector2(out.x, out.z) * along) >= need + (0.6 if s < way.length else 0.0)
 				s += 1.0
-			if free:
-				break
-			back += 2.0
-			at += out * 2.0
+			if not free:
+				back += 2.0
+				at += out * 2.0
+		if not free:
+			return 0.0 # no better further back
 	return back
 
 
