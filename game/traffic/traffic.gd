@@ -1204,7 +1204,9 @@ func _ways_apart(car: TrafficCar, a: TurnWay, other: TrafficCar, b: TurnWay) -> 
 	var until := _clear_after(a, b, need)
 	if until <= 0.0:
 		return true
-	return other.way_gone(b) - float(other.body["back"]) - other.tail > until
+	# Whoever starts from the line takes two seconds to get to the junction: the other drives on meanwhile.
+	var soon := other.speed * 2.0 if car.speed < 3.0 and other.speed > 3.0 and other.turn != null else 0.0
+	return other.way_gone(b) + soon - float(other.body["back"]) - other.tail > until
 
 
 ## Where lanes come together: [gap, speed, who] for the next one ahead on the other way in, or [].
