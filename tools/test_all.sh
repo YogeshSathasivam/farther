@@ -38,6 +38,8 @@ run "problem report" godot -s tests/report_test.gd
 run "sound" godot res://tests/audio_test.tscn
 run "closes while still loading" tools/godot_run.sh 90 --headless res://tests/quit_test.tscn
 run "maps, names on them and the display" godot --fixed-fps 60 res://tests/map_test.tscn
+run "new versions: looking, getting, the window" godot --fixed-fps 60 res://tests/update_test.tscn
+run "replacing the app on a Mac" godot -s tests/update_mac_test.gd
 run "every menu screen" godot --fixed-fps 60 res://tests/ui_test.tscn
 run "picture suited to the computer" godot --fixed-fps 60 res://tests/graphics_test.tscn
 run "loading a drive without a hitch" godot res://tests/load_test.tscn -- --slowly
