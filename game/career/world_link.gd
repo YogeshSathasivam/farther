@@ -3,13 +3,12 @@ extends RefCounted
 ## All that the career asks of the world, the map, the people and the vehicles, in one place. Where a part is
 ## not there yet, a plain one stands in for it.
 
-const PLACES := "res://game/world/places.gd"
 const PEOPLE := "res://game/people/people.gd"
 
 var gen: WorldGen
 var world: World # null in the menus: finding work needs only the generator
 var nav: Navigator
-var places: Object
+var places: Places
 var world_seed := 0
 
 
@@ -18,12 +17,7 @@ func _init(world_gen: WorldGen, in_world: World = null, navigator: Navigator = n
 	world = in_world
 	nav = navigator
 	world_seed = int(gen.get_seed())
-	if world != null and "places" in world and world.get("places") != null:
-		places = world.get("places")
-	elif ResourceLoader.exists(PLACES):
-		places = load(PLACES).new(gen)
-	else:
-		places = StandInPlaces.new(gen)
+	places = world.places if world != null and world.places != null else Places.new(gen)
 
 
 # --- Spots: places beside a road where something is picked up or brought ---
@@ -123,18 +117,9 @@ func go(s: Dictionary, profile: String = "car") -> void:
 	if nav == null:
 		return
 	nav.failed = ""
-	if nav.has_method("go_to_point"):
-		var to := s.duplicate()
-		to["profile"] = profile
-		nav.call("go_to_point", to)
-		return
-	var key: Vector3i = s["road"]
-	var r := gen.get_road(key.x, key.y, key.z)
-	var pts: PackedFloat64Array = r["points"]
-	var total := 0.0
-	for i in range(1, pts.size() / 2):
-		total += Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]).length()
-	nav.go_to_landmark({"key": key, "along": clampf(float(s["along"]), 0.0, total), "length": total, "x": s["x"], "z": s["z"], "name": s["name"], "kind": 0})
+	var to := s.duplicate()
+	to["profile"] = profile
+	nav.go_to_point(to)
 
 
 ## Kilometres by road, as a guess before the way is known.

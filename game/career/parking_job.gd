@@ -76,7 +76,10 @@ func _set_out() -> void:
 	# Spaces are entered from behind: that is where the lane is.
 	goal = _on_ground(mid, nose if kind == "bay" else -nose)
 	var lane := mid - nose * (room.y * 0.5 + 3.0)
-	from = _on_ground(lane - across * 10.0, across)
+	# From the side where the middle of the car park is: the lane goes on there.
+	var middle := duty.link.scene(float(offer["x"]), float(offer["z"])) - mid
+	var way := -1.0 if across.dot(middle) > 0.0 else 1.0
+	from = _on_ground(lane - across * way * 10.0, across * way)
 	for side: float in [-1.0, 1.0]:
 		_stand_car(mid + across * side * room.x, nose if absi(hash([offer["seed"], side])) % 2 == 0 else -nose)
 
@@ -98,8 +101,6 @@ func _beside_the_road(long: float, wide: float) -> void:
 	var gap := long * 1.5 + 0.4
 	goal = _on_ground(c.lane_point(shift), fwd)
 	room = Vector2(wide + 0.55, gap)
-	var back := c.copy()
-	back.advance(-0.0)
 	from = _on_ground(c.lane_point(shift - RoadCursor.side * (wide + 0.9)) - fwd * (gap + 7.0), fwd)
 	_stand_car(goal.origin + fwd * (gap * 0.5 + 2.35), fwd)
 	_stand_car(goal.origin - fwd * (gap * 0.5 + 2.35), fwd)
