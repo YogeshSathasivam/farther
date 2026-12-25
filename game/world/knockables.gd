@@ -30,8 +30,15 @@ func add_node(node: Node3D, radius: float, height: float, mass: float) -> void:
 	_put({"node": node, "radius": radius, "height": height, "mass": mass}, node.global_position)
 
 
-## Every instance of a MultiMesh (a line of cones). mesh_height is the height of one.
-func add_multimesh(mmi: MultiMeshInstance3D, radius: float, mesh_height: float, mass: float) -> void:
+## Every instance of a MultiMesh (a line of cones). mesh_height is the height of one. Give the numbers the row
+## was made from if they are at hand: asking the graphics chip for them holds up a whole frame.
+func add_multimesh(mmi: MultiMeshInstance3D, radius: float, mesh_height: float, mass: float, buffer := PackedFloat32Array()) -> void:
+	if not buffer.is_empty():
+		var row := _row(mmi, buffer)
+		for i in row.count():
+			var at := row.at(i).origin
+			_put({"mmi": mmi, "row": row, "index": i, "local": at, "radius": radius, "height": mesh_height, "mass": mass}, mmi.global_transform * at)
+		return
 	for i in mmi.multimesh.instance_count:
 		var at := mmi.multimesh.get_instance_transform(i).origin
 		_put({"mmi": mmi, "index": i, "local": at, "radius": radius, "height": mesh_height, "mass": mass}, mmi.global_transform * at)

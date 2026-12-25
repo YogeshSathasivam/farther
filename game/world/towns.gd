@@ -414,7 +414,7 @@ func _loose(node: Node3D, result: Dictionary) -> void:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mmi)
 		if world.knock != null:
-			world.knock.add_multimesh(mmi, PROPS[kind][0], PROPS[kind][1], PROPS[kind][2])
+			world.knock.add_multimesh(mmi, PROPS[kind][0], PROPS[kind][1], PROPS[kind][2], rows[kind])
 
 
 # --- Coming and going ---------------------------------------------------------
