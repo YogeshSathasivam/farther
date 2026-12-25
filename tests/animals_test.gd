@@ -68,6 +68,19 @@ func _run() -> void:
 	check(buried == 0, "%d found one above or below the ground" % buried)
 	print("  %.2f ms a frame" % (ms / 600.0))
 	check(ms / 600.0 < 0.8, "time stays small")
+	# Herds belong in the country: none among the houses of the nearest settlements, nor on their car parks.
+	var housed := 0
+	var planned := 0
+	for p: Dictionary in world.places.places_near(world.focus_x, world.focus_z, 6000.0).slice(0, 5):
+		var middle := Vector2i(floori(float(p["x"]) / Animals.CELL), floori(float(p["z"]) / Animals.CELL))
+		var far := ceili(float(p["radius"]) / Animals.CELL) + 1
+		for i in range(-far, far + 1):
+			for j in range(-far, far + 1):
+				var h := Animals._plan_herd(world.places, middle + Vector2i(i, j), false)
+				planned += int(not h.is_empty())
+				for b: Animals.Beast in h.get("beasts", []):
+					housed += int(Vector2(b.x - float(p["x"]), b.z - float(p["z"])).length() < float(p["radius"]))
+	check(planned > 0 and housed == 0, "%d herds round the nearest settlements, %d animals inside one" % [planned, housed])
 	# The car is moved by hand, straight at the thick of a herd.
 	var car := session.vehicle
 	car.freeze = true

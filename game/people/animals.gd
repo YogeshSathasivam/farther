@@ -171,7 +171,7 @@ func _find_herds(ex: float, ez: float, on: bool) -> void:
 					herds[cell] = {}
 					var a := world.atmosphere as Node
 					var dusk := a != null and float(a.get("daylight")) < 0.62
-					world.jobs.add(900.0, _plan_herd.bind(world.gen, cell, dusk), _accept_herd.bind(cell))
+					world.jobs.add(900.0, _plan_herd.bind(world.places, cell, dusk), _accept_herd.bind(cell))
 	for cell: Vector2i in herds.keys():
 		var h: Dictionary = herds[cell]
 		if h.is_empty():
@@ -182,16 +182,21 @@ func _find_herds(ex: float, ez: float, on: bool) -> void:
 
 
 ## Whether a cell has a herd, and where each animal stands. The same place always has the same one.
-static func _plan_herd(gen: WorldGen, cell: Vector2i, dusk: bool) -> Dictionary:
+static func _plan_herd(places: Places, cell: Vector2i, dusk: bool) -> Dictionary:
+	var gen := places.gen
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([cell.x, cell.y, 77])
 	var x := 0.0
 	var z := 0.0
+	var out := false # in the country, not among houses
 	for i in 24: # grazing land rather than somebody's wheat
 		x = (cell.x + rng.randf_range(0.08, 0.92)) * CELL
 		z = (cell.y + rng.randf_range(0.08, 0.92)) * CELL
-		if _grazing(gen, x, z):
+		out = _grazing(gen, x, z) and places.place_near(x, z).is_empty()
+		if out:
 			break
+	if not out and not places.place_near(x, z).is_empty():
+		return {}
 	var b := gen.biome_at(x, z)
 	if b[2] > 0.45 or b[6] > 0.3 or b[9] < 1.5:
 		return {}
@@ -221,7 +226,7 @@ static func _plan_herd(gen: WorldGen, cell: Vector2i, dusk: bool) -> Dictionary:
 		a.x = x + cos(g) * d
 		a.z = z + sin(g) * d
 		var s := gen.surface_at(a.x, a.z)
-		if not _is_open(s, 16.0) or not _grazing(gen, a.x, a.z) or s[8] >= 1.0 and s[4] < 60.0 or s[11] < 30.0:
+		if not _is_open(s, 16.0) or not _grazing(gen, a.x, a.z) or s[8] >= 1.0 and s[4] < 60.0 or s[11] < 30.0 or not places.place_near(a.x, a.z).is_empty():
 			continue
 		if absf(gen.height(a.x + 3.0, a.z) - s[6]) > 1.1 or absf(gen.height(a.x, a.z + 3.0) - s[6]) > 1.1:
 			continue
