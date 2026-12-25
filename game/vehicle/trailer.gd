@@ -33,6 +33,9 @@ var _joint := RID()
 var _drawing := -1.0
 var _from := Transform3D.IDENTITY
 var look: TrailerLook
+## Which of its colours it wears, and what a flatbed carries when it is not empty: see TrailerVisual. Use dress_up().
+var colour := 0
+var load_kind := "timber"
 
 
 func _init() -> void:
@@ -58,6 +61,19 @@ func setup(id: String, how_full: float = 0.0) -> void:
 	look.build(self)
 
 
+## Changes its colours and, on a flatbed, what it carries: "timber", "pipes", "machine" or "bales".
+func dress_up(its_colour: int, its_load: String = "timber") -> void:
+	colour = its_colour
+	load_kind = its_load
+	if look != null:
+		look.build(self)
+
+
+## The load to be seen on it. A closed trailer shows none.
+func shown_load() -> String:
+	return load_kind if spec_id == "flatbed" and cargo > 0.02 else ""
+
+
 ## Loads or unloads it, 0 empty to 1 full. Works hitched or parked.
 func load_up(how_full: float) -> void:
 	cargo = clampf(how_full, 0.0, 1.0)
@@ -66,6 +82,7 @@ func load_up(how_full: float) -> void:
 	center_of_mass = cfg["com"]
 	on_pin = cfg["on_pin"]
 	sim.configure(cfg)
+	look.set_cargo(shown_load())
 	if tow != null:
 		tow.sim.set_carried(on_pin, (tow.spec["hitch"] as Vector3).z)
 

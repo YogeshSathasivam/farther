@@ -68,7 +68,7 @@ static func sim_config(spec: Dictionary, cargo: float) -> Dictionary:
 		axles.append({
 			"z": z, "track": spec["track"], "radius": spec["wheel_radius"], "width": spec["wheel_width"], "inertia": spec["wheel_inertia"],
 			"load": (mass - on_pin) / list.size(), "rated": spec["axle_rated"], "air": true, "group": 0, "freq": spec["ride_freq"],
-			"arb": spec["arb"], "steer": 0.0, "drive": 0.0, "brake": 1.0 / list.size(), "handbrake": 1.0 / list.size(), "twin": false,
+			"arb": spec["arb"], "steer": 0.0, "drive": 0.0, "brake": 1.0 / list.size(), "handbrake": 1.0 / list.size(), "dual": false,
 		})
 	cfg["axles"] = axles
 	return cfg

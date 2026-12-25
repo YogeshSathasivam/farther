@@ -36,6 +36,9 @@ var _signal_timer := 0.0
 var _scan_index := 0
 var _player_cursor := RoadCursor.new()
 var _player_length := 4.4
+## The player's vehicle and the trailer behind it, and how far that reaches past the vehicle's own tail.
+var _player_bodies: Array[WheeledBody] = []
+var _player_tail := 0.0
 var _player_half_w := 0.95
 var wrecks: Array[TrafficCar] = []
 var _last_flash := -10.0
@@ -86,8 +89,22 @@ func set_player(v: Vehicle, d: PlayerDriver) -> void:
 		_player_half_w = float(v.spec["width"]) * 0.5
 		if not v.body_entered.is_connected(_on_player_touch):
 			v.body_entered.connect(_on_player_touch)
+			v.trailer_changed.connect(_measure_player)
+	_measure_player()
 	if d != null and d.autodrive != null:
 		d.autodrive.obstacle_ahead = obstacle_for
+
+
+func _measure_player() -> void:
+	_player_bodies.clear()
+	_player_tail = 0.0
+	if player == null or not is_instance_valid(player):
+		return
+	_player_bodies.append(player)
+	var t := player.trailer
+	if t != null:
+		_player_bodies.append(t)
+		_player_tail = maxf((player.spec["hitch"] as Vector3).z - (t.spec["pin"] as Vector3).z + (float(t.spec["length"]) - _player_length) * 0.5, 0.0)
 
 
 ## Sets every traffic option to a named preset.
@@ -294,16 +311,18 @@ func _look_ahead(car: TrafficCar) -> void:
 						gap_speed = maxf(0.0, o.heading.dot(t) * o.speed)
 						lead = o
 			if player_near:
-				var pf := -player.global_transform.basis.z
-				var g := _on_path(prev_p, seg, seg2, seg_len, t, player.global_position, pf, absf(player.speed), _player_half_w, _player_length * 0.5, car.half_w + 0.25)
-				if g >= 0.0:
-					g = travelled + g * seg_len - (_player_length + car.length) * 0.5
-					if _player_pass != null and pf.dot(t) < -0.4:
-						g -= 28.0
-					if g < gap:
-						gap = g
-						gap_speed = maxf(0.0, player.linear_velocity.dot(t))
-						lead = player
+				for b in _player_bodies:
+					var pf := -b.global_transform.basis.z
+					var long := float(b.spec["length"])
+					var g := _on_path(prev_p, seg, seg2, seg_len, t, b.global_position, pf, absf(player.speed), _player_half_w, long * 0.5, car.half_w + 0.25)
+					if g >= 0.0:
+						g = travelled + g * seg_len - (long + car.length) * 0.5
+						if _player_pass != null and pf.dot(t) < -0.4:
+							g -= 28.0
+						if g < gap:
+							gap = g
+							gap_speed = maxf(0.0, player.linear_velocity.dot(t))
+							lead = player
 		travelled += step
 		prev_p = p
 		prev_t = t
@@ -405,7 +424,10 @@ func spot_free(who: TrafficCar, at: Vector3, reach: float) -> bool:
 	for o in cars:
 		if o != who and o.global_position.distance_to(at) < reach + o.length * 0.5:
 			return false
-	return player.global_position.distance_to(at) > reach + _player_length * 0.5
+	for b in _player_bodies:
+		if b.global_position.distance_to(at) <= reach + float(b.spec["length"]) * 0.5:
+			return false
+	return true
 
 
 ## How far along a stretch of path (0..1) something sits, or -1 if it is not in the way.
@@ -433,10 +455,12 @@ func about_to_hit(car: TrafficCar, dist: float, margin: float) -> Object:
 	var c := car.global_position + car.heading * (car.length * 0.25 + dist * 0.5)
 	var f := Vector2(car.heading.x, car.heading.z).normalized()
 	var half := Vector2(car.half_w + grow, car.length * 0.25 + margin + dist * 0.5)
-	if player != null and absf(player.global_position.y - car.global_position.y) < 3.0 and player.global_position.distance_squared_to(car.global_position) < 144.0:
-		var pb := player.global_transform.basis
-		if _boxes_touch(Vector2(c.x, c.z), f, half, Vector2(player.global_position.x, player.global_position.z), Vector2(-pb.z.x, -pb.z.z).normalized(), Vector2(_player_half_w, _player_length * 0.5)):
-			return player
+	for b in _player_bodies:
+		var reach := 12.0 + maxf(float(b.spec["length"]) * 0.5 - 4.0, 0.0)
+		if absf(b.global_position.y - car.global_position.y) < 3.0 and b.global_position.distance_squared_to(car.global_position) < reach * reach:
+			var pb := b.global_transform.basis
+			if _boxes_touch(Vector2(c.x, c.z), f, half, Vector2(b.global_position.x, b.global_position.z), Vector2(-pb.z.x, -pb.z.z).normalized(), Vector2(_player_half_w, float(b.spec["length"]) * 0.5)):
+				return player
 	for w in wrecks:
 		if w != car and w.global_position.distance_squared_to(car.global_position) < 144.0 and absf(w.global_position.y - car.global_position.y) < 3.0:
 			var wb := w.global_transform.basis
@@ -762,8 +786,9 @@ func _lane_clear(car: TrafficCar, offset: float, reach: float) -> bool:
 			if o != car and here.distance_squared_to(o.global_position) < 52900.0:
 				if _on_path(prev, seg, seg2, seg_len, t, o.global_position, o.heading, 0.0, o.half_w, o.length * 0.5, car.half_w + 0.2) >= 0.0:
 					return false
-		if _on_path(prev, seg, seg2, seg_len, t, player.global_position, -player.global_transform.basis.z, 0.0, _player_half_w, _player_length * 0.5, car.half_w + 0.2) >= 0.0:
-			return false
+		for b in _player_bodies:
+			if _on_path(prev, seg, seg2, seg_len, t, b.global_position, -b.global_transform.basis.z, 0.0, _player_half_w, float(b.spec["length"]) * 0.5, car.half_w + 0.2) >= 0.0:
+				return false
 		prev = p
 		travelled += 8.0
 	return true
@@ -1064,7 +1089,7 @@ func obstacle_for(v: Vehicle) -> Array:
 		var gone := not is_instance_valid(_player_pass)
 		if not gone:
 			var rel: Vector3 = (_player_pass as Node3D).global_position - v.global_position
-			gone = rel.dot(fwd) < -(_player_length * 0.5 + 8.0) or rel.length() > 70.0
+			gone = rel.dot(fwd) < -(_player_length * 0.5 + _player_tail + 8.0) or rel.length() > 70.0
 		_player_pass_time = _player_pass_time + 0.1 if absf(v.speed) < 0.5 else 0.0
 		if gone or _player_pass_time > 12.0:
 			_player_pass = null
@@ -1087,7 +1112,7 @@ func obstacle_for(v: Vehicle) -> Array:
 			if rel.length_squared() > 400.0:
 				continue
 			var beside := rel.dot(right)
-			if absf(rel.dot(along_dir)) < (o.length + _player_length) * 0.5 + o.tail + 2.0 + maxf(o.speed * o.heading.dot(along_dir) - v.speed, 0.0) * 1.5 and beside * move > 0.0 and absf(beside) < absf(move) + o.half_w + 1.0:
+			if absf(rel.dot(along_dir)) < (o.length + _player_length) * 0.5 + _player_tail + o.tail + 2.0 + maxf(o.speed * o.heading.dot(along_dir) - v.speed, 0.0) * 1.5 and beside * move > 0.0 and absf(beside) < absf(move) + o.half_w + 1.0:
 				auto.hold_lateral = true
 				if best > 3.0:
 					best = 3.0
@@ -1245,7 +1270,7 @@ func _manage() -> void:
 		if c.state == TrafficCar.State.WRECKED:
 			if d > 330.0 or (c.wreck_time > 150.0 and d > 140.0):
 				remove(c)
-			elif c.rest_time > 10.0 and (d > 14.0 or (d > c.length * 0.56 + _player_length * 0.56 + 0.4 and absf(player.speed) < 2.0)) and c.try_recover():
+			elif c.rest_time > 10.0 and (d > 14.0 or (d > c.length * 0.56 + _player_length * 0.56 + _player_tail + 0.4 and absf(player.speed) < 2.0)) and c.try_recover():
 				pass
 			elif c.rest_time > 45.0 and c.wreck_time > 60.0 and (d > 60.0 or absf(player.speed) < 0.5):
 				remove(c) # on its roof or off in a field: cleared away

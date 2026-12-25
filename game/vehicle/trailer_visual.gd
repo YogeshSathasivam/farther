@@ -1,7 +1,7 @@
 class_name TrailerVisual
 extends Node3D
 ## What a trailer looks like: its model with turning wheels, legs that wind up, the lorry's lamps repeated at the
-## back, its colours, and what it carries. Give it a Trailer with build(), or show one by itself with dress().
+## back, its colours, and what it carries. dress() puts one together; TrailerLook does it for a Trailer that drives.
 
 const FOLDER := "res://assets/vehicles/trailers"
 ## Main colour, second colour and the name on the side, for the box and the tanker. All of them made up.
@@ -23,23 +23,14 @@ const REPEATED: Array[String] = ["taillight", "brake", "ind_l", "ind_r", "revers
 static var _meshes := {} # file name -> {part: mesh}
 static var _light := {}
 
-## The Trailer it belongs to, or null when it is only being shown.
-var trailer: Node3D
 ## One node for each wheel, axle by axle, left then right.
 var wheels: Array[Node3D] = []
 var spin: Array[Node3D] = []
+var legs: Array[Node3D] = []
 var parts := {}
 var lamps := {}
 var look := 0
 var cargo := ""
-var _tow_visual: VehicleVisual
-var _tow: Node
-
-
-## Builds the look of a Trailer, which must have spec, spec_id, wheel_count and the rest.
-func build(t: Node3D) -> void:
-	trailer = t
-	dress(t.get("spec_id"), look, cargo)
 
 
 ## Puts it together: which trailer, which of its colours, and the flatbed's load ("" for none).
@@ -50,6 +41,7 @@ func dress(id: String, its_look: int = 0, load_name: String = "") -> void:
 		c.queue_free()
 	wheels.clear()
 	spin.clear()
+	legs.clear()
 	parts.clear()
 	var spec := TrailerSpecs.get_spec(id)
 	var own := {}
@@ -67,6 +59,8 @@ func dress(id: String, its_look: int = 0, load_name: String = "") -> void:
 		VehicleModel._dress(mi, own)
 		add_child(mi)
 		parts[n] = mi
+	if parts.has("legs"):
+		legs.append(parts["legs"])
 	_wheels(spec, own)
 	set_cargo(load_name if load_name != "" or id != "flatbed" else "")
 	set_legs(1.0)
@@ -161,40 +155,13 @@ func set_cargo(what: String) -> void:
 
 ## 0 wound up, 1 standing on them.
 func set_legs(down: float) -> void:
-	if parts.has("legs"):
-		(parts["legs"] as Node3D).position.y = LEG_LIFT * (1.0 - down)
+	for l in legs:
+		l.position.y = LEG_LIFT * (1.0 - down)
 
 
 ## How bright each lamp at the back is: "taillight", "brake", "ind_l", "ind_r", "reverse".
 func set_lamp(n: String, energy: float) -> void:
 	(lamps[n] as StandardMaterial3D).emission_energy_multiplier = energy
-
-
-func _process(_dt: float) -> void:
-	if trailer == null:
-		return
-	var tow: Node = trailer.get("tow")
-	if tow != _tow:
-		_tow = tow
-		_tow_visual = null
-		if tow != null:
-			for c in tow.get_children():
-				if c is VehicleVisual:
-					_tow_visual = c
-	for n in REPEATED:
-		var bright := 0.0
-		if _tow_visual != null and _tow_visual.lamps.has(n):
-			bright = (_tow_visual.lamps[n] as StandardMaterial3D).emission_energy_multiplier
-		set_lamp(n, bright)
-	set_legs(float(trailer.get("legs")))
-
-
-func _physics_process(_dt: float) -> void:
-	if trailer == null:
-		return
-	for i in wheels.size():
-		wheels[i].position = trailer.call("wheel_local_position", i)
-		spin[i].rotation.x = -float(trailer.get("wheel_spin")[i])
 
 
 ## The light copy for traffic: {"root", "wheels", "body", "tail", "indicators"}, as VehicleModel.light() gives.

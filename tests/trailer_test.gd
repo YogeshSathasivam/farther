@@ -1,7 +1,7 @@
 extends Node
 ## Lorry and trailer: standing, pulling away, lane changes, braking dry, wet and in a bend, reversing, hitching and
 ## moving about, for every trailer, empty and full.
-##   tools/godot_run.sh 200 --headless --fixed-fps 30 res://tests/trailer_test.tscn -- [--trailer=box|none] [--full=1] [--yard] [--trace=lane]
+##   tools/godot_run.sh 200 --headless --fixed-fps 30 res://tests/trailer_test.tscn -- [--trailer=box|none] [--full=1] [--yard] [--trace=lane] [--stand-in]
 
 const TICKS := 120.0
 
@@ -28,6 +28,11 @@ func check(ok: bool, what: String) -> void:
 		failures += 1
 
 
+## The game's own lorry, or the plain one the solver was first tried on.
+func _spec() -> Dictionary:
+	return HeavySpecs.get_spec("lorry") if Args.has("stand-in") else VehicleSpecs.get_spec("lorry")
+
+
 func _tick(input: Dictionary) -> void:
 	Controls.script_input = input
 	await get_tree().physics_frame
@@ -45,6 +50,11 @@ func _hold(seconds: float, input: Dictionary, name: String = "") -> void:
 		await _tick(input)
 		if trace == name and name != "" and i % 30 == 0:
 			_show(i / TICKS)
+
+
+## How far the coupling lies behind the lorry's middle.
+func _coupling() -> float:
+	return (_spec()["hitch"] as Vector3).z
 
 
 func _show(t: float) -> void:
@@ -103,7 +113,7 @@ func _run() -> void:
 func _one(id: String, full: float) -> void:
 	lorry = Vehicle.new()
 	add_child(lorry)
-	lorry.setup_from("lorry", HeavySpecs.get_spec("lorry"))
+	lorry.setup_from("lorry", _spec())
 	lorry.place(Transform3D(Basis.IDENTITY, Vector3(1100.0, 0.05, 1350.0)))
 	trailer = Trailer.new()
 	add_child(trailer)
@@ -164,7 +174,7 @@ func _yard() -> void:
 	print("In the yard")
 	lorry = Vehicle.new()
 	add_child(lorry)
-	lorry.setup_from("lorry", HeavySpecs.get_spec("lorry"))
+	lorry.setup_from("lorry", _spec())
 	trailer = Trailer.new()
 	add_child(trailer)
 	trailer.setup("box", 0.6)
@@ -172,13 +182,13 @@ func _yard() -> void:
 	driver.attach(lorry)
 	var at := trailer.pin_point()
 	check(absf(at.y - 1.15) < 0.02, "parked, its pin is at coupling height (%.2f m)" % at.y)
-	lorry.place(Transform3D(Basis.IDENTITY, Vector3(1100.0, 0.0, at.z - 1.35 - 2.5)))
+	lorry.place(Transform3D(Basis.IDENTITY, Vector3(1100.0, 0.0, at.z - _coupling() - 2.5)))
 	await _hold(1.0, {})
 	check(lorry.can_hitch() == null, "2.5 m away it is too far to hitch")
-	lorry.place(Transform3D(Basis(Vector3.UP, 1.0), Vector3(1100.0, 0.0, at.z - 1.35)))
+	lorry.place(Transform3D(Basis(Vector3.UP, 1.0), Vector3(1100.0, 0.0, at.z - _coupling())))
 	await _hold(0.5, {})
 	check(lorry.can_hitch() == null, "57 degrees out of line it cannot hitch either")
-	lorry.place(Transform3D(Basis(Vector3.UP, 0.12), Vector3(1100.35, 0.0, at.z - 1.35 - 0.6)))
+	lorry.place(Transform3D(Basis(Vector3.UP, 0.12), Vector3(1100.35, 0.0, at.z - _coupling() - 0.6)))
 	await _hold(1.0, {})
 	check(lorry.can_hitch() == trailer, "within reach it can")
 	_fresh()

@@ -1,7 +1,7 @@
 extends Node
 ## Autodrive takes a lorry and a full trailer through the open world: it has to stay on the road with every axle,
 ## not only the first, keep upright, and never fold up.
-##   tools/godot_run.sh 280 --headless --fixed-fps 30 res://tests/haul_test.tscn -- [--minutes=3] [--start=0] [--trailer=box] [--cargo=1]
+##   tools/godot_run.sh 280 --headless --fixed-fps 30 res://tests/haul_test.tscn -- [--minutes=3] [--start=0] [--trailer=box] [--cargo=1] [--stand-in]
 
 var failures := 0
 
@@ -26,10 +26,11 @@ func _name(world: World, key: Vector3i) -> String:
 func _run() -> void:
 	await get_tree().process_frame
 	Traffic.apply_preset("empty")
-	HeavySpecs.lend("lorry")
+	if Args.has("stand-in"):
+		HeavySpecs.lend("lorry")
 	var session := DriveSession.new()
 	get_tree().root.add_child(session)
-	session.start({"scene": "world", "vehicle": "truck", "seed": 20261224, "start": int(Args.number("start", 0)), "trailer": Args.text("trailer", "box"), "cargo": Args.number("cargo", 1.0)})
+	session.start({"scene": "world", "vehicle": "truck" if Args.has("stand-in") else "lorry", "seed": 20261224, "start": int(Args.number("start", 0)), "trailer": Args.text("trailer", "box"), "cargo": Args.number("cargo", 1.0)})
 	var world: World = session.world
 	world.sync_loading = true
 	session.driver.autodrive_on = true

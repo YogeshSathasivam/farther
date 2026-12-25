@@ -225,7 +225,7 @@ def bus(S):
                      "floor": .34, "feet": .80, "rise": [(7.35, .36)], "ceil": 2.70, "net": .030, "door": .070, "cabin_back": 11.15 - y0 - S["seat"][2], "back_lean": 0.0,
                      "walls": {"body": "bus_panel", "liner": "bus_ceiling", "carpet": "bus_floor"},
                      "seats": "comfort", "seat_w": .255, "seat_tall": .64, "eye_drop": .74, "dash": .52, "dash_z": 1.52, "dash_deep": .66, "dash_tall": .40, "dash_span": (-1.30, -.22), "wrap": .35,
-                     "hood_h": .085, "hood_w": .250, "cluster_h": .078, "wheel_r": .228, "wheel_tilt": 54, "wheel_drop": .43, "wheel_fwd": .345, "flat_bottom": False, "spokes": 4, "spoke_h": .016, "hub": .062, "paddles": False, "grip": .0155,
+                     "hood_h": .085, "hood_w": .250, "cluster_h": .078, "wheel_r": .220, "wheel_tilt": 53, "wheel_drop": .43, "wheel_fwd": .345, "flat_bottom": False, "spokes": 4, "spoke_h": .016, "hub": .062, "paddles": False, "grip": .0155,
                      "screen": (-.325, .045, .075, .050, 14, 24), "strip": .165, "strip_h": .016, "vents": [(-1.08, .050, .030)], "knobs": (-1.14, -1.06), "knob_z": .235, "buttons": 0, "fit": bus_fit},
     }
 
