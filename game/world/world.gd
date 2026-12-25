@@ -289,7 +289,12 @@ func get_spawn() -> Transform3D:
 
 
 func _go(spot: Dictionary) -> Transform3D:
+	var before := shifts
 	_prime(spot["x"], spot["z"])
+	if shifts != before:
+		# Physics hears of moved things only at the end of a frame, and whoever asked will feel for the ground at once.
+		for body: CollisionObject3D in find_children("*", "CollisionObject3D", true, false):
+			body.force_update_transform()
 	return stand(spot)
 
 
