@@ -40,6 +40,8 @@ func _run() -> void:
 	_check_jump("at the start")
 	await _drive(at, Args.number("seconds", 16.0), 1)
 	_tell("through a city at %.0f km/h" % (speed * 3.6))
+	_check_long()
+	_check_rushed()
 	# On to other places while the last one is still being made.
 	var spots: Array = [["on in the same city", path_x[0], path_z[0]]]
 	for p: Dictionary in world.places.places_near(path_x[0], path_z[0], 14000.0):
@@ -65,22 +67,83 @@ func _tell(where: String) -> void:
 	check(nearest >= AHEAD, "%s: it is solid well ahead (at least %.0f m of %.0f, at %v)" % [where, minf(nearest, LOOK), LOOK, nearest_at])
 
 
-## Straight after arriving somewhere every square of streets close by has to be solid.
-func _check_jump(where: String) -> void:
+## The square that a street belongs to: the one with its middle point.
+func _square_of(key: Vector3i) -> Vector4i:
+	var pts: PackedFloat64Array = world.roads.roads[key]["data"]["points"]
+	var mid := pts.size() / 4
+	return Vector4i(key.x, key.y, floori(pts[mid * 2] / RoadStreamer.TILE), floori(pts[mid * 2 + 1] / RoadStreamer.TILE))
+
+
+## Every street that comes within reach of a place has to be solid, whichever square it belongs to.
+func _check_near(where: String, x: float, z: float, reach: float) -> void:
 	var hollow := 0
-	var squares := 0
-	for id: Vector4i in world.roads._tiles:
-		var tile: Dictionary = world.roads._tiles[id]
-		var area := Rect2(Vector2(id.z, id.w) * RoadStreamer.TILE, Vector2.ONE * RoadStreamer.TILE)
-		if tile.has("area"):
-			area = tile["area"]
-		var here := Vector2(world.focus_x, world.focus_z)
-		if here.distance_to(here.clamp(area.position, area.end)) > float(RoadStreamer.TILE_DIST[0]) - 2.0:
+	var streets := 0
+	for key: Vector3i in world.roads.roads:
+		var d: Dictionary = world.roads.roads[key]["data"]
+		if not d["in_town"]:
 			continue
-		squares += 1
-		if int(tile["lod"]) != 0 or (tile["node"] != null and (tile["node"] as Node).find_children("*", "StaticBody3D", true, false).is_empty()):
+		var pts: PackedFloat64Array = d["points"]
+		var near := INF
+		for i in pts.size() / 2:
+			near = minf(near, Vector2(pts[i * 2] - x, pts[i * 2 + 1] - z).length())
+		if near > reach:
+			continue
+		streets += 1
+		var tile: Dictionary = world.roads._tiles[_square_of(key)]
+		if tile["node"] == null or (tile["node"] as Node).find_children("*", "StaticBody3D", true, false).is_empty():
 			hollow += 1
-	check(hollow == 0, "%s: all %d squares of streets round about are solid at once" % [where, squares])
+	check(streets > 0 and hollow == 0, "%s: all %d streets within %.0f m are solid (%d are not)" % [where, streets, reach, hollow])
+
+
+func _check_jump(where: String) -> void:
+	_check_near(where, world.focus_x, world.focus_z, 230.0)
+
+
+## The street that reaches farthest out of its square, and driving away from that square at its far end:
+## the worst place there is for being only drawn.
+func _check_long() -> void:
+	var most := 0.0
+	var at := Vector2.ZERO
+	var from := Vector2.ZERO
+	for key: Vector3i in world.roads.roads:
+		var d: Dictionary = world.roads.roads[key]["data"]
+		if not d["in_town"]:
+			continue
+		var id := _square_of(key)
+		var square := Rect2(Vector2(id.z, id.w) * RoadStreamer.TILE, Vector2.ONE * RoadStreamer.TILE)
+		var pts: PackedFloat64Array = d["points"]
+		for i in pts.size() / 2:
+			var p := Vector2(pts[i * 2], pts[i * 2 + 1])
+			var out := p.distance_to(p.clamp(square.position, square.end))
+			if out > most:
+				most = out
+				at = p
+				from = p.clamp(square.position, square.end)
+	var way := (at - from).normalized()
+	world.teleport(at.x, at.y)
+	# It has come from there at speed, and everything asked for on the way has been made.
+	for i in 3:
+		world.roads._timer = 0.0
+		world.update_focus(Vector3(at.x - world.origin_x, 0.0, at.y - world.origin_z), Vector3(way.x, 0.0, way.y) * speed, 1.0)
+		world.jobs.drain()
+	_check_near("at the end of a street that reaches %.0f m out of its square, at %.0f km/h" % [most, speed * 3.6], at.x, at.y, 25.0)
+
+
+## A jump to where the squares have just been asked for, and nobody has made them yet.
+func _check_rushed() -> void:
+	var here := Vector2(world.focus_x, world.focus_z)
+	for key: Vector3i in world.roads.roads:
+		var d: Dictionary = world.roads.roads[key]["data"]
+		var pts: PackedFloat64Array = d["points"]
+		var p := Vector2(pts[pts.size() / 4 * 2], pts[pts.size() / 4 * 2 + 1])
+		if d["in_town"] and p.distance_to(here) > 900.0 and p.distance_to(here) < 1600.0:
+			world.jobs.drain()
+			world.roads._timer = 0.0
+			world.roads.update(p.x, p.y, 1.0)
+			world.teleport(p.x, p.y)
+			_check_near("after a jump to where the streets have only been asked for", p.x, p.y, 230.0)
+			return
+	check(false, "there is a street to jump to")
 
 
 ## The way a driver goes from here, picking a turning at each junction.
