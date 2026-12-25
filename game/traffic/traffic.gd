@@ -178,8 +178,9 @@ func remove(car: TrafficCar) -> void:
 	car.queue_free()
 
 
-## A car left standing at a place in the world, turned and tilted as the ground there is.
-func add_parked(world_position: Vector3, stance: Basis, pick: float) -> TrafficCar:
+## A car left standing at a place in the world. stance: how it stands, as the town worked it out (a Basis), or only
+## the way it faces (a Vector3), and then it leans with the ground below it.
+func add_parked(world_position: Vector3, stance: Variant, pick: float) -> TrafficCar:
 	var id := "hatchback"
 	if pick > 0.95:
 		id = "supercar"
@@ -194,9 +195,14 @@ func add_parked(world_position: Vector3, stance: Basis, pick: float) -> TrafficC
 	car.temporary = false
 	add_child(car)
 	cars.append(car)
-	car.park(world_position, stance, Vector3(world.origin_x, 0.0, world.origin_z))
-	car.global_transform.basis = stance # it may stand on a drive or a yard, which only the town knows: no leaning with the ground below
-	car.heading = -stance.z
+	var origin := Vector3(world.origin_x, 0.0, world.origin_z)
+	if stance is Vector3:
+		car.park(world_position, Basis.looking_at(stance, Vector3.UP), origin)
+		return car
+	var basis: Basis = stance
+	car.park(world_position, basis, origin)
+	car.global_transform.basis = basis # it may stand on a drive or a yard, which only the town knows: no leaning with the ground below
+	car.heading = -basis.z
 	return car
 
 

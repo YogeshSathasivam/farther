@@ -72,6 +72,8 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 	var short: Array = []
 	var off: Array = []
 	var told := 0
+	var steepest := 1.0
+	var steep_at := ""
 	var other: Array = []
 	var slowest := 0
 	for at: Vector2i in plan:
@@ -89,6 +91,9 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 			stood += 1
 			var basis: Basis = s[3]
 			tilted += 1 if basis.y.y < 0.9998 else 0
+			if Args.has("profile") and basis.y.y < steepest:
+				steepest = basis.y.y
+				steep_at = "%.1f,%.1f on the kit's paving %s" % [s[0], s[2], _top(kit, Vector3(float(s[0]) - ox, s[1], float(s[2]) - oz)) > -1e8]
 			var from := Vector3(float(s[0]) - ox, s[1], float(s[2]) - oz)
 			for id: String in CARS:
 				var spec: Dictionary = VehicleSpecs.SPECS[id]
@@ -126,6 +131,8 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i, name: String) -> void:
 					var land := _land(gen, cell, ox + p.x, p.y, oz + p.z)
 					line += "%.2f:%.2f/%.2f/%d " % [k * 0.25 - a.distance_to(b), _top(kit, Vector3(p.x, land + 0.3, p.z)) - b.y, land - b.y, gen.surface_at(ox + p.x, oz + p.z)[0]]
 				print("PROFILE after %d %d, to %.1f %.1f: kit/land/surface " % [off.size(), short.size(), ox + b.x, oz + b.z], line)
+	if Args.has("profile"):
+		print("STEEPEST %.1f degrees at %s" % [rad_to_deg(acos(steepest)), steep_at])
 	check(bad.is_empty() and stood > wanted / 2, "%s: of %d places %d are flat enough, %d of them on a slope, and the worst wheel is %.1f cm off%s" % [name, wanted, stood, tilted, worst * 100.0, "" if bad.is_empty() else "; %d are wrong, as %s" % [bad.size(), bad.slice(0, 5 if not Args.has("list") else 60).map(func(b: Array) -> Array: return b.slice(1))]])
 	check(short.size() <= drives / 50 and off.size() <= drives / 10, "%s: %d drives, %d end off the road%s and %d places on them are over or under the ground%s" % [name, drives, short.size(), "" if short.is_empty() else " %s" % [short.slice(0, 4)], off.size(), "" if off.is_empty() else " %s" % [off.slice(0, 5)]])
 	check(other.is_empty(), "%s: the same cars from far away, slowest square %.0f ms %s" % [name, slowest / 1000.0, other.slice(0, 3)])

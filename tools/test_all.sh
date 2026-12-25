@@ -37,6 +37,8 @@ run "bridges wherever a road meets water" godot -s tests/bridge_test.gd
 run "no road under the ground" godot -s tests/buried_test.gd
 run "smooth roads, no gaps between pieces" godot res://tests/surface_test.tscn
 run "building kit: every use, style and distance" godot res://tests/kit_test.tscn
+run "no gaps in any building" godot res://tests/kit_gaps_test.tscn
+run "parked cars and drives lie on the ground" godot -s tests/parked_test.gd
 run "smooth streets, junctions and roundabouts" godot res://tests/streets_test.tscn
 run "streets solid well ahead of a fast car" godot res://tests/solid_test.tscn
 run "towns shared out and built" godot -s tests/towns_test.gd
