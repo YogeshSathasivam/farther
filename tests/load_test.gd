@@ -31,7 +31,15 @@ func _process(_dt: float) -> void:
 	var ms := (now - _last) / 1000.0
 	_last = now
 	if ms > LONG:
-		_gaps.append([snappedf(ms, 1.0), main.loading.stage if main.loading != null else "on the road"])
+		_gaps.append([snappedf(ms, 1.0), _doing()])
+
+
+## What the player sees at the moment.
+func _doing() -> String:
+	if main.loading != null:
+		return main.loading.stage
+	var s: DriveSession = main.session
+	return "in the dark" if s != null and s.fader != null and s.fader._rect.color.a > 0.95 else "in sight"
 
 
 func _watch(on: bool) -> void:
@@ -44,6 +52,8 @@ func _even(what: String) -> void:
 	var worst := 0.0
 	for g: Array in _gaps:
 		worst = maxf(worst, g[0])
+	var seen := _gaps.filter(func(g: Array) -> bool: return g[1] == "in sight")
+	check(seen.is_empty() or (seen.size() == 1 and float(seen[0][0]) < 2.0 * LONG), "%s: %d of them where the player sees it" % [what, seen.size()])
 	check(_gaps.size() <= FEW and worst < NEVER, "%s: %d frames over %d ms, the longest %d %s" % [what, _gaps.size(), LONG, worst, _gaps])
 	_gaps.clear()
 

@@ -483,6 +483,18 @@ func _apply_shift() -> Vector3:
 	return delta
 
 
+## The first look around of every part, one after the other: for Slices, before the world is woken, because in one
+## frame together they would hold up the picture.
+func wake_steps(pos: Vector3) -> Array[Callable]:
+	focus_x = pos.x + origin_x
+	focus_z = pos.z + origin_z
+	var steps: Array[Callable] = [terrain.update.bind(focus_x, focus_z), roads.update.bind(focus_x, focus_z, 1.0), water.update.bind(focus_x, focus_z)]
+	for part: Node in [towns, scatter, roadside, tunnels, bridges, landmarks, sights, animals, people]:
+		if part != null:
+			steps.append(Callable(part, "_process").bind(1.0 / 60.0))
+	return steps
+
+
 func update_focus(pos: Vector3, vel: Vector3, dt: float) -> void:
 	var wx := pos.x + origin_x
 	var wz := pos.z + origin_z

@@ -63,6 +63,10 @@ func start_slowly(opts: Dictionary, told: Callable = Callable()) -> void:
 	await Slices.run(self, _spawn_steps(opts.get("vehicle", Settings.v("drive/vehicle")), spot))
 	if not is_inside_tree():
 		return
+	if world is World:
+		await Slices.run(self, (world as World).wake_steps(spot.origin))
+		if not is_inside_tree():
+			return
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	say.call(1.0)
 
@@ -163,6 +167,8 @@ func take(find: Callable, id: String = "") -> void:
 	Fades.watched = false
 	if not is_inside_tree():
 		return
+	# Everything holds still behind the dark, so that the pieces of the change can be spread over frames.
+	process_mode = Node.PROCESS_MODE_DISABLED
 	if world is World:
 		(world as World).jobs.hurry = true
 	var from := vehicle.global_position + Vector3(world.origin_x, 0.0, world.origin_z)
@@ -173,21 +179,39 @@ func take(find: Callable, id: String = "") -> void:
 	if not is_inside_tree():
 		return
 	if id != "" and id != vehicle.spec_id:
-		spawn_vehicle(id, xf)
+		await Slices.run(self, _spawn_steps(id, xf))
+		if not is_inside_tree():
+			return
 		hud.say(vehicle.spec["name"])
 	else:
 		driver.put(xf)
 	rig.snap()
-	moving = false
 	# A new part of the country has to be finished before it is seen; close by, it is there already.
-	var began := Time.get_ticks_msec()
 	var far := from.distance_to(vehicle.global_position + Vector3(world.origin_x, 0.0, world.origin_z)) > 250.0
+	if far and world is World:
+		await Slices.run(self, (world as World).wake_steps(vehicle.global_position))
+		if not is_inside_tree():
+			return
+	process_mode = Node.PROCESS_MODE_PAUSABLE
+	moving = false
+	var began := Time.get_ticks_msec()
 	var quiet := 0
 	while quiet < (20 if far else 5) and Time.get_ticks_msec() - began < (12000 if far else 1200):
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return
 		quiet = quiet + 1 if not far or world.is_ready() else 0
+	# And the picture has to run evenly again.
+	var even := 0
+	began = Time.get_ticks_msec()
+	var last := Time.get_ticks_usec()
+	while even < 6 and Time.get_ticks_msec() - began < 1500:
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+		var now := Time.get_ticks_usec()
+		even = even + 1 if now - last < 28000 else 0
+		last = now
 	if world is World:
 		(world as World).jobs.hurry = false
 	Fades.watched = true

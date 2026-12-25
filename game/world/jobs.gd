@@ -12,7 +12,8 @@ const ALONE := 12 # jobs of a script that run one at a time
 
 static var _finished: Dictionary = {} # script -> how many of its jobs have ended, up to ALONE
 
-const RUSH := 40 # jobs handed out at a time while hurrying
+const RUSH := 24 # jobs handed out at a time while hurrying
+const LARGE := 10 # pieces a frame that took a thread more than 1.5 ms: the renderer has to take in their shapes
 
 ## While nobody can see the world: as many threads as there are and most of every frame, instead of a few
 ## threads and a sliver of each frame.
@@ -60,6 +61,7 @@ func pump(budget_ms: float = 3.0) -> void:
 	if hurry:
 		budget_ms = maxf(budget_ms, 9.0)
 	var start := Time.get_ticks_usec()
+	var large := 0
 	_hand_out()
 	while true:
 		_mutex.lock()
@@ -88,6 +90,10 @@ func pump(budget_ms: float = 3.0) -> void:
 		if (Time.get_ticks_usec() - start) > budget_ms * 1000.0:
 			break
 		if hurry:
+			if int(item[3]) > 1500:
+				large += 1
+				if large >= LARGE:
+					break
 			_hand_out()
 
 

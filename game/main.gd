@@ -158,7 +158,9 @@ func show_menu(at_title: bool = false, cover: WarmUp = null) -> void:
 		session = null
 		await Slices.clear(old)
 	Settings.set_vehicle("")
+	Stages.mark("menu begins")
 	_make_menu(at_title, 1.0)
+	Stages.mark("menu made")
 	cover.name_taken = true
 	_make_landing()
 	while not landing.ready_to_show:
@@ -266,6 +268,7 @@ func begin_drive(opts: Dictionary) -> void:
 		await get_tree().process_frame
 	Stages.mark("drive: stock ready")
 	session = _new_session()
+	Stages.mark("drive: session made")
 	here.stage = "Finding a road"
 	await session.start_slowly(opts, func(share: float) -> void:
 		here.progress = lerpf(0.18, 0.34, share))

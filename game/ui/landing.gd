@@ -152,6 +152,10 @@ func _prepare() -> void:
 	share = 0.55
 	Stages.mark("film: ground under the car")
 	_put_car(String(Settings.base("drive/vehicle")), at)
+	camera.global_position = at.origin + Vector3(2.0, 3.0, 2.0) # near by, for the parts that go by where the eye is
+	await Slices.run(self, world.wake_steps(at.origin))
+	if not is_inside_tree():
+		return
 	world.process_mode = Node.PROCESS_MODE_INHERIT
 	world.shifted.append(_on_shift)
 	await tree.process_frame
@@ -189,7 +193,6 @@ func _prepare() -> void:
 		shot = null
 		measuring = false
 		began = Time.get_ticks_msec()
-	world.jobs.hurry = false
 	# The first shot. In a poor place drive on and look again, still out of sight.
 	while Time.get_ticks_msec() - began < 14000:
 		_best = await _film.plan(0.0, where, size.x / maxf(size.y, 1.0))
@@ -220,6 +223,7 @@ func _prepare() -> void:
 			await tree.process_frame
 	if not is_inside_tree():
 		return
+	world.jobs.hurry = false
 	share = 1.0
 	ready_to_show = true
 	if Args.has("warm-log"):
@@ -242,12 +246,17 @@ static var _search := -1 # the group of tasks that look for a road, while they d
 static var _search_gen: WorldGen # what they have found out about the land is of use to the film as well
 static var _found: Array[Dictionary] = []
 static var _lock := Mutex.new()
+static var _given_up := false # nobody waits for the road any more
 
 
 ## Begins to look for a good road for the film, on threads. Called as early as it is known that there will be one.
 static func look_ahead() -> void:
+	if _given_up:
+		_end_search()
+		_search_gen = null
 	if _search >= 0 or _search_gen != null:
 		return
+	_given_up = false
 	_search_gen = World.make_gen({})
 	_found = []
 	var sun := Atmosphere.sun_direction(_sunrise(), float(Atmosphere.SEASONS["summer"]["declination"]))
@@ -257,6 +266,8 @@ static func look_ahead() -> void:
 
 
 static func _try(i: int, land: WorldGen, sun: Vector3, starts: Array, luck: int) -> void:
+	if _given_up:
+		return
 	var one := FilmShots.try_road(land, sun, starts, luck, i)
 	_lock.lock()
 	_found.append(one)
@@ -271,6 +282,7 @@ static func _end_search() -> void:
 
 ## When the game closes.
 static func stop() -> void:
+	_given_up = true
 	_end_search()
 	_search_gen = null
 	_found.clear()
@@ -511,6 +523,7 @@ func _sound(dt: float) -> void:
 
 ## Lets go of the country a little at a time.
 func put_away() -> void:
+	_given_up = true
 	_running = false
 	set_process(false)
 	set_physics_process(false)
