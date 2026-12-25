@@ -78,9 +78,17 @@ func pump(budget_ms: float = 3.0) -> void:
 			_owners.erase(item[2])
 		var from := Time.get_ticks_usec()
 		(item[0] as Callable).call(item[1])
-		FrameProbe.note(String((item[0] as Callable).get_method()), from)
+		if FrameProbe.on:
+			FrameProbe.note(_name_of(item[0]), from)
 		if (Time.get_ticks_usec() - start) > budget_ms * 1000.0:
 			break
+
+
+## For the list of slow frames: which part of the world, and what it did.
+func _name_of(work: Callable) -> String:
+	var object := work.get_object()
+	var script: Script = object.get_script() if object != null else null
+	return "%s.%s" % [script.resource_path.get_file().get_basename() if script != null else "?", work.get_method()]
 
 
 ## Takes the first job whose script is free, or nothing.

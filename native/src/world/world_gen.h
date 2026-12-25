@@ -155,6 +155,7 @@ public:
 	struct SegRef {
 		const Road *road;
 		int idx;
+		bool operator==(const SegRef &o) const { return road == o.road && idx == o.idx; }
 	};
 
 	struct RoadHit {
@@ -285,6 +286,19 @@ private:
 	void site_query(double x, double z, double base, double widen, bool road_owns, RoadHit &hit) const;
 	void ensure_cell_locked_free(int64_t ci, int64_t cj);
 	void index_cell(const Cell &made);
+	void unindex_cell(const Cell &made);
+	template <typename Each>
+	void each_entry(const Cell &made, Each &&each);
+	template <typename Each>
+	static void each_site_bucket(const Site &st, Each &&each) {
+		double ru = std::fabs(st.ux) * st.half_u + std::fabs(st.vx) * st.half_v + 120.0;
+		double rv = std::fabs(st.uz) * st.half_u + std::fabs(st.vz) * st.half_v + 120.0;
+		for (int64_t bz = (int64_t)std::floor((st.z - rv) / BUCKET); bz <= (int64_t)std::floor((st.z + rv) / BUCKET); bz++) {
+			for (int64_t bx = (int64_t)std::floor((st.x - ru) / BUCKET); bx <= (int64_t)std::floor((st.x + ru) / BUCKET); bx++) {
+				each(key(bx, bz));
+			}
+		}
+	}
 	const Road *find_road(int64_t ci, int64_t cj, int64_t dir) const;
 	// A point on the smooth curve through a road's samples; f counts samples from the start.
 	struct CurvePoint {

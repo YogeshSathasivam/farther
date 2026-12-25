@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <thread>
 
 using namespace fnoise;
 
@@ -680,12 +681,14 @@ void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
 // Finding things by place
 // ---------------------------------------------------------------------------
 
-// Adds what a cell owns to the spatial indexes. Caller holds the write lock.
-void WorldGen::index_cell(const Cell &made) {
-	auto over = [](double x0, double x1, double z0, double z1, double size, auto &&each) {
+// Calls each(index, bucket, entry) for everything a cell owns and every bucket it reaches, where index is one
+// of the spatial indexes. Used the same way to add a cell and to take it out again.
+template <typename Each>
+void WorldGen::each_entry(const Cell &made, Each &&each) {
+	auto over = [](double x0, double x1, double z0, double z1, double size, auto &&at) {
 		for (int64_t bz = ifloor(z0 / size); bz <= ifloor(z1 / size); bz++) {
 			for (int64_t bx = ifloor(x0 / size); bx <= ifloor(x1 / size); bx++) {
-				each(key(bx, bz));
+				at(key(bx, bz));
 			}
 		}
 	};
@@ -696,77 +699,114 @@ void WorldGen::index_cell(const Cell &made) {
 		for (size_t i = 0; i + 1 < rp->x.size(); i++) {
 			over(std::min(rp->x[i], rp->x[i + 1]) - reach, std::max(rp->x[i], rp->x[i + 1]) + reach,
 					std::min(rp->z[i], rp->z[i + 1]) - reach, std::max(rp->z[i], rp->z[i + 1]) + reach, BUCKET,
-					[&](uint64_t k) { buckets[k].push_back({ rp, (int)i }); });
+					[&](uint64_t k) { each(buckets, k, SegRef{ rp, (int)i }); });
 		}
 	}
 	for (const auto &n : made.nodes) {
 		double reach = n->core + 1.0 + (n->k == 0 && n->type == 0 ? 64.0 : 14.0) + 40.0;
-		over(n->x - reach, n->x + reach, n->z - reach, n->z + reach, BUCKET, [&](uint64_t k) { node_buckets[k].push_back(n.get()); });
+		over(n->x - reach, n->x + reach, n->z - reach, n->z + reach, BUCKET, [&](uint64_t k) { each(node_buckets, k, (const NodeInfo *)n.get()); });
 	}
 	for (const auto &sp : *made.places) {
 		if (!sp) {
 			continue;
 		}
 		const town::Ground &g = sp->plan.ground;
-		over(g.x0, g.x0 + g.w * g.step, g.z0, g.z0 + g.h * g.step, PLACE_BUCKET, [&](uint64_t k) { place_buckets[k].push_back(sp.get()); });
+		over(g.x0, g.x0 + g.w * g.step, g.z0, g.z0 + g.h * g.step, PLACE_BUCKET, [&](uint64_t k) { each(place_buckets, k, sp.get()); });
 		for (const auto *list : { &sp->plan.lots, &sp->plan.facilities }) {
 			for (const town::Lot &l : *list) {
 				if (l.use == town::BUS_STOP || l.use == town::TAXI_RANK) {
 					continue;
 				}
 				double reach = std::hypot(l.w, l.d) * 0.5;
-				over(l.x - reach, l.x + reach, l.z - reach, l.z + reach, BUCKET, [&](uint64_t k) { lot_buckets[k].push_back(&l); });
+				over(l.x - reach, l.x + reach, l.z - reach, l.z + reach, BUCKET, [&](uint64_t k) { each(lot_buckets, k, &l); });
 			}
 		}
 	}
 }
 
-// Forgets cells far from a point, so a very long drive does not keep every road
-// it has ever passed in memory.
-int64_t WorldGen::evict_far(double x, double z, double radius) {
-	auto is_far = [&](uint64_t k) {
-		int64_t ci = (int32_t)(uint32_t)(k >> 32), cj = (int32_t)(uint32_t)(k & 0xffffffffu);
-		double cx = ((double)ci + 0.5) * CELL - x, cz = ((double)cj + 0.5) * CELL - z;
-		return cx * cx + cz * cz > radius * radius;
-	};
-	auto prune = [&](auto &map) {
-		for (auto it = map.begin(); it != map.end();) {
-			it = is_far(it->first) ? map.erase(it) : std::next(it);
+// Adds what a cell owns to the spatial indexes. Caller holds the write lock.
+void WorldGen::index_cell(const Cell &made) {
+	each_entry(made, [](auto &index, uint64_t k, auto entry) { index[k].push_back(entry); });
+}
+
+// Takes what a cell owns out of the spatial indexes. Caller holds the write lock.
+void WorldGen::unindex_cell(const Cell &made) {
+	each_entry(made, [](auto &index, uint64_t k, auto entry) {
+		auto it = index.find(k);
+		if (it == index.end()) {
+			return;
 		}
-	};
-	{
-		std::unique_lock<std::shared_mutex> lock(steps_mtx);
-		prune(node_cache);
-		prune(raw_cache);
-		prune(place_cache);
+		auto &list = it->second;
+		list.erase(std::remove(list.begin(), list.end(), entry), list.end());
+		if (list.empty()) {
+			index.erase(it);
+		}
+	});
+	for (const auto &r : made.roads) {
+		if (r->site.kind != 0) {
+			each_site_bucket(r->site, [&](uint64_t k) {
+				auto it = site_buckets.find(k);
+				if (it != site_buckets.end()) {
+					auto &list = it->second;
+					list.erase(std::remove(list.begin(), list.end(), &r->site), list.end());
+					if (list.empty()) {
+						site_buckets.erase(it);
+					}
+				}
+			});
+		}
 	}
-	std::unique_lock<std::shared_mutex> lock(mtx);
-	size_t before = cells.size();
-	bool any = false;
-	for (const auto &kv : cells) {
-		any = any || is_far(kv.first);
-	}
-	if (!any) {
-		return 0;
-	}
-	buckets.clear();
-	node_buckets.clear();
-	place_buckets.clear();
-	lot_buckets.clear();
-	site_buckets.clear();
-	prune(cells);
-	for (auto it = settled.begin(); it != settled.end();) {
-		it = is_far(*it) ? settled.erase(it) : std::next(it);
-	}
-	for (const auto &kv : cells) {
-		index_cell(kv.second);
-		for (const auto &r : kv.second.roads) {
-			if (r->site.kind != 0 && settled.count(kv.first) != 0) {
-				index_site(r->site);
+}
+
+// Forgets cells far from a point, so a very long drive does not keep every road
+// it has ever passed in memory. One cell at a time, and the memory is given back without
+// the lock, because the wheels feel for the ground all the while and must never wait.
+int64_t WorldGen::evict_far(double x, double z, double radius) {
+	auto far_keys = [&](const auto &map) {
+		std::vector<uint64_t> out;
+		for (const auto &kv : map) {
+			int64_t ci = (int32_t)(uint32_t)(kv.first >> 32), cj = (int32_t)(uint32_t)(kv.first & 0xffffffffu);
+			double cx = ((double)ci + 0.5) * CELL - x, cz = ((double)cj + 0.5) * CELL - z;
+			if (cx * cx + cz * cz > radius * radius) {
+				out.push_back(kv.first);
 			}
 		}
+		return out;
+	};
+	auto prune = [&](auto &map) {
+		std::vector<typename std::decay_t<decltype(map)>::node_type> gone; // let go of after the lock
+		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		for (uint64_t k : far_keys(map)) {
+			gone.push_back(map.extract(k));
+		}
+		lock.unlock();
+	};
+	prune(node_cache);
+	prune(raw_cache);
+	prune(place_cache);
+	prune(route_cache);
+	std::vector<uint64_t> keys;
+	{
+		std::shared_lock<std::shared_mutex> lock(mtx);
+		keys = far_keys(cells);
 	}
-	return (int64_t)(before - cells.size());
+	int64_t count = 0;
+	for (uint64_t k : keys) {
+		decltype(cells)::node_type gone;
+		{
+			std::unique_lock<std::shared_mutex> lock(mtx);
+			auto it = cells.find(k);
+			if (it == cells.end()) {
+				continue;
+			}
+			unindex_cell(it->second);
+			settled.erase(k);
+			gone = cells.extract(it);
+		}
+		count++;
+		std::this_thread::yield(); // whoever waits for the ground goes first
+	}
+	return count;
 }
 
 const WorldGen::Road *WorldGen::find_road(int64_t ci, int64_t cj, int64_t dir) const {

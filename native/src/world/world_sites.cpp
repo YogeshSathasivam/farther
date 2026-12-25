@@ -252,13 +252,7 @@ void WorldGen::place_site(Road &road) const {
 }
 
 void WorldGen::index_site(const Site &st) {
-	double ru = std::fabs(st.ux) * st.half_u + std::fabs(st.vx) * st.half_v + 120.0;
-	double rv = std::fabs(st.uz) * st.half_u + std::fabs(st.vz) * st.half_v + 120.0;
-	for (int64_t bz = ifloor((st.z - rv) / BUCKET); bz <= ifloor((st.z + rv) / BUCKET); bz++) {
-		for (int64_t bx = ifloor((st.x - ru) / BUCKET); bx <= ifloor((st.x + ru) / BUCKET); bx++) {
-			site_buckets[key(bx, bz)].push_back(&st);
-		}
-	}
+	each_site_bucket(st, [&](uint64_t k) { site_buckets[k].push_back(&st); });
 }
 
 // Whether no other road, settlement or site wants the same ground. Caller holds a
