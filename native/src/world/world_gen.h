@@ -301,6 +301,7 @@ private:
 	std::unique_ptr<Road> cut_road(const Road &raw, double s0, double s1) const;
 	bool has_hamlet(int64_t ci, int64_t cj, int dir) const;
 	static void settle_ends(Road &r, double ease);
+	void leave_land(Road &r) const;
 	void add_farms(Road &r) const;
 	void make_cell(int64_t ci, int64_t cj, Cell &out) const;
 	void town_ground(double x, double z, RoadHit &hit) const;

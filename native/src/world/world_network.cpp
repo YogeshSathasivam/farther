@@ -603,8 +603,65 @@ void WorldGen::settle_ends(Road &r, double most) {
 		size_t i0 = i > 0 ? i - 1 : 0, i1 = i + 1 < n ? i + 1 : i;
 		double dx = r.x[i1] - r.x[i0], dz = r.z[i1] - r.z[i0], l = std::hypot(dx, dz) + 1e-9;
 		double rx = -dz / l, rz = dx / l;
+		if (!r.tunnel[i]) { // the land beside it lies higher or lower than it did
+			r.drop_l[i] += (float)(r.y[i] - y[i]);
+			r.drop_r[i] += (float)(r.y[i] - y[i]);
+		}
 		r.y[i] = (float)y[i];
 		r.bank[i] = (float)lerp(lerp(r.a.gx * rx + r.a.gz * rz, r.b.gx * rx + r.b.gz * rz, over), r.in_town ? 0.0 : (double)r.bank[i], own);
+	}
+}
+
+// Near its ends a road was laid out before anybody knew where the settlement would stop. Where it
+// stands high above the land there it goes on as a viaduct, and deep under it as a tunnel.
+void WorldGen::leave_land(Road &r) const {
+	const size_t n = r.x.size();
+	std::vector<double> at(n, 0.0), off(n, 0.0), cover(n, 0.0);
+	for (size_t i = 1; i < n; i++) {
+		at[i] = at[i - 1] + std::hypot(r.x[i] - r.x[i - 1], r.z[i] - r.z[i - 1]);
+	}
+	for (size_t i = 1; i + 1 < n; i++) {
+		const double end = std::min(at[i] - r.a.radius, r.length - at[i] - r.b.radius);
+		if (end < 42.0 || end > 560.0) {
+			continue;
+		}
+		off[i] = r.y[i] - base_height(r.x[i], r.z[i]);
+		cover[i] = -off[i];
+		if (cover[i] > TUNNEL_ROOF + 0.6) {
+			const double dx = r.x[i + 1] - r.x[i - 1], dz = r.z[i + 1] - r.z[i - 1], l = std::hypot(dx, dz) + 1e-9;
+			for (double side : { -7.0, 7.0 }) {
+				cover[i] = std::min(cover[i], base_height(r.x[i] - dz / l * side, r.z[i] + dx / l * side) - r.y[i]);
+			}
+		}
+	}
+	for (size_t i = 0; i < n; i++) {
+		size_t j = i;
+		double top = 0.0;
+		for (; j < n && !r.tunnel[j] && (r.bridge[j] || off[j] > 6.0); j++) {
+			top = std::max(top, off[j]);
+		}
+		if (top > 11.0 && j - i >= 6) {
+			std::fill(r.bridge.begin() + (int64_t)i, r.bridge.begin() + (int64_t)j, 1);
+		}
+		i = std::max(i, j);
+	}
+	for (size_t i = 0; i < n; i++) {
+		size_t j = i, fresh = 0;
+		double top = 0.0;
+		bool any = false;
+		for (; j < n && !r.bridge[j] && (r.tunnel[j] || cover[j] > TUNNEL_ROOF + 0.6); j++) {
+			top = std::max(top, cover[j]);
+			any = any || r.tunnel[j];
+			fresh += r.tunnel[j] ? 0 : 1;
+		}
+		if (fresh > 0 && j - i >= 12 && (any || top > 16.0)) {
+			for (size_t k = i; k < j; k++) {
+				r.tunnel[k] = 1;
+				r.inside[k] = (float)std::min(at[k] - at[i], at[j - 1] - at[k]);
+				r.drop_l[k] = r.drop_r[k] = 0.0f;
+			}
+		}
+		i = std::max(i, j);
 	}
 }
 
@@ -745,6 +802,7 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 			r->a = ends[p * 2];
 			r->b = ends[p * 2 + 1];
 			settle_ends(*r, 60.0);
+			leave_land(*r);
 			add_farms(*r);
 			place_site(*r);
 			place_spots(*r);

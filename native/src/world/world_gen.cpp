@@ -128,13 +128,22 @@ WorldGen::NodeInfo WorldGen::node_at(int64_t ci, int64_t cj) const {
 		if (wet || (slope > 0.16 && (q < 11 || best >= 0))) {
 			continue; // on a hillside, or on the brink of a lake
 		}
-		best = k;
-		low = h;
 		Fields f;
 		double gap, level;
 		land->survey(px, pz, f, gap, level);
 		if (f.mount < 0.08) {
+			best = k;
 			break;
+		}
+		// A road runs straight out of a junction: better a valley floor with room for that than a ledge.
+		double rise = 0.0;
+		for (int d = 0; d < 8; d++) {
+			rise += std::fabs(look(px + std::cos(d * 0.7853982) * 330.0, pz + std::sin(d * 0.7853982) * 330.0, gap, wet) - h) / (8.0 * 330.0);
+		}
+		const double worth = h + 1500.0 * std::max(0.0, rise - 0.08);
+		if (worth < low) {
+			best = k;
+			low = worth;
 		}
 	}
 	if (best >= 0) {
@@ -223,7 +232,7 @@ bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInf
 	}
 	// No road between junctions so far apart in height that it would have to be a ramp.
 	double gap = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
-	return std::fabs((double)b.y - (double)a.y) < gap * 0.115;
+	return std::fabs((double)b.y - (double)a.y) < gap * 0.1;
 }
 
 bool WorldGen::has_road(int64_t ci, int64_t cj, int64_t dir) const {
@@ -774,7 +783,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	double gmax = road->cls == 0 ? 0.07 : (road->cls == 1 ? 0.10 : 0.14);
 	// Where the two ends are further apart in height than that allows, climb
 	// evenly along the whole road rather than leaving one sudden ramp.
-	double free_len = std::max(c[n - 1] - a.radius - b.radius - 16.0, 50.0);
+	double free_len = std::max(c[n - 1] - a.radius - b.radius - 70.0, 50.0);
 	gmax = std::max(gmax, std::fabs(b.y - a.y) / free_len * 1.08);
 	// The nearest thing to a wanted profile that is nowhere steeper than g: half way between the
 	// lowest such line above it and the highest below it, so that cuttings and banks are shared.
@@ -793,7 +802,10 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			below[i] = std::min(below[i], below[i + 1] + lim);
 		}
 		for (size_t i = 0; i < n; i++) {
-			const double da = g * std::max(c[i] - a.radius - 8.0, 0.0), db = g * std::max(c[n - 1] - c[i] - b.radius - 8.0, 0.0);
+			// It leaves the level of a junction gradually, as settle_ends() has it.
+			const double bow = std::min(g / 0.0019, free_len * 0.2);
+			auto climb = [&](double d) { return d <= 0.0 ? 0.0 : (d < bow ? 0.5 * g * d * d / bow : g * (d - 0.5 * bow)); };
+			const double da = climb(c[i] - a.radius - 8.0), db = climb(c[n - 1] - c[i] - b.radius - 8.0);
 			const double lo = std::max(a.y - da, b.y - db), hi = std::max(lo, std::min(a.y + da, b.y + db));
 			y[i] = std::clamp((above[i] + below[i]) * 0.5, lo, hi);
 		}
@@ -1296,6 +1308,10 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		hit.target = natural + (h - natural) / hit.weight;
 	}
 	site_query(x, z, natural, widen, owner >= 0, hit);
+	if (hit.weight > 0.0 && lerp(natural, hit.target, hit.weight) > under_deck) {
+		hit.weight = 1.0; // a place beside a bridge does not reach through its deck
+		hit.target = under_deck;
+	}
 	town_ground(x, z, hit);
 }
 
