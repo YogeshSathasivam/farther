@@ -201,6 +201,7 @@ func _more(url: String, part: String, size: int, hash: HashingContext) -> int:
 		return NO_ROOM
 	f.seek_end()
 	var heard := Time.get_ticks_msec()
+	var due := 0.0 # when the next piece may come, by the limit
 	while got < size:
 		if stop:
 			return STOPPED
@@ -222,8 +223,12 @@ func _more(url: String, part: String, size: int, hash: HashingContext) -> int:
 			return NO_ROOM
 		hash.update(piece)
 		got += piece.size()
-		if limit > 0.0 and not _pause(piece.size() / limit):
-			return STOPPED
+		if limit > 0.0:
+			# By the clock and not piece by piece: every short sleep lasts a little too long, and that adds up.
+			var now := Time.get_ticks_msec() / 1000.0
+			due = maxf(due, now - 0.1) + piece.size() / limit
+			if due - now > 0.02 and not _pause(due - now):
+				return STOPPED
 	f.flush()
 	return DONE if f.get_error() == OK else NO_ROOM
 
