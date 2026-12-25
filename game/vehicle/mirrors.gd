@@ -11,6 +11,7 @@ var _view: SubViewport
 var _cam: Camera3D
 var _mat: ShaderMaterial
 var _turn := 0
+var _drawn := false # the picture has been drawn at least once
 
 
 func setup(v: VehicleVisual, glass: ShaderMaterial) -> void:
@@ -63,7 +64,7 @@ func _process(_dt: float) -> void:
 	var eye := get_viewport().get_camera_3d()
 	var on: bool = Settings.v("graphics/mirrors") and eye != null and visual.is_inside_tree() \
 		and eye.global_position.distance_squared_to(visual.get_global_transform_interpolated() * (visual.spec["seat"] as Vector3)) < 0.5
-	_mat.set_shader_parameter("live", 1.0 if on else 0.0)
+	_mat.set_shader_parameter("live", 1.0 if on and _drawn else 0.0)
 	live = on
 	if not on:
 		_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -74,6 +75,7 @@ func _process(_dt: float) -> void:
 		_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_drawn = true
 	if _turn == 0:
 		_match_air()
 	_turn = (_turn + 1) % 20

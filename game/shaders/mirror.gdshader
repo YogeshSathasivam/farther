@@ -30,5 +30,10 @@ void fragment() {
 	METALLIC = 1.0 - live;
 	ROUGHNESS = mix(0.05, 1.0, live);
 	SPECULAR = mix(0.5, 0.1, live);
-	EMISSION = texture(rear, uv).rgb * 0.88 * live;
+	// Read only once drawn: before that the picture holds whatever was in that memory, and even nought times
+	// "not a number" is not a number, which the glow then spreads as a white blot.
+	EMISSION = vec3(0.0);
+	if (live > 0.5) {
+		EMISSION = clamp(texture(rear, uv).rgb, vec3(0.0), vec3(64.0)) * 0.88;
+	}
 }
