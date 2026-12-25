@@ -3,6 +3,7 @@ extends RefCounted
 ## Finds work: trips, parcels, loads and lines near a place. The same place, day and hour always give the same
 ## work, so nothing is gained by looking again. Runs on any thread and changes nothing.
 
+const PROFILES := {"taxi": "car", "delivery": "car", "truck": "truck", "bus": "bus"}
 const HOURS := 3 # new offers come every so many hours of the day in the game
 
 var link: WorldLink
@@ -36,7 +37,8 @@ func find(trade: String, x: float, z: float, count: int = 6) -> Array[Dictionary
 	var rng := RandomNumberGenerator.new()
 	# Places a few hundred metres apart see the same offers.
 	rng.seed = hash([link.world_seed, trade, salt, roundi(x / 1500.0), roundi(z / 1500.0)])
-	var here := Vector2(x, z)
+	var here := link.on_road(x, z)
+	var on_foot := Vector2(x, z)
 	x = roundf(x / 1500.0) * 1500.0
 	z = roundf(z / 1500.0) * 1500.0
 	for i in count * 2:
@@ -58,7 +60,9 @@ func find(trade: String, x: float, z: float, count: int = 6) -> Array[Dictionary
 		for other in out:
 			twice = twice or other["line"] == o["line"]
 		if not twice:
-			o["away"] = Vector2(float(o["x"]), float(o["z"])).distance_to(here)
+			var start: Dictionary = o["stops"][0] if trade == "bus" else o["from"]
+			var way := link.road_km(here, start, PROFILES[trade]) if not here.is_empty() else -1.0
+			o["away"] = way * 1000.0 if way >= 0.0 else Vector2(float(o["x"]), float(o["z"])).distance_to(on_foot) * 1.4
 			out.append(o)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["away"] < b["away"])
 	return out
@@ -135,8 +139,8 @@ func trip(rng: RandomNumberGenerator, x: float, z: float, least: float, most: fl
 				to = link.address(rng, float(start["x"]), float(start["z"]), 700.0, 9000.0)
 	if to.is_empty():
 		return {}
-	var km := WorldLink.guess_km(start, to)
-	if km < 0.7:
+	var km := link.road_km(start, to)
+	if km < 0.7 or km > 40.0:
 		return {}
 	var o := {"kind": kind, "from": start, "to": to, "km": km, "seed": rng.randi()}
 	o["who"] = TaxiJob.NAMES[rng.randi() % TaxiJob.NAMES.size()]
@@ -150,11 +154,12 @@ func trip(rng: RandomNumberGenerator, x: float, z: float, least: float, most: fl
 		var wish: String = wishes[rng.randi() % 4]
 		if wish == "scenic":
 			var via := _pretty_way(rng, start, to)
-			if via.is_empty() or km > 9.0:
+			var round_km := link.way_km([start, via, to]) if not via.is_empty() and km < 10.0 else -1.0
+			if round_km < 0.0 or round_km > km * 2.6 + 3.0:
 				wish = "gentle"
 			else:
 				o["via"] = via
-				o["km"] = WorldLink.guess_km(start, via) + WorldLink.guess_km(via, to)
+				o["km"] = round_km
 		if wish == "hurry":
 			factor *= 1.1
 		o["wish"] = wish
@@ -223,7 +228,10 @@ func parcel(rng: RandomNumberGenerator, x: float, z: float, here: Dictionary = {
 		var to := link.address(rng, float(at["x"]), float(at["z"]), 900.0 if i > 0 else 1800.0, _longest(9.0, 1.5, 18.0) if i == 0 else 3500.0)
 		if to.is_empty():
 			break
-		km += WorldLink.guess_km(at, to)
+		var way := link.road_km(at, to)
+		if way < 0.0 or way > 45.0:
+			break
+		km += way
 		drops.append(to)
 		at = to
 	if drops.is_empty():
@@ -271,7 +279,9 @@ func haul(rng: RandomNumberGenerator, x: float, z: float, with_trailer: bool) ->
 		return {}
 	var to: Dictionary = goals[rng.randi() % goals.size()]
 	var what := Cargo.pick(rng, with_trailer)
-	var km := WorldLink.guess_km(from, to)
+	var km := link.road_km(from, to, "truck")
+	if km < 0.7:
+		return {}
 	var factor := float(what["pay"])
 	var urgent := bool(what.get("urgent", false)) and rng.randf() < 0.6
 	if urgent:
@@ -310,12 +320,17 @@ func bus_line(rng: RandomNumberGenerator, x: float, z: float, n: int) -> Diction
 	if stops.size() < 3:
 		return {}
 	var km := 0.0
+	var ways: Array[float] = [0.0]
 	for i in range(1, stops.size()):
-		km += WorldLink.guess_km(stops[i - 1], stops[i])
-	if km > 24.0:
+		var one := link.road_km(stops[i - 1], stops[i], "bus")
+		if one < 0.0:
+			return {}
+		ways.append(one)
+		km += one
+	if km > 34.0:
 		return {}
 	var number := ("%d" % rng.randi_range(1, 39)) if kind == "city" else (("%d" % rng.randi_range(40, 99)) if kind == "suburb" else "X%d" % rng.randi_range(1, 20))
-	var o := {"kind": kind, "stops": stops, "number": number, "km": km, "seed": rng.randi(), "to": stops[-1]}
+	var o := {"kind": kind, "stops": stops, "ways": ways, "number": number, "km": km, "seed": rng.randi(), "to": stops[-1]}
 	o["title"] = "%s line %s" % [{"city": "City", "suburb": "Suburban", "country": "Country"}[kind], number]
 	o["line"] = "%s to %s, %d stops" % [stops[0]["name"], stops[-1]["name"], stops.size()]
 	o["sub"] = "%d min" % roundi((km / 33.0 * 60.0) + stops.size() * 0.45)

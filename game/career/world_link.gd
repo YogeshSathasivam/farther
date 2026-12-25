@@ -122,9 +122,42 @@ func go(s: Dictionary, profile: String = "car") -> void:
 	nav.go_to_point(to)
 
 
-## Kilometres by road, as a guess before the way is known.
-static func guess_km(a: Dictionary, b: Dictionary) -> float:
-	return maxf(Vector2(float(a["x"]) - float(b["x"]), float(a["z"]) - float(b["z"])).length() * 1.32 / 1000.0, 0.3)
+## Kilometres by road from one spot to another, or -1 if no road leads there. Takes a while: not for the main thread.
+func road_km(a: Dictionary, b: Dictionary, profile: String = "car") -> float:
+	var from: Vector3i = a["road"]
+	var at := float(a["along"])
+	var forward := int(a["side"]) * RoadCursor.side > 0.0
+	var side := int(b["side"]) * int(RoadCursor.side)
+	var way := gen.plan_route(from, at, forward, b["road"], float(b["along"]), side, Vector3i(0, 0, -1), int(Navigator.PROFILES[profile]), 45.0, RoadCursor.side)
+	if way.has("error") or (way.get("legs", []) as Array).is_empty():
+		return -1.0
+	var first: Dictionary = way["legs"][0]
+	var begun := at if first["forward"] else float(first["length"]) - at
+	return maxf(float(way["length"]) - float(way["past"]) - begun, 0.0) / 1000.0
+
+
+## Kilometres of a way through several spots, or -1.
+func way_km(spots: Array, profile: String = "car") -> float:
+	var sum := 0.0
+	for i in range(1, spots.size()):
+		var one := road_km(spots[i - 1], spots[i], profile)
+		if one < 0.0:
+			return -1.0
+		sum += one
+	return sum
+
+
+## The road beside any point as the start of a way, or {}.
+func on_road(x: float, z: float) -> Dictionary:
+	var hit := gen.nearest_road(x, z, 1500.0)
+	if not hit.get("found", false):
+		return {}
+	var key: Vector3i = hit["key"]
+	var pts: PackedFloat64Array = gen.get_road(key.x, key.y, key.z)["points"]
+	var gone := 0.0
+	for i in int(hit["index"]):
+		gone += Vector2(pts[i * 2 + 2] - pts[i * 2], pts[i * 2 + 3] - pts[i * 2 + 1]).length()
+	return {"x": x, "z": z, "road": key, "along": gone + float(hit["t"]) * 6.0, "side": 1}
 
 
 ## Seconds a driver in no hurry takes for a way of so many kilometres.

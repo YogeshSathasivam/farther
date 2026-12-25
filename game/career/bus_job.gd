@@ -36,7 +36,7 @@ func _plan() -> void:
 	for i in stops.size():
 		var s: Dictionary = stops[i]
 		if i > 0:
-			t += WorldLink.guess_km(stops[i - 1], s) / 33.0 * 3600.0 + 26.0
+			t += float(offer["ways"][i]) / 33.0 * 3600.0 + 26.0
 		due.append(t)
 		steps.append({"do": "stop", "spot": s, "n": i, "line": _next_line(i), "room": 3.0})
 		steps.append({"do": "call", "n": i, "line": "Open the doors", "spot": s})

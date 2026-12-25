@@ -175,7 +175,7 @@ func _guide(spot: Dictionary, dt: float) -> bool:
 	var nav := duty.nav
 	if nav.has_route or nav.planning:
 		if nav.has_route and _leg_km <= 0.0:
-			_leg_km = nav.route_length() / 1000.0
+			_leg_km = (nav.remaining if nav.remaining > 0.0 else nav.route_length()) / 1000.0
 			_way_known(_leg_km)
 		return true
 	_asked -= dt
