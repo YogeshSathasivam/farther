@@ -30,13 +30,14 @@ var _soft: TextureRect
 const SHARES := [2.2, 2.2, 1.6, 1.35, 1.2]
 
 
+const LOGO_WIDE := 330.0 # in the menu, and on the loading screen
 const CAREER := 0
 const FREE := 1
 const GARAGE := 2
 
 
 func _backdrop() -> void:
-	_top_shade = UiKit.shade(Color(UiKit.INK, 0.66), Color(UiKit.INK, 0.0), Vector2(0, 0.2), Vector2(0.58, 0.42))
+	_top_shade = UiKit.shade(Color(UiKit.INK, 0.55), Color(UiKit.INK, 0.0), Vector2(0, 0.2), Vector2(0.58, 0.42))
 	add_child(_top_shade)
 	_shade = UiKit.shade(Color(UiKit.INK, 0.0), Color(UiKit.INK, 0.82), Vector2(0, 0.58), Vector2(0, 1))
 	add_child(_shade)
@@ -152,7 +153,7 @@ func _apply_open() -> void:
 	var e := smoothstep(0.0, 1.0, _open)
 	var aspect := _logo.texture.get_size().y / _logo.texture.get_size().x
 	var big := minf(size.x * 0.40, 760.0)
-	var w := lerpf(big, 330.0, e)
+	var w := lerpf(big, LOGO_WIDE, e)
 	var at := Vector2(edge() - w * 0.002, lerpf(size.y * 0.36 - w * aspect * 0.5, 46.0, e))
 	if intro > 0.0: # where the start-up picture has it (WarmUp.logo_box)
 		var k := smoothstep(0.0, 1.0, intro)
@@ -210,9 +211,9 @@ func reveal() -> void:
 func _process(dt: float) -> void:
 	_time += dt
 	if landing != null and is_instance_valid(landing):
-		landing.where = Vector2(0.67, 0.56).lerp(Vector2(0.60, 0.42), smoothstep(0.0, 1.0, _open))
+		landing.where = Vector2(0.69, 0.60).lerp(Vector2(0.62, 0.44), smoothstep(0.0, 1.0, _open))
 	_top_shade.modulate.a = 1.0 - intro
-	_shade.modulate.a = 1.0 - intro
+	_shade.modulate.a = (1.0 - intro) * lerpf(0.35, 1.0, smoothstep(0.0, 1.0, _open)) # there are tiles to read only in the menu
 	if intro > 0.0:
 		return
 	if at_title:

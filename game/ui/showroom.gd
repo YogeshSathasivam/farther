@@ -464,13 +464,16 @@ func _move(dt: float) -> void:
 		var reach := float(_now["dist"])
 		lens.dof_blur_far_distance = reach + float(vehicle.spec["length"]) * 0.75
 		lens.dof_blur_far_transition = reach * 1.6
-	# Nothing stands between the camera and the car.
+	# Nothing stands between the camera and the car, nor a bright post behind the words on the left.
 	if not _now["inside"]:
 		var ahead := -camera.global_transform.basis.z
 		var limit := float(_now["dist"]) * 0.92
 		for m in _bars:
 			var depth := (m.position - camera.global_position).dot(ahead)
 			var hide_by := 1.0 - smoothstep(limit - 1.0, limit + 1.5, depth)
+			if m.scale.y > 1.0 and depth > 0.1:
+				var across := camera.unproject_position(m.position).x / get_viewport().get_visible_rect().size.x
+				hide_by = maxf(hide_by, 1.0 - smoothstep(0.36, 0.44, across))
 			if not is_equal_approx(m.transparency, hide_by):
 				m.transparency = hide_by
 	else:

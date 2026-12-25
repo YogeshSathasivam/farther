@@ -303,7 +303,7 @@ func _draw_facts() -> void:
 	while big > 20 and UiKit.text_width("wide", model, big) > w * 1.25:
 		big -= 2
 	UiKit.write(_facts, "wide", Vector2(-3, UiKit.px(20.0)), model, big, UiKit.TEXT)
-	var y := UiKit.px(76.0)
+	var y := UiKit.px(20.0) + UiKit.fs(46) * 1.22
 	var bw := UiKit.draw_badge(_facts, Vector2(0, y), _card["class"], int(_card["rating"]), 26.0)
 	UiKit.write_mid(_facts, "bold", bw + 14.0, y + 13.0, String(_card["kind"]).to_upper(), UiKit.fs(14), UiKit.DIM)
 	if customising:

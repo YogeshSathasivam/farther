@@ -60,7 +60,9 @@ func start_slowly(opts: Dictionary, told: Callable = Callable()) -> void:
 		return
 	say.call(0.9)
 	await get_tree().process_frame
-	spawn_vehicle(opts.get("vehicle", Settings.v("drive/vehicle")), spot)
+	await Slices.run(self, _spawn_steps(opts.get("vehicle", Settings.v("drive/vehicle")), spot))
+	if not is_inside_tree():
+		return
 	process_mode = Node.PROCESS_MODE_PAUSABLE
 	say.call(1.0)
 
@@ -158,6 +160,7 @@ func take(find: Callable, id: String = "") -> void:
 		return
 	moving = true
 	await fader.close()
+	Fades.watched = false
 	if not is_inside_tree():
 		return
 	var from := vehicle.global_position + Vector3(world.origin_x, 0.0, world.origin_z)
@@ -183,23 +186,38 @@ func take(find: Callable, id: String = "") -> void:
 		if not is_inside_tree():
 			return
 		quiet = quiet + 1 if not far or world.is_ready() else 0
+	Fades.watched = true
 	fader.open()
 
 
 func spawn_vehicle(id: String, xf: Transform3D) -> void:
-	var carry_speed := Vector3.ZERO
+	for step in _spawn_steps(id, xf):
+		step.call()
+
+
+func _spawn_steps(id: String, xf: Transform3D) -> Array[Callable]:
+	return [_spawn_body.bind(id), _spawn_looks.bind(id), _spawn_place.bind(xf), _spawn_trailer, _spawn_join.bind(id)]
+
+
+func _spawn_body(id: String) -> void:
 	if vehicle != null:
 		vehicle.queue_free()
 	vehicle = Vehicle.new()
 	vehicle.name = "PlayerVehicle"
 	add_child(vehicle)
 	vehicle.setup(id)
+
+
+func _spawn_looks(id: String) -> void:
 	visual = VehicleVisual.new()
 	visual.is_player = true
 	vehicle.add_child(visual)
 	visual.setup(vehicle, VehicleSpecs.paint_colour(id))
 	visual.blinked.connect(func(on: bool) -> void: _sound("tick" if on else "tock"))
 	visual.wiped.connect(func() -> void: _sound("wiper"))
+
+
+func _spawn_place(xf: Transform3D) -> void:
 	if world.has_method("surface_at"):
 		vehicle.surface_lookup = world.surface_at
 	if world.has_method("puddle_at"):
@@ -207,10 +225,17 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 	if world.has_method("ground_at"):
 		vehicle.ground_lookup = world.ground_at
 	vehicle.place(xf)
-	vehicle.linear_velocity = carry_speed
+	vehicle.linear_velocity = Vector3.ZERO
+
+
+func _spawn_trailer() -> void:
 	var behind := String(options.get("trailer", Args.text("trailer", "")))
 	if behind != "" and vehicle.spec.has("hitch"):
 		add_trailer(behind, float(options.get("cargo", Args.number("cargo", 1.0))))
+
+
+## The rest of the drive gets to know the vehicle.
+func _spawn_join(id: String) -> void:
 	Settings.set_vehicle(id)
 	driver.attach(vehicle)
 	rig.attach(vehicle)

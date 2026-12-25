@@ -138,6 +138,7 @@ func _page_controls() -> void:
 	_note = "Gamepad: left stick steers, right trigger accelerates, left trigger brakes, A handbrake, X and B change gear, Y changes view, Start pauses. The direction pad has headlights, map, autodrive and low range."
 	_add(UiRow.setting("Drive with", "controls/level", [["auto", "Last used"], ["keyboard", "Keyboard"], ["gamepad", "Gamepad"], ["wheel", "Steering wheel"]], "Just now: %s." % Controls.level_name()))
 	_add(UiRow.slider("Key steering speed", "controls/key_steer_speed", 0.4, 2.0, 0.05, "How quickly the wheel is turned when you hold a key or a stick."))
+	_heading("MOUSE")
 	_add(UiRow.setting("Look with the mouse", "mouse/look", [["free", "Freely"], ["hold", "While a button is held"]], "Move the mouse to look round, as far as you like in either direction."))
 	_add(UiRow.slider("Mouse speed", "mouse/speed", 0.2, 3.0, 0.05, "How far the view turns when you move the mouse."))
 	_add(UiRow.toggle("Mouse up and down swapped", "mouse/invert", "Push the mouse away from you to look down."))
@@ -220,16 +221,20 @@ func _page_traffic() -> void:
 		for c in _list.get_children():
 			c.queue_redraw())
 	_add(r)
+	_heading("HOW MUCH")
 	_add(UiRow.slider("How much traffic", "traffic/density", 0.0, 1.0, 0.05))
 	_add(UiRow.slider("Coming the other way", "traffic/oncoming", 0.0, 1.0, 0.05, "The share of vehicles on the other side of the road."))
+	_heading("HOW IT DRIVES")
 	_add(UiRow.slider("Speed", "traffic/speed", 0.6, 1.4, 0.05, "Against the speed limit."))
 	_add(UiRow.slider("Impatience", "traffic/aggression", 0.0, 1.0, 0.05, "Closer following, harder braking, more passing."))
 	_add(UiRow.slider("Keeps to the rules", "traffic/law_abiding", 0.0, 1.0, 0.05, "Lower: more speeding and more jumped lights."))
+	_heading("WHAT IS ON THE ROAD")
 	_add(UiRow.slider("Trucks", "traffic/trucks", 0.0, 0.6, 0.05))
 	_add(UiRow.slider("Mix of vehicles", "traffic/variety", 0.0, 1.0, 0.05))
 	_add(UiRow.slider("Parked vehicles", "traffic/parked", 0.0, 1.0, 0.05))
 	_add(UiRow.slider("Breakdowns", "traffic/breakdowns", 0.0, 1.0, 0.05))
 	_add(UiRow.slider("Roadworks", "traffic/roadworks", 0.0, 1.0, 0.05))
+	_heading("RULES")
 	_add(UiRow.toggle("Passing", "traffic/overtaking", "Traffic passes slower vehicles and things in the way."))
 	_add(UiRow.toggle("Traffic is solid", "traffic/collisions", "Off: you drive through other vehicles."))
 	_add(UiRow.toggle("Gives way to horn and lights", "traffic/react", "Sound the horn or flash the lights and the vehicle ahead moves over."))
@@ -239,15 +244,23 @@ func _page_traffic() -> void:
 
 
 func _page_graphics() -> void:
+	_heading("PICTURE")
 	_add(UiRow.setting("Quality", "graphics/preset", [["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"], ["cinematic", "Cinematic"]], "Low suits laptops with built-in graphics. Cinematic is for photos."))
+	_add(UiRow.action("Choose for me", "Measures this computer again the next time the game starts, before the menu, and picks the quality it can hold.", "Measure", func() -> void:
+		Settings.put_base("graphics/chosen", false)
+		_said = "The quality will be measured when the game next starts."
+		_side.queue_redraw()))
+	_heading("SCREEN")
 	_add(UiRow.toggle("Full screen", "graphics/fullscreen"))
 	_add(UiRow.toggle("Sync to the screen", "graphics/vsync", "Stops tearing."))
 	_add(UiRow.setting("Frame rate limit", "graphics/max_fps", [[0, "None"], [30, "30"], [60, "60"], [90, "90"], [120, "120"], [144, "144"], [240, "240"]]))
+	_heading("SHARPNESS")
 	_add(UiRow.toggle("Sharpness to suit the screen", "graphics/auto_scale", "Draws about 1080 to 1440 lines, by quality level, and scales up to bigger screens. Turn off to set it yourself."))
 	_add(UiRow.slider("Sharpness", "graphics/render_scale", 0.5, 1.0, 0.05, "Used when the line above is off. Lower draws fewer pixels: a big gain in speed."))
 	_add(UiRow.setting("Scaling method", "graphics/upscaler", [["auto", "Best here"], ["off", "Plain"], ["fsr1", "FSR 1"], ["fsr2", "FSR 2"], ["metalfx", "MetalFX"], ["metalfx_temporal", "MetalFX temporal"]], "Used when sharpness is below full. FSR 2 and MetalFX temporal look best and cost most. MetalFX is for Macs."))
 	_add(UiRow.setting("Edge smoothing", "graphics/smoothing", [["auto", "To suit quality"], ["off", "Off"], ["fast", "Fast"], ["best", "Best"]]))
-	_add(UiRow.toggle("Keep the frame rate up", "graphics/auto_adapt", "Lowers sharpness for a while when the frame rate drops below 60, or below your limit if that is lower."))
+	_add(UiRow.toggle("Keep the frame rate up", "graphics/auto_adapt", "Lowers sharpness little by little when the frame rate drops below 60, or below your limit if that is lower."))
+	_heading("VIEW")
 	_add(UiRow.slider("How far you can see", "graphics/draw_distance", 0.6, 1.5, 0.05))
 	_add(UiRow.slider("Field of view", "graphics/fov", 45.0, 90.0, 1.0, "How much the camera takes in. Wider feels faster.", "%.0f°", 1.0))
 	_add(UiRow.toggle("Motion blur", "graphics/motion_blur"))
@@ -255,6 +268,7 @@ func _page_graphics() -> void:
 
 
 func _page_sound() -> void:
+	_heading("LOUDNESS")
 	_add(UiRow.slider("Everything", "audio/master", 0.0, 1.0, 0.05))
 	_add(UiRow.slider("Engine", "audio/engine", 0.0, 1.0, 0.05))
 	_add(UiRow.slider("Tyres and knocks", "audio/tyres", 0.0, 1.0, 0.05))
@@ -271,6 +285,7 @@ func _page_sound() -> void:
 
 
 func _page_interface() -> void:
+	_heading("WHILE DRIVING")
 	_add(UiRow.toggle("Driving display", "ui/hud", "Speed, gear and revs."))
 	_add(UiRow.toggle("Fade when nothing changes", "ui/hud_auto_hide", "The display dims on a steady cruise and comes back when something happens."))
 	_add(UiRow.toggle("Sat-nav", "ui/minimap", "The road ahead, the way to go and the next turn, in the corner."))
@@ -283,6 +298,7 @@ func _page_interface() -> void:
 	_add(UiRow.toggle("Route directions", "ui/route_hints"))
 	_add(UiRow.toggle("Input display", "ui/input_display", "Bars for what the pedals and the steering are doing."))
 	_add(UiRow.toggle("Show the first-drive tips again", "ui/first_run", "The buttons for driving, shown as you need them on your next drive."))
+	_heading("COMFORT")
 	var text := _add(UiRow.setting("Text size", "ui/text_scale", [[0.85, "Small"], [1.0, "Normal"], [1.2, "Large"], [1.4, "Larger"]]))
 	text.changed.connect(func() -> void:
 		theme = UiKit.theme()

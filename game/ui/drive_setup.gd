@@ -70,6 +70,7 @@ func _build() -> void:
 	_go.add_theme_font_size_override("font_size", UiKit.fs(24))
 	_foot.add_child(_go)
 	_car.mouse_filter = Control.MOUSE_FILTER_STOP
+	_car.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_car.add_to_group("vehicle_pictures")
 	_car.draw.connect(_draw_car)
 	_car.gui_input.connect(func(e: InputEvent) -> void:
@@ -173,7 +174,7 @@ func _draw() -> void:
 	var info: Array = UiPictures.PLACES.get(int(Settings.base("world/start")), UiPictures.PLACES[-1])
 	UiKit.write(self, "bold", Vector2(x, content.position.y), "WHERE TO", UiKit.fs(16), UiKit.ACCENT_HI)
 	UiKit.write(self, "wide", Vector2(x - 4.0, content.position.y + UiKit.px(18.0)), info[1], UiKit.fs(72), UiKit.TEXT)
-	UiKit.write(self, "body", Vector2(x, content.position.y + UiKit.px(106.0)), info[2], UiKit.fs(18), Color(UiKit.TEXT, 0.9))
+	UiKit.write(self, "body", Vector2(x, content.position.y + UiKit.px(18.0) + UiKit.fs(72) * 1.22), info[2], UiKit.fs(18), Color(UiKit.TEXT, 0.9))
 
 
 func _fall(y0: float, y1: float, a0: float, a1: float) -> void:
