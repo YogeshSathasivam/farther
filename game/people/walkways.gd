@@ -321,6 +321,8 @@ static func _corner_ways(info: Dictionary, arms: Array) -> Array:
 			"pave": float(d["pave"]) if d["in_town"] else 0.0, "at": at, "way": way, "join": _ends(d).x if starts else _ends(d).y, "angle": atan2(c[2] - float(info["z"]), c[0] - float(info["x"]))})
 	list.sort_custom(func(p: Dictionary, q: Dictionary) -> bool: return float(p["angle"]) < float(q["angle"]))
 	var round_ := int(info["control"]) == 3 and float(info["ring"]) > 0.0
+	for e in list:
+		e["line"] = _reach_of(e["d"], e["starts"])
 	for k in list.size():
 		var a := list[k]
 		var b := list[(k + 1) % list.size()]
@@ -337,6 +339,7 @@ static func _corner_ways(info: Dictionary, arms: Array) -> Array:
 			var w := _made(out, line, Kind.CROSSING, a["d"], ["mouth", a["key"], a["starts"], -side_a], ["mouth", a["key"], a["starts"], side_a], node, a["key"], 1.0)
 			w.starts = a["starts"]
 		if float(b["pave"]) < 1.2:
+			_over_lane(out, info, a, b, list[(k + 2) % list.size()], ta)
 			continue
 		var tb := _track(float(b["pave"]))
 		var rim := _rim(info, a, b, list.size(), round_)
@@ -348,6 +351,7 @@ static func _corner_ways(info: Dictionary, arms: Array) -> Array:
 		var ya := float(a["y"]) + _bank(a) * (float(a["half"]) + ta.x)
 		var yb := float(b["y"]) - _bank(b) * (float(b["half"]) + tb.x)
 		var gone := 0.0
+		var tight := 9.0
 		for i in rim.size():
 			if i > 0:
 				gone += rim[i].distance_to(rim[i - 1])
@@ -357,15 +361,83 @@ static func _corner_ways(info: Dictionary, arms: Array) -> Array:
 			if i == 0 and out_.dot(Vector2(-float(a["az"]), float(a["ax"]))) < 0.0 or i == rim.size() - 1 and out_.dot(Vector2(float(b["az"]), -float(b["ax"]))) < 0.0:
 				out_ = -out_
 			var f := gone / maxf(total, 0.01)
-			var p := rim[i] + out_ * lerpf(ta.x, tb.x, f)
+			var beside := lerpf(ta.x, tb.x, f)
+			if not info["dead_end"]:
+				var room := _room_for(rim[i], out_, lerpf(float(a["pave"]), float(b["pave"]), smoothstep(0.0, 1.0, f)), list, a if i == 0 else (b if i == rim.size() - 1 else {}))
+				beside = clampf(room * 0.55, 0.3, beside)
+				tight = minf(tight, room)
+			var p := rim[i] + out_ * beside
 			# On a tight inner bend neighbouring points may cross over: leave those out.
 			var n := line.size()
 			if n >= 3 and i > 0 and Vector2(p.x - line[n - 3], p.y - line[n - 1]).dot(way) < 0.02:
 				continue
 			line.append_array(PackedFloat64Array([p.x, KERB + (ya if i == 0 else (yb if i == rim.size() - 1 else float(info["y"]) + float(info.get("gx", 0.0)) * (p.x - float(info["x"])) + float(info.get("gz", 0.0)) * (p.y - float(info["z"])))), p.y]))
+		if tight < 0.5: # the pavement ends in a point: nobody can walk round here
+			continue
 		line.append_array(_beside(b["d"], b["join"], -float(b["way"]) * (float(b["half"]) + tb.x), KERB).slice(0, 3))
-		_made(out, line, Kind.CORNER, a["d"], ["mouth", a["key"], a["starts"], side_a], ["mouth", b["key"], b["starts"], -float(b["way"])], node, a["key"], minf(ta.y, tb.y))
+		_made(out, line, Kind.CORNER, a["d"], ["mouth", a["key"], a["starts"], side_a], ["mouth", b["key"], b["starts"], -float(b["way"])], node, a["key"], minf(minf(ta.y, tb.y), maxf(tight * 0.45 - 0.25, 0.0)))
 	return out
+
+
+## Over the mouth of a lane without pavements, from the pavement before it to the one after it.
+static func _over_lane(out: Array, info: Dictionary, a: Dictionary, lane: Dictionary, b: Dictionary, ta: Vector2) -> void:
+	if a == b or a == lane or b == lane or float(b["pave"]) < 1.2:
+		return
+	var turn := fposmod(float(b["angle"]) - float(a["angle"]), TAU)
+	if turn < 1.9 or turn > 4.3: # only where the pavement goes on much the same way
+		return
+	var tb := _track(float(b["pave"]))
+	var line := _beside(a["d"], a["join"], float(a["way"]) * (float(a["half"]) + ta.x), KERB).slice(0, 3)
+	var last := _beside(b["d"], b["join"], -float(b["way"]) * (float(b["half"]) + tb.x), KERB).slice(0, 3)
+	var long := Vector2(last[0] - line[0], last[2] - line[2]).length()
+	var first := line.duplicate()
+	if long < 4.0 or long > 34.0:
+		return
+	var steps := ceili(long / 2.0)
+	for i in range(1, steps):
+		var f := float(i) / steps
+		var x := lerpf(first[0], last[0], f)
+		var z := lerpf(first[2], last[2], f)
+		line.append_array(PackedFloat64Array([x, float(info["y"]) + float(info.get("gx", 0.0)) * (x - float(info["x"])) + float(info.get("gz", 0.0)) * (z - float(info["z"])) + 0.02, z]))
+	line.append_array(last)
+	var w := _made(out, line, Kind.CROSSING, lane["d"], ["mouth", a["key"], a["starts"], float(a["way"])], ["mouth", b["key"], b["starts"], -float(b["way"])], info["id"], lane["key"], 0.6)
+	w.starts = lane["starts"]
+
+
+## The middle of a road for the first 60 metres from a junction.
+static func _reach_of(d: Dictionary, starts: bool) -> PackedVector2Array:
+	var pts: PackedFloat64Array = d["points"]
+	var n := pts.size() / 2
+	var out := PackedVector2Array()
+	var gone := 0.0
+	for i in n:
+		var k := i if starts else n - 1 - i
+		var p := Vector2(pts[k * 2], pts[k * 2 + 1])
+		if i > 0:
+			gone += p.distance_to(out[-1])
+		out.append(p)
+		if gone > 60.0:
+			break
+	return out
+
+
+## How wide the pavement is at p, on the kerb: where two roads part at a sharp angle it ends in a point (room_for in world_streets.cpp).
+static func _room_for(p: Vector2, out: Vector2, want: float, arms: Array[Dictionary], own: Dictionary) -> float:
+	var w := 0.0
+	while w < want:
+		var next := minf(w + 0.25, want)
+		var q := p + out * next
+		for e in arms:
+			if is_same(e, own):
+				continue
+			var line: PackedVector2Array = e["line"]
+			var far := 1e9
+			for i in line.size() - 1:
+				far = minf(far, q.distance_to(Geometry2D.get_closest_point_to_segment(q, line[i], line[i + 1])))
+			if far - float(e["half"]) - (next * 0.96 - 0.2 if float(e["pave"]) > 0.05 else -0.08) < 0.0:
+				return w
+		w = next
+	return want
 
 
 static func _bank(e: Dictionary) -> float:

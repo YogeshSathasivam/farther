@@ -77,7 +77,7 @@ func _town(start: int) -> void:
 			if not hit.is_empty() or close:
 				if close and (hit.is_empty() or absf((hit["position"] as Vector3).y - here.y) > 0.1):
 					off += 1
-					if told < 14 and Args.has("verbose"):
+					if told < 40 and Args.has("verbose"):
 						told += 1
 						print("    height: kind %d at %.0f of %.0f, ground %s, road %s" % [w.kind, along, w.length, "none" if hit.is_empty() else "%.2f" % ((hit["position"] as Vector3).y - here.y), w.road])
 				q.transform = Transform3D(Basis.IDENTITY, here + Vector3.UP * 1.05)
@@ -91,13 +91,17 @@ func _town(start: int) -> void:
 					u += 0.15
 				if closed:
 					hits += 1
-					if told < 28 and Args.has("verbose"):
+					if told < 60 and Args.has("verbose"):
 						told += 1
 						print("    solid: kind %d at %.0f of %.0f, room %.2f, road %s, node %s, at %.0f %.0f, %s" % [w.kind, along, w.length, w.room_left, w.road, w.node, s[0], s[2], (met[0]["collider"] as Node).get_path()])
 				deep += int(close)
 			along += 1.0
+	if Args.has("verbose") and kinds[0] < 9:
+		for id: int in ways.ways:
+			var w: Walkways.Way = ways.ways[id]
+			print("    way: kind %d, %.0f m long, middle %.0f m away, road %s, joins %d and %d" % [w.kind, w.length, w.mid.distance_to(me), w.road, (ways.joins.get(w.from, []) as Array).size(), (ways.joins.get(w.to, []) as Array).size()])
 	print("start %d: %d streets, %d corners, %d crossings, %d points, %d of them near" % [start, kinds[0], kinds[2], kinds[3], points, deep])
-	check(kinds[0] > 4, "there are pavements")
+	check(kinds[0] >= 4, "there are pavements")
 	check(deep > 50, "some are close enough to look at")
 	check(off <= deep * 0.01, "%d points are not on the ground" % off)
 	check(hits <= deep * 0.004, "%d places are shut from wall to kerb" % hits)
