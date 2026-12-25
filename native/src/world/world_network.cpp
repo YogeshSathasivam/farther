@@ -11,6 +11,8 @@
 
 #include "../util/noise.h"
 
+#include <chrono> // TEMPORARY
+#include <cstdio> // TEMPORARY
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -129,6 +131,35 @@ int WorldGen::road_class(int64_t ci, int64_t cj, int dir, const NodeInfo &a, con
 // Raw roads
 // ---------------------------------------------------------------------------
 
+// A road as it would run without any railway: stations are put beside these. Null when there is none.
+std::shared_ptr<const WorldGen::Road> WorldGen::plain_road(int64_t ci, int64_t cj, int dir) const {
+	const uint64_t k = key(ci, cj);
+	auto &cache = plain_cache[dir];
+	{
+		std::shared_lock<QuickLock> lock(steps_mtx);
+		auto it = cache.find(k);
+		if (it != cache.end()) {
+			return it->second;
+		}
+	}
+	if (!plain_made[dir].claim(k)) {
+		return plain_road(ci, cj, dir); // another thread has just made it
+	}
+	std::shared_ptr<const Road> made;
+	NodeInfo a, b;
+	if (edge_exists(ci, cj, dir, a, b)) {
+		seat_node(a);
+		seat_node(b);
+		made = generate_road(ci, cj, dir, a, b);
+	}
+	{
+		std::unique_lock<QuickLock> lock(steps_mtx);
+		made = cache.emplace(k, made).first->second;
+	}
+	plain_made[dir].done(k);
+	return made;
+}
+
 // One at a time: whoever needs a single road should not wait for its neighbours.
 std::shared_ptr<const WorldGen::Road> WorldGen::raw_road(int64_t ci, int64_t cj, int dir) const {
 	const uint64_t k = key(ci, cj);
@@ -143,12 +174,28 @@ std::shared_ptr<const WorldGen::Road> WorldGen::raw_road(int64_t ci, int64_t cj,
 	if (!raw_made[dir].claim(k)) {
 		return raw_road(ci, cj, dir); // another thread has just made it
 	}
-	std::shared_ptr<const Road> made;
-	NodeInfo a, b;
-	if (edge_exists(ci, cj, dir, a, b)) {
-		seat_node(a);
-		seat_node(b);
-		made = generate_road(ci, cj, dir, a, b);
+	std::shared_ptr<const Road> made = plain_road(ci, cj, dir);
+	// Another way round a railway only where that is clearly better.
+	const double clash = made ? rail_clash(*made) : 0.0;
+	bool set = false; // whether its heights go by the motorways as they are with railways
+	if (clash > 0.0) {
+		std::shared_ptr<const Road> other = generate_road(ci, cj, dir, made->a, made->b, true, made.get());
+		const double left = rail_clash(*other);
+		if (getenv("RAIL_WHY")) fprintf(stderr, "REROUTE %d %d %d from %.2f to %.2f\n", (int)ci, (int)cj, dir, clash, left); // TEMPORARY
+		if (left < clash * 0.6) {
+			made = other;
+			set = true;
+		}
+	}
+	// Where a motorway it crosses had to rise over a railway, or its bridge over one is near, it needs other heights.
+	for (size_t i = 0; made && !set && i < made->crossings.size(); i++) {
+		const Crossing &c = made->crossings[i];
+		const std::shared_ptr<const Motorway> now = motorway(c.si, c.sj, c.dir), was = laid_motorway(c.si, c.sj, c.dir);
+		const size_t at = std::min((size_t)std::lround(c.along_m / std::max(now->length / (double)(now->x.size() - 1), 1e-6)), now->x.size() - 1);
+		if (now != was && (std::fabs(now->y[at] - was->y[at]) > 0.005f || now->bridge[at] != was->bridge[at] || now->tunnel[at] != was->tunnel[at])) {
+			made = generate_road(ci, cj, dir, made->a, made->b, true);
+			set = true;
+		}
 	}
 	{
 		std::unique_lock<QuickLock> lock(steps_mtx);
@@ -313,8 +360,21 @@ std::shared_ptr<const WorldGen::Eased> WorldGen::eased_road(int64_t ci, int64_t 
 			ease.stop_a = std::min(ease.stop_a, c.along - 360.0);
 			ease.stop_b = std::min(ease.stop_b, raw.length - c.along - 360.0);
 		}
+		// A station lies where the raw road crosses the line, and square to it.
+		std::vector<double> s(raw.x.size(), 0.0);
+		for (size_t i = 1; i < s.size(); i++) {
+			s[i] = s[i - 1] + std::hypot(raw.x[i] - raw.x[i - 1], raw.z[i] - raw.z[i - 1]);
+		}
+		std::vector<RailCross> rails;
+		find_crosses(raw.x, raw.z, s, rails);
+		for (const RailCross &c : rails) {
+			if (c.gate) {
+				ease.stop_a = std::min(ease.stop_a, c.at - 130.0);
+				ease.stop_b = std::min(ease.stop_b, raw.length - c.at - 130.0);
+			}
+		}
 		if (has_corner(raw, ease)) {
-			std::unique_ptr<Road> r = generate_road(ci, cj, dir, raw.a, raw.b, &ease);
+			std::unique_ptr<Road> r = generate_road(ci, cj, dir, raw.a, raw.b, raw.laid > 0, raw.laid > 1 ? plain_road(ci, cj, dir).get() : nullptr, &ease);
 			if (ease.far_a > 0 || ease.far_b > 0) {
 				keep_unmoved(*r, raw, ease);
 				made->ease = ease;
@@ -526,6 +586,7 @@ std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, i
 			continue;
 		}
 		const double room = radius * 1.3 + 120.0;
+		good = rail_gap(m.x, m.z, room + 230.0) > room + 220.0;
 		for (int64_t b = cj - 1; b <= cj + 1 && good; b++) {
 			for (int64_t a = ci - 1; a <= ci + 1 && good; a++) {
 				for (int dir = 0; dir < 4 && good; dir++) {
@@ -539,7 +600,7 @@ std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, i
 				}
 			}
 		}
-		for (const auto &w : motorways_in(m.x - room - 120.0, m.z - room - 120.0, m.x + room + 120.0, m.z + room + 120.0)) {
+		for (const auto &w : motorways_in(m.x - room - 120.0, m.z - room - 120.0, m.x + room + 120.0, m.z + room + 120.0, true)) {
 			for (size_t i = 0; i < w->x.size() && good; i += 5) {
 				good = std::hypot(w->x[i] - m.x, w->z[i] - m.z) > room + 100.0;
 			}
@@ -1003,6 +1064,7 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 				r->to_ci = w.starts ? w.ci + DI[w.dir] : w.ci;
 				r->to_cj = w.starts ? w.cj + DJ[w.dir] : w.cj;
 				settle_ends(*r, 34.0);
+				cross_rails(*r);
 				out.roads.push_back(std::move(r));
 			}
 		}
@@ -1061,6 +1123,8 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 			}
 			leave_land(*r, keep);
 			clear_rings(*r, q.first > 1, q.last > 1);
+			cross_rails(*r, keep);
+			lay_station(*r);
 			r->town_a = q.first < 2 ? houses_along(*r, q.first == 1 ? hamlet : (*out.places)[0].get(), true) : 0.0;
 			r->town_b = q.last < 2 ? houses_along(*r, q.last == 1 ? hamlet : (*there)[0].get(), false) : 0.0;
 			if (r->length < r->town_a + r->town_b + 90.0) {
@@ -1077,6 +1141,7 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 		}
 	}
 	add_motorways(ci, cj, out);
+	cut_rails(ci, cj, out);
 }
 
 void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
@@ -1088,7 +1153,9 @@ void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
 		}
 	}
 	Cell made;
+	auto t0 = std::chrono::steady_clock::now(); // TEMPORARY
 	make_cell(ci, cj, made);
+	if (getenv("RAIL_WHY")) fprintf(stderr, "MADE %d %d %.1f\n", (int)ci, (int)cj, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); // TEMPORARY
 	std::unique_lock<QuickLock> lock(mtx);
 	if (cells.find(k) != cells.end()) {
 		return;
@@ -1146,7 +1213,7 @@ void WorldGen::each_entry(const Cell &made, Each &&each) {
 			}
 		}
 	};
-	for (const auto &r : made.roads) {
+	auto index_road = [&](const std::unique_ptr<Road> &r) {
 		const Road *rp = r.get();
 		// The ground of a settlement is shaped as a whole, so its streets reach less far.
 		double reach = rp->in_town ? rp->wide() + 13.5 + 20.0 : rp->firm() + 1.5 + 64.0 + 40.0 + 26.0;
@@ -1155,7 +1222,9 @@ void WorldGen::each_entry(const Cell &made, Each &&each) {
 					std::min(rp->z[i], rp->z[i + 1]) - reach, std::max(rp->z[i], rp->z[i + 1]) + reach, BUCKET,
 					[&](uint64_t k) { each(buckets, k, SegRef{ rp, (int)i }); });
 		}
-	}
+	};
+	std::for_each(made.roads.begin(), made.roads.end(), index_road);
+	std::for_each(made.rails.begin(), made.rails.end(), index_road);
 	for (const auto &n : made.nodes) {
 		double reach = n->core + 1.0 + ((n->k == 0 && n->type == 0) || n->outside ? 64.0 : 14.0) + 40.0;
 		over(n->x - reach, n->x + reach, n->z - reach, n->z + reach, BUCKET, [&](uint64_t k) { each(node_buckets, k, (const NodeInfo *)n.get()); });
@@ -1236,6 +1305,9 @@ void WorldGen::unindex_cell(const Cell &made, std::unique_lock<QuickLock> &lock)
 		for (const Site &p : r->spots) {
 			forget_site(p);
 		}
+		if (r->station.kind != 0) {
+			forget_site(r->station);
+		}
 	}
 }
 
@@ -1267,6 +1339,9 @@ int64_t WorldGen::evict_far(double x, double z, double radius) {
 	for (auto &one : raw_cache) {
 		prune(one);
 	}
+	for (auto &one : plain_cache) {
+		prune(one);
+	}
 	for (auto &one : eased_cache) {
 		prune(one);
 	}
@@ -1281,13 +1356,35 @@ int64_t WorldGen::evict_far(double x, double z, double radius) {
 			hub_cache.clear();
 			first_hubs.clear();
 		}
-		if (motorway_cache.size() > 90) {
+		if (std::max(motorway_cache.size(), laid_cache.size()) > 90) {
 			motorway_cache.clear();
+			laid_cache.clear();
 			motorway_plans.clear();
 		}
 		if (route_cache.size() > 900) {
 			route_cache.clear();
 		}
+	}
+	{
+		// Railways, by where they lie. Where there are any, and where they stop, is so little that it stays.
+		std::vector<std::shared_ptr<const RailLine>> gone;
+		std::unique_lock<QuickLock> lock(steps_mtx);
+		for (auto *all : { &rail_cache, &course_cache }) {
+			for (auto it = all->begin(); it != all->end();) {
+				if (!it->second) {
+					++it;
+					continue;
+				}
+				const RailLine &r = *it->second;
+				if (std::hypot((r.minx + r.maxx) * 0.5 - x, (r.minz + r.maxz) * 0.5 - z) > radius + 12000.0) {
+					gone.push_back(it->second);
+					it = all->erase(it);
+				} else {
+					++it;
+				}
+			}
+		}
+		lock.unlock();
 	}
 	std::vector<uint64_t> keys;
 	{
@@ -2069,6 +2166,11 @@ Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
 				facilities.push_back(lot_dict(*sp, l, it->second, ci, cj, number++));
 			}
 		}
+		const Dictionary station = station_dict(ci, cj, it->second);
+		if (!station.is_empty()) {
+			facilities.push_back(station);
+			facilities.push_back(station_rank(station));
+		}
 	}
 	d["nodes"] = nodes;
 	d["roads"] = roads;
@@ -2077,6 +2179,8 @@ Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
 	d["lots"] = lots;
 	d["facilities"] = facilities;
 	d["blocks"] = blocks;
+	d["rails"] = it != cells.end() ? rail_dicts(it->second) : Array();
+	d["rail_crossings"] = it != cells.end() ? level_dicts(it->second) : Array();
 	return d;
 }
 

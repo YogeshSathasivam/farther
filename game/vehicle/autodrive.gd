@@ -206,8 +206,15 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 			return {"steer": steer, "throttle": 0.0, "brake": 0.55 if speed > 0.3 else 0.4}
 	if turn == null and absf(_lateral) > cursor.half_width() + 3.0:
 		allowed = minf(allowed, 5.0) # off the road: calmly back to it
-	if obstacle_ahead.is_valid() and not steer_only:
-		var o: Array = obstacle_ahead.call(v)
+	var o: Array = obstacle_ahead.call(v) if obstacle_ahead.is_valid() and not steer_only else []
+	if world.rails != null and not steer_only:
+		var to_rails := _to_rails(v, speed, o)
+		if to_rails < 1.4 and speed < 0.4:
+			_blocked = 0.0
+			return {"steer": steer, "throttle": 0.0, "brake": 0.4}
+		if to_rails < 1.0e5:
+			allowed = minf(allowed, sqrt(2.0 * 2.0 * _grip(v) * maxf(to_rails - 1.0, 0.0)))
+	if not steer_only:
 		if not o.is_empty():
 			var gap: float = float(o[0]) - 6.0 - speed * 0.9
 			var their: float = o[1]
@@ -717,6 +724,26 @@ func _swing_wide(v: Vehicle, speed: float, dt: float) -> float:
 
 var _kerb := 0.0
 var _halt_shift := 0.0
+
+
+## Metres from its nose to the line before a level crossing where it has to wait; far away if it need not. It waits
+## when the lights are on, unless it is too close to stop calmly, and when what is ahead leaves no room beyond the tracks.
+func _to_rails(v: Vehicle, speed: float, ahead: Array) -> float:
+	if not cursor.valid() or (turn != null and turn.inside(_turn_s)):
+		return 1.0e6
+	var nose := float(_body["front"]) - float(_body["rear"])
+	var calm := speed * speed / (2.0 * 2.0 * _grip(v))
+	var found: Array = world.rails.crossing_ahead(cursor, nose + maxf(calm * 1.3 + speed * 0.5, 12.0) + 8.0)
+	if found.is_empty():
+		return 1.0e6
+	var room := float(found[0]) - nose
+	if room < -1.5:
+		return 1.0e6 # its nose is past the line: on, and off the tracks
+	if int(found[2]) == 0:
+		var tail := float(v.spec["length"]) + (v.trailer.reach() + v.trailer.overhang() if is_instance_valid(v.trailer) else 0.0)
+		var stuck: bool = not ahead.is_empty() and float(ahead[1]) < 1.5 and float(ahead[0]) < float(found[1]) - nose + tail + 2.0
+		return room if stuck and room > calm * 0.7 else 1.0e6
+	return room if int(found[2]) == 2 or room > calm * 0.9 else 1.0e6
 
 
 ## Metres along the road to the place to stop at; far away if there is none on this road.

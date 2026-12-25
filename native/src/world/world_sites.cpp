@@ -29,6 +29,7 @@ enum {
 	SPOT_WIND = 16,
 	SPOT_MAST = 17,
 	SPOT_END = 18,
+	SPOT_STATION = 20, // beside a level crossing; see lay_station in world_rails.cpp
 };
 
 static const double GATE_HALF = 5.0; // half the width of a site's drive
@@ -124,6 +125,9 @@ static double box_out(double u, double v, double u0, double u1, double v0, doubl
 
 // Metres from the nearest paving of a site.
 static double paving_out(const WorldGen::Site &s, double u, double v) {
+	if (s.kind == SPOT_STATION) {
+		return box_out(u, v, -s.half_u, s.half_u, -s.half_v, s.half_v);
+	}
 	double d = box_out(u, v, s.gate_u - GATE_HALF, s.gate_u + GATE_HALF, s.road_v - 1.0, -s.half_v + 4.0);
 	if (s.kind == 1) {
 		d = std::min(d, box_out(u, v, -385.0, 385.0, 9.0, 39.0)); // runway
@@ -421,6 +425,17 @@ void WorldGen::index_site(const Site &st) {
 bool WorldGen::site_is_free(const Road &road, const Site &s) const {
 	const double wide = std::hypot(s.half_u, s.half_v);
 	for (const auto &kv : cells) {
+		for (const auto &rail : kv.second.rails) {
+			if (std::fabs(rail->x[0] - s.x) > 5000.0 || std::fabs(rail->z[0] - s.z) > 5000.0) {
+				continue;
+			}
+			for (size_t q = 0; q < rail->x.size(); q++) {
+				const double dx = rail->x[q] - s.x, dz = rail->z[q] - s.z;
+				if (box_out(dx * s.ux + dz * s.uz, dx * s.vx + dz * s.vz, -s.half_u, s.half_u, s.road_v, s.half_v) < 45.0) {
+					return false;
+				}
+			}
+		}
 		for (const auto &other : kv.second.roads) {
 			const Road &r = *other;
 			if (&r == &road) {
@@ -439,6 +454,9 @@ bool WorldGen::site_is_free(const Road &road, const Site &s) const {
 				if (box_out(u, v, -s.half_u, s.half_u, -s.half_v, s.half_v) < room || box_out(u, v, -GATE_HALF, GATE_HALF, s.road_v, -s.half_v) < room) {
 					return false;
 				}
+			}
+			if (r.station.kind != 0 && std::hypot(r.station.x - s.x, r.station.z - s.z) < wide + 160.0) {
+				return false;
 			}
 			// Two sites too near each other: the one with the smaller number stays. It is
 			// compared as first planned, whatever became of it, so the order never matters.
@@ -500,6 +518,9 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 					plans.push_back(r->site);
 				}
 				plans.insert(plans.end(), r->spots.begin(), r->spots.end());
+				if (r->station.kind != 0) {
+					plans.push_back(r->station);
+				}
 			}
 		}
 		// Far enough for the roads of any site that could overlap this one.
@@ -515,6 +536,9 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 			continue;
 		}
 		for (auto &r : it->second.roads) {
+			if (r->station.kind != 0) {
+				index_site(r->station);
+			}
 			std::vector<Site> stay;
 			for (const Site &p : r->spots) {
 				if (site_is_free(*r, p)) {

@@ -72,6 +72,9 @@ void WorldGen::clear_cache() {
 	for (auto &one : raw_cache) {
 		one.clear();
 	}
+	for (auto &one : plain_cache) {
+		one.clear();
+	}
 	for (auto &one : eased_cache) {
 		one.clear();
 	}
@@ -84,7 +87,14 @@ void WorldGen::clear_cache() {
 	hub_cache.clear();
 	first_hubs.clear();
 	motorway_cache.clear();
+	laid_cache.clear();
 	motorway_plans.clear();
+	rail_known.clear();
+	stop_cache.clear();
+	rail_cache.clear();
+	course_cache.clear();
+	way_cache.clear();
+	calls_cache.clear();
 }
 
 int64_t WorldGen::get_cached_cell_count() const {
@@ -717,11 +727,17 @@ bool WorldGen::worth_building(int cls, bool above, double top, double length) {
 	return top > (above ? VIADUCT : TUNNEL)[cls] && (length <= (above ? SPAN : BORE)[cls] || top > BANK);
 }
 
-std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b, Ease *ease) const {
+// How high the motorway is where a road crosses it: as if there were no railways, or as it really is.
+double WorldGen::laid_height(const Crossing &c, bool railed) const {
+	return (railed ? motorway(c.si, c.sj, c.dir) : laid_motorway(c.si, c.sj, c.dir))->at(c.along_m).y;
+}
+
+std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b, bool railed, const Road *was, Ease *ease) const {
 	auto road = std::make_unique<Road>();
 	road->ci = ci;
 	road->cj = cj;
 	road->dir = dir;
+	road->laid = was ? 2 : (railed ? 1 : 0);
 	road->a = a;
 	road->b = b;
 
@@ -761,6 +777,12 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		}
 		return wet[q];
 	};
+	// was: this road as it would be without railways, if it has to go another way because of one. It stays as it is near
+	// both ends, so that the settlements there do too.
+	std::vector<RailPoint> rails; // railways, by the same grid
+	if (was) {
+		rail_grid((double)gx0 * G, (double)gz0 * G, G, W, H, ci, cj, dir, rails);
+	}
 	// Each road leaves its junction straight along its own compass direction
 	// for a while, and no road may pass close to a junction outside its own
 	// sector. That keeps roads to the same junction from sharing a valley and
@@ -769,6 +791,16 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	const double town_a = place_radius(ci, cj, a), town_b = place_radius(b.ci, b.cj, b);
 	const double clear_a = std::max(330.0, town_a * 1.45 + 60.0), clear_b = std::max(330.0, town_b * 1.45 + 60.0);
 	const bool may_bore = road->cls != 2 && hash01(seed, ci, cj, 240 + dir) < 0.75;
+	const double same_a = std::max(330.0, town_a * 1.22 + 70.0), same_b = std::max(330.0, town_b * 1.22 + 70.0), SHIFT = 150.0;
+	std::vector<uint8_t> near_was(was ? (size_t)W * H : 0, 0); // close to where it was
+	for (size_t i = 0; was && i < was->x.size(); i += 3) {
+		const int wx = (int)(ifloor(was->x[i] / G) - gx0), wz = (int)(ifloor(was->z[i] / G) - gz0);
+		for (int q = std::max(wz - 1, 0); q <= std::min(wz + 2, H - 1); q++) {
+			for (int p = std::max(wx - 1, 0); p <= std::min(wx + 2, W - 1); p++) {
+				near_was[(size_t)q * W + p] = 1;
+			}
+		}
+	}
 	static const double EX[4] = { 1.0, 0.0, 0.70710678, 0.70710678 };
 	static const double EZ[4] = { 0.0, 1.0, 0.70710678, -0.70710678 };
 	const double ux = EX[dir] * std::cos(a.turn) - EZ[dir] * std::sin(a.turn), uz = EX[dir] * std::sin(a.turn) + EZ[dir] * std::cos(a.turn);
@@ -787,7 +819,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		}
 	}
 	// Motorways are crossed squarely, on a bridge, and nowhere near where they meet.
-	const std::vector<std::shared_ptr<const Motorway>> wide = motorways_in(minx, minz, maxx, maxz);
+	const std::vector<std::shared_ptr<const Motorway>> wide = motorways_in(minx, minz, maxx, maxz, !railed);
 	std::vector<uint8_t> beside((size_t)W * H, 0);
 	for (const auto &m : wide) {
 		for (size_t i = 0; i < m->x.size(); i += 5) {
@@ -986,6 +1018,15 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			if (foreign(nx, nz)) {
 				cost += dist * 14.0;
 			}
+			if (!rails.empty()) {
+				cost += rail_cost(rails[(size_t)ni], NB[n][0] * G, NB[n][1] * G);
+			}
+			if (was && !near_was[(size_t)ni]) {
+				const double px = (double)(gx0 + nx) * G, pz = (double)(gz0 + nz) * G;
+				if (std::hypot(px - a.x, pz - a.z) < same_a + SHIFT || std::hypot(px - b.x, pz - b.z) < same_b + SHIFT) {
+					cost += dist * 30.0;
+				}
+			}
 			if (hn > 1250.0) {
 				cost += dist * 3.0;
 			}
@@ -1147,9 +1188,77 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		open_bends(pts, under, held, land_at);
 		round_bends(pts, under, held, radius);
 		laplace(pts, 10, held); // into a bend and out of it by degrees
-		if (ease) {
-			ease_ends(pts, under, held, radius, *ease);
+	}
+
+	size_t same_from = 0, same_to = 0; // points at the start and at the end that are just where they were
+	if (was) {
+		const size_t m = was->x.size();
+		size_t i0 = 0, i1 = 0;
+		while (i0 + 1 < m && std::hypot(was->x[i0 + 1] - a.x, was->z[i0 + 1] - a.z) < same_a) {
+			i0++;
 		}
+		while (i1 + 1 < m && std::hypot(was->x[m - 2 - i1] - b.x, was->z[m - 2 - i1] - b.z) < same_b) {
+			i1++;
+		}
+		const size_t c0 = pts.size();
+		const int64_t room = (int64_t)std::min(m, c0) - (int64_t)(i0 + i1) - 8;
+		const size_t shift = (size_t)std::clamp<int64_t>(room / 2, 0, (int64_t)(SHIFT / ROAD_STEP));
+		if (shift < 8) {
+			return std::make_unique<Road>(*was); // two towns so close together that there is no other way
+		}
+		{
+			std::vector<Vec2d> mid;
+			std::vector<uint8_t> dark;
+			for (size_t i = i0; i < c0 - i1; i++) {
+				Vec2d p = pts[i];
+				const double t = 1.0 - smoothstep(0.0, 1.0, (double)(i - i0) / (double)shift), u = 1.0 - smoothstep(0.0, 1.0, (double)(c0 - 1 - i1 - i) / (double)shift);
+				if (t > 0.0) {
+					p = { lerp(p.x, was->x[i], t), lerp(p.z, was->z[i], t) };
+				} else if (u > 0.0) {
+					const size_t k = m - (c0 - i);
+					p = { lerp(p.x, was->x[k], u), lerp(p.z, was->z[k], u) };
+				}
+				mid.push_back(p);
+				dark.push_back(under[i]);
+			}
+			laplace(mid, 8, 1);
+			std::vector<Vec2d> all;
+			std::vector<uint8_t> dim;
+			for (size_t i = 0; i < i0; i++) {
+				all.push_back({ was->x[i], was->z[i] });
+				dim.push_back(0);
+			}
+			double len = 0.0, gone = 0.0;
+			for (size_t i = 1; i < mid.size(); i++) {
+				len += std::hypot(mid[i].x - mid[i - 1].x, mid[i].z - mid[i - 1].z);
+			}
+			const int parts = std::max(1, (int)std::round(len / ROAD_STEP));
+			size_t at = 0;
+			for (int k = 0; k <= parts; k++) {
+				const double to = len * k / parts;
+				double l = std::hypot(mid[at + 1].x - mid[at].x, mid[at + 1].z - mid[at].z);
+				while (at + 2 < mid.size() && gone + l < to) {
+					gone += l;
+					at++;
+					l = std::hypot(mid[at + 1].x - mid[at].x, mid[at + 1].z - mid[at].z);
+				}
+				const double t = clamp01((to - gone) / std::max(l, 1e-6));
+				all.push_back({ lerp(mid[at].x, mid[at + 1].x, t), lerp(mid[at].z, mid[at + 1].z, t) });
+				dim.push_back(dark[at]);
+			}
+			for (size_t i = m - i1; i < m; i++) {
+				all.push_back({ was->x[i], was->z[i] });
+				dim.push_back(0);
+			}
+			pts.swap(all);
+			under.swap(dim);
+			same_from = i0 + 1;
+			same_to = i1 + 1;
+		}
+	}
+	if (ease) {
+		ease_ends(pts, under, std::max(2, (int)(stub * 0.7 / WorldGen::ROAD_STEP)), least_radius(road->cls), *ease);
+		same_from = same_to = 0; // keep_unmoved() sees to the heights
 	}
 
 	size_t n = pts.size();
@@ -1321,6 +1430,29 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	}
 	bridge_motorways(*road, yv, s, wide, gmax);
 
+	if (same_from > 0) {
+		const size_t m = was->x.size(), last = n - same_to;
+		const double d0 = was->y[same_from - 1] - yv[same_from - 1], d1 = was->y[m - same_to] - yv[last];
+		for (size_t i = 0; i < n; i++) {
+			if (i < same_from) {
+				yv[i] = was->y[i];
+			} else if (i >= last) {
+				yv[i] = was->y[m - (n - i)];
+			} else {
+				yv[i] += d0 * (1.0 - smoothstep(0.0, 240.0, s[i] - s[same_from - 1])) + d1 * (1.0 - smoothstep(0.0, 240.0, s[last] - s[i]));
+			}
+		}
+		for (const Crossing &c : road->crossings) {
+			size_t i = 0;
+			while (i + 2 < n && s[i + 1] < c.along) {
+				i++;
+			}
+			if (c.over && yv[i] < laid_height(c, railed) + CLEAR - 0.1) {
+				return std::make_unique<Road>(*was); // too low over a motorway now
+			}
+		}
+	}
+
 	// Where the road still leaves the land it goes over it on a viaduct or through it in a tunnel,
 	// away from settlements, never on a bank or in a cutting as high as a tower.
 	auto open_country = [&](size_t i) {
@@ -1395,7 +1527,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		if (!c.over) {
 			continue;
 		}
-		const std::shared_ptr<const Motorway> m = motorway(c.si, c.sj, c.dir);
+		const std::shared_ptr<const Motorway> m = laid_motorway(c.si, c.sj, c.dir);
 		const double reach = (m->edge() + m->shoulder + 9.0 + road->half_width * 0.6) / c.sine;
 		for (size_t i = 0; i < n; i++) {
 			if (std::fabs(s[i] - c.along) < reach) {
@@ -1565,6 +1697,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 	bool rcore[MAXR];
 	double under_deck = INFINITY; // as high as the ground may be here, under the deck of a bridge
 	double under_road = INFINITY; // and under every road close by, whichever of them shapes it
+	double under_rail = INFINITY; // the same for a railway, except on the roads that cross it
 	int nr = 0;
 	const double natural = base;
 	place_query(x, z, natural, widen, hit, base);
@@ -1594,7 +1727,10 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			double yr = lerp(r->y[i], r->y[i + 1], t);
 			double bank = lerp(r->bank[i], r->bank[i + 1], t);
 			bool bridge = r->bridge[i] || r->bridge[i + 1];
-			if (d - r->firm() < hit.beyond) {
+			// On the surface of a road it is the road that counts, not the railway it crosses.
+			const bool rail = r->kind == RAIL, was = hit.road && hit.road->kind == RAIL;
+			const bool first = rail == was || !hit.road ? d - r->firm() < hit.beyond : (rail ? d < hit.dist && hit.dist > hit.road->firm() + 1.0 : d < hit.dist || d <= r->firm() + 1.0);
+			if (first) {
 				hit.beyond = d - r->firm();
 				hit.dist = d;
 				hit.lateral = lat;
@@ -1618,11 +1754,13 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			if (abreast && !bored && !bridge && r->in_town && d < r->half_width + r->park + 0.3) {
 				under_road = std::min(under_road, yr + bank * lat - 0.05);
 			}
-			// Beside a hard shoulder a little further: no triangle of the ground may lean in over it.
-			if (abreast && !bored && !bridge && !r->in_town && d < r->firm() + (r->shoulder > 0.0 ? 2.9 : 2.3)) {
+			if (abreast && !bored && !bridge && rail && d < r->half_width + 2.3) {
+				under_rail = yr - 0.04;
+			} else if (abreast && !bored && !bridge && !r->in_town && d < r->firm() + (r->shoulder > 0.0 ? 2.9 : 2.3)) {
+				// Beside a hard shoulder a little further: no triangle of the ground may lean in over it.
 				under_road = std::min(under_road, yr + bank * std::clamp(lat, -r->firm(), r->firm()) - 0.04);
 			}
-			if (bridge && yr + bank * lat - 1.0 >= base) {
+			if (bridge && (yr + bank * lat - 1.0 >= base || r->bridge[i] > 1 || r->bridge[i + 1] > 1)) {
 				continue; // bridges leave the ground alone, unless it stands higher than they are
 			}
 			if (!bored) {
@@ -1694,7 +1832,12 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 	// step across the carriageway.
 	int owner = -1;
 	for (int q = 0; q < nr; q++) {
-		if (rcore[q] && (owner < 0 || rd[q] - rds[q]->firm() < rd[owner] - rds[owner]->firm())) {
+		if (!rcore[q]) {
+			continue;
+		}
+		// Where a railway goes over a road, or across it, the ground is the road's.
+		const bool rail = rds[q]->kind == RAIL, was = owner >= 0 && rds[owner]->kind == RAIL;
+		if (owner < 0 || (rail == was ? rd[q] - rds[q]->firm() < rd[owner] - rds[owner]->firm() : was)) {
 			owner = q;
 		}
 	}
@@ -1713,6 +1856,9 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		}
 		wsum += w2;
 		tsum += w2 * rt[q];
+	}
+	if (owner < 0 || rds[owner]->kind == RAIL) {
+		under_road = std::min(under_road, under_rail);
 	}
 	double beside = 1.0; // how far from any road's edge: a junction near by comes in gradually too
 	for (int p = 0; p < nr; p++) {
@@ -1849,6 +1995,9 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 		road_cls = 1.0f;
 		half_width = 12.0f;
 		limit = 50.0f;
+	} else if (hit.road && hit.road->kind == RAIL) {
+		on_road = hit.dist < hit.road->half_width;
+		surf = SURF_GRAVEL;
 	} else if (hit.road && hit.dist <= hit.road->firm() + hit.road->park) {
 		on_road = true;
 		surf = hit.road->cls == 2 && !hit.road->in_town ? SURF_GRAVEL : SURF_ASPHALT;
@@ -1856,7 +2005,7 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 		on_road = true; // the pavement
 		surf = SURF_ASPHALT;
 	}
-	if (hit.road) {
+	if (hit.road && hit.road->kind != RAIL) {
 		road_cls = (float)hit.road->cls;
 		lateral = (float)hit.lateral;
 		half_width = (float)hit.road->half_width;
@@ -1928,7 +2077,7 @@ Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 		banks.set((int64_t)i, r->bank[i]);
 		dl.set((int64_t)i, r->drop_l[i]);
 		dr.set((int64_t)i, r->drop_r[i]);
-		br.set((int64_t)i, r->bridge[i]);
+		br.set((int64_t)i, r->bridge[i] ? 1 : 0);
 		bu.set((int64_t)i, r->built[i]);
 		tu.set((int64_t)i, r->tunnel[i]);
 	}
@@ -1994,6 +2143,9 @@ Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 	}
 	d["rank"] = r->rank;
 	d["in_town"] = r->in_town;
+	if (!r->crosses.empty()) {
+		d["rail_crosses"] = cross_dicts(*r);
+	}
 	d["district"] = r->district;
 	return d;
 }
@@ -2395,6 +2547,9 @@ Dictionary WorldGen::pick_road(double x, double z, double max_dist, const Wish *
 				}
 				for (const SegRef &sr : it->second) {
 					const Road *r = sr.road;
+					if (r->kind == RAIL) {
+						continue;
+					}
 					int i = sr.idx;
 					double ax = r->x[i], az = r->z[i];
 					double dx = r->x[i + 1] - ax, dz = r->z[i + 1] - az;
@@ -2517,6 +2672,9 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("plan_turn", "from", "from_forward", "to", "to_forward", "lane_in", "lane_out", "body", "drive_side"), &WorldGen::plan_turn);
 	ClassDB::bind_method(D_METHOD("turn_room", "node", "x", "z"), &WorldGen::turn_room);
 	ClassDB::bind_method(D_METHOD("plan_shunt", "node", "start", "facing", "gate", "out", "body", "room"), &WorldGen::plan_shunt);
+	ClassDB::bind_method(D_METHOD("get_rail", "ti", "tj", "n"), &WorldGen::get_rail);
+	ClassDB::bind_method(D_METHOD("make_rail_path", "ti", "tj", "n"), &WorldGen::make_rail_path);
+	ClassDB::bind_method(D_METHOD("get_rails_near", "min_x", "min_z", "max_x", "max_z"), &WorldGen::get_rails_near);
 	ClassDB::bind_method(D_METHOD("clear_cache"), &WorldGen::clear_cache);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "hilliness"), "set_hilliness", "get_hilliness");

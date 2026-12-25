@@ -78,6 +78,8 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i) -> void:
 				joined += 1
 		pieces += (tiles[at]["streets"] as Array).size()
 	var want := (d["lots"] as Array).size() + (d["facilities"] as Array).size()
+	for f: Dictionary in d["facilities"]:
+		want += int(f.has("platforms")) # these are a lot of their own beside the station building
 	check(lots == want and var_to_str(tiles) == var_to_str(again), "%s: %d lots of %d on %d squares, %d wall to wall, %d farm buildings, %d stretches of street, sorted in %.0f ms" % [cell, lots, want, tiles.size(), joined, farms, pieces, sorted_in])
 	var worst := [0.0, 0.0, 0.0]
 	var sum := [0.0, 0.0, 0.0]

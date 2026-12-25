@@ -56,6 +56,8 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 			var lot := {"x": float(l["x"]), "z": float(l["z"]), "y": float(l["y"]), "yaw": float(l["yaw"]), "w": float(l["w"]), "d": float(l["d"]), "use": number_of(name), "name": name, "seed": h, "district": int(l["district"]), "style": style_at(cell, float(l["x"]), float(l["z"])), "left": false, "right": false, "front_l": float(l.get("front_l", 0.0)), "front_r": float(l.get("front_r", 0.0)), "front_m": float(l.get("front_m", 0.0))}
 			_own_things(lot, l)
 			made.append(lot)
+			if l.has("platforms"):
+				made.append(_platforms(l, lot))
 			if l.has("road"):
 				var key := [l["road"], int(l["side"])]
 				if not by_side.has(key):
@@ -159,6 +161,15 @@ static func style_at(cell: Dictionary, x: float, z: float) -> int:
 			best = dx * dx + dz * dz
 			style = int(p["style"])
 	return style
+
+
+## The platforms and the yard that belong to a station by a railway.
+static func _platforms(l: Dictionary, house: Dictionary) -> Dictionary:
+	var a: Dictionary = l["platforms"][0]
+	var b: Dictionary = l["platforms"][1]
+	var lot := house.duplicate()
+	lot.merge({"x": (float(a["x"]) + float(b["x"])) * 0.5, "z": (float(a["z"]) + float(b["z"])) * 0.5, "y": float(l["rail_y"]), "w": 252.0, "d": 108.0, "use": number_of("platforms"), "name": "platforms", "extra": PackedFloat32Array([float(l["gate"]), 1.0 if bool(l["big"]) else 0.0])}, true)
+	return lot
 
 
 ## Loading bays and parking spaces, in the lot's own measure: metres to the right and towards the street.

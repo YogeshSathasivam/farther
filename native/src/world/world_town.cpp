@@ -2639,6 +2639,13 @@ Plan Planner::run() {
 	set_levels();
 	make_lots();
 	add_stops();
+	// Stations lie outside, by the line (see world_rails.cpp). The block set aside for one is a car park, changed only
+	// now, so that everything round it and the taxi rank beside it are where they would be.
+	for (Lot &l : out.facilities) {
+		if (l.kind == STATION) {
+			l.kind = l.use = CAR_PARK;
+		}
+	}
 	make_ground();
 	return std::move(out);
 }

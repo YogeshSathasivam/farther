@@ -249,6 +249,7 @@ void low_wall(Site &s, const Frame &w, float u0, float n0, float u1, float n1, f
 void bush(Site &s, const Vector3 &at, float r, bool flowers);
 void parked_line(Site &s, const Frame &w, float u0, float n0, float u1, float n1, float width = 0.1f, Color c = Color(0.36f, 0.36f, 0.34f));
 void letters(Site &s, const Frame &w, float u, float v, float h, int number);
+void clock_face(Site &s, const Frame &w, float r);
 
 // Street furniture, standing in a frame whose out direction faces the street.
 void bench(Mesher &m, const Frame &w, int look);
@@ -288,7 +289,7 @@ void furnish_street(Site &s, const StreetSide &st);
 enum Use {
 	U_HOUSE, U_SEMI, U_TERRACE, U_FLATS, U_SHOP, U_OFFICE, U_TOWER, U_SCHOOL, U_CHURCH, U_HOSPITAL, U_STATION, U_HOTEL, U_HALL,
 	U_STADIUM, U_FACTORY, U_WAREHOUSE, U_BARN, U_PARK, U_SQUARE, U_CAR_PARK, U_FUEL, U_BUS_STOP, U_BUS_DEPOT, U_TAXI_RANK,
-	U_DEPOT, U_PARKING, U_CAFE, U_SERVICES, U_FARMHOUSE, U_LODGE, U_PITS, U_SHED, U_COUNT,
+	U_DEPOT, U_PARKING, U_CAFE, U_SERVICES, U_FARMHOUSE, U_LODGE, U_PITS, U_SHED, U_PLATFORMS, U_COUNT,
 };
 extern const char *USE_NAMES[U_COUNT];
 void build_house(Site &s, bool semi, bool farm);
@@ -321,6 +322,7 @@ void build_taxi_rank(Site &s);
 void build_depot(Site &s);
 void build_parking(Site &s);
 void build_services(Site &s);
+void build_platforms(Site &s); // kit_rail.cpp
 
 // The ways of building of the six regions (kit_homes.cpp).
 Facade home_look(Site &s, Roof &roof, bool rich);

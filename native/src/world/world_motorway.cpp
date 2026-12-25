@@ -5,7 +5,7 @@
 // others end on the roundabouts of the same kind of junction.
 //
 // The steps, each a pure function of the seed and of those before it:
-//   hub_at -> motorway (its line and level) -> raw roads (which bridge it)
+//   hub_at -> laid_motorway (its line and level) -> plain roads -> railways -> motorway (over them) -> raw roads (which bridge it)
 //   -> motorway_plan (which crossings are junctions; pieces, slip roads and nodes).
 
 #include "world_gen.h"
@@ -27,7 +27,6 @@ namespace godot {
 namespace {
 
 const double PI = 3.14159265358979323846;
-const int WIDE = 4; // cells along each side of a square of the wide net
 const int DI[2] = { 1, 0 };
 const int DJ[2] = { 0, 1 };
 const double SLIP = 420.0; // from a crossing to where its slip roads leave the motorway
@@ -41,7 +40,7 @@ const int64_t NOWHERE = INT32_MIN; // the cell of the place it leads to, where t
 const double JOINT = 1700.0; // a motorway is cut into pieces no longer than about this
 
 inline int64_t ifloor(double v) { return (int64_t)std::floor(v); }
-inline int64_t wide_of(int64_t c) { return c >= 0 ? c / WIDE : -((-c + WIDE - 1) / WIDE); }
+inline int64_t wide_of(int64_t c) { return c >= 0 ? c / WorldGen::WIDE : -((-c + WorldGen::WIDE - 1) / WorldGen::WIDE); }
 
 struct Round {
 	double x, z, r, core; // it keeps r away where it can, and core always
@@ -381,6 +380,8 @@ WorldGen::CurvePoint WorldGen::Motorway::at(double d) const {
 	return c;
 }
 
+// It runs where laid_motorway() has it, and rises over every railway in its way. Railways go to stations beside roads,
+// and roads keep clear of motorways, so whatever a railway goes by asks for laid_motorway() alone.
 std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t sj, int dir) const {
 	const uint64_t k = key(si * 2 + dir, sj);
 	{
@@ -393,12 +394,43 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 	if (!motorways_made.claim(k)) {
 		return motorway(si, sj, dir); // another thread has just made it
 	}
+	std::shared_ptr<const Motorway> made = laid_motorway(si, sj, dir);
+	if (made) {
+		std::vector<RailCross> crosses;
+		find_crosses(made->x, made->z, made->s, crosses);
+		if (!crosses.empty()) {
+			auto m = std::make_shared<Motorway>(*made);
+			m->crosses = crosses;
+			level_motorway(*m);
+			made = m;
+		}
+	}
+	{
+		std::unique_lock<QuickLock> lock(steps_mtx);
+		made = motorway_cache.emplace(k, made).first->second;
+	}
+	motorways_made.done(k);
+	return made;
+}
+
+std::shared_ptr<const WorldGen::Motorway> WorldGen::laid_motorway(int64_t si, int64_t sj, int dir) const {
+	const uint64_t k = key(si * 2 + dir, sj);
+	{
+		std::shared_lock<QuickLock> lock(steps_mtx);
+		auto it = laid_cache.find(k);
+		if (it != laid_cache.end()) {
+			return it->second;
+		}
+	}
+	if (!laid_made.claim(k)) {
+		return laid_motorway(si, sj, dir); // another thread has just made it
+	}
 	auto keep = [&](std::shared_ptr<const Motorway> made) {
 		{
 			std::unique_lock<QuickLock> lock(steps_mtx);
-			made = motorway_cache.emplace(k, made).first->second;
+			made = laid_cache.emplace(k, made).first->second;
 		}
-		motorways_made.done(k);
+		laid_made.done(k);
 		return made;
 	};
 	Hub a, b;
@@ -622,6 +654,16 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 		m->s[i] = m->s[i - 1] + std::hypot(px[i] - px[i - 1], pz[i] - pz[i - 1]);
 	}
 	m->length = m->s.back();
+	level_motorway(*m);
+	return keep(m);
+}
+
+void WorldGen::level_motorway(Motorway &way) const {
+	Motorway *m = &way;
+	const int dir = m->dir;
+	const Hub a = hub_at(m->si, m->sj), b = hub_at(m->si + DI[dir], m->sj + DJ[dir]);
+	const std::vector<double> &px = m->x, &pz = m->z;
+	const size_t n = px.size();
 
 	// --- Level: the lie of the land, evened out over some hundred metres, never steeper than 1 in 25.
 	std::vector<double> ground(n), y(n), t(n);
@@ -767,6 +809,11 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 		t[i] = over_water[i] && t[i] > y[i] + 0.01 ? t[i] + 0.8 : y[i];
 		higher = higher || t[i] > y[i];
 	}
+	std::vector<uint8_t> over_rail(n, 0);
+	over_rails(m->crosses, px, pz, m->s, m->edge() + m->shoulder, ground, y, t, over_rail);
+	for (size_t i = 0; i < n; i++) {
+		higher = higher || t[i] > y[i];
+	}
 	const double OVER = 0.044; // where it climbs all the way there is no height left for a bridge at the usual slope
 	if (higher) {
 		for (size_t i = 1; i < n; i++) {
@@ -797,7 +844,7 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 			const double c = (ax * bz - az * bx) / (la * lb) / (0.5 * (la + lb));
 			m->bank[i] = (float)(-std::clamp(c * 33.0 * 33.0 / 9.81 * 0.35, -0.045, 0.045) * std::min(smoothstep(460.0, 620.0, m->s[i]), smoothstep(460.0, 620.0, m->length - m->s[i])));
 		}
-		m->bridge[i] = over_water[i] || over_sea[i] || y[i] - ground[i] > 13.0;
+		m->bridge[i] = over_water[i] || over_sea[i] || over_rail[i] || y[i] - ground[i] > 13.0;
 	}
 	// Bridges reach a little on to the land, and short gaps between two are bridged as well.
 	std::vector<uint8_t> br = m->bridge;
@@ -817,6 +864,9 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 		if (m->s[i] < 460.0 || m->length - m->s[i] < 460.0) {
 			br[i] = 0;
 		}
+	}
+	for (size_t i = 0; i < n; i++) {
+		br[i] = over_rail[i] ? 2 : br[i]; // 2: the cutting under it stays open
 	}
 	m->bridge = br;
 	// Tunnels: where there is a hill over it, from where that is thick enough all across for a roof.
@@ -854,11 +904,10 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 		}
 		i = j;
 	}
-	return keep(m);
 }
 
 // Every motorway whose line may come into a box.
-std::vector<std::shared_ptr<const WorldGen::Motorway>> WorldGen::motorways_in(double minx, double minz, double maxx, double maxz) const {
+std::vector<std::shared_ptr<const WorldGen::Motorway>> WorldGen::motorways_in(double minx, double minz, double maxx, double maxz, bool laid) const {
 	std::vector<std::shared_ptr<const Motorway>> out;
 	std::vector<std::array<int64_t, 3>> near;
 	const double S = WIDE * CELL, SPREAD = 2700.0;
@@ -882,15 +931,16 @@ std::vector<std::shared_ptr<const WorldGen::Motorway>> WorldGen::motorways_in(do
 	std::vector<std::array<int64_t, 3>> fresh;
 	{
 		std::shared_lock<QuickLock> lock(steps_mtx);
+		const auto &known = laid ? laid_cache : motorway_cache;
 		for (const auto &q : near) {
-			if (motorway_cache.find(key(q[0] * 2 + q[2], q[1])) == motorway_cache.end()) {
+			if (known.find(key(q[0] * 2 + q[2], q[1])) == known.end()) {
 				fresh.push_back(q);
 			}
 		}
 	}
-	together(fresh.size(), [&](size_t i) { motorway(fresh[i][0], fresh[i][1], (int)fresh[i][2]); });
+	together(fresh.size(), [&](size_t i) { laid ? laid_motorway(fresh[i][0], fresh[i][1], (int)fresh[i][2]) : motorway(fresh[i][0], fresh[i][1], (int)fresh[i][2]); });
 	for (const auto &q : near) {
-		const std::shared_ptr<const Motorway> m = motorway(q[0], q[1], (int)q[2]);
+		const std::shared_ptr<const Motorway> m = laid ? laid_motorway(q[0], q[1], (int)q[2]) : motorway(q[0], q[1], (int)q[2]);
 		if (!m) {
 			continue;
 		}
@@ -1250,6 +1300,12 @@ void WorldGen::plan_piece(const Motorway &m, double d0, double d1, const NodeInf
 		r.left.push_back((float)(edge + hard));
 		r.right.push_back((float)(edge + hard));
 	}
+	for (RailCross c : m.crosses) {
+		if (c.at >= d0 && c.at < d1) {
+			c.at -= d0;
+			r.crosses.push_back(c);
+		}
+	}
 	r.a = a;
 	r.b = b;
 	finish_road(r, m, number, out);
@@ -1366,7 +1422,7 @@ void WorldGen::plan_motorway(int64_t si, int64_t sj, int dir, MotorwayPlan &out)
 				good = std::fabs(dx * mid.tx + dz * mid.tz) > SLIP + 60.0 || std::fabs(dx * -mid.tz + dz * mid.tx) > AWAY + 60.0;
 			}
 		}
-		// RAILWAYS: here belongs good = good && !rail_in_box(mid.x, mid.z, mid.tx, mid.tz, SLIP + 60.0, AWAY + 60.0).
+		good = good && !rail_in_box(mid.x, mid.z, mid.tx, mid.tz, SLIP + 60.0, AWAY + 60.0);
 		if (good) {
 			chosen.push_back(c);
 		}
@@ -1428,7 +1484,7 @@ void WorldGen::plan_motorway(int64_t si, int64_t sj, int dir, MotorwayPlan &out)
 			}
 		}
 		const CurvePoint mid = m.at(d);
-		// RAILWAYS: and here good = good && !rail_in_box(mid.x, mid.z, mid.tx, mid.tz, SERVE + 60.0, 260.0).
+		good = good && effort < ease && !rail_in_box(mid.x, mid.z, mid.tx, mid.tz, SERVE + 60.0, 260.0);
 		for (const auto &r : hold) {
 			for (size_t i = 0; i < r->x.size() && good; i += 6) {
 				const double dx = r->x[i] - mid.x, dz = r->z[i] - mid.z;

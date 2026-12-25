@@ -7,7 +7,7 @@ extends Node3D
 const SHIFT := 1024.0
 const CLEAR_BEHIND := 17.0 # metres between a junction and a vehicle that is set down on a road: a lorry has its trailer behind it
 const CLEAR_AHEAD := 13.0
-const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["people", "res://game/people/people.gd"], ["animals", "res://game/people/animals.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["bridges", "res://game/world/bridges.gd"], ["landmarks", "res://game/world/landmarks.gd"], ["sights", "res://game/world/sights.gd"]]
+const PARTS := [["atmosphere", "res://game/world/atmosphere.gd"], ["scatter", "res://game/world/scatter.gd"], ["traffic", "res://game/traffic/traffic.gd"], ["towns", "res://game/world/towns.gd"], ["people", "res://game/people/people.gd"], ["animals", "res://game/people/animals.gd"], ["roadside", "res://game/world/roadside.gd"], ["tunnels", "res://game/world/tunnels.gd"], ["bridges", "res://game/world/bridges.gd"], ["rails", "res://game/world/rail/rails.gd"], ["landmarks", "res://game/world/landmarks.gd"], ["sights", "res://game/world/sights.gd"]]
 const BIOME_NAMES := ["Hills", "Forest", "Mountains", "Desert", "Coast", "Farmland", "Town"]
 
 var options: Dictionary = {}
@@ -26,6 +26,7 @@ var animals: Node
 var roadside: Node
 var tunnels: Node
 var bridges: Node
+var rails: Node # the railways, their crossings and trains
 var landmarks: Node
 var sights: Node
 var knock: Knockables
@@ -356,7 +357,7 @@ func _prime_steps(wx: float, wz: float) -> Array[Callable]:
 		roads.prime.bind(wx, wz)]
 	for i in TerrainStreamer.AROUND.size():
 		steps.append(terrain.prime_step.bind(wx, wz))
-	for part: Node in [tunnels, bridges, landmarks, sights]:
+	for part: Node in [tunnels, bridges, rails, landmarks, sights]:
 		if part != null:
 			steps.append(part.refresh)
 	return steps
@@ -367,7 +368,7 @@ func _prime_steps(wx: float, wz: float) -> Array[Callable]:
 func prime_slowly(wx: float, wz: float) -> void:
 	var steps := _prime_steps(wx, wz)
 	steps.pop_front().call()
-	for part: Node in [roads, terrain]:
+	for part: Node in [roads, terrain, rails] if rails != null else [roads, terrain]:
 		part.ask(wx, wz)
 		while not part.has_near(wx, wz):
 			jobs.pump(6.0)

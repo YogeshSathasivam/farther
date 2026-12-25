@@ -9,7 +9,7 @@ const char *USE_NAMES[U_COUNT] = {
 	"house", "semi", "terrace", "flats", "shop", "office", "tower", "school", "church", "hospital", "station", "hotel", "hall",
 	"stadium", "factory", "warehouse", "barn", "park", "square", "car_park", "fuel", "bus_stop", "bus_depot", "taxi_rank",
 	"depot", "parking", "cafe", "services", "farmhouse",
-	"lodge", "pits", "shed",
+	"lodge", "pits", "shed", "platforms",
 };
 
 static Paint glow(Color c, uint8_t power) {
@@ -88,7 +88,7 @@ static void name_board(Site &s, float u, float n, int number, Color c) {
 	s.solid_box(w, -1.9f, 0, -0.06f, 1.9f, 1.8f, 0.06f);
 }
 
-static void clock_face(Site &s, const Frame &w, float r) {
+void clock_face(Site &s, const Frame &w, float r) {
 	Paint face = glow(hex(0xfff4d8), 60), dark(PLAIN, hex(0x14181a));
 	Vector3 c = w.at(0, 0, 0);
 	s.m.rod(c, c + w.n * 0.06f, r * 1.12f, r * 1.12f, s.lod ? 8 : 24, dark, true);
@@ -713,8 +713,9 @@ void build_station(Site &s) {
 			}
 			m.box(q, mid - rad - 0.1f, 5.15f, 0, mid + rad + 0.1f, 5.4f, 0.16f, f.trim, ALL);
 		}
-		if (e == 0 && s.lod < 2) {
+		if (e % 2 == 0 && s.lod < 2) {
 			Keep keep(s, false);
+			// Doors to the street, and to the platforms behind.
 			for (int k = 0; k < 3; k++) {
 				float c = mid + (k - 1) * mid * 0.6f;
 				one_window(s, q, { c - 1.1f, 0.13f, c + 1.1f, 3.3f }, -0.02f, W_TALL, F_DARK, (uint8_t)(3 + k));
@@ -723,6 +724,9 @@ void build_station(Site &s) {
 				s.door(q, c);
 			}
 			m.box(q, 0.3f, 3.5f, 0, mid * 2 - 0.3f, 3.75f, 3.2f, Paint(PLAIN, hex(0x2c3a34), METAL), ALL);
+			if (e == 2) {
+				continue;
+			}
 			// On the edge of the roof over the doors, which would hide it from the street if it hung on the wall behind.
 			m.box(q, mid - 4.1f, 3.7f, 2.96f, mid + 4.1f, 4.8f, 3.06f, Paint(PLAIN, hex(0x2c3a34), METAL), ALL);
 			sign(s, q.moved(0, 0, 3.06f), mid - 4.0f, 3.76f, mid + 4.0f, 4.72f, 0.03f, 72 + (s.seed & 3));

@@ -37,6 +37,8 @@ run "land without steps, rivers running downhill" godot -s tests/land_test.gd
 run "bridges wherever a road meets water" godot -s tests/bridge_test.gd
 run "no road under the ground" godot -s tests/buried_test.gd
 run "every bridge open to drive and closed at its edges" godot res://tests/deck_test.tscn
+run "railways: gentle, clear of everything, smooth to cross" godot -s tests/rail_test.gd
+run "trains on time, barriers down before them" godot --fixed-fps 30 res://tests/trains_test.tscn
 run "smooth roads, no gaps between pieces" godot res://tests/surface_test.tscn
 run "no kerb or pavement in the carriageway" godot res://tests/clear_kerbs_test.tscn
 run "building kit: every use, style and distance" godot res://tests/kit_test.tscn

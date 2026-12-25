@@ -10,11 +10,12 @@ const SIZES := { # use: smallest lot, usual lot
 	"church": [Vector2(20, 32), Vector2(34, 48)], "hospital": [Vector2(50, 40), Vector2(90, 66)], "station": [Vector2(40, 26), Vector2(70, 34)],
 	"hotel": [Vector2(18, 16), Vector2(28, 24)], "hall": [Vector2(26, 24), Vector2(40, 32)], "stadium": [Vector2(100, 80), Vector2(170, 140)],
 	"factory": [Vector2(40, 34), Vector2(80, 56)], "warehouse": [Vector2(28, 26), Vector2(50, 40)], "barn": [Vector2(14, 12), Vector2(24, 18)],
-	"park": [Vector2(30, 24), Vector2(80, 60)], "square": [Vector2(24, 20), Vector2(50, 40)], "car_park": [Vector2(40, 30), Vector2(62, 40)],
+	"park": [Vector2(30, 24), Vector2(80, 60)], "square": [Vector2(24, 20), Vector2(50, 40)], "car_park": [Vector2(40, 30), Vector2(110, 60)],
 	"fuel": [Vector2(32, 25), Vector2(40, 30)], "bus_stop": [Vector2(14, 2.5), Vector2(16, 3)], "bus_depot": [Vector2(60, 50), Vector2(90, 74)],
 	"taxi_rank": [Vector2(14, 2.5), Vector2(18, 3)], "depot": [Vector2(74, 70), Vector2(100, 86)], "parking": [Vector2(20, 18), Vector2(40, 30)],
 	"cafe": [Vector2(10, 12), Vector2(16, 18)], "services": [Vector2(50, 40), Vector2(70, 50)],
 	"lodge": [Vector2(9, 7), Vector2(12, 8)], "pits": [Vector2(30, 9), Vector2(66, 10)], "shed": [Vector2(8, 7), Vector2(9, 8)],
+	"platforms": [Vector2(252, 108), Vector2(252, 108)],
 }
 const MOST := [24000, 4500, 900] # triangles one building may have at each distance
 const OVER := [2.0, 2.0, 2.0] # how far eaves, balconies and awnings may stand out over the lot's edge, metres

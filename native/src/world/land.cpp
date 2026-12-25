@@ -1361,6 +1361,12 @@ double Land::survey(double x, double z, Fields &f, double &gap, double &lake) co
 	return sample(t.ground, lx / t.step, lz / t.step);
 }
 
+double Land::outlook(double x, double z, Fields &f) const {
+	double lift;
+	raw_fields(x, z, f, &lift);
+	return lie(x, z, f, lift);
+}
+
 void Land::water(double x, double z, Water &w) const {
 	int64_t ix = ifloor(x / TILE), iz = ifloor(z / TILE);
 	near_water(tile(0, ix, iz), x - (double)ix * TILE, z - (double)iz * TILE, 0.5, w);
@@ -1456,6 +1462,44 @@ public:
 };
 
 } // namespace
+
+void Land::share(size_t count, const std::function<void(size_t)> &work) {
+	if (count < 2) {
+		if (count == 1) {
+			work(0);
+		}
+		return;
+	}
+	struct All {
+		std::function<void(size_t)> work;
+		std::mutex m;
+		std::condition_variable cv;
+		size_t next = 0, count = 0;
+		int busy = 0;
+	};
+	auto all = std::make_shared<All>();
+	all->work = work;
+	all->count = count;
+	// A helper that comes when everything has been taken already touches nothing but the count.
+	auto lend = [all]() {
+		std::unique_lock<std::mutex> lock(all->m);
+		while (all->next < all->count) {
+			const size_t k = all->next++;
+			all->busy++;
+			lock.unlock();
+			all->work(k);
+			lock.lock();
+			all->busy--;
+		}
+		all->cv.notify_all();
+	};
+	for (int i = 0; i < std::min<int>(Helpers::COUNT, (int)count - 1); i++) {
+		Helpers::get().add(lend);
+	}
+	lend();
+	std::unique_lock<std::mutex> lock(all->m);
+	all->cv.wait(lock, [&] { return all->busy == 0; });
+}
 
 void Land::prepare(double minx, double minz, double maxx, double maxz) const {
 	struct Work {

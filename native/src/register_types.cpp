@@ -9,6 +9,7 @@
 #include "vehicle/vehicle_sim.h"
 #include "wheel/wheel_device.h"
 #include "world/building_kit.h"
+#include "world/rail_path.h"
 #include "world/world_gen.h"
 
 #include <gdextension_interface.h>
@@ -23,6 +24,7 @@ static void initialize_farther(ModuleInitializationLevel p_level) {
 	}
 	QuickLock::main_thread = std::this_thread::get_id();
 	GDREGISTER_ABSTRACT_CLASS(OwnTime);
+	GDREGISTER_CLASS(RailPath);
 	GDREGISTER_CLASS(WorldGen);
 	GDREGISTER_CLASS(BuildingKit);
 	GDREGISTER_CLASS(VehicleSim);

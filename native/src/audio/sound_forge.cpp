@@ -772,6 +772,99 @@ Take traffic_tyres() {
 	return out;
 }
 
+// --- Trains --------------------------------------------------------------
+
+// Steel wheels on steel rails: a deep roar and a hiss, swelling as one bogie after another goes by.
+Take rail_roll() {
+	Take t(4.6f);
+	Rng rng(141);
+	Svf low, body, hiss;
+	low.set(95.0f, 0.7f, SR);
+	body.set(430.0f, 0.8f, SR);
+	hiss.set(2300.0f, 0.6f, SR);
+	Wander drift;
+	for (int i = -(int)SR; i < t.size(); i++) {
+		const float s = i / SR, w = rng.white();
+		const float slow = drift.step(rng, 1.4f, 1.0f / SR);
+		// Two bogies close together, a gap, and the next car.
+		const float beat = s * 1.25f - std::floor(s * 1.25f);
+		const float pass = std::exp(-std::pow((beat - 0.24f) / 0.07f, 2.0f)) + std::exp(-std::pow((beat - 0.46f) / 0.07f, 2.0f));
+		const float v = low.bp(w) * 2.4f + body.bp(w) * (0.75f + 0.55f * pass) + hiss.bp(w) * (0.20f + 0.16f * pass);
+		if (i >= 0) {
+			t.l[(size_t)i] = t.r[(size_t)i] = v * (1.0f + 0.12f * slow);
+		}
+	}
+	Take out = seamless(t, 0.6f); // four seconds: five cars exactly
+	out.peak(0.6f);
+	return out;
+}
+
+// The motors of an electric train: a few pure tones that belong together. Played faster and slower with the speed.
+Take rail_motor() {
+	Take t(1.0f);
+	t.loop = true;
+	const float hz[6] = { 180.0f, 360.0f, 540.0f, 1080.0f, 1260.0f, 2160.0f }, level[6] = { 0.5f, 0.42f, 0.22f, 0.12f, 0.09f, 0.03f };
+	for (int i = 0; i < t.size(); i++) {
+		const float s = i / SR;
+		float v = 0.0f;
+		for (int k = 0; k < 6; k++) {
+			v += sine(hz[k] * s + 0.03f * sine(4.0f * s + k * 0.2f) + k * 0.17f) * level[k];
+		}
+		t.l[(size_t)i] = t.r[(size_t)i] = v;
+	}
+	t.peak(0.4f);
+	return t;
+}
+
+// The big slow engine of a goods locomotive, with its fans.
+Take rail_diesel() {
+	Take t(4.4f);
+	Rng rng(177);
+	Svf boom, body, fan;
+	boom.set(62.0f, 1.6f, SR);
+	body.set(210.0f, 1.1f, SR);
+	fan.set(1100.0f, 0.7f, SR);
+	float puff = 0.0f, size = 1.0f;
+	double turn = 0.0;
+	for (int i = -(int)SR; i < t.size(); i++) {
+		turn += (48.0 + 0.6 * std::sin(i / SR * 1.7)) / SR; // so many strokes a second
+		if (turn >= 1.0) {
+			turn -= 1.0;
+			size = rng.range(0.75f, 1.1f);
+			puff = 1.0f;
+		}
+		puff *= std::exp(-1.0f / (0.0045f * SR));
+		const float w = rng.white(), kick = puff * size;
+		const float v = boom.bp(kick) * 3.0f + body.bp(kick * (1.0f + 0.5f * w)) * 1.4f + fan.bp(w) * 0.09f;
+		if (i >= 0) {
+			t.l[(size_t)i] = t.r[(size_t)i] = soft(v * 1.4f);
+		}
+	}
+	Take out = seamless(t, 0.4f);
+	out.peak(0.6f);
+	return out;
+}
+
+// The bell of a level crossing: two strokes in a second.
+Take rail_bell() {
+	Take t(1.0f);
+	t.loop = true;
+	for (int k = 0; k < 2; k++) {
+		const float hz[5] = { 1046.0f, 2510.0f, 2893.0f, 4120.0f, 5480.0f }, level[5] = { 0.6f, 0.5f, 0.22f, 0.16f, 0.08f }, fade[5] = { 0.30f, 0.20f, 0.14f, 0.09f, 0.05f };
+		const int start = (int)(k * 0.5f * SR);
+		for (int i = 0; i < (int)(1.4f * SR); i++) {
+			const float s = i / SR;
+			float v = 0.0f;
+			for (int q = 0; q < 5; q++) {
+				v += sine(hz[q] * s + q * 0.13f) * level[q] * std::exp(-s / fade[q]);
+			}
+			t.add(start + i, v * std::min(s * 900.0f, 1.0f) * (1.0f - smooth(1.1f, 1.4f, s)));
+		}
+	}
+	t.peak(0.5f);
+	return t;
+}
+
 // --- Menu music ----------------------------------------------------------
 
 // Slow, quiet chords with a few soft notes drifting over them; a little over a minute, then round again.
@@ -839,6 +932,8 @@ struct Entry {
 const int CAR_HORN[2] = { 415, 520 };
 const int TRUCK_HORN[3] = { 233, 294, 349 };
 
+const int RAIL_HORN[3] = { 311, 370, 466 };
+
 const Entry ENTRIES[] = {
 	{ "ui_move", ui_move },
 	{ "ui_select", ui_select },
@@ -879,6 +974,11 @@ const Entry ENTRIES[] = {
 	{ "traffic_tyres", traffic_tyres },
 	{ "traffic_petrol", traffic_petrol },
 	{ "traffic_diesel", traffic_diesel },
+	{ "rail_horn", [] { return horn(RAIL_HORN, 3, 620.0f, 1500.0f); } },
+	{ "rail_roll", rail_roll },
+	{ "rail_motor", rail_motor },
+	{ "rail_diesel", rail_diesel },
+	{ "rail_bell", rail_bell },
 	{ "ambience", ambience },
 };
 
@@ -899,7 +999,7 @@ Dictionary SoundForge::make(const String &name) {
 			continue;
 		}
 		Take t = e.make();
-		bool stereo = !name.begins_with("traffic_"); // those are placed in the world, one point each
+		bool stereo = !name.begins_with("traffic_") && !name.begins_with("rail_"); // those are placed in the world, one point each
 		PackedByteArray data;
 		data.resize(t.size() * (stereo ? 4 : 2));
 		int16_t *w = reinterpret_cast<int16_t *>(data.ptrw());

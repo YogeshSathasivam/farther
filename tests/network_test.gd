@@ -5,7 +5,7 @@ extends Node
 ## city has what it needs.
 ##   godot --headless --path . res://tests/network_test.tscn [-- --seed=7 --reach=4]
 
-const CITY_NEEDS := ["station", "hospital", "bus_depot", "depot", "fuel", "parking", "bus_stop", "taxi_rank"]
+const CITY_NEEDS := ["hospital", "bus_depot", "depot", "fuel", "parking", "bus_stop", "taxi_rank"]
 
 var failures := 0
 

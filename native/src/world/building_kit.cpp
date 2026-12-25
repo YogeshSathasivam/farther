@@ -47,6 +47,7 @@ static void raise(Site &s, int use) {
 		case U_LODGE: build_lodge(s); break;
 		case U_PITS: build_pits(s); break;
 		case U_SHED: build_shed(s); break;
+		case U_PLATFORMS: build_platforms(s); break;
 	}
 }
 
@@ -156,7 +157,8 @@ static std::vector<float> free_benches(const Out &o) {
 	return list;
 }
 
-static Dictionary pack(const Out &o) {
+Dictionary kit_pack(const Out &o);
+Dictionary kit_pack(const Out &o) {
 	Dictionary d;
 	d["solid"] = add_surface(Ref<ArrayMesh>(), o.solid);
 	d["loose"] = add_surface(Ref<ArrayMesh>(), o.loose);
@@ -356,7 +358,7 @@ Dictionary BuildingKit::build(const Dictionary &lot, int style, int lod) const {
 	Out out;
 	Frame f{ Vector3(), Vector3(1, 0, 0), Vector3(0, 1, 0), Vector3(0, 0, 1) };
 	add_lot(out, lot, style, lod, f);
-	return pack(out);
+	return kit_pack(out);
 }
 
 // Where the triangles of a lot are in the solid and the loose mesh, and whether it brought parked cars of its own.
@@ -422,7 +424,7 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 		Site s(out, level, 0, 0, lod, (((int)d.get("style", 0) % 6) + 6) % 6, st.seed, true);
 		furnish_street(s, st);
 	}
-	Dictionary d = pack(out);
+	Dictionary d = kit_pack(out);
 	if (lod < 2) {
 		const PackedVector3Array wheels = wheels_of(d["cars"]);
 		d["wheels"] = wheels;
@@ -483,6 +485,9 @@ void BuildingKit::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("build", "lot", "style", "lod"), &BuildingKit::build);
 	ClassDB::bind_method(D_METHOD("build_all", "lots", "streets", "ox", "oz", "lod", "shadow_lod", "parked"), &BuildingKit::build_all, DEFVAL(0), DEFVAL(PackedFloat32Array()));
 	ClassDB::bind_method(D_METHOD("wheels_of", "cars"), &BuildingKit::wheels_of);
+	ClassDB::bind_method(D_METHOD("build_track", "line", "i0", "i1", "lod", "ox", "oz", "roads"), &BuildingKit::build_track);
+	ClassDB::bind_method(D_METHOD("build_crossing_part", "part", "length"), &BuildingKit::build_crossing_part);
+	ClassDB::bind_method(D_METHOD("build_rail_car", "kind", "load", "lod"), &BuildingKit::build_rail_car);
 	ClassDB::bind_method(D_METHOD("prop_mesh", "kind"), &BuildingKit::prop_mesh);
 	ClassDB::bind_method(D_METHOD("window_table"), &BuildingKit::window_table);
 	ClassDB::bind_method(D_METHOD("use_names"), &BuildingKit::use_names);

@@ -16,6 +16,7 @@
 #include <array>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -87,6 +88,9 @@ public:
 	// A quick look at country nobody may ever go to: the height without its small shapes, how far
 	// it is to a river (at most 900 m, good to 50 m or so) and the level of a lake here, or -1e9.
 	double survey(double x, double z, Fields &f, double &gap, double &lake) const;
+	// How high the country lies at one point, before rivers and lakes: works out nothing else, so it is
+	// the thing to ask for a few points in far country, where survey() would make a whole tile for each.
+	double outlook(double x, double z, Fields &f) const;
 	// Every stretch of river touching a box.
 	void reaches(double minx, double minz, double maxx, double maxz, std::vector<std::shared_ptr<const Reach>> &out) const;
 	// The middle of the nearest stretch of a kind of country (numbers as in WorldGen::find_spawn).
@@ -96,6 +100,9 @@ public:
 
 	// Works out the ground of a box that is about to be needed, on several threads at once.
 	void prepare(double minx, double minz, double maxx, double maxz) const;
+
+	// Does a few pieces of work on several threads at once, and comes back when all are done.
+	static void share(size_t count, const std::function<void(size_t)> &work);
 
 	size_t tile_count() const;
 	void evict_far(double x, double z, double radius) const;

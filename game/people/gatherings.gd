@@ -3,7 +3,7 @@ extends RefCounted
 ## People who are not just passing by: they wait at bus stops, stand about and stroll in squares, parks and in front of
 ## stations, and go into and come out of buildings by their doors.
 
-enum Use { STOP, OPEN }
+enum Use { STOP, OPEN, GATE }
 
 const REACH := 210.0
 const BENCH_SEEN := 70.0 # benches are known only near the car, so somebody who sits still may fade in from here
@@ -21,6 +21,7 @@ class Spot:
 	var most := 4
 	var seed_value := 0
 	var folk: Array[Person] = []
+	var gate: Rails.Crossing # for those who wait at a level crossing
 
 
 var people: People
@@ -38,6 +39,7 @@ var _benches_until := 0.0
 var _doors_until := 0.0
 var bench := Spot.new() # stands for all benches
 var _seated := {} # which place on which bench -> Person
+var _gates := {} # id of a level crossing -> Spot
 
 
 func _init(p: People) -> void:
@@ -59,6 +61,7 @@ func update(clock: float, here: Vector2, cam: Camera3D, filling: bool) -> void:
 		_next = clock + 1.5
 		_find(here)
 	_fill_benches(clock, here, cam, filling)
+	_wait_at_gates(here, cam, filling)
 	for s in _near:
 		s.folk = s.folk.filter(func(p: Person) -> bool: return p.alive() and p.fading >= 0.0 and p.busy in ["stop", "about", "stroll", "talk", "sit"])
 		var aim := roundi(s.most * people.busyness() * people.level() * (0.55 + 0.9 * _share(s, int(clock / 240.0))))
@@ -74,6 +77,79 @@ func update(clock: float, here: Vector2, cam: Camera3D, filling: bool) -> void:
 		var seen := people.in_view(cam, world.to_local_pos(s.x, s.y + 1.0, s.z)) or d < maxf(s.half.x, s.half.y) + People.NEAR
 		if filling or not seen or d > People.SEEN:
 			_add(s, filling or not seen)
+
+
+## Now and then somebody on foot stands before the closed barriers beside a station.
+func _wait_at_gates(here: Vector2, cam: Camera3D, filling: bool) -> void:
+	if world.rails == null:
+		return
+	var there := {}
+	for c: Rails.Crossing in (world.rails as Rails).gates_near(here, REACH):
+		there[c.id] = true
+		if not _gates.has(c.id):
+			var made := Spot.new()
+			made.use = Use.GATE
+			made.gate = c
+			_gates[c.id] = made
+		var s: Spot = _gates[c.id]
+		s.gate = c
+		s.folk = s.folk.filter(func(p: Person) -> bool: return p.alive() and p.fading >= 0.0)
+		if c.state == 0 or not s.folk.is_empty() or _rng.randf() > 0.12 * people.busyness() * people.level():
+			continue
+		var at := _beside_gate(c, 1.0 if _rng.randf() < 0.5 else -1.0)
+		var d := here.distance_to(Vector2(at[0], at[2]))
+		var seen := people.in_view(cam, world.to_local_pos(at[0], at[1] + 1.0, at[2])) or d < People.NEAR
+		if (seen and not filling and d <= People.SEEN) or not _free(at[0], at[1], at[2]):
+			continue
+		var p := people.somebody(at, atan2(c.x - at[0], c.z - at[2]) + PI, filling or not seen, true)
+		if p != null:
+			p.busy = "stop"
+			p.spot = s
+			p.until = people.clock + 1.0
+			s.folk.append(p)
+	for id: Vector4i in _gates.keys():
+		if not there.has(id):
+			for p: Person in (_gates[id] as Spot).folk:
+				if p.alive():
+					p.fading = -1.0
+			_gates.erase(id)
+
+
+## Beside the road, before the barrier. way: 1 or -1, which side of the tracks.
+func _beside_gate(c: Rails.Crossing, way: float) -> PackedFloat64Array:
+	var along := (c.reach + 3.4) * way
+	var off := (c.half_width + 1.7) * way
+	var x := c.x + c.rx * along - c.rz * off
+	var z := c.z + c.rz * along + c.rx * off
+	return PackedFloat64Array([x, people.ground(x, c.y, z), z])
+
+
+## Over the tracks once the barriers are up, on the edge of the road, and on along it.
+func _mind_gate(p: Person, s: Spot) -> void:
+	p.until = people.clock + 0.5
+	if p.busy == "about": # over, and out of sight or far away before they go
+		var at := p.place()
+		if not people.in_view(people.get_viewport().get_camera_3d(), world.to_local_pos(at[0], at[1] + 1.0, at[2])):
+			p.fading = -1.0
+		return
+	var c := s.gate
+	if c.state != 0 or c.arm > 0.0:
+		people.crowd.sim.look_at(p.id, _rng.randf_range(-60.0, 60.0) if _rng.randf() < 0.1 else 0.0, 0.0)
+		return
+	if (world.rails as Rails).next_train(c, 40.0).x < 40.0:
+		return # not enough time to walk over
+	var from := p.place()
+	var way := 1.0 if (from[0] - c.x) * c.rx + (from[2] - c.z) * c.rz > 0.0 else -1.0
+	var line := PackedFloat64Array()
+	for step: Array in [[c.reach + 1.0, c.half_width - 0.6], [-c.reach - 1.0, c.half_width - 0.6], [-c.reach - 4.0, c.half_width + 1.4], [-c.reach - 45.0, c.half_width + 1.4]]:
+		var along := float(step[0]) * way
+		var off := float(step[1]) * way
+		var x := c.x + c.rx * along - c.rz * off
+		var z := c.z + c.rz * along + c.rx * off
+		line.append_array([x, people.ground(x, c.y, z), z])
+	people.crowd.sim.look_at(p.id, 0.0, 0.0)
+	people.walk_line(p, line, p.pace)
+	p.busy = "stroll"
 
 
 ## Benches, as towns.benches_near(x, z, reach) gives them: [x, y, z, yaw the sitter faces]. Two may share one.
@@ -158,6 +234,19 @@ static func _sort(d: Dictionary) -> Array:
 				s.half = Vector2(maxf(w * 0.5 - 1.5, 1.0), maxf(deep * 0.5 - 1.2, 0.8))
 				s.most = clampi(roundi(w * deep / (36.0 if use == LotUse.SQUARE else 140.0)), 2, 30)
 			out.append(s)
+			for q: Dictionary in l.get("platforms", []):
+				# Under the roof, some way back from the edge, looking at the tracks.
+				var back := Vector2(sin(float(q["yaw"])), cos(float(q["yaw"])))
+				for u: float in [-12.0, 0.0, 12.0]:
+					var wait := Spot.new()
+					wait.x = float(q["x"]) - back.y * u + back.x * 0.4
+					wait.z = float(q["z"]) + back.x * u + back.y * 0.4
+					wait.y = float(q["y"])
+					wait.face = -back
+					wait.half = Vector2(1.7, 0.35)
+					wait.most = 3 if bool(l.get("big", false)) else 1
+					wait.seed_value = int(l["seed"]) + roundi(u) + roundi(back.x * 100.0)
+					out.append(wait)
 	return out
 
 
@@ -258,6 +347,9 @@ func mind(p: Person) -> void:
 			sim.play(p.id, p.idle, 0.3)
 		return
 	if people.clock < p.until or sim.doing(p.id) >= 4:
+		return
+	if s != null and s.use == Use.GATE:
+		_mind_gate(p, s)
 		return
 	if p.busy == "stop":
 		# A look along the road for the bus, then straight ahead again.

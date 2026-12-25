@@ -44,6 +44,8 @@ static func reach(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Vector2:
 	var pts: PackedFloat64Array = d["points"]
 	var n := pts.size() / 2
 	var out := Vector2(maxf(i0 - 1.2, 0.0), minf(i1 + 1.2, n - 1.01))
+	if d.has("rail"):
+		return out
 	for end: String in ["a_node", "b_node"]:
 		var id: Vector3i = d[end]
 		var node := gen.get_node(id.x, id.y, id.z)
@@ -99,16 +101,16 @@ func refresh() -> void:
 
 ## Where the underside is, along the bridge: [metres along, height below the road, or INF for down
 ## to the ground]. Two entries at one place make a face standing upright. A high viaduct stands on
-## fewer and stouter piers, and its beam is deeper over each of them.
-static func _underside(length: float, stone: bool, height: float) -> Array:
+## fewer and stouter piers, and its beam is deeper over each of them. free: stretches where no pier may stand,
+## for a railway or a road runs through there, as from, to, from, to...
+static func _underside(length: float, stone: bool, height: float, free: PackedFloat32Array = []) -> Array:
 	var out: Array = [[0.0, INF]]
 	var tall := 0.0 if stone else smoothstep(22.0, 80.0, height)
 	var span := 13.0 if stone else lerpf(24.0, 58.0, tall)
 	var pier := 1.8 if stone else lerpf(1.1, 4.2, tall)
-	var count := maxi(1, roundi((length - pier) / (span + pier)))
-	var open := (length - pier * (count + 1)) / count
-	var s := pier
-	for k in count:
+	for gap: Vector2 in _openings(length, span, pier, free):
+		var s := gap.x
+		var open := gap.y - gap.x
 		out.append([s, INF])
 		if stone:
 			# A flat arch: highest in the middle, springing low from the piers.
@@ -123,9 +125,7 @@ static func _underside(length: float, stone: bool, height: float) -> Array:
 		else:
 			out.append([s, 1.25])
 			out.append([s + open, 1.25])
-		s += open
-		out.append([s, INF])
-		s += pier
+		out.append([gap.y, INF])
 	out.append([length, INF])
 	return out
 
@@ -152,6 +152,57 @@ static func walled(d: Dictionary, lanes: Array, f: float, side: float) -> bool:
 	return not Roadside.on_lane(lanes, Vector3(float(r["x"]) - float(r["tz"]) * lat, float(r["y"]), float(r["z"]) + float(r["tx"]) * lat))
 
 
+## The openings between the piers, each from x to y.
+static func _openings(length: float, span: float, pier: float, free: PackedFloat32Array) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var fill := func(a: float, b: float) -> void:
+		var count := maxi(1, roundi((b - a + pier) / (span + pier)))
+		var open := (b - a - pier * (count - 1)) / count
+		for k in count:
+			out.append(Vector2(a + (open + pier) * k, a + (open + pier) * k + open))
+	var ranges: Array[Vector2] = []
+	for i in range(0, free.size() - 1, 2):
+		ranges.append(Vector2(maxf(free[i], pier), minf(free[i + 1], length - pier)))
+	ranges.sort()
+	var from := pier
+	for r: Vector2 in ranges:
+		if r.y - r.x < 1.0 or r.y <= from:
+			continue
+		var a := maxf(r.x, from)
+		if a - from > 7.0:
+			fill.call(from, a - pier)
+		else:
+			a = from # too little for an opening of its own
+		if not out.is_empty() and a <= out[-1].y:
+			out[-1].y = r.y
+		else:
+			out.append(Vector2(a, r.y))
+		from = r.y + pier
+	if length - pier - from > 6.0:
+		fill.call(from, length - pier)
+	elif not out.is_empty():
+		out[-1].y = length - pier
+	else:
+		out.append(Vector2(pier, length - pier))
+	return out
+
+
+## Railways that pass under a stretch of road: where no pier may stand, and how deep the ground is dug there.
+static func _rails_under(d: Dictionary, f0: float, length: float) -> Dictionary:
+	var free := PackedFloat32Array()
+	var low := INF
+	for q: Dictionary in d.get("rail_crosses", []):
+		var mid := float(q["at"]) - f0 * 6.0
+		if int(q["kind"]) != 1 or mid < -20.0 or mid > length + 20.0:
+			continue
+		var at := TownBuilder.road_at(d, float(q["at"]) / 6.0)
+		var sine := maxf(absf(float(at["tx"]) * float(q["tz"]) - float(at["tz"]) * float(q["tx"])), 0.35)
+		var half := (5.4 + (float(d["half_width"]) + 2.0) * sqrt(1.0 - sine * sine)) / sine
+		free.append_array([mid - half, mid + half])
+		low = minf(low, float(q["y"]) - 1.6)
+	return {"free": free, "low": low}
+
+
 func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
 	return build(world.gen, d, i0, i1)
 
@@ -171,7 +222,8 @@ func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 	var height := 0.0
 	for i in range(i0, i1 + 1, 3):
 		height = maxf(height, float(d["y"][i]) - gen.base_height(pts[i * 2], pts[i * 2 + 1]))
-	var profile := _underside(length, stone, height)
+	var under_it := {"free": d["free"], "low": d["low"]} if d.has("free") else _rails_under(d, f0, length)
+	var profile := _underside(length, stone, height, under_it["free"])
 	var tight := _tight(d, int(f0), int(f1))
 	# More rows where the underside runs straight, so that the bridge follows the road; many round a corner.
 	var rows: Array = []
@@ -199,7 +251,7 @@ func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 			var ground := INF
 			for lat: float in [-float(wide[0]) - WALL, 0.0, float(wide[1]) + WALL]:
 				ground = minf(ground, gen.base_height(float(at["x"]) + right.x * lat, float(at["z"]) + right.z * lat))
-			under = minf(ground - 0.8, o.y - 1.5)
+			under = minf(minf(ground - 0.8, o.y - 1.5), under_it["low"])
 		var here := {"o": o, "right": right, "bank": float(at["bank"]), "s": float(row[0]), "under": under, "ahead": Vector3(float(at["tx"]), 0.0, float(at["tz"])), "wide": wide, "wall": [false, false]}
 		for k in 2:
 			var lat := (k * 2.0 - 1.0) * (float(wide[k]) - 0.05)

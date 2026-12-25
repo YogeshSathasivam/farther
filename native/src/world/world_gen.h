@@ -14,6 +14,8 @@
 #include <godot_cpp/variant/packed_float64_array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 
+#include "rail_path.h"
+#include "world_rails.h"
 #include "world_town.h"
 
 #include <algorithm>
@@ -108,7 +110,7 @@ public:
 	struct Road {
 		int64_t ci = 0, cj = 0;
 		int dir = 0; // the last part of its key: see ROADS_OPEN
-		int kind = 0; // 0 road, 1 street, 2 motorway, 3 slip road, 4 private
+		int kind = 0; // 0 road, 1 street, 2 motorway, 3 slip road, 4 private, 5 railway (y is the ground the tracks lie on)
 		int lanes = 1; // each way, or in all when it is one way
 		double lane_width = 3.3, median = 0.0, park = 0.0, pave = 0.0;
 		bool one_way = false;
@@ -138,11 +140,16 @@ public:
 		double firm() const { return half_width + shoulder; } // for driving on
 		double wide() const { return half_width + park + pave + shoulder; }
 		double paved(size_t i) const { return right.empty() ? half_width + park : (double)std::max(left[i], right[i]); }
+		int laid = 0; // see raw_road(): 0 as if there were no railways, 1 by the motorways as they are with them, 2 round a railway
 		double tightest = 1e4; // radius in metres of its tightest bend, measured over 12 m each way and point by point
 		Site site; // kind 0 when it turned out to be in the way of something
 		Site planned;
 		std::vector<Site> spots, spots_planned; // the small places along it, and as first planned
 		NodeInfo a, b;
+		std::vector<RailCross> crosses; // where it gets across a railway
+		Site station; // the ground of the station beside such a crossing
+		std::shared_ptr<const RailLine> line; // railways: the line this is a piece of, and its first point there
+		size_t line_at = 0;
 	};
 
 	// Keys of roads: ci, cj and a number. 0 to 3 are the roads to the next cells to the
@@ -154,6 +161,7 @@ public:
 	static constexpr int PER_PLACE = 8192;
 	static constexpr int MOTORWAYS = 6 * PER_PLACE; // roads and nodes of the motorway net begin here
 	static constexpr double LANE_WIDE = 3.65, MEDIAN = 4.2; // of motorways
+	static constexpr int WIDE = 4; // cells along each side of a square of the motorway net
 	static constexpr double CLEAR = 7.2; // from the surface of a motorway to that of a bridge over it
 
 	// A road between the middles of two cells, before settlements cut it up.
@@ -200,6 +208,7 @@ public:
 		// The lots of each settlement as they stand once its streets are there: see settle_lots.
 		std::array<std::vector<town::Lot>, 5> lots, facilities;
 		std::vector<std::shared_ptr<const Settlement>> services; // beside motorways
+		Roads rails; // the pieces of railway that lie in its square
 	};
 
 	// The motorway net: see world_motorway.cpp.
@@ -223,6 +232,7 @@ public:
 		std::vector<double> x, z, s;
 		std::vector<float> y, bank, inside; // inside: metres to the nearest mouth of the tunnel it is in
 		std::vector<uint8_t> bridge, tunnel;
+		std::vector<RailCross> crosses; // the railways it meets, by metres along it
 		double edge() const { return MEDIAN * 0.5 + lanes * LANE_WIDE + 0.35; }
 		CurvePoint at(double d) const;
 	};
@@ -341,6 +351,12 @@ public:
 	Dictionary plan_turn(Vector3i from, bool from_forward, Vector3i to, bool to_forward, double lane_in, double lane_out, const Dictionary &body, double drive_side);
 	double turn_room(Vector3i node, double x, double z) const;
 	PackedFloat64Array plan_shunt(Vector3i node, Vector2 start, Vector2 facing, Vector2 gate, Vector2 out, const Dictionary &body, double room) const;
+	static constexpr double RAIL_TILE = 15000.0; // side of the squares that railways are laid out in
+	static constexpr int RAIL = 5; // the kind of a road that is a railway
+	Dictionary get_rail(int64_t ti, int64_t tj, int64_t n) const;
+	Ref<RailPath> make_rail_path(int64_t ti, int64_t tj, int64_t n) const;
+	Array get_rails_near(double minx, double minz, double maxx, double maxz) const;
+	void rails_near(double minx, double minz, double maxx, double maxz, std::vector<std::shared_ptr<const RailLine>> &out, bool only_course = false) const;
 	void ensure_region(double minx, double minz, double maxx, double maxz);
 	int64_t get_cached_cell_count() const;
 	void clear_cache();
@@ -369,10 +385,10 @@ private:
 
 	// Steps on the way to a cell, each a pure function kept for the next time.
 	mutable QuickLock steps_mtx;
-	mutable Land::Once motorways_made, motorway_plans_made, hub_plans_made; // a motorway asks for the plans of its hubs, never the other way round
-	mutable Land::Once raw_made[4], places_made; // so that no two threads lay out the same roads or streets
+	mutable Land::Once motorways_made, laid_made, motorway_plans_made, hub_plans_made; // a motorway asks for the plans of its hubs, never the other way round
+	mutable Land::Once raw_made[4], plain_made[4], places_made; // so that no two threads lay out the same roads or streets
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
-	mutable std::unordered_map<uint64_t, std::shared_ptr<const Road>> raw_cache[4]; // by direction
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const Road>> raw_cache[4], plain_cache[4]; // by direction
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Eased>> eased_cache[4]; // eased_road() by direction
 	static void clear_rings(Road &r, bool at_a, bool at_b);
 	static void keep_unmoved(Road &r, const Road &raw, const Ease &ease);
@@ -381,14 +397,17 @@ private:
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Settlements>> place_cache;
 	mutable std::unordered_map<uint64_t, Hub> hub_cache;
 	mutable std::unordered_map<uint64_t, Hub> first_hubs;
-	mutable std::unordered_map<uint64_t, std::shared_ptr<const Motorway>> motorway_cache;
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const Motorway>> motorway_cache, laid_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const MotorwayPlan>> motorway_plans;
 	static int motorway_base(int64_t oi, int64_t oj, int64_t si, int64_t sj, int dir);
 	Hub hub_first(int64_t si, int64_t sj) const;
 	Hub hub_at(int64_t si, int64_t sj) const;
 	bool motorway_wanted(int64_t si, int64_t sj, int dir, Hub &a, Hub &b) const;
 	std::shared_ptr<const Motorway> motorway(int64_t si, int64_t sj, int dir) const;
-	std::vector<std::shared_ptr<const Motorway>> motorways_in(double minx, double minz, double maxx, double maxz) const;
+	std::shared_ptr<const Motorway> laid_motorway(int64_t si, int64_t sj, int dir) const; // as if there were no railways
+	void level_motorway(Motorway &m) const;
+	double laid_height(const Crossing &c, bool railed) const;
+	std::vector<std::shared_ptr<const Motorway>> motorways_in(double minx, double minz, double maxx, double maxz, bool laid = false) const;
 	std::shared_ptr<const MotorwayPlan> motorway_plan(int64_t si, int64_t sj, int dir) const;
 	void plan_motorway(int64_t si, int64_t sj, int dir, MotorwayPlan &out) const;
 	void plan_hub(int64_t si, int64_t sj, MotorwayPlan &out) const;
@@ -405,6 +424,47 @@ private:
 	struct RouteCell; // the bare network of a cell, for finding routes
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const RouteCell>> route_cache;
 	std::shared_ptr<const RouteCell> route_cell(int64_t ci, int64_t cj) const;
+	mutable Land::Once rails_made, courses_made, ways_made;
+	mutable std::unordered_map<uint64_t, bool> rail_known; // whether a length of railway is there at all
+	mutable std::unordered_map<uint64_t, RailStop> stop_cache;
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const RailLine>> rail_cache, course_cache;
+	mutable std::unordered_map<uint64_t, std::shared_ptr<const RailWay>> way_cache, calls_cache;
+
+	// Railways (world_rails.cpp)
+	void rail_ends(int64_t ti, int64_t tj, int n, int64_t &au, int64_t &av, int64_t &bu, int64_t &bv) const;
+	void rail_sides(int64_t u, int64_t v, int64_t (&t)[2][3]) const;
+	bool rail_exists(int64_t ti, int64_t tj, int n) const;
+	bool rail_claim(const NodeInfo &p, int64_t &ku, int64_t &kv, int &kn) const;
+	bool rail_serve(double x, double z, int64_t u, int64_t v, int n, double want_x, double want_z, double keep_from, const RailStop *others, int count, RailStop &out) const;
+	void rail_seat(RailStop &s) const;
+	RailStop rail_stop(int64_t u, int64_t v) const;
+	std::shared_ptr<const RailLine> rail_line(int64_t ti, int64_t tj, int n) const;
+	bool rail_leads(int64_t ti, int64_t tj, int n, bool by_b, int more) const;
+	int rail_parts(int64_t ti, int64_t tj, int n) const;
+	std::shared_ptr<const RailWay> rail_way(int64_t ti, int64_t tj, int n) const;
+	std::shared_ptr<const RailWay> find_way(int64_t ti, int64_t tj, int n) const;
+	std::shared_ptr<const RailWay> rail_calls(int64_t ti, int64_t tj, int n) const;
+	double rail_clash(const Road &r) const;
+	std::shared_ptr<const Road> plain_road(int64_t ci, int64_t cj, int dir) const;
+	std::shared_ptr<const RailLine> rail_course(int64_t ti, int64_t tj, int n) const;
+	std::shared_ptr<const RailLine> make_rail(int64_t ti, int64_t tj, int n) const;
+	void rail_heights(RailLine &r) const;
+	double rail_gap(double x, double z, double most) const;
+	bool rail_in_box(double x, double z, double tx, double tz, double along, double across) const;
+	RailPoint rail_near(double x, double z) const;
+	void rail_grid(double x0, double z0, double step, int w, int h, int64_t ci, int64_t cj, int dir, std::vector<RailPoint> &out) const;
+	void find_crosses(const std::vector<double> &x, const std::vector<double> &z, const std::vector<double> &s, std::vector<RailCross> &out) const;
+	static void over_rails(std::vector<RailCross> &crosses, const std::vector<double> &x, const std::vector<double> &z, const std::vector<double> &s, double half_width, const std::vector<double> &ground, const std::vector<double> &was, std::vector<double> &y, std::vector<uint8_t> &over);
+	void cross_rails(Road &r, const std::vector<std::array<double, 2>> &keep = {}) const;
+	static void lift_over(const RailCross &c, const std::vector<double> &x, const std::vector<double> &z, const std::vector<double> &s, double half_width, double ramp, std::vector<double> &y, std::vector<uint8_t> &over);
+	void cut_rails(int64_t ci, int64_t cj, Cell &out) const;
+	bool station_of(int64_t ci, int64_t cj, RailStop &out) const;
+	void lay_station(Road &r) const;
+	Dictionary station_dict(int64_t ci, int64_t cj, const Cell &cell) const;
+	Dictionary station_rank(const Dictionary &station) const;
+	static Array rail_dicts(const Cell &cell);
+	static Array level_dicts(const Cell &cell);
+	static Array cross_dicts(const Road &r);
 
 	static uint64_t key(int64_t a, int64_t b) { return ((uint64_t)(uint32_t)a << 32) | (uint64_t)(uint32_t)b; }
 
@@ -453,7 +513,7 @@ private:
 	static bool has_corner(const Road &raw, const Ease &ease);
 	static double tightest_bend(const Road &r);
 	std::shared_ptr<const Eased> eased_road(int64_t ci, int64_t cj, int dir) const;
-	std::unique_ptr<Road> generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b, Ease *ease = nullptr) const;
+	std::unique_ptr<Road> generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b, bool railed = false, const Road *was = nullptr, Ease *ease = nullptr) const;
 	void place_site(Road &road) const;
 	void place_spots(Road &road) const;
 	void site_query(double x, double z, double base, double widen, bool road_owns, RoadHit &hit) const;
