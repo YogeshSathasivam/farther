@@ -331,9 +331,6 @@ func _same_at_any_rate() -> void:
 
 func _events() -> void:
 	print("What the events mean")
-	var pan := InputEventPanGesture.new()
-	pan.delta = Vector2(12.0, -30.0)
-	check(MapMotion.points_of(pan, 1.0) == Vector2(12.0, -30.0) and MapMotion.points_of(pan, 2.0) == Vector2(6.0, -15.0), "movement of the fingers follows the stretch of the interface")
 	var e := InputEventMouseButton.new()
 	e.button_index = MOUSE_BUTTON_WHEEL_UP
 	e.factor = 0.1
@@ -355,8 +352,6 @@ func _list() -> void:
 	p.pushed.connect(func(points: Vector2) -> void:
 		pushed.append(points)
 		p.push(points.y))
-	var came := [0]
-	p.gui_input.connect(func(e: InputEvent) -> void: came[0] += int(e is InputEventPanGesture))
 	var items: Array[Dictionary] = []
 	for i in 60:
 		items.append({"name": "Place %d" % i, "line": "Town", "icon": "pin", "colour": Color.RED, "x": float(i), "z": 0.0, "dist": 100.0 * i, "data": {}})
@@ -374,7 +369,6 @@ func _list() -> void:
 			await get_tree().process_frame # sometimes several between two pictures
 	await get_tree().process_frame
 	await get_tree().process_frame
-	check(came[0] == 80, "Godot still hands on every gesture twice (%d of 40); should this ever fail, take out MapMotion.is_echo" % came[0])
 	check(pushed.size() == 40, "two fingers over the list are for the list")
 	check(absf(p._scroll - minf(sum, p._end())) < 0.5, "and move it just as far (%.0f points)" % p._scroll)
 	p.push(-99999.0)

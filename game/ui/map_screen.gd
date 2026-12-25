@@ -284,13 +284,11 @@ func _gui_input(event: InputEvent) -> void:
 			_moved += event.relative.length()
 			motion.drag(event.position)
 		_hover = _under(event.position, 22.0)
-	elif event is InputEventGesture and MapMotion.is_echo(event):
-		return
 	elif event is InputEventMagnifyGesture:
 		if not _on_card(event.position):
 			motion.pinch(event.factor, event.position)
 	elif event is InputEventPanGesture:
-		_two_fingers(MapMotion.points_of(event, get_viewport().get_final_transform().get_scale().x), "card" if _on_card(event.position) else "map")
+		_two_fingers(event.delta, "card" if _on_card(event.position) else "map")
 
 
 ## Two fingers moved over the map, the list or the card. What they began on goes on moving until they rest, also

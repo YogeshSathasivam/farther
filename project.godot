@@ -26,6 +26,7 @@ boot_splash/stretch_mode=1
 
 Settings="*res://game/core/settings.gd"
 Controls="*res://game/core/controls.gd"
+Fingers="*res://game/ui/fingers.gd"
 
 [display]
 

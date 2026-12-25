@@ -271,31 +271,6 @@ func _step_move(dt: float) -> void:
 
 # --- What the events mean ---
 
-static var _first: Array = [] # the last gesture that was not an echo, until its echo has come
-
-
-## Whether a gesture is only the echo of the one before. Godot 4.8 hands every gesture on twice, one right after the
-## other (Input::_parse_input_event_impl calls the window for gestures and then for all events), which would move the
-## map twice as far as the fingers. To be asked once for each gesture that comes in. Fingers may well send the same
-## twice themselves: that comes as four.
-static func is_echo(event: InputEventGesture) -> bool:
-	var what: Variant = (event as InputEventPanGesture).delta if event is InputEventPanGesture else (event as InputEventMagnifyGesture).factor
-	var now := [Engine.get_process_frames(), event.position, what]
-	if now == _first:
-		_first = []
-		return true
-	_first = now
-	return false
-
-
-## Points of the interface that two fingers moved. macOS gives them in points of its own, which Godot passes on as
-## they are, so what the window makes of a point has to be put in: twice as fine on a Retina screen, and then the
-## stretch of the interface.
-static func points_of(event: InputEventPanGesture, sharp: float) -> Vector2:
-	var fine := 1.0 if DisplayServer.get_name() == "headless" else DisplayServer.screen_get_max_scale()
-	return event.delta * fine / maxf(sharp, 0.01)
-
-
 static var _wheel_at := -1000
 
 

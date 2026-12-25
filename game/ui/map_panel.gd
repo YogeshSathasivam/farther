@@ -145,8 +145,7 @@ func _gui_input(event: InputEvent) -> void:
 		_point_at()
 		queue_redraw()
 	elif event is InputEventPanGesture:
-		if not MapMotion.is_echo(event):
-			pushed.emit(MapMotion.points_of(event, get_viewport().get_final_transform().get_scale().x))
+		pushed.emit(event.delta)
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_to -= _row() * 1.5 * MapMotion.clicks_of(event)
