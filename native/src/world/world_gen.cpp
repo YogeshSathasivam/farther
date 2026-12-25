@@ -1042,8 +1042,17 @@ Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 	d["tunnel"] = tu;
 	d["a_radius"] = r->a.radius;
 	d["b_radius"] = r->b.radius;
-	d["a_type"] = r->a.type;
-	d["b_type"] = r->b.type;
+	// The village, town or city that each end lies in, be it only on its edge.
+	auto kind_at = [&](const NodeInfo &n) {
+		if (n.type != 0 || n.district < 1) {
+			return n.type;
+		}
+		return n.k >= PER_PLACE ? 1 : place_at(n.ci, n.cj).type;
+	};
+	d["a_type"] = kind_at(r->a);
+	d["b_type"] = kind_at(r->b);
+	d["a_district"] = r->a.district; // 0 where that end is in open country
+	d["b_district"] = r->b.district;
 	d["a_node"] = Vector3i((int32_t)r->a.ci, (int32_t)r->a.cj, r->a.k);
 	d["b_node"] = Vector3i((int32_t)r->b.ci, (int32_t)r->b.cj, r->b.k);
 	d["kind"] = r->kind;

@@ -72,6 +72,7 @@ func _init() -> void:
 
 	# Ends and arms agree.
 	var bad_ends := 0
+	var unnamed := 0
 	var links := {}
 	for key: Vector3i in roads:
 		var d: Dictionary = roads[key]
@@ -79,6 +80,8 @@ func _init() -> void:
 			var id: Vector3i = d[end]
 			if not nodes.has(id):
 				continue # in a cell outside the piece looked at
+			if int(nodes[id]["district"]) > 0 and int(d["a_type" if end == "a_node" else "b_type"]) < 1:
+				unnamed += 1
 			if not (nodes[id]["arms"] as Array).has([key, end == "a_node"]):
 				bad_ends += 1
 			links.get_or_add(id, []).append([d["b_node" if end == "a_node" else "a_node"], key])
@@ -87,6 +90,7 @@ func _init() -> void:
 			var k: Vector3i = arm[0]
 			if cells.has(Vector2i(k.x, k.y)) and not roads.has(k):
 				bad_ends += 1
+	check(unnamed == 0, "every road says what kind of place it leads into (%d do not)" % unnamed)
 	check(bad_ends == 0, "every road and its junctions know each other (%d do not)" % bad_ends)
 
 	# How much hangs together: from the biggest place outwards. Places at the edge may hang on outside roads.
