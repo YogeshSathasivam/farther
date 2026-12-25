@@ -1118,28 +1118,67 @@ func _held_up(car: TrafficCar) -> bool:
 	return o != null and o.waiting and o.cursor != null and o.cursor.key == car.cursor.key and o.cursor.forward == car.cursor.forward
 
 
+## Where the body of a vehicle is, step by step, on its way through a junction and on along the next road: a place and
+## the way it faces, one after the other. Its rear wheels keep to the line, so its nose swings out by itself.
+func _sweep(car: TrafficCar, way: TurnWay) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	var ahead := (float(car.body["front"]) - float(car.body["back"])) * 0.5
+	var s := way.length * 0.4
+	while s < way.length:
+		var p := way.scene_point(s, world.origin_x, world.origin_z)
+		var d := way.direction(s)
+		out.append(Vector2(p.x, p.z) + d * ahead)
+		out.append(d)
+		s += 1.5
+	var on := RoadCursor.new()
+	on.roads = world.roads
+	on.key = way.to
+	on.forward = way.to_forward
+	if not on.valid():
+		return out
+	on.idx = 0.0 if way.to_forward else float(on.count() - 1)
+	if not on.advance(maxf(way.trail, 0.1)):
+		return out
+	var lane := on.lane_offset(way.lane_out)
+	for k in ceili((car.length + 16.0) / 2.0):
+		if on.key != way.to:
+			break
+		var p := on.lane_point(lane)
+		var t := on.tangent()
+		var d := Vector2(t.x, t.z).normalized()
+		out.append(Vector2(p.x, p.z) + d * ahead)
+		out.append(d)
+		if not on.advance(2.0):
+			break
+	return out
+
+
+## Whether a vehicle that stands at a place would be touched by one that takes such a way.
+func _in_sweep(boxes: Array[Vector2], car: TrafficCar, at: Vector2, facing: Vector2, stands: TrafficCar) -> bool:
+	var mine := Vector2(car.half_w + 0.15, (float(car.body["front"]) + float(car.body["back"])) * 0.5 + 0.3)
+	var other := Vector2(stands.half_w, stands.length * 0.5)
+	for k in range(0, boxes.size(), 2):
+		if boxes[k].distance_squared_to(at) < 900.0 and _boxes_touch(boxes[k], boxes[k + 1], mine, at, facing, other):
+			return true
+	return false
+
+
 ## Whether somebody waits at the line of the very road this one wants to go into, where its turn needs the room. That
 ## one goes first, or both would stand nose to nose.
 func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 	var way := car.next_way()
 	if way == null:
 		return false
+	var boxes: Array[Vector2] = []
 	for o in cars:
 		if o == car or not o.waiting or o.cursor == null or o.cursor.key != way.to or o.cursor.junction_ahead() != node_id or o.has_lock:
 			continue
 		if o.refused == "no room" and o.stopped_for < car.stopped_for:
 			continue # each in the other's way: whoever has waited longer
-		var half := o.heading * o.length * 0.5
-		var need := car.half_w + o.half_w + 0.15
-		# Something long swings out in the turn. On the road beyond both keep to their lanes, narrow as they may be.
-		var swing := 0.4 if way.way != 0 and car.length + car.tail > 7.5 else 0.0
-		var s := way.length * 0.4
-		while s < way.length + o.length:
-			var p := way.scene_point(s, world.origin_x, world.origin_z)
-			var on := Geometry3D.get_closest_point_to_segment(p, Vector3(o.global_position.x - half.x, 0.0, o.global_position.z - half.z), Vector3(o.global_position.x + half.x, 0.0, o.global_position.z + half.z))
-			if on.distance_to(p) < need + (swing if s < way.length else 0.0):
-				return true
-			s += 1.0
+		if boxes.is_empty():
+			boxes = _sweep(car, way)
+		if _in_sweep(boxes, car, Vector2(o.global_position.x, o.global_position.z), Vector2(o.heading.x, o.heading.z).normalized(), o):
+			return true
 	return false
 
 
@@ -1152,27 +1191,18 @@ func _room_for_long(car: TrafficCar, node_id: Vector3i, line: float) -> float:
 		var way := h.lock_way
 		if h.length + h.tail <= 8.0 or way == null or way.to != car.cursor.key or way.to_forward == car.cursor.forward:
 			continue
-		var need := car.half_w + h.half_w + 0.15
 		var stand := car.cursor.copy()
 		if not stand.advance(maxf(line - back, 0.1)):
 			continue
-		var out := -stand.tangent()
-		var at := stand.lane_point(car.lane)
-		var free := false
-		while not free and back < minf(line, 20.0):
-			free = true
-			var s := way.length * 0.4
-			while free and s < way.length + 4.0:
-				var p := way.scene_point(s, world.origin_x, world.origin_z)
-				var rel := Vector2(p.x - at.x, p.z - at.z)
-				var along := clampf(rel.dot(Vector2(out.x, out.z)), -car.length * 0.5, car.length * 0.5)
-				free = rel.distance_to(Vector2(out.x, out.z) * along) >= need + (0.6 if s < way.length else 0.0)
-				s += 1.0
-			if not free:
-				back += 2.0
-				at += out * 2.0
-		if not free:
-			return 0.0 # no better further back
+		var facing := Vector2(stand.tangent().x, stand.tangent().z).normalized()
+		var spot := stand.lane_point(car.lane)
+		var at := Vector2(spot.x, spot.z)
+		var boxes := _sweep(h, way)
+		while _in_sweep(boxes, h, at, facing, car):
+			back += 2.0
+			at -= facing * 2.0
+			if back > minf(line, 20.0):
+				return 0.0 # no better further back
 	return back
 
 
