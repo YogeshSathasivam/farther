@@ -50,6 +50,7 @@ run "picture suited to the computer" godot --fixed-fps 60 res://tests/graphics_t
 run "loading a drive without a hitch" godot res://tests/load_test.tscn -- --slowly
 run "jumps end in a lane, clear of junctions" godot res://tests/lane_test.tscn
 run "the dark lifts only over finished ground" godot res://tests/ground_test.tscn -- --slowly --short
+run "the same for the jumps of the career" godot res://tests/career_ground_test.tscn -- --slowly
 for c in "0 coupe" "1 muscle" "3 hatchback" "5 truck" "6 supercar" "0 taxi" "3 classic" "1 camper" "5 bus" "6 lorry"; do
 	set -- $c
 	run "sits still and goes straight, start $1, $2" godot --fixed-fps 60 res://tests/straight_test.tscn -- --start=$1 --vehicle=$2
@@ -103,6 +104,7 @@ done
 for t in taxi delivery truck lorry bus rest; do
 	run "a job in hand over a break: $t" godot --fixed-fps 30 res://tests/held_job_test.tscn -- --only=$t
 done
+run "into the bays of real yards by hand" godot --fixed-fps 30 res://tests/docks_test.tscn -- --drive=1 --yards=3
 run "service, breaks and questions on the way" godot --fixed-fps 30 res://tests/career_life_test.tscn
 run "the career's screens" godot --fixed-fps 60 res://tests/career_ui_test.tscn
 run "fuel and charge used" godot --fixed-fps 30 res://tests/fuel_test.tscn
