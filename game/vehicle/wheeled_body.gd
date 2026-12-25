@@ -39,6 +39,9 @@ const TYRE_SITS := 0.022 # how far a drawn tyre is pressed flat at the bottom, a
 const SNOW_SITS := 0.016 # how much deeper it sits in snow, metres
 const W_SLIDING := 5
 const W_STEER := 10
+## How much higher the underside is at nose, tail and sills than in the middle, and how wide the sills slope, metres.
+const RAKE := 0.2
+const SILL := 0.35
 
 var spec_id := "hatchback"
 var spec: Dictionary
@@ -121,21 +124,11 @@ func _build_collision() -> void:
 	if spec.has("boxes"):
 		# Shapes a cab and a box cannot describe, such as a lorry's cab and frame: [centre, size] each.
 		for b: Array in spec["boxes"]:
-			var part := CollisionShape3D.new()
-			var box := BoxShape3D.new()
-			box.size = b[1]
-			part.shape = box
-			part.position = b[0]
-			add_child(part)
+			add_child(_solid(b[0], b[1]))
 		return
 	# Lower body and cabin as two boxes, kept clear of the ground so only the wheels touch it.
-	var lower := CollisionShape3D.new()
-	var lower_box := BoxShape3D.new()
 	var lower_h := (height - clearance) * 0.55
-	lower_box.size = Vector3(width * 0.96, lower_h, length * 0.97)
-	lower.shape = lower_box
-	lower.position = Vector3(0.0, clearance + lower_h * 0.5 + 0.06, 0.0)
-	add_child(lower)
+	add_child(_solid(Vector3(0.0, clearance + lower_h * 0.5 + 0.06, 0.0), Vector3(width * 0.96, lower_h, length * 0.97)))
 	var upper := CollisionShape3D.new()
 	var upper_box := BoxShape3D.new()
 	var upper_h := (height - clearance) * 0.45
@@ -143,6 +136,34 @@ func _build_collision() -> void:
 	upper.shape = upper_box
 	upper.position = Vector3(0.0, clearance + lower_h + upper_h * 0.5, length * 0.04)
 	add_child(upper)
+
+
+## A box of the body. A low one is drawn up at the nose, the tail and along the sills, as real ones are, so that a wheel
+## gets to a kerb before the body does, and the belly slides over an edge that it touches.
+func _solid(middle: Vector3, size: Vector3) -> CollisionShape3D:
+	var part := CollisionShape3D.new()
+	var half := size * 0.5
+	var low := middle.y - half.y
+	var first := ray_setup[2]
+	var last := ray_setup[(wheel_count - 1) * 6 + 2]
+	if low > 0.45 or middle.z - half.z > first or middle.z + half.z < last:
+		var box := BoxShape3D.new()
+		box.size = size
+		part.shape = box
+	else:
+		var lift := minf(RAKE, size.y * 0.6)
+		var points := PackedVector3Array()
+		for side: float in [-1.0, 1.0]:
+			for z: float in [first, last]:
+				points.append(Vector3(side * (half.x - SILL), -half.y, z - middle.z))
+			for z: float in [-half.z, half.z]:
+				points.append(Vector3(side * half.x, lift - half.y, z))
+				points.append(Vector3(side * half.x, half.y, z))
+		var hull := ConvexPolygonShape3D.new()
+		hull.points = points
+		part.shape = hull
+	part.position = middle
+	return part
 
 
 ## Sets the vehicle down on its wheels: finds the ground under the first and last axles, tilts to match it

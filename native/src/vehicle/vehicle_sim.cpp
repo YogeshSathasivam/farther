@@ -586,11 +586,13 @@ void VehicleSim::add_ignored(const RID &p_body) {
 	query->set_exclude(ignored);
 }
 
-// Feels for the ground under each wheel with three rays along the tyre's footprint, so an edge is climbed like a
-// round wheel would climb it. They start at the top of the tyre at full travel, never underground.
+// Feels for the ground under each wheel with five rays along the tyre, so an edge is climbed a little at a time, as a
+// round wheel climbs it. They start at the top of the tyre at full travel, never underground.
 void VehicleSim::feel(PhysicsDirectSpaceState3D *space, const Transform3D &xf) {
 	static const Variant K_POSITION = String("position"), K_NORMAL = String("normal"), K_COLLIDER = String("collider"), K_ID = String("collider_id");
 	static const StringName SURFACE = "surface";
+	static const double REACH[5] = { -0.42, 0.0, 0.42, 0.85, -0.85 }; // ahead of the axle, in wheel radii
+	static const double RISE[5] = { 0.0925, 0.0, 0.0925, 0.4732, 0.4732 }; // how much higher a round tyre is there
 	Vector3 up = xf.basis.get_column(1), fwd = -xf.basis.get_column(2);
 	float *c = contacts.ptrw();
 	Vector3 *pt = points.ptrw();
@@ -599,11 +601,12 @@ void VehicleSim::feel(PhysicsDirectSpaceState3D *space, const Transform3D &xf) {
 		Vector3 top = xf.xform(w.pos + Vector3(0, 1, 0) * (float)(w.travel_up + w.radius));
 		double length = w.travel_up + w.travel_down + w.radius * 2.0 + 0.05;
 		Vector3 along = w.steered ? fwd.rotated(up, (float)-w.angle) : fwd;
+		double axle = w.travel_up + w.radius + w.travel_down - w.hub;
 		double best = -1e9;
 		Vector3 pos, normal;
 		Dictionary found;
-		for (int k = 0; k < 3; k++) {
-			double ahead = (k - 1) * w.radius * 0.42;
+		for (int k = 0; k < 5; k++) {
+			double ahead = REACH[k] * w.radius;
 			Vector3 from = top + along * (float)ahead;
 			query->set_from(from);
 			query->set_to(from - up * (float)length);
@@ -615,11 +618,23 @@ void VehicleSim::feel(PhysicsDirectSpaceState3D *space, const Transform3D &xf) {
 			if (n.dot(up) < 0.25f) {
 				continue; // a wall, not something to drive on
 			}
+			if (n.dot(up) < 0.85f) {
+				// The side of a kerb: the tyre bends round its edge and is lifted, not pushed back down.
+				Vector3 flat = (n - up * n.dot(up)).normalized();
+				n = flat * 0.5268f + up * 0.85f;
+			}
 			Vector3 at = hit[K_POSITION];
+			double down = from.distance_to(at);
+			if (k != 1 && down < axle) {
+				continue; // no wheel climbs what is higher than its own axle
+			}
 			// The tyre is round: its underside is higher ahead of and behind the middle.
-			double drop = k != 1 ? w.radius * 0.0925 : 0.0;
-			double compression = length - 0.05 - w.radius * 2.0 - ((double)from.distance_to(at) - w.radius * 2.0) - drop;
-			normal += n * (k == 1 ? 1.0f : 0.5f);
+			double compression = length - 0.05 - down - RISE[k] * w.radius;
+			if (k < 3) {
+				normal += n * (k == 1 ? 1.0f : 0.5f);
+			} else if (compression > best && compression > 0.0) {
+				normal += n * 0.5f;
+			}
 			if (compression > best) {
 				best = compression;
 				pos = at - along * (float)ahead;
@@ -724,6 +739,7 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 	// suspension, so small bumps are soaked up by the tyre and never reach the body.
 	update_level(dt);
 	double susp[MAX_WHEELS], load[MAX_WHEELS], arb[MAX_WHEELS];
+	double climb = 0.6 + 0.35 * lin_vel.length() + std::max(0.0, -(double)lin_vel.dot(up)) * 1.5 + ang_vel.length() * 2.0;
 	for (int k = 0; k < axle_count; k++) {
 		int l = k * 2, r = l + 1;
 		double f = axles[k].arb * (wheels[l].hub - wheels[r].hub);
@@ -735,6 +751,10 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		const float *ci = c + i * CONTACT_STRIDE;
 		bool contact = ci[0] > 0.5f;
 		double g1 = contact ? (double)ci[1] : -1.0;
+		if (contact && w.had_contact) {
+			// A tyre rolls up an edge, the slower it goes the longer that takes; only what the body does itself is as quick.
+			g1 = std::min(g1, w.prev_g + climb * dt);
+		}
 		double g0 = contact && w.had_contact ? clampd(w.prev_g, g1 - 6.0 * dt, g1 + 6.0 * dt) : g1;
 		double gdot = contact ? (g1 - g0) / dt : 0.0;
 		double total = w.travel_up + w.travel_down;
