@@ -139,7 +139,7 @@ static void sloping_rail(Site &s, const Vector3 &a, const Vector3 &b, const Pain
 	const int n = std::max(1, (int)((b - a).length() / 1.5f));
 	for (int k = 0; k <= n; k++) {
 		const Vector3 p = a.lerp(b, (float)k / n);
-		s.m.rod(p, p + h, 0.022f, 0.022f, 5, pt);
+		s.m.rod(p, p + h, 0.022f, 0.022f, 5, pt, true);
 	}
 }
 
@@ -213,9 +213,9 @@ void build_platforms(Site &s) {
 			const float a = end * half, b = end * (half + 7.0f);
 			Vector3 p = P.at(a, top, e0 + 0.4f), q = P.at(a, top, e1), r = P.at(b, -0.5f, e1), t = P.at(b, -0.5f, e0 + 0.4f);
 			if (end > 0.0f) {
-				m.quad(q, p, t, r, slab);
-			} else {
 				m.quad(p, q, r, t, slab);
+			} else {
+				m.quad(q, p, t, r, slab);
 			}
 			m.both(P.at(a, -1.2f, e0 + 0.4f), P.at(b, -1.2f, e0 + 0.4f), t, p, face);
 			m.both(P.at(a, -1.2f, e1), P.at(b, -1.2f, e1), r, q, face);
@@ -248,11 +248,15 @@ void build_platforms(Site &s) {
 		for (float u = c0 + 2.0f; u <= c1 - 1.9f; u += 8.0f) {
 			m.box(T, u - 0.09f, 0, back - 0.09f, u + 0.09f, 3.35f, back + 0.09f, steel, SIDES);
 			m.quad(T.at(u - 0.06f, 3.05f, back), T.at(u - 0.06f, 3.62f, e0 + 0.7f), T.at(u + 0.06f, 3.62f, e0 + 0.7f), T.at(u + 0.06f, 3.05f, back), steel);
-			m.box(T, u - 0.05f, 3.1f, e0 + 0.75f, u + 0.05f, 3.3f, back, steel, LEFT | RIGHT | BOTTOM);
+			m.box(T, u - 0.05f, 3.1f, e0 + 0.75f, u + 0.05f, 3.3f, back, steel, ALL);
 			s.solid_box(T, u - 0.09f, 0, back - 0.09f, u + 0.09f, 3.3f, back + 0.09f);
 		}
 		m.quad(T.at(c0, 3.34f, e1 - 0.2f), T.at(c1, 3.34f, e1 - 0.2f), T.at(c1, 3.72f, e0 + 0.45f), T.at(c0, 3.72f, e0 + 0.45f), roof);
 		m.quad(T.at(c1, 3.28f, e1 - 0.2f), T.at(c0, 3.28f, e1 - 0.2f), T.at(c0, 3.66f, e0 + 0.45f), T.at(c1, 3.66f, e0 + 0.45f), Paint(CLADDING, hex(0xd8dcdc)), 0.8f, 0.8f);
+		m.box(T, c0, 3.27f, e1 - 0.21f, c1, 3.36f, e1 - 0.17f, steel, FRONT | BACK | LEFT | RIGHT | TOP | BOTTOM);
+		for (float u : { c0, c1 }) {
+			m.both(T.at(u, 3.27f, e1 - 0.2f), T.at(u, 3.65f, e0 + 0.45f), T.at(u, 3.74f, e0 + 0.45f), T.at(u, 3.36f, e1 - 0.2f), steel);
+		}
 		m.box(T, c0, 3.5f, e0 + 0.42f, c1, 3.8f, e0 + 0.47f, steel, FRONT | BACK | LEFT | RIGHT | TOP);
 		m.quad(T.at(c1 - 1.0f, 3.44f, e0 + 2.1f), T.at(c0 + 1.0f, 3.44f, e0 + 2.1f), T.at(c0 + 1.0f, 3.46f, e0 + 1.95f), T.at(c1 - 1.0f, 3.46f, e0 + 1.95f), lamp(hex(0xfff6e4), 170));
 		for (float u : { -15.0f, 0.0f, 15.0f }) {
@@ -346,6 +350,12 @@ void build_platforms(Site &s) {
 	Keep keep(s, false);
 	m.box(Y, -28.0f, 0, 30.2f, 28.0f, 0.13f, 32.4f, paving_of(s), OPEN);
 	m.box(Y, -28.0f, 0, 32.4f, 28.0f, 0.13f, 32.55f, kerb, OPEN);
+	// Where taxis wait: a bay at the kerb, and the sign that says so. See WorldGen::station_rank.
+	const float t0 = gate * 17.0f - 9.0f, t1 = t0 + 18.0f;
+	taxi_sign(s, Y.moved(gate * 17.0f, 0.13f, 31.9f));
+	parked_line(s, Y.moved(0, 0.03f, 0), t0, 32.7f, t0, 35.0f);
+	parked_line(s, Y.moved(0, 0.03f, 0), t1, 32.7f, t1, 35.0f);
+	parked_line(s, Y.moved(0, 0.03f, 0), t0, 35.0f, t1, 35.0f);
 	const int spaces = 44;
 	for (int k = 0; k <= spaces; k++) {
 		const float u = (k - spaces * 0.5f) * 2.6f;

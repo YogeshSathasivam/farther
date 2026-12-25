@@ -1,6 +1,6 @@
 extends Node3D
 ## Pictures of the railways: tracks, crossings, bridges, stations and trains, from the ground and from the car.
-##   tools/godot_run.sh 300 res://tests/probes/rail_look.tscn -- --quit=280 --out=/tmp/x --what=level+over+under+station+train+cars
+##   tools/godot_run.sh 300 res://tests/probes/rail_look.tscn -- --quit=280 --out=/tmp/x --what=level+over+under+motorway+mouth+station+park+train+cars
 ##       [--seed=N --time=13 --weather=rain --which=0]
 ## `cars` only shows the cars of the trains in a row, without a world.
 
@@ -132,11 +132,31 @@ func _find(kind: String, skip: int) -> Dictionary:
 							if skip < 0:
 								return f
 					continue
-				for dir in 4:
-					if not gen.has_road(ci, cj, dir):
+				if kind == "mouth":
+					for l: Dictionary in cell.get("rails", []):
+						var tunnel: PackedByteArray = l["tunnel"]
+						var pts: PackedFloat64Array = l["points"]
+						var wide := pts.size() / tunnel.size()
+						for i in range(2, tunnel.size() - 2):
+							if tunnel[i] != tunnel[i - 1]:
+								skip -= 1
+								if skip < 0:
+									# t points out of the hill.
+									var t := Vector2(pts[(i + 1) * wide] - pts[(i - 1) * wide], pts[(i + 1) * wide + wide - 1] - pts[(i - 1) * wide + wide - 1]).normalized() * (-1.0 if tunnel[i] else 1.0)
+									return {"x": pts[i * wide], "z": pts[i * wide + wide - 1], "tx": t.x, "tz": t.y}
+					continue
+				if kind == "park":
+					for l: Dictionary in cell.get("lots", []):
+						if int(l["use"]) == LotUse.CAR_PARK:
+							skip -= 1
+							if skip < 0:
+								return l
+					continue
+				for dir: int in cell["roads"]:
+					if (int(gen.get_road(ci, cj, dir)["kind"]) == 2) != (kind == "motorway"):
 						continue
 					for q: Dictionary in gen.get_road(ci, cj, dir).get("rail_crosses", []):
-						if int(q["kind"]) == ["level", "over", "under"].find(kind):
+						if int(q["kind"]) == maxi(["level", "over", "under"].find("over" if kind == "motorway" else kind), 0):
 							skip -= 1
 							if skip < 0:
 								q["road"] = Vector3i(ci, cj, dir)
@@ -162,7 +182,20 @@ func _at(x: float, z: float, up: float) -> Vector3:
 func _pictures(kind: String, s: Dictionary) -> void:
 	var x: float = s["x"]
 	var z: float = s["z"]
-	if kind in ["level", "over", "under"]:
+	if kind == "park":
+		var c := _at(x, z, 0.0)
+		await _shot("park", c + Vector3(45.0, 28.0, 45.0), c)
+		return
+	if kind == "mouth":
+		var t := Vector3(s["tx"], 0.0, s["tz"])
+		var c := _at(x + t.x * 20.0, z + t.z * 20.0, 0.0)
+		await _shot("mouth", c + t * 25.0 + Vector3.UP * 3.0, c - t * 20.0 + Vector3.UP * 3.0)
+		await _shot("mouth_high", c + t * 45.0 + Vector3(-t.z, 0.0, t.x) * 40.0 + Vector3.UP * 30.0, c - t * 20.0)
+		return
+	if kind == "driver" or kind == "goods":
+		await _crossing_pictures(kind, s)
+		return
+	if kind in ["level", "over", "under", "motorway"]:
 		var t := Vector3(s["tx"], 0.0, s["tz"])
 		var side := Vector3(-t.z, 0.0, t.x)
 		var mid := world.to_local_pos(x, float(s["y"]), z)
@@ -201,6 +234,9 @@ func _pictures(kind: String, s: Dictionary) -> void:
 		await _shot("station_steps", mid + out_ * 13.0 + t * 27.0 + Vector3.UP * 3.2, mid + out_ * 9.0 + Vector3.UP * 0.6)
 		await _shot("station_signs", mid + out_ * 4.4 + t * 37.0 + Vector3.UP * 2.4, mid + out_ * 7.4 + t * 27.0 + Vector3.UP * 2.6)
 		await _shot("station_signs_back", mid + out_ * 15.0 + t * 38.0 + Vector3.UP * 2.0, mid + out_ * 7.4 + t * 30.0 + Vector3.UP * 2.6)
+		await _shot("station_rank", mid + out_ * 52.0 - t * 45.0 + Vector3.UP * 9.0, mid + out_ * 30.0)
+		await _shot("station_rank_other", mid + out_ * 52.0 + t * 55.0 + Vector3.UP * 9.0, mid + out_ * 30.0 + t * 10.0)
+		await _shot("station_back", mid + out_ * 9.0 - t * 20.0 + Vector3.UP * 2.6, mid + out_ * 14.0 + Vector3.UP * 2.0)
 		await _shot("station_people", mid - out_ * 6.0 + t * 24.0 + Vector3.UP * 2.6, mid + out_ * 5.0 - t * 4.0 + Vector3.UP * 1.5)
 		if kind == "train":
 			# When a passenger train calls here.
@@ -218,6 +254,45 @@ func _pictures(kind: String, s: Dictionary) -> void:
 				await _seconds(12.0)
 				await _shot("train_stands", mid + out_ * 30.0 + t * 45.0 + Vector3.UP * 14.0, mid)
 				break
+
+
+## A crossing that closes, from the driver's seat, or a goods train that goes over it, from beside the road.
+func _crossing_pictures(kind: String, s: Dictionary) -> void:
+	var x: float = s["x"]
+	var z: float = s["z"]
+	var t := Vector3(s["tx"], 0.0, s["tz"])
+	var road_id: Vector3i = s["road"]
+	var r := Rails._along(world.gen.get_road(road_id.x, road_id.y, road_id.z)["points"], s["at"])
+	var road := Vector3(r.x, 0.0, r.y)
+	var c: Rails.Crossing = null
+	for one: Rails.Crossing in world.rails._roads.get(road_id, []):
+		if Vector2(one.x - x, one.z - z).length() < 2.0:
+			c = one
+	if c == null:
+		print("the crossing is not there")
+		return
+	if kind == "driver":
+		var right := Vector3(-road.z, 0.0, road.x) * RoadCursor.side * c.half_width * 0.5
+		session.vehicle.place(world.teleport(x - road.x * 20.0 + right.x, z - road.z * 20.0 + right.z, road))
+		session.vehicle.in_handbrake = 1.0
+		world.settle()
+		while world.rails.next_train(c, 720.0).x < 27.0: # one is here already
+			world.rails.clock += 20.0
+		world.rails.clock += maxf(world.rails.next_train(c, 720.0).x - 26.0, 0.0)
+		session.rig.camera.make_current()
+		for mode: int in [3, 0]:
+			session.rig.preview(mode, 0.0)
+			await _seconds(4.0)
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png("%s_driver_%d.png" % [out, mode])
+			print("picture driver, state %d arm %.2f" % [c.state, c.arm])
+		return
+	var line: Rails.Line = world.rails.lines[c.line]
+	world.rails.clock += fposmod(line.times.when(RailTimes.FREIGHT, 1, clampf(c.rail_s - 30.0, line.times.from + 1.0, line.times.to - 1.0)) - RailTimes.phase(RailTimes.FREIGHT, world.rails.clock).y, RailTimes.PERIOD)
+	await _seconds(2.0)
+	var mid := world.to_local_pos(x, float(s["y"]), z)
+	await _shot("goods_road", _at(x - road.x * 26.0 + t.x * 14.0, z - road.z * 26.0 + t.z * 14.0, 1.8), mid + Vector3.UP * 2.0)
+	await _shot("goods_wide", mid - road * 70.0 + t * 60.0 + Vector3.UP * 16.0, mid)
 
 
 func _seconds(s: float) -> void:

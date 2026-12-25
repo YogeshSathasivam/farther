@@ -39,6 +39,10 @@ run "no road under the ground" godot -s tests/buried_test.gd
 run "every bridge open to drive and closed at its edges" godot res://tests/deck_test.tscn
 run "railways: gentle, clear of everything, smooth to cross" godot -s tests/rail_test.gd
 run "trains on time, barriers down before them" godot --fixed-fps 30 res://tests/trains_test.tscn
+run "traffic keeps off a shut level crossing" godot --fixed-fps 30 res://tests/rail_traffic_test.tscn
+run "hit by a train: car" godot --fixed-fps 60 res://tests/train_hit_test.tscn -- --vehicle=coupe
+run "hit by a train: bus" godot --fixed-fps 60 res://tests/train_hit_test.tscn -- --vehicle=bus
+run "hit by a train: lorry and trailer" godot --fixed-fps 60 res://tests/train_hit_test.tscn -- --vehicle=lorry --trailer=box
 run "smooth roads, no gaps between pieces" godot res://tests/surface_test.tscn
 run "no kerb or pavement in the carriageway" godot res://tests/clear_kerbs_test.tscn
 run "building kit: every use, style and distance" godot res://tests/kit_test.tscn

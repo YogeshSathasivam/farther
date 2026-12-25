@@ -175,6 +175,9 @@ func _cells(gen: WorldGen, lines: Dictionary) -> void:
 	var lots_bad := PackedStringArray()
 	var roads := 0
 	var kinds := [0, 0, 0]
+	var level: Array[String] = [] # crossings on motorways
+	var bridges := 0
+	var tight: Array[String] = [] # too little room between road and rails
 	var strays := PackedStringArray()
 	var rough := PackedStringArray()
 	var worst := 0.0
@@ -223,11 +226,12 @@ func _cells(gen: WorldGen, lines: Dictionary) -> void:
 						var d: float = gap.call(float(p["x"]), float(p["z"]))[0]
 						if absf(d - 5.9) > 0.6:
 							odd.append("platform %.0f, %.0f (%.1f m)" % [p["x"], p["z"], d])
-			for dir in 4:
-				if not gen.has_road(ci, cj, dir):
-					continue
+			for dir: int in cell["roads"]:
 				var d := gen.get_road(ci, cj, dir)
+				if int(d["kind"]) == 1:
+					continue # streets
 				roads += 1
+				var wide := int(d["kind"]) == 2
 				var pts: PackedFloat64Array = d["points"]
 				var y: PackedFloat32Array = d["y"]
 				var n := y.size()
@@ -240,6 +244,8 @@ func _cells(gen: WorldGen, lines: Dictionary) -> void:
 					var sine := absf(way.cross(Vector2(q["tx"], q["tz"])))
 					match int(q["kind"]):
 						0:
+							if wide:
+								level.append("%.0f, %.0f" % [q["x"], q["z"]])
 							angle = minf(angle, rad_to_deg(asin(clampf(sine, 0.0, 1.0))))
 							close = minf(close, minf(float(q["at"]), (n - 1) * 6.0 - float(q["at"])))
 							var kick := _feel(d, q)
@@ -247,8 +253,13 @@ func _cells(gen: WorldGen, lines: Dictionary) -> void:
 							if kick > 0.06 or absf(road_y - float(q["y"])) > 0.12:
 								rough.append("%.0f, %.0f (%.3f, %.2f m)" % [q["x"], q["z"], kick, road_y - float(q["y"])])
 						1:
+							if road_y - float(q["y"]) < 5.0:
+								tight.append("%.1f m over at %.0f, %.0f, road %s of kind %d, at %.0f of %.0f" % [road_y - float(q["y"]), q["x"], q["z"], Vector3i(ci, cj, dir), d["kind"], q["at"], (n - 1) * 6.0])
 							low = minf(low, road_y - float(q["y"]))
+							bridges += int(wide)
 						2:
+							if float(q["y"]) - road_y < 5.0:
+								tight.append("%.1f m under at %.0f, %.0f, road %s of kind %d, at %.0f of %.0f" % [float(q["y"]) - road_y, q["x"], q["z"], Vector3i(ci, cj, dir), d["kind"], q["at"], (n - 1) * 6.0])
 							low = minf(low, float(q["y"]) - road_y)
 				# Every place where the road comes to a line is one of them.
 				var half := float(d["half_width"]) + 3.4
@@ -274,7 +285,8 @@ func _cells(gen: WorldGen, lines: Dictionary) -> void:
 	levels += kinds[0]
 	check(true, "%d level crossings, %d roads over a line and %d under one" % kinds)
 	check(rough.is_empty(), "smooth over the rails: at worst %.3f, %s" % [worst, "; ".join(rough.slice(0, 5))])
-	check(low > 5.0, "where one goes over the other there is %.1f m between them" % low)
+	check(level.is_empty(), "%d bridges carry a motorway over a line, and none meets one level: %s" % [bridges, "; ".join(level.slice(0, 5))])
+	check(low > 5.0, "where one goes over the other there is %.1f m between them: %s" % [low, "; ".join(tight.slice(0, 6))])
 	check(angle > 35.0 and close > 25.0, "level crossings at %.0f degrees or more and %.0f m or more from the end of the road" % [angle, close])
 	check(odd.is_empty(), "%d stations, each beside its track: %s" % [stations, "; ".join(odd.slice(0, 5))])
 	check(no_road.is_empty(), "and beside the gate of its road: %s" % "; ".join(no_road.slice(0, 5)))

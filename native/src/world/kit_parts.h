@@ -269,6 +269,7 @@ void hydrant(Mesher &m, const Vector3 &at, Color c);
 void cabinet(Mesher &m, const Frame &w, Color c);
 void prop_mesh(Mesher &m, Mesher &cut, int kind);
 void scaffolding(Site &s, const Frame &w, float len, float h);
+void taxi_sign(Site &s, const Frame &q);
 void lamp_low(Site &s, const Vector3 &at, float h, int look);
 
 // One side of a street: what stands on the pavement between the kerb and the houses.

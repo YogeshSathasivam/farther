@@ -13,7 +13,6 @@
 // So nothing in here may ask for a road.
 
 #include "world_gen.h"
-#include <chrono> // TEMPORARY
 #include "world_rivers.h"
 
 #include "../util/noise.h"
@@ -75,8 +74,6 @@ static double lie_of(const Land &land, double x, double z) {
 
 // Whether the land allows a line here at all: not across the sea, lakes or high mountains.
 bool WorldGen::rail_exists(int64_t ti, int64_t tj, int n) const {
-	static const bool off = getenv("RAIL_OFF") != nullptr; // TEMPORARY
-	if (off) { return false; } // TEMPORARY
 	const uint64_t k = key(ti * 2 + n, tj);
 	{
 		std::shared_lock<QuickLock> lock(steps_mtx);
@@ -742,9 +739,7 @@ std::shared_ptr<const RailWay> WorldGen::rail_way(int64_t ti, int64_t tj, int n)
 	if (!ways_made.claim(k)) {
 		return rail_way(ti, tj, n); // another thread has just made it
 	}
-	auto t0 = std::chrono::steady_clock::now(); // TEMPORARY
 	std::shared_ptr<const RailWay> made = find_way(ti, tj, n), kept;
-	if (getenv("RAIL_WHY")) fprintf(stderr, "TICK way %.1f\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); // TEMPORARY
 	{
 		std::unique_lock<QuickLock> lock(steps_mtx);
 		kept = way_cache.emplace(k, made).first->second;
@@ -830,11 +825,13 @@ std::shared_ptr<const RailWay> WorldGen::find_way(int64_t ti, int64_t tj, int n)
 	}
 	// And from where motorways meet, or begin: they come down to the ground there and cannot rise over a line near by.
 	const double WIDE_M = WIDE * CELL;
+	std::vector<Pt2> hubs;
 	for (int64_t sj = ifloor(minz / WIDE_M); sj <= ifloor(maxz / WIDE_M); sj++) {
 		for (int64_t si = ifloor(minx / WIDE_M); si <= ifloor(maxx / WIDE_M); si++) {
 			const Hub h = hub_at(si, sj);
 			if (h.exists && h.count > 0) {
 				others.push_back({ h.x, h.z, 900.0 });
+				hubs.push_back({ h.x, h.z });
 			}
 		}
 	}
@@ -872,8 +869,19 @@ std::shared_ptr<const RailWay> WorldGen::find_way(int64_t ti, int64_t tj, int n)
 			tall += y[j] - ground[j] > TALL + 2.0 ? 1.0 : 0.0;
 			deep += ground[j] - y[j] > DEEP + 2.0 ? 1.0 : 0.0;
 		}
-		if (getenv("RAIL_WHY")) fprintf(stderr, "WHY %d %d %d %d stops %d tall %.2f deep %.2f steep %.4f\n", (int)ti, (int)tj, n, 0, (int)by.size(), tall / p.size(), deep / p.size(), steep); // TEMPORARY
 		return wet < 0.12 * (double)p.size() && tall < 0.32 * (double)p.size() && tall + deep < 0.46 * (double)p.size();
+	};
+	auto by_hub = [&](const std::vector<Pt2> &way) {
+		for (size_t i = 0; i + 1 < way.size(); i++) {
+			const double dx = way[i + 1].x - way[i].x, dz = way[i + 1].z - way[i].z;
+			for (const Pt2 &h : hubs) {
+				const double t = clamp01(((h.x - way[i].x) * dx + (h.z - way[i].z) * dz) / std::max(dx * dx + dz * dz, 1e-9));
+				if (std::hypot(way[i].x + dx * t - h.x, way[i].z + dz * t - h.z) < 800.0) {
+					return true;
+				}
+			}
+		}
+		return false;
 	};
 	for (int go = 0; go < 4 && !r.runs; go++) {
 		// Where a line would go round in a loop it rather bridges the water in its way, or passes by the town half way.
@@ -905,8 +913,7 @@ std::shared_ptr<const RailWay> WorldGen::find_way(int64_t ti, int64_t tj, int n)
 			}
 			climb = std::max(climb, std::fabs(stops[i + 1].y - stops[i].y) / std::max(far - 1000.0, 300.0));
 		}
-		if (getenv("RAIL_WHY")) fprintf(stderr, "TRY %d %d %d go %d climb %.4f loops %d stations %d%d y %.0f %.0f\n", (int)ti, (int)tj, n, go, climb, (int)loops(way), (int)r.a.station, (int)r.b.station, r.a.y, r.b.y); // TEMPORARY
-		r.runs = climb < 0.03 && !loops(way) && over_land(way, at, stops);
+		r.runs = climb < 0.03 && !loops(way) && !by_hub(way) && over_land(way, at, stops);
 		r.x.clear();
 		r.z.clear();
 		for (const Pt2 &q : way) {
@@ -1187,7 +1194,6 @@ void WorldGen::rail_heights(RailLine &r) const {
 void WorldGen::rails_near(double minx, double minz, double maxx, double maxz, std::vector<std::shared_ptr<const RailLine>> &out, bool only_course) const {
 	const double WANDER = 5300.0 + 2300.0;
 	std::vector<std::array<int64_t, 3>> keys;
-	auto t9 = std::chrono::steady_clock::now(); // TEMPORARY
 	const int64_t i0 = ifloor((minx - WANDER) / TILE_R), i1 = ifloor((maxx + WANDER) / TILE_R), j0 = ifloor((minz - WANDER) / TILE_R), j1 = ifloor((maxz + WANDER) / TILE_R);
 	// First by where it is meant to run, which costs nothing.
 	for (int64_t tj = j0; tj <= j1; tj++) {
@@ -1261,7 +1267,6 @@ void WorldGen::rails_near(double minx, double minz, double maxx, double maxz, st
 		return off(a, b, most) && (by.size() < 3 || (off(by[0], by[1], most) && off(by[1], by[2], most)));
 	}), keys.end());
 	std::vector<std::shared_ptr<const RailLine>> found(keys.size());
-	{ const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t9).count(); if (ms > 1.0 && getenv("RAIL_WHY")) fprintf(stderr, "TICK near %.1f for %d\n", ms, (int)keys.size()); } // TEMPORARY
 	// What is known already is only looked up. The rest is worked out on several threads.
 	auto fetch = [&](const std::unordered_map<uint64_t, std::shared_ptr<const RailLine>> &cache, const std::function<void(size_t)> &work) {
 		size_t missing = 0;
@@ -1279,10 +1284,7 @@ void WorldGen::rails_near(double minx, double minz, double maxx, double maxz, st
 			}
 		}
 	};
-	auto t0 = std::chrono::steady_clock::now(); // TEMPORARY
-	auto tick = [&](const char *w) { const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); if (ms > 1.0 && getenv("RAIL_WHY")) fprintf(stderr, "TICK %s %.1f for %d\n", w, ms, (int)keys.size()); t0 = std::chrono::steady_clock::now(); }; // TEMPORARY
 	fetch(course_cache, [&](size_t k) { found[k] = rail_course(keys[k][0], keys[k][1], (int)keys[k][2]); });
-	tick("courses"); // TEMPORARY
 	size_t left = 0;
 	for (size_t k = 0; k < keys.size(); k++) {
 		const std::shared_ptr<const RailLine> way = found[k];
@@ -1305,7 +1307,6 @@ void WorldGen::rails_near(double minx, double minz, double maxx, double maxz, st
 	if (!only_course) {
 		fetch(rail_cache, [&](size_t k) { found[k] = rail_line(keys[k][0], keys[k][1], (int)keys[k][2]); });
 	}
-	tick("heights"); // TEMPORARY
 	out.insert(out.end(), found.begin(), found.end());
 }
 
@@ -1818,7 +1819,10 @@ Dictionary WorldGen::station_dict(int64_t ci, int64_t cj, const Cell &cell) cons
 			}
 		}
 	}
-	const bool second = !starts && has_hamlet(p.ri, p.rj, p.dir);
+	// A hamlet on the way, or a junction of a motorway, parts the road: the station is on the first of its pieces, or the last.
+	const std::vector<Part> parts = raw_parts(p.ri, p.rj, p.dir);
+	const Part *last = starts || parts.empty() ? nullptr : &parts.back();
+	const bool second = last && last->first == 1;
 	std::shared_ptr<const Settlements> there = starts ? cell.places : settlements(p.ri, p.rj);
 	const Settlement *other = (*there)[second ? (size_t)p.dir + 1 : 0].get();
 	for (size_t k = 0; other && k < other->ways.size(); k++) {
@@ -1827,8 +1831,11 @@ Dictionary WorldGen::station_dict(int64_t ci, int64_t cj, const Cell &cell) cons
 			from = o.at + (other->plan.pieces[k].empty() ? 0.0 : other->plan.pieces[k].back().s1);
 		}
 	}
+	if (last && last->first > 1) {
+		from = last->s0;
+	}
 	from = eased->ease.along(from);
-	d["road"] = Vector3i((int32_t)p.ri, (int32_t)p.rj, second ? p.dir + 4 : p.dir);
+	d["road"] = Vector3i((int32_t)p.ri, (int32_t)p.rj, p.dir + (last ? 4 * ((int)parts.size() - 1) : 0));
 	d["along"] = std::clamp(at - from + (starts ? -42.0 : 42.0), 0.0, std::max(to - from, 0.0));
 	// Right of the way the road is drawn, or left. The road leaves the town at its start, across the line.
 	const double rx = starts ? -ux : ux, rz = starts ? -uz : uz;

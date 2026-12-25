@@ -68,7 +68,9 @@ var world: World
 var rails: Rails
 var freight_half := 104.2
 var live := {} # id -> Train
-var hits := 0 # how often a train has met the player's car
+var hits := 0 # how often a train has met something on its tracks
+var _struck := -INF # when that was last
+var shunts: Array[Shunt] = [] # what is being cleared off the line just now
 var _meshes := {} # Vector3i(kind, load, version) -> mesh
 var _sizes := {} # kind -> [length, metres from the middle to a bogie]
 var _material: ShaderMaterial
@@ -323,51 +325,89 @@ func _turn_round(t: Train) -> void:
 	t.skins[-1].set_instance_shader_parameter("lamps", Vector2(2.0, 0.0))
 
 
-# --- The player's car on the tracks ---------------------------------------------
+# --- What stands on the tracks ---------------------------------------------------
 
-## Whether the player's car stands where this train is about to be.
+## Whether the player's vehicle, or a trailer left behind, stands where this train is about to be.
 func _car_ahead(t: Train, speed: float) -> bool:
 	if t.gap > 900.0 or world.player == null or not is_instance_valid(world.player):
 		return false
+	var stop := false
+	for unit: Array[WheeledBody] in _units():
+		stop = _in_the_way(t, unit, speed) or stop
+	return stop
+
+
+## Each vehicle that a train may meet, with its trailer.
+func _units() -> Array:
+	var car := world.player as Vehicle
+	var own: Array[WheeledBody] = [car]
+	if is_instance_valid(car.trailer):
+		own.append(car.trailer)
+	var out := [own]
+	for left: Trailer in get_tree().get_nodes_in_group("trailers"):
+		if left.tow == null:
+			var one: Array[WheeledBody] = [left]
+			out.append(one)
+	return out
+
+
+func _in_the_way(t: Train, unit: Array[WheeledBody], speed: float) -> bool:
 	var line: Rails.Line = t.line
-	var car := world.player.global_position
-	var x := car.x + world.origin_x
-	var z := car.z + world.origin_z
-	if absf(x - line.box.get_center().x) > line.box.size.x * 0.5 + 20.0 or absf(z - line.box.get_center().y) > line.box.size.y * 0.5 + 20.0 or line.path.gap(x, z) > 9.0:
-		return false
 	var dir: int = t.id[2]
-	var s := line.path.nearest(x, z)
-	var ahead := (s - t.at) * dir - t.half
-	if ahead < -t.half or ahead > maxf(speed * speed * 0.5 / BRAKE * 1.25 + 40.0, 120.0):
-		return false
-	var track := line.path.pose(s, dir, 2.0, world.origin_x, world.origin_z)
-	var to := car - track.origin
-	var size := world.player.global_transform.basis
-	# How far the car reaches across the track, turned as it is.
-	var reach := 1.0 * absf(size.x.dot(track.basis.x)) + 2.4 * absf(size.z.dot(track.basis.x))
-	if absf(to.dot(track.basis.x)) > 1.7 + reach or to.y > 6.0 or to.y < -3.0:
-		return false
-	if ahead > 0.0 and speed > 3.0:
-		t.blow = maxf(t.blow, 0.35)
-	if ahead < 2.4 and ahead > -6.0 and speed > 0.8 and t.hit <= 13.5: # again, if it still lies there a moment later
-		_shove(t, track, to, speed, 1.7 + reach + 1.6 - absf(to.dot(track.basis.x)))
-	return ahead > 0.0 or t.hit > 0.0
+	var stop := false
+	for p in unit:
+		var x := p.global_position.x + world.origin_x
+		var z := p.global_position.z + world.origin_z
+		if absf(x - line.box.get_center().x) > line.box.size.x * 0.5 + 20.0 or absf(z - line.box.get_center().y) > line.box.size.y * 0.5 + 20.0 or line.path.gap(x, z) > 14.0:
+			continue
+		var s := line.path.nearest(x, z)
+		var ahead := (s - t.at) * dir - t.half
+		if ahead < -t.half * 2.0 - 12.0 or ahead > maxf(speed * speed * 0.5 / BRAKE * 1.25 + 40.0, 120.0) + 12.0:
+			continue
+		var track := line.path.pose(s, dir, 2.0, world.origin_x, world.origin_z)
+		var up := p.global_position.y - track.origin.y
+		if up > 6.0 or up < -3.0:
+			continue
+		var shape := Shunt.corners(p, track)
+		var reach := Shunt.inside(shape, Shunt.TRAIN + 0.2)
+		if reach.x < INF and ahead + reach.y > 0.0:
+			stop = true
+			if ahead + reach.x > 0.0 and speed > 3.0:
+				t.blow = maxf(t.blow, 0.35)
+		else:
+			# Beside it already: only what has got right in between its wheels counts.
+			reach = Shunt.inside(shape, Shunt.TRAIN - 0.35)
+			if reach.x == INF or ahead + reach.y < -2.0 * t.half:
+				continue
+		if speed > 0.8 and ahead + reach.x < speed * 0.034 + 0.5 and not _shunted(unit[0]):
+			hits += 1
+			t.hit = 15.0
+			stop = true
+			_struck = rails.clock
+			for i in range(shunts.size() - 1, -1, -1):
+				if shunts[i].parts[0] == unit[0]:
+					shunts.remove_at(i) # it had got away from the last one
+			shunts.append(Shunt.new(world, t, unit, speed if ahead + reach.y > 0.0 else 0.0))
+	return stop
 
 
-## Pushes the car off the tracks, on the side it is nearer to.
-func _shove(t: Train, track: Transform3D, to: Vector3, speed: float, room: float) -> void:
-	hits += 1
-	t.hit = 15.0
-	var side := 1.0 if to.dot(track.basis.x) >= 0.0 else -1.0
-	var ahead := -track.basis.z
-	var car := world.player
-	var push := clampf(sqrt(2.0 * 8.0 * maxf(room, 0.0)), 3.0, 9.0) # as far as it takes, against the grip of its tyres
-	car.linear_velocity = ahead * speed * 0.75 + track.basis.x * side * push + Vector3.UP * clampf(speed * 0.08, 0.5, 2.0)
-	car.angular_velocity = Vector3.UP * side * -clampf(speed * 0.06, 0.4, 1.4)
+## Whether something was hit in the last minute.
+func struck_lately() -> bool:
+	return absf(rails.clock - _struck) < 60.0
+
+
+func _shunted(p: WheeledBody) -> bool:
+	for one in shunts:
+		if one.parts[0] == p and not one.leaving:
+			return true
+	return false
 
 
 ## The cars of near trains can be bumped into. Their boxes are moved in step with everything solid.
-func _physics_process(_dt: float) -> void:
+func _physics_process(dt: float) -> void:
+	for i in range(shunts.size() - 1, -1, -1):
+		if shunts[i].step(dt):
+			shunts.remove_at(i)
 	for t: Train in live.values():
 		if t.gap > SOLID:
 			if not t.bodies.is_empty():

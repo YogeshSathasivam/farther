@@ -1648,6 +1648,15 @@ void build_bus_stop(Site &s) {
 	}
 }
 
+// The sign over a taxi rank, on its post. The boards look along the frame's n, and back.
+void taxi_sign(Site &s, const Frame &q) {
+	s.m.rod(q.at(0, 0, 0), q.at(0, 2.9f, 0), 0.045f, 0.045f, 8, Paint(PLAIN, hex(0x24282c), GLOSS), true);
+	s.m.box(q, -0.75f, 2.45f, -0.08f, 0.75f, 2.85f, 0.08f, Paint(PLAIN, hex(0x1a1a1a), GLOSS), ALL);
+	sign(s, q, -0.72f, 2.56f, 0.72f, 2.74f, 0.085f, 116);
+	sign(s, q.turned(2), -0.72f, 2.56f, 0.72f, 2.74f, 0.085f, 116);
+	s.solid_box(q, -0.05f, 0, -0.05f, 0.05f, 2.9f, 0.05f);
+}
+
 void build_taxi_rank(Site &s) {
 	Frame w = s.f.moved(0, 0, -s.d * 0.5f + 0.9f);
 	if (s.d > 2.2f) {
@@ -1659,12 +1668,7 @@ void build_taxi_rank(Site &s) {
 	Keep keep_1492(s, false);
 	// Close to the middle, where the kerb of a street that bends is where the lot takes it to be.
 	Vector3 p = s.f.at(-std::fmin(s.w * 0.5f - 1.0f, 2.4f), 0, s.d * 0.5f - 0.45f);
-	Frame q{ p, s.f.r, s.f.up, s.f.n };
-	s.m.rod(p, p + Vector3(0, 2.9f, 0), 0.045f, 0.045f, 8, Paint(PLAIN, hex(0x24282c), GLOSS), true);
-	s.m.box(q, -0.75f, 2.45f, -0.08f, 0.75f, 2.85f, 0.08f, Paint(PLAIN, hex(0x1a1a1a), GLOSS), ALL);
-	sign(s, q, -0.72f, 2.56f, 0.72f, 2.74f, 0.085f, 116);
-	sign(s, q.turned(2), -0.72f, 2.56f, 0.72f, 2.74f, 0.085f, 116);
-	s.solid_box(q, -0.05f, 0, -0.05f, 0.05f, 2.9f, 0.05f);
+	taxi_sign(s, Frame{ p, s.f.r, s.f.up, s.f.n });
 }
 
 // --- Open spaces -------------------------------------------------------------

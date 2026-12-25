@@ -194,6 +194,7 @@ func _ready() -> void:
 			var k: Vector3i = f["road"]
 			if cells.has(Vector2i(k.x, k.y)) and (not roads.has(k) or float(f["along"]) < -1.0 or float(f["along"]) > float(roads[k]["length"]) + 1.0):
 				lost += 1
+				print("    not on a road: %s %s along %.1f of %s" % [f["kind"], f["id"], f["along"], [k, roads[k]["length"]] if roads.has(k) else [k, "missing"]])
 		var place: Dictionary = cells[c]["place"]
 		if not place.is_empty() and int(place["type"]) == 3:
 			for need: String in CITY_NEEDS:

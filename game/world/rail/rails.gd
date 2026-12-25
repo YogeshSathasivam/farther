@@ -872,11 +872,24 @@ func _barrier_body(arm: Node3D, length: float) -> CollisionShape3D:
 	return col
 
 
+## Whether any part of the player's vehicle or of a trailer is between the barriers, or below one that comes down.
+func _between(c: Crossing) -> bool:
+	if world.player == null or not is_instance_valid(world.player):
+		return false
+	var frame := Transform3D(Basis(Vector3(-c.tz, 0.0, c.tx), Vector3.UP, Vector3(-c.tx, 0.0, -c.tz)), c.gear.position)
+	for unit: Array in trains.call("_units"):
+		for p: WheeledBody in unit:
+			if p.global_position.distance_squared_to(frame.origin) < 900.0 and Shunt.inside(Shunt.corners(p, frame), 4.5).x < INF:
+				return true
+	return false
+
+
 func _move_gear(c: Crossing) -> void:
 	var gear := c.gear
 	# Whoever is caught between the barriers can always drive out through them.
 	var here := Vector2(world.focus_x, world.focus_z)
-	var caught := here.distance_squared_to(Vector2(c.x, c.z)) < 5.0 * 5.0
+	var away := here.distance_to(Vector2(c.x, c.z))
+	var caught: bool = (c.arm > 0.0 and _between(c)) or (away < 40.0 and trains.call("struck_lately")) # or a train has just pushed them against one
 	if caught != bool(gear.get_meta("caught", false)):
 		gear.set_meta("caught", caught)
 		gear.set_meta("shown", -1.0)

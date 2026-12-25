@@ -841,6 +841,13 @@ Take rail_diesel() {
 		}
 	}
 	Take out = seamless(t, 0.4f);
+	double mean = 0.0;
+	for (float v : out.l) {
+		mean += v / out.l.size();
+	}
+	for (int i = 0; i < out.size(); i++) {
+		out.l[(size_t)i] = out.r[(size_t)i] = out.l[(size_t)i] - (float)mean; // the strokes push one way only
+	}
 	out.peak(0.6f);
 	return out;
 }

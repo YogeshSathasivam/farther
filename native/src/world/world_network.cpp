@@ -11,8 +11,6 @@
 
 #include "../util/noise.h"
 
-#include <chrono> // TEMPORARY
-#include <cstdio> // TEMPORARY
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -181,7 +179,6 @@ std::shared_ptr<const WorldGen::Road> WorldGen::raw_road(int64_t ci, int64_t cj,
 	if (clash > 0.0) {
 		std::shared_ptr<const Road> other = generate_road(ci, cj, dir, made->a, made->b, true, made.get());
 		const double left = rail_clash(*other);
-		if (getenv("RAIL_WHY")) fprintf(stderr, "REROUTE %d %d %d from %.2f to %.2f\n", (int)ci, (int)cj, dir, clash, left); // TEMPORARY
 		if (left < clash * 0.6) {
 			made = other;
 			set = true;
@@ -1153,9 +1150,7 @@ void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
 		}
 	}
 	Cell made;
-	auto t0 = std::chrono::steady_clock::now(); // TEMPORARY
 	make_cell(ci, cj, made);
-	if (getenv("RAIL_WHY")) fprintf(stderr, "MADE %d %d %.1f\n", (int)ci, (int)cj, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count()); // TEMPORARY
 	std::unique_lock<QuickLock> lock(mtx);
 	if (cells.find(k) != cells.end()) {
 		return;
