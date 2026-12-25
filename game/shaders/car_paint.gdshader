@@ -19,6 +19,10 @@ uniform float dirt : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 dirt_colour : source_color = vec3(0.23, 0.19, 0.14);
 uniform float wet : hint_range(0.0, 1.0) = 0.0;
 uniform float rain : hint_range(0.0, 1.0) = 0.0;
+// Traffic has few points in its doors. A small picture of the true slope of its sides keeps what they mirror smooth:
+// lean up, lean forward, how far out the side stands, and whether there is one (tools/art/vehicles/body.py).
+uniform sampler2D slope : filter_linear_mipmap, repeat_disable;
+uniform vec4 slope_box = vec4(0.0); // nose, top, 1 / length, 1 / height; nothing when the length is 0
 
 varying vec3 at;
 varying vec3 side;
@@ -51,7 +55,15 @@ void fragment() {
 	float m = metal;
 	float r = rough;
 	vec3 n = NORMAL;
-	vec3 cn = NORMAL;
+	if (slope_box.z > 0.0) {
+		vec4 s = texture(slope, vec2((at.z - slope_box.x) * slope_box.z, (slope_box.y - at.y) * slope_box.w));
+		vec3 own = normalize(side);
+		float on = smoothstep(0.35, 0.6, abs(own.x)) * smoothstep(0.5, 0.95, s.a) * (1.0 - smoothstep(0.025, 0.045, abs(abs(at.x) - s.b * 1.5)));
+		vec2 lean = (s.rg - 0.5) * 1.9;
+		vec3 there = vec3(sign(own.x) * sqrt(max(1.0 - dot(lean, lean), 0.0)), lean.x, -lean.y);
+		n = normalize((VIEW_MATRIX * MODEL_MATRIX * vec4(mix(own, there, on), 0.0)).xyz);
+	}
+	vec3 cn = n;
 	// Flakes: tiny mirrors tipped at random. They fade out before they are too small to draw.
 	float size = 1400.0;
 	float px = length(fwidth(at)) * size;

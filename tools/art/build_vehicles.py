@@ -89,7 +89,10 @@ def main():
             b.D["extra"](b, light, True)
         wheels.build_light_wheel(spec, b.D, light)
         surf.write_glb(os.path.join(out, name + "_lod.glb"), light)
+        bd.slope_picture(b, os.path.join(out, name + "_slope.png"))
         print("%s: light copy %s, %.1f s" % (name, ", ".join("%s %d" % (p.name, p.triangles()) for p in light), time.time() - t))
+        print("   shading off by, mean and worst twentieth, before and after fitting: " + "; ".join("%s %s" % (k, ", ".join("%.1f %.1f -> %.1f %.1f" % (*x, *y) for x, y in f)) for k, f in bd.FIT.items()))
+        bd.FIT.clear()
         if "--count" in args:
             print("   ", {m: sum(len(i[4]) for i in it) for m, it in light[0].parts.items()})
 

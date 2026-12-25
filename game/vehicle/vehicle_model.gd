@@ -243,19 +243,19 @@ static var _light_meshes := {}
 static var _glows := {} # body mesh -> the glow of its lamps
 
 
-static func light_material(mat_name: String, colour: Color = Color.WHITE) -> Material:
-	var key := mat_name if mat_name != "paint" else "paint_%s" % colour.to_html(false)
+static func light_material(mat_name: String, colour: Color = Color.WHITE, id: String = "") -> Material:
+	var key := mat_name if not mat_name.begins_with("paint") else "%s_%s_%s" % [mat_name, colour.to_html(false) if mat_name == "paint" else "", id]
 	if _light.has(key):
 		return _light[key]
 	var m: Material
 	match mat_name:
-		"paint": m = VehicleMaterials.paint(colour, 0)
+		"paint": m = _with_slope(VehicleMaterials.paint(colour, 0), id)
 		"glass_dark": m = VehicleMaterials.plain(Color(0.012, 0.016, 0.018), 0.03, 0.0, 1.0)
 		"headlight", "taillight", "brake", "ind_l", "ind_r", "blink":
 			m = VehicleMaterials.lamp(mat_name if mat_name != "blink" else "ind_l")
 			if mat_name == "brake":
 				m.emission_energy_multiplier = 5.0
-		"paint_stripe": m = VehicleMaterials.paint(Color(0.02, 0.02, 0.022), 0)
+		"paint_stripe": m = _with_slope(VehicleMaterials.paint(Color(0.02, 0.02, 0.022), 0), id)
 		"taxi_sign": m = VehicleMaterials.make("taxi_sign")
 		"brake_off": m = VehicleMaterials.lamp("brake")
 		"headlight_off", "taillight_off": m = VehicleMaterials.lamp(mat_name.trim_suffix("_off"))
@@ -267,6 +267,25 @@ static func light_material(mat_name: String, colour: Color = Color.WHITE) -> Mat
 	return m
 
 
+## Lays the picture of the true slope of its sides on the paint of a light copy, see car_paint.gdshader.
+static func _with_slope(m: ShaderMaterial, id: String) -> ShaderMaterial:
+	if id == "":
+		return m
+	var path := folder.path_join(id + "_slope.png")
+	var pic: Texture2D
+	if path.begins_with("res://"):
+		pic = load(path) if ResourceLoader.exists(path) else null
+	elif FileAccess.file_exists(path):
+		var im := Image.load_from_file(path)
+		im.generate_mipmaps()
+		pic = ImageTexture.create_from_image(im)
+	if pic != null:
+		var spec: Dictionary = VehicleSpecs.SPECS[id]
+		m.set_shader_parameter("slope", pic)
+		m.set_shader_parameter("slope_box", Vector4(-float(spec["wheelbase"]) * 0.5 - float(spec["overhang"]) - 0.05, float(spec["height"]) + 0.05, 1.0 / (float(spec["length"]) + 0.10), 1.0 / (float(spec["height"]) + 0.05)))
+	return m
+
+
 ## Where buses in traffic say they are going.
 const LINES := [["12", "Town Hall"], ["4", "Station"], ["27", "Riverside"], ["8", "Market Square"], ["31", "Hospital"], ["15", "North Park"], ["2", "Old Quarter"], ["X9", "Airfield"]]
 
@@ -274,7 +293,7 @@ const LINES := [["12", "Town Hall"], ["4", "Station"], ["27", "Riverside"], ["8"
 static func _stripe(id: String, look: Dictionary) -> Material:
 	var key := "stripe_" + id
 	if not _light.has(key):
-		_light[key] = VehicleMaterials.paint(look["stripe"], int(look.get("stripe_finish", 1)))
+		_light[key] = _with_slope(VehicleMaterials.paint(look["stripe"], int(look.get("stripe_finish", 1))), id)
 	return _light[key]
 
 
@@ -304,7 +323,7 @@ static func _light_body(mesh: Mesh, id: String, colour: Color, line: Array) -> D
 		elif n == "paint_stripe" and (VehicleSpecs.SPECS[id]["look"] as Dictionary).has("stripe"):
 			body.set_surface_override_material(s, _stripe(id, VehicleSpecs.SPECS[id]["look"]))
 		else:
-			body.set_surface_override_material(s, light_material("brake_off" if n == "brake" else n, colour))
+			body.set_surface_override_material(s, light_material("brake_off" if n == "brake" else n, colour, id))
 		match n:
 			"headlight": out["head"] = s
 			"taillight": out["tail"] = s

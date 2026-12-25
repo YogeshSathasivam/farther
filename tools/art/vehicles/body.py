@@ -481,6 +481,122 @@ def crumbs(v, t):
     return size[group[t[:, 0]]] < .08 * size.max()
 
 
+def true_slope(b, q):
+    """The slope of the skin at any place on it, as the light copy shows it."""
+    n = unit(gradient(b, q, .014)) # over a few centimetres: so few points cannot show less
+    skin = unit(gradient(b.outer, q, .030))
+    on = np.clip((.020 - np.abs(b.outer(*q.T))) / .010, 0, 1)[:, None] # round the lip of a wheel arch the paint keeps the slope of the side
+    return unit(skin * on + n * (1 - on))
+
+
+FIT = {}  # how far the shading is off, in degrees: mean and worst twentieth, before and after
+
+
+def fit_slopes(b, v, t, n0, what):
+    """Slopes for the points of a coarse skin, chosen so that what is drawn between them comes as near as it can to the
+    true ones everywhere. Taking the true slope at each point instead lets one that lies on a crease spread its own
+    over the long triangles around it: dents and diamonds in a flat door."""
+    if len(t) == 0:
+        return n0
+    m = 5
+    w = A([[i, j, m - i - j] for i in range(m + 1) for j in range(m + 1 - i)], float)
+    w = (w * .94 + m * .02) / m
+    w /= w.sum(1, keepdims=True)
+    area = np.linalg.norm(np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]), axis=1)
+    q = np.einsum("ka,tac->tkc", w, v[t]).reshape(-1, 3)
+    want = true_slope(b, q).reshape(len(t), len(w), 3)
+    face = unit(np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]))
+    good = (np.einsum("tkc,tc->tk", want, face) > .5) * area[:, None] # not where it folds round an edge
+    a = np.einsum("tk,ka,kb->tab", good, w, w)
+    r = np.einsum("tk,ka,tkc->tac", good, w, want)
+    ii, jj = np.repeat(t, 3, 1).ravel(), np.tile(t, (1, 3)).ravel()
+    own = np.zeros(len(v))
+    np.add.at(own, t.ravel(), np.repeat(area, 3) * len(w) / 3)
+    hold = .02 * own + 1e-9 # leans a little on the slope of the place itself
+    rhs = hold[:, None] * n0
+    np.add.at(rhs, t.ravel(), r.reshape(-1, 3))
+    diag = hold + np.bincount(t.ravel(), np.einsum("taa->ta", a).ravel(), len(v))
+    def times(x):
+        y = hold[:, None] * x
+        for c in range(3):
+            y[:, c] += np.bincount(ii, a.ravel() * x[jj, c], len(v))
+        return y
+    x = n0.copy()
+    res = rhs - times(x)
+    z = res / diag[:, None]
+    d = z.copy()
+    rz = (res * z).sum(0)
+    for _ in range(80):
+        ad = times(d)
+        al = rz / np.maximum((d * ad).sum(0), 1e-20)
+        x += al * d
+        res -= al * ad
+        z = res / diag[:, None]
+        new = (res * z).sum(0)
+        d = z + d * (new / np.maximum(rz, 1e-20))
+        rz = new
+    x[v[:, 0] == 0, 0] = 0
+    x = unit(x)
+    def off(n):
+        got = unit(np.einsum("ka,tac->tkc", w, n[t]).reshape(-1, 3))
+        deg = np.degrees(np.arccos(np.clip((got * want.reshape(-1, 3)).sum(1), -1, 1)))
+        order = np.argsort(deg)
+        share = np.cumsum(good.ravel()[order])
+        return (deg * good.ravel()).sum() / share[-1], deg[order][np.searchsorted(share, share[-1] * .95)]
+    FIT.setdefault(what, []).append((off(n0), off(x)))
+    return x
+
+
+def slope_picture(b, path):
+    """The true slope of the sides, seen from the side, for the light copy's paint: however few points a door has left,
+    what it mirrors stays smooth. Red and green hold how far the paint leans up and forward, blue how far out the side
+    stands (so that a mirror in front of it does not take its slope), alpha where there is a side at all.
+    game/vehicle/vehicle_model.gd lays it on with the same measures."""
+    import struct
+    import zlib
+    S = b.spec
+    wide, tall = (1024 if S["length"] > 7.5 else 512), 256
+    nose = S["wheelbase"] / 2 + S["overhang"] + .05
+    long, high = S["length"] + .10, S["height"] + .05
+    y = nose - (np.arange(wide) + .5) / wide * long
+    z = high - (np.arange(tall) + .5) / tall * high
+    y, z = (g.ravel() for g in np.meshgrid(y, z))
+    x = np.full(len(y), S["width"] / 2 + .12)
+    hit = np.zeros(len(y), bool)
+    for _ in range(60): # inwards until the skin is met
+        go = ~hit
+        if x[go].size == 0 or x[go].max() < .3:
+            break
+        hit[go] = b.outer(x[go], y[go], z[go]) <= 0
+        x[~hit] -= .015
+    lo, hi = x.copy(), x + .015
+    for _ in range(9):
+        mid = (lo + hi) / 2
+        inside = b.outer(mid, y, z) <= 0
+        lo, hi = np.where(inside, mid, lo), np.where(inside, hi, mid)
+    n = np.zeros((len(y), 3))
+    n[hit] = unit(gradient(b.outer, np.stack([lo, y, z], 1)[hit], .010))
+    good = hit & (n[:, 0] > .30)
+    pic = np.stack([n[:, 2], n[:, 1], lo, good.astype(float)], 1).reshape(tall, wide, 4)
+    known = good.reshape(tall, wide)
+    for _ in range(12): # carried outwards a little, so that nothing bleeds in where the side ends
+        total, count = np.zeros((tall, wide, 3)), np.zeros((tall, wide))
+        for dy, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+            k = np.roll(known, (dy, dx), (0, 1))
+            total += np.roll(pic[..., :3], (dy, dx), (0, 1)) * k[..., None]
+            count += k
+        new = ~known & (count > 0)
+        pic[new, :3] = total[new] / count[new][:, None]
+        known = known | new
+    out = np.stack([pic[..., 0] / 1.9 + .5, pic[..., 1] / 1.9 + .5, pic[..., 2] / 1.5, pic[..., 3]], -1)
+    out = np.clip(np.round(out * 255), 0, 255).astype(np.uint8)
+    rows = b"".join(b"\0" + r.tobytes() for r in out)
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", wide, tall, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
 def light_half(b, into, side=None):
     # The ledge under the cabin is rounder here.
     sharp = b.D.get("k_house")
@@ -488,16 +604,18 @@ def light_half(b, into, side=None):
     sk = build_shell(b, b.D.get("light_h", .026), 1.3, plain=True)
     # Wheel wells are dark and mostly hidden, and plastic does not mirror the road.
     kinds = {i: material_of(b, tidy(nm).split("@")[0])[0] for i, nm in enumerate(sk.names)}
-    ease = {"well": (9.0, 80.0), "under": (9.0, 80.0), "bed": (3.0, 50.0), "trim": (1.8, 40.0), "glass": (1.3, 26.0)}
+    ease = {"well": (9.0, 80.0), "under": (9.0, 80.0), "bed": (3.0, 50.0), "trim": (1.8, 40.0), "glass": (1.0, 9.0)}
+    how_of = {i: material_of(b, tidy(nm).split("@")[0])[1] for i, nm in enumerate(sk.names)}
     sk.simplify(None, .0027, .60, 24.0, .30, times=50, loose={i: ease[m] for i, m in kinds.items() if m in ease})
     v = sk.v
-    n = unit(gradient(b, v, .014)) # the slope over a few centimetres: so few points cannot show less
-    skin = unit(gradient(b.outer, v, .030))
-    on = np.abs(b.outer(*v.T)) < .013 # round the lip of a wheel arch the paint keeps the slope of the side
-    side_n = np.where(on[:, None], skin, n)
+    n = unit(gradient(b, v, .014))
+    side_n = true_slope(b, v)
     for q in (n, side_n):
         q[v[:, 0] == 0, 0] = 0
     side_n = unit(side_n)
+    fitted = {}
+    for what in ("panel", "glass"):
+        fitted[what] = fit_slopes(b, v, sk.t[np.isin(sk.lab, [i for i, h in how_of.items() if h == what])], side_n, what)
     ao = shade(lambda x, y, z: np.minimum(b(x, y, z), z), v, unit(n))
     if sharp is None:
         del b.D["k_house"]
@@ -519,7 +637,7 @@ def light_half(b, into, side=None):
         if "@" in nm:
             mat = "paint_" + nm.split("@")[1]
         flat = mat in ("well", "under")
-        p.add("glass_dark" if how == "glass" else mat, v, n if flat else side_n, t, None, ao)
+        p.add("glass_dark" if how == "glass" else mat, v, n if flat else fitted.get(how, side_n), t, None, ao)
         if how == "panel":
             rims.append(rim(v, t, side_n))
     # The gaps between doors, bonnet and wings are narrow dark ribbons laid along the edges, only where two panels meet.
@@ -537,7 +655,7 @@ def light_half(b, into, side=None):
         t = np.concatenate(ts)
         crumb = crumbs(v, t)
         if crumb.any():  # a stray fleck beside a lamp is painted over
-            p.add("paint", v, side_n, t[crumb], None, ao)
+            p.add("paint", v, fitted["panel"], t[crumb], None, ao)
             t = t[~crumb]
         if how == "grille":
             push = np.tile(A(opt.get("push", (0, -.035, 0)), float), (len(v), 1))
