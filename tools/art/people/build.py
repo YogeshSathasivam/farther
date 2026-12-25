@@ -585,7 +585,44 @@ def tangents(c, inv, count, vi):
     return np.column_stack([ts, hand])
 
 
-def far_shape(parts, size, tris):
+def solid(c, size):
+    """A part as a closed body: openings of clothes are covered over, and the thin sheets of hair get some thickness.
+    Without it the skin laid round them would have an inside and holes."""
+    if c.sheet == HAIR:
+        # Every triangle becomes a flat box of its own; the skin laid round them joins them up.
+        q = c.p[c.f]
+        n = np.cross(q[:, 1] - q[:, 0], q[:, 2] - q[:, 0])
+        l = np.linalg.norm(n, axis=1)
+        q, n = q[l > 1e-9], n[l > 1e-9] / l[l > 1e-9][:, None]
+        off = n[:, None, :] * size * 0.6
+        v = np.concatenate([q + off, q - off], 1).reshape(-1, 3)
+        f = []
+        for i in range(0, len(v), 6):
+            f += [(i, i + 1, i + 2), (i + 5, i + 4, i + 3), (i, i + 3, i + 4, i + 1), (i + 1, i + 4, i + 5, i + 2), (i + 2, i + 5, i + 3, i)]
+        return v, f
+    import bmesh
+    bm = bmesh.new()
+    vs = [bm.verts.new(q) for q in c.p.tolist()]
+    for a in c.f.tolist():
+        if len(set(a)) == 3 and not bm.faces.get([vs[i] for i in a]):
+            bm.faces.new([vs[i] for i in a])
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    if c.name.startswith("own_") and c.name.endswith("_skirt"):
+        # The lower half of a coat is open in front from top to bottom.
+        made = bmesh.ops.convex_hull(bm, input=list(bm.verts))
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if f not in set(g for g in made["geom"] if isinstance(g, bmesh.types.BMFace))], context="FACES_ONLY")
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.verts.index_update()
+    v = np.array([q.co[:] for q in bm.verts])
+    f = [tuple(q.index for q in g.verts) for g in bm.faces]
+    bm.free()
+    return v, f
+
+
+def far_shape(parts, size, tris, neck):
     """One closed skin round the whole person, for the distance: three corners a triangle, each with its own colours."""
     keep = [c for c in parts if c.name not in wd.BROWS + wd.LASHES and c.sheet != EYE]
     verts, faces, base, owner = [], [], 0, []
@@ -595,30 +632,53 @@ def far_shape(parts, size, tris):
         owner += [(k, i) for i in range(len(c.f))]
         base += len(c.p)
     vv, ff = np.concatenate(verts), np.concatenate(faces)
+    sv, sf, base = [], [], 0
+    for c in keep:
+        v, f = solid(c, size)
+        sv += v.tolist()
+        sf += [tuple(i + base for i in g) for g in f]
+        base += len(v)
     me = bpy.data.meshes.new("far")
-    me.from_pydata(vv.tolist(), [], ff.tolist())
+    me.from_pydata(sv, [], sf)
     ob = bpy.data.objects.new("far", me)
     bpy.context.scene.collection.objects.link(ob)
     m = ob.modifiers.new("skin", "REMESH")
     m.mode = "VOXEL"
     m.voxel_size = size
-    m = ob.modifiers.new("less", "DECIMATE")
-    m.ratio = 1.0
     deps = bpy.context.evaluated_depsgraph_get()
-    full = len(ob.evaluated_get(deps).data.polygons) * 2
-    m.ratio = min(1.0, tris / max(full, 1))
+    skin = bpy.data.meshes.new_from_object(ob.evaluated_get(deps))
+    # The head is made larger while triangles are taken out, so that more of them are left there.
+    ys = np.linspace(-0.5, 2.6, 4000)
+    up = np.clip((ys - neck[1]) / 0.09, 0, 1)
+    grow = 1.0 + 0.8 * up * up * (3 - 2 * up)
+    high = neck[1] + (ys - neck[1]) * grow
+    p = np.empty(len(skin.vertices) * 3, np.float32)
+    skin.vertices.foreach_get("co", p)
+    p = p.reshape(-1, 3).astype(np.float64)
+    g = np.interp(p[:, 1], ys, grow)
+    p = np.stack([neck[0] + (p[:, 0] - neck[0]) * g, np.interp(p[:, 1], ys, high), neck[2] + (p[:, 2] - neck[2]) * g], 1)
+    skin.vertices.foreach_set("co", p.astype(np.float32).ravel())
+    skin.update()
+    small = bpy.data.objects.new("less", skin)
+    bpy.context.scene.collection.objects.link(small)
+    m = small.modifiers.new("less", "DECIMATE")
+    m.ratio = min(1.0, tris / max(len(skin.polygons) * 2, 1))
     deps = bpy.context.evaluated_depsgraph_get()
-    done = bpy.data.meshes.new_from_object(ob.evaluated_get(deps))
+    done = bpy.data.meshes.new_from_object(small.evaluated_get(deps))
     done.calc_loop_triangles()
     p = np.empty(len(done.vertices) * 3, np.float32)
     done.vertices.foreach_get("co", p)
     p = p.reshape(-1, 3).astype(np.float64)
+    y = np.interp(p[:, 1], high, ys)
+    g = np.interp(y, ys, grow)
+    p = np.stack([neck[0] + (p[:, 0] - neck[0]) / g, y, neck[2] + (p[:, 2] - neck[2]) / g], 1)
     t = np.empty(len(done.loop_triangles) * 3, np.int32)
     done.loop_triangles.foreach_get("vertices", t)
     t = t.reshape(-1, 3)
-    bpy.data.objects.remove(ob)
-    bpy.data.meshes.remove(me)
-    bpy.data.meshes.remove(done)
+    for o in (ob, small):
+        bpy.data.objects.remove(o)
+    for o in (me, skin, done):
+        bpy.data.meshes.remove(o)
     tree = BVHTree.FromPolygons(vv.tolist(), ff.tolist())
     # Rounded shading from the coarse shape itself.
     fn = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
@@ -635,8 +695,10 @@ def far_shape(parts, size, tris):
         w[i] = c.w[c.f[j]].mean(axis=0)
         ao[i] = c.ao[c.f[j]].mean()
     tri = []
-    for a in t:
-        mid = p[a].mean(axis=0)
+    fl = fn / np.maximum(np.linalg.norm(fn, axis=1), 1e-12)[:, None]
+    for a, out in zip(t, fl):
+        # Asked from a little outside, so that the outermost layer answers: hair, not the head under it.
+        mid = p[a].mean(axis=0) + out * size
         votes = {}
         for q in (mid, (mid * 2 + p[a[0]]) / 3, (mid * 2 + p[a[1]]) / 3, (mid * 2 + p[a[2]]) / 3):
             _, _, f, _ = tree.find_nearest(Vector(q))
@@ -712,7 +774,7 @@ def write(name, folder):
         put(level, "index", c["index"].astype(np.int32))
         print("  %s level %d: %d points, %d triangles" % (name, level, len(c["p"]), len(c["index"])), {x.name: len(x.f) for x in group})
     for i, (tris, size) in enumerate(FAR):
-        c, m = far_corners(far_shape(near, size, tris), tris)
+        c, m = far_corners(far_shape(near, size, tris, J["neck"]), tris)
         for k, a in c.items():
             put(2 + i, k, a)
         head["far"].append(m)

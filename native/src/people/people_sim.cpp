@@ -139,6 +139,7 @@ int PeopleSim::add(int model, double x, double y, double z, double yaw, double s
 	}
 	Folk f;
 	f.used = true;
+	f.loose = true;
 	f.model = model;
 	f.x = x;
 	f.y = (float)y;
@@ -170,6 +171,7 @@ void PeopleSim::clear() {
 		f.used = false;
 	}
 	living = 0;
+	posts.clear();
 }
 
 void PeopleSim::place(int id, double x, double y, double z, double yaw) {
@@ -185,7 +187,11 @@ void PeopleSim::place(int id, double x, double y, double z, double yaw) {
 void PeopleSim::play(int id, int clip, double fade) {
 	ERR_FAIL_COND(!alive(id));
 	ERR_FAIL_INDEX(clip, CLIPS);
-	Folk &f = folk[id];
+	folk[id].doing = BUSY;
+	change(folk[id], clip, (float)fade);
+}
+
+void PeopleSim::change(Folk &f, int clip, float fade) {
 	if (f.clip == clip) {
 		return;
 	}
@@ -232,10 +238,16 @@ void PeopleSim::look_at(int id, double yaw, double pitch) {
 	folk[id].want_pitch = (float)pitch;
 }
 
-void PeopleSim::set_sit(int id, double height, double forward) {
+// Hips at this height over the feet, reached in some seconds; below 0 they stand up again.
+void PeopleSim::set_sit(int id, double height, double forward, double seconds) {
 	ERR_FAIL_COND(!alive(id));
-	folk[id].sit = (float)height;
-	folk[id].sit_out = (float)forward;
+	Folk &f = folk[id];
+	if (height >= 0.0) {
+		f.sit = (float)height;
+		f.sit_out = (float)forward;
+	}
+	f.sit_to = height >= 0.0 ? 1.0f : 0.0f;
+	f.sit_rate = seconds > 0.0 ? 1.0f / (float)seconds : 1e6f;
 }
 
 void PeopleSim::set_talking(int id, bool on) {
@@ -297,6 +309,8 @@ PackedFloat64Array PeopleSim::get_place(int id) const {
 
 static inline float towards(float a, float b, float rate, float dt) { return a + (b - a) * (1.0f - std::exp(-rate * dt)); }
 
+#include "people_walk.inc"
+
 void PeopleSim::pose(Folk &f, int id, float dt, bool close) {
 	const Library &lib = library();
 	const Rig &rig = models[f.model].rig;
@@ -338,12 +352,14 @@ void PeopleSim::pose(Folk &f, int id, float dt, bool close) {
 			lay_over(p, o, o.with_step ? f.phase : f.over_at[s], t);
 		}
 	}
-	if (f.sit >= 0.0f) {
+	f.sit_share += std::clamp(f.sit_to - f.sit_share, -f.sit_rate * dt, f.sit_rate * dt);
+	if (f.sit_share > 0.0f) {
 		// On a seat of this height, over the floor the feet are on.
-		p.root.y = (f.sit / f.scale - rig.stand) / rig.leg;
+		const float t = f.sit_share * f.sit_share * (3.0f - 2.0f * f.sit_share);
+		p.root.y += ((f.sit / f.scale - rig.stand) / rig.leg - p.root.y) * t;
 		if (f.sit_out > 0.0f) {
 			for (int s = 0; s < 2; s++) {
-				p.ball[s].z = -f.sit_out / leg + (s ? 0.03f : -0.02f);
+				p.ball[s].z += (-f.sit_out / leg + (s ? 0.03f : -0.02f) - p.ball[s].z) * t;
 			}
 		}
 	}
@@ -423,8 +439,15 @@ void PeopleSim::draw(double p_dt, const Vector3 &eye, double origin_x, double or
 	RenderingServer *rs = RenderingServer::get_singleton();
 	Vector3 middle;
 	int top = 0;
+	tick++;
 	for (int id = 0; id < MOST; id++) {
 		Folk &f = folk[id];
+		if (!f.used) {
+			continue;
+		}
+		if (f.loose && f.frame < 0) {
+			walk(f, id, dt);
+		}
 		if (!f.used) {
 			continue;
 		}
@@ -523,11 +546,24 @@ void PeopleSim::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_props", "id", "mask"), &PeopleSim::set_props);
 	ClassDB::bind_method(D_METHOD("set_speed", "id", "speed"), &PeopleSim::set_speed);
 	ClassDB::bind_method(D_METHOD("look_at", "id", "yaw", "pitch"), &PeopleSim::look_at);
-	ClassDB::bind_method(D_METHOD("set_sit", "id", "height", "forward"), &PeopleSim::set_sit);
+	ClassDB::bind_method(D_METHOD("set_sit", "id", "height", "forward", "seconds"), &PeopleSim::set_sit, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("set_talking", "id", "on"), &PeopleSim::set_talking);
 	ClassDB::bind_method(D_METHOD("set_tilt", "id", "forward", "right"), &PeopleSim::set_tilt);
 	ClassDB::bind_method(D_METHOD("set_visible", "id", "share"), &PeopleSim::set_visible);
 	ClassDB::bind_method(D_METHOD("set_hand", "id", "side", "on", "at"), &PeopleSim::set_hand);
+	ClassDB::bind_method(D_METHOD("follow", "id", "points", "speed", "lat", "room_left", "room_right"), &PeopleSim::follow);
+	ClassDB::bind_method(D_METHOD("add_posts", "way", "list"), &PeopleSim::add_posts);
+	ClassDB::bind_method(D_METHOD("drop_posts", "way"), &PeopleSim::drop_posts);
+	ClassDB::bind_method(D_METHOD("set_kerb", "id", "at", "drop"), &PeopleSim::set_kerb);
+	ClassDB::bind_method(D_METHOD("hold", "id", "at"), &PeopleSim::hold);
+	ClassDB::bind_method(D_METHOD("set_gait", "id", "style", "idle"), &PeopleSim::set_gait);
+	ClassDB::bind_method(D_METHOD("path_left", "id"), &PeopleSim::path_left);
+	ClassDB::bind_method(D_METHOD("path_done", "id"), &PeopleSim::path_done);
+	ClassDB::bind_method(D_METHOD("doing", "id"), &PeopleSim::doing);
+	ClassDB::bind_method(D_METHOD("set_threats", "list"), &PeopleSim::set_threats);
+	ClassDB::bind_method(D_METHOD("set_loose", "id", "on"), &PeopleSim::set_loose);
+	ClassDB::bind_method(D_METHOD("take_news"), &PeopleSim::take_news);
+	ClassDB::bind_method(D_METHOD("near_line", "from_to", "half_width"), &PeopleSim::near_line);
 	ClassDB::bind_method(D_METHOD("set_frame", "id", "frame", "at", "yaw"), &PeopleSim::set_frame);
 	ClassDB::bind_method(D_METHOD("move_frame", "frame", "xf"), &PeopleSim::move_frame);
 	ClassDB::bind_method(D_METHOD("get_joint", "id", "bone"), &PeopleSim::get_joint);

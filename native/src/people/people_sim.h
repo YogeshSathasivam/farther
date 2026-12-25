@@ -14,6 +14,7 @@
 #include <godot_cpp/variant/transform3d.hpp>
 
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 namespace godot {
@@ -54,11 +55,27 @@ public:
 	void set_props(int id, int mask);
 	void set_speed(int id, double speed);
 	void look_at(int id, double yaw, double pitch);
-	void set_sit(int id, double height, double forward);
+	void set_sit(int id, double height, double forward, double seconds);
 	void set_talking(int id, bool on);
 	void set_tilt(int id, double forward, double right);
 	void set_visible(int id, double share);
 	void set_hand(int id, int side, bool on, const Vector3 &at);
+	// Walking on its own: along points (x, y, z in the world), keeping lat metres to the right of the line.
+	void follow(int id, const PackedFloat64Array &points, double speed, double lat, double room_left, double room_right);
+	// Solid things people walk round, as x, z and radius each, kept under the number of the way they stand on.
+	void add_posts(int way, const PackedFloat64Array &list);
+	void drop_posts(int way);
+	void set_kerb(int id, double at, double drop);
+	void hold(int id, double at);
+	void set_gait(int id, int style, int idle);
+	double path_left(int id) const;
+	double path_done(int id) const;
+	int doing(int id) const;
+	// Whatever may run somebody over: x, z, velocity x, z, heading x, z, half length, half width, 1 if the player's.
+	void set_threats(const PackedFloat64Array &list);
+	void set_loose(int id, bool on);
+	PackedInt32Array take_news();
+	PackedInt32Array near_line(const PackedFloat64Array &from_to, double half_width) const;
 	void set_frame(int id, int frame, const Vector3 &at, double yaw);
 	void move_frame(int frame, const Transform3D &xf);
 	Vector3 get_joint(int id, int bone) const;
@@ -84,8 +101,35 @@ private:
 		int shown = -1;
 		std::vector<float> data;
 	};
+	enum Doing { BUSY, WALKING, HELD, ARRIVED, CLEARING, SHAKEN, BACK };
+	enum News { N_ARRIVED, N_HELD, N_FRIGHT, N_LEAP, N_GONE };
+	struct Threat {
+		double x, z;
+		float vx, vz, hx, hz, half_l, half_w;
+		bool player;
+	};
+	struct Post {
+		double x, z;
+		float r;
+		int way;
+	};
+	struct Spot {
+		double x, z;
+		float y, at; // metres from the start
+	};
 	struct Folk {
 		bool used = false;
+		// Walking
+		std::vector<Spot> path;
+		int leg_i = 0;
+		float gone = 0.0f, lat = 0.0f, lat_want = 0.0f, lat_own = 0.0f, lat_free = 0.0f, room_l = 0.0f, room_r = 0.0f;
+		float kerb = 1e9f, drop = 0.0f, y_off = 0.0f;
+		float hold_at = 1e9f, pace = 1.35f, now = 0.0f; // the speed wanted, and the speed reached
+		int doing = BUSY, gait = 0, idle = people::C_STAND, slow_for = 0;
+		bool loose = true; // looks after itself: walks, makes room, gets clear of cars
+		float flee_x = 0.0f, flee_z = 0.0f, flee_v = 0.0f, flee_t = 0.0f, calm = 0.0f;
+		int flee_from = -1;
+		bool told_held = false;
 		int model = 0;
 		float scale = 1.0f;
 		double x = 0.0, z = 0.0;
@@ -101,7 +145,8 @@ private:
 		int props = 0;
 		people::Asks asks;
 		float want_yaw = 0.0f, want_pitch = 0.0f;
-		float sit = -1.0f, sit_out = 0.0f;
+		float sit = -1.0f, sit_out = 0.0f, sit_share = 0.0f, sit_to = 0.0f, sit_rate = 0.0f;
+		float stuck = 0.0f; // seconds they could not get past somebody
 		float blink = 0.0f, blink_wait = 2.0f, glance_wait = 1.0f;
 		bool talking = false;
 		float mouth = 0.0f, mouth_at = 0.0f;
@@ -111,6 +156,15 @@ private:
 		uint32_t rng = 1;
 	};
 
+	void walk(Folk &f, int id, float dt);
+	void make_room(Folk &f, int id);
+	void look_for_posts(Folk &f);
+	void keep_off_posts(Folk &f);
+	bool get_clear(Folk &f, int id, float dt);
+	void keep_out(Folk &f, int id, float dt);
+	Spot on_path(Folk &f, float at, Vector3 &dir) const;
+	void gait_clip(Folk &f, float speed);
+	void change(Folk &f, int clip, float fade);
 	float roll(Folk &f); // 0 to 1
 	void pose(Folk &f, int id, float dt, bool close);
 	void fill(Batch &b);
@@ -126,6 +180,10 @@ private:
 	Folk folk[MOST];
 	int living = 0;
 	std::vector<Transform3D> frames;
+	std::vector<Threat> threats;
+	std::unordered_map<int64_t, std::vector<Post>> posts; // by square of the map
+	int tick = 0;
+	PackedInt32Array news;
 	RID scenario;
 	uint32_t layers = 1;
 	RID pose_tex, look_tex;

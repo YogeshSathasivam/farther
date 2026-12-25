@@ -18,6 +18,13 @@ varying vec4 state; // shade, wet, shown, spare
 
 const int POSE_BONES = 37; // with the five places things are held at
 
+#ifdef FAR
+// A far triangle takes one colour from one place: that of a patch, not of a single thread.
+#define PICK(tex, at) textureLod(tex, at, 4.5)
+#else
+#define PICK(tex, at) texture(tex, at)
+#endif
+
 void bone(int row, int b, float w, inout vec4 a, inout vec4 c, inout vec4 d) {
 	a += texelFetch(pose_tex, ivec2(b * 3, row), 0) * w;
 	c += texelFetch(pose_tex, ivec2(b * 3 + 1, row), 0) * w;
@@ -82,8 +89,8 @@ void fragment() {
 	vec3 albedo;
 	float rough = 0.85, shine = 0.4;
 	if (kind.y < 0.5 || kind.y > 2.5) { // cloth, and the eyes on a page of their own
-		vec4 t = texture(cloth_tex, vec3(UV, kind.x));
-		vec4 s = texture(surface_tex, vec3(UV, kind.x));
+		vec4 t = PICK(cloth_tex, vec3(UV, kind.x));
+		vec4 s = PICK(surface_tex, vec3(UV, kind.x));
 		bool own = slot == 0;
 		albedo = mix(t.rgb, own ? t.rgb : t.rgb * 4.0 * look.rgb, own ? 0.0 : t.a);
 		rough = s.b;
@@ -101,12 +108,12 @@ void fragment() {
 		}
 	} else if (kind.y < 1.5) { // skin
 		vec4 tint = texelFetch(look_tex, ivec2(0, who), 0);
-		albedo = texture(skin_tex, vec3(UV, tint.a >= 0.0 ? tint.a : kind.x)).rgb * tint.rgb;
+		albedo = PICK(skin_tex, vec3(UV, tint.a >= 0.0 ? tint.a : kind.x)).rgb * tint.rgb;
 		rough = mix(0.52, 0.3, wet);
 		shine = 0.35;
 		BACKLIGHT = albedo * vec3(0.16, 0.075, 0.05);
 	} else { // hair, brows and lashes
-		vec4 t = texture(hair_tex, vec3(UV, kind.x));
+		vec4 t = PICK(hair_tex, vec3(UV, kind.x));
 #ifndef FAR
 		if (t.a < 0.42) {
 			discard;

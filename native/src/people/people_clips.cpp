@@ -452,11 +452,12 @@ Library::Library() {
 	overs[O_NONE].frames.resize(1);
 	overs[O_PHONE_EAR] = over(6.0f, 36, [](Pose &p, float t) {
 		const float w = std::sin(TAU * t), w2 = std::sin(TAU * 2.0f * t);
-		shoulder(p, 1, 38.0f + 1.5f * w, 24.0f, 52.0f);
-		elbow(p, 1, 139.0f);
-		wrist(p, 1, 8.0f, -4.0f, 6.0f);
-		fingers(p, 1, 34.0f, 44.0f, 4.0f, 12.0f);
-		collar(p, 1, 5.0f, 3.0f);
+		// Worked out so that the palm lies along the cheek, the elbow at the height of the chest.
+		shoulder(p, 1, 74.0f + 1.0f * w, 1.0f, 25.0f);
+		elbow(p, 1, 141.0f);
+		wrist(p, 1, 3.0f, -3.0f, -11.0f);
+		fingers(p, 1, 30.0f, 38.0f, 4.0f, 12.0f);
+		collar(p, 1, 1.0f, -5.0f);
 		head(p, 3.0f + 2.5f * w2, 6.0f, 4.0f * w);
 	});
 	take_arm(overs[O_PHONE_EAR], 1);
@@ -526,13 +527,14 @@ Library::Library() {
 	take_arm(overs[O_POCKETS], 0);
 	take_arm(overs[O_POCKETS], 1);
 	overs[O_CROSSED] = over(6.0f, 30, [](Pose &p, float t) {
+		// Worked out too: the right forearm lies over the left one, each hand at the other elbow.
 		const float w = 0.6f * std::sin(TAU * t * 2.0f);
-		shoulder(p, 0, 30.0f + w, 6.0f, 46.0f);
-		elbow(p, 0, 98.0f);
-		wrist(p, 0, 66.0f, 6.0f, 0.0f);
-		shoulder(p, 1, 38.0f + w, 6.0f, 44.0f);
-		elbow(p, 1, 100.0f);
-		wrist(p, 1, 60.0f, 14.0f, 0.0f);
+		shoulder(p, 0, 33.0f + w, 1.0f, 89.0f);
+		elbow(p, 0, 70.0f);
+		wrist(p, 0, -29.0f, 17.0f, 1.0f);
+		shoulder(p, 1, 35.5f + w, 1.0f, 78.0f);
+		elbow(p, 1, 71.0f);
+		wrist(p, 1, -27.0f, 28.0f, 20.0f);
 		for (int s = 0; s < 2; s++) {
 			fingers(p, s, 26.0f, 30.0f, 0.0f, 6.0f);
 			collar(p, s, 2.0f, 6.0f);
