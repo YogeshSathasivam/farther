@@ -1,6 +1,6 @@
 extends Node
 ## Pictures of the people in a real street, and what they cost.
-##   tools/godot_run.sh 150 --windowed --resolution 1600x900 res://tools/art/look_streets.tscn -- --quit=140 --start=7 --out=/path/prefix [--time=13] [--weather=fair|rain|snow] [--season=winter] [--views=4] [--wait=8] [--vehicle=bus --board=right|left] [--at=x,z | --centre] [--look=lights,stop,open,bench,herd,bird,seat,close,walk] [--seconds=20 to measure]
+##   tools/godot_run.sh 150 --windowed --resolution 1600x900 res://tools/art/look_streets.tscn -- --quit=140 --start=7 --out=/path/prefix [--time=13] [--weather=fair|rain|snow] [--season=winter] [--views=4] [--wait=8] [--vehicle=bus --board=right|left] [--at=x,z | --centre] [--look=lights,stop,open,bench,herd,bird,seat,close,walk,feet,cost] [--seconds=20 to measure]
 
 func _ready() -> void:
 	_run.call_deferred()
@@ -160,6 +160,14 @@ func _look(what: String, session: DriveSession, people: People, cam: Camera3D) -
 	var at := Vector3.INF
 	var from := Vector3.ZERO
 	cam.fov = 50.0
+	if what == "feet":
+		await _sit(session, people, cam)
+		await _feet(world, people)
+		return
+	if what == "cost":
+		await _sit(session, people, cam)
+		await _cost(session, people, cam)
+		return
 	if what in ["seat", "walk", "close"]:
 		await _as_seen(what, session, people, cam)
 		return
@@ -275,9 +283,105 @@ func _as_seen(what: String, session: DriveSession, people: People, cam: Camera3D
 		var now := best.place()
 		var from_car := world.to_local_pos(now[0], now[1], now[2])
 		print("%s%d: %s shown %.2f fading %.0f doing %d %.1f m from the camera, busy '%s', drawn %s" % [what, shot, people.crowd.cast.names[best.model], best.shown, best.fading, people.crowd.sim.doing(best.id), from_car.distance_to(get_viewport().get_camera_3d().global_position), best.busy, people.crowd.sim.drawn()])
+		var bones := []
+		for b in [0, 5, 27, 31]:
+			bones.append("%.2v" % people.crowd.sim.get_joint(best.id, b))
+		var broken := people.folk.keys().filter(func(id: int) -> bool: return not people.crowd.sim.get_joint(id, 0).is_finite()).size()
+		print("    id %d, feet at %.1f %.2f %.1f, ground %.2f, yaw %.2f, carries %d, joints %s, broken in all %d, camera %.1v" % [best.id, now[0], now[1], now[2], people.ground(now[0], now[1], now[2]), now[3], best.carries, bones, broken, get_viewport().get_camera_3d().global_position])
 		shot += 1
 		if what == "seat":
 			await get_tree().create_timer(3.0).timeout
 	print("%s: %d pictures" % [what, shot])
 	if what == "seat":
 		cam.make_current()
+
+
+## Puts the camera where the driver's eyes are, where the mirrors are drawn too, and waits until everything round it is there.
+func _sit(session: DriveSession, people: People, cam: Camera3D) -> void:
+	cam.global_transform = Transform3D(Basis(Vector3.UP, session.vehicle.global_rotation.y), session.visual.to_global(session.visual.spec["seat"]))
+	cam.make_current()
+	var until := Time.get_ticks_msec() + 30000
+	await get_tree().create_timer(6.0).timeout
+	while Time.get_ticks_msec() < until and people.folk.size() < people.wanted() * 0.9:
+		await get_tree().process_frame
+	print("sitting: %d people of %d wanted, %.0f m from the origin" % [people.folk.size(), people.wanted(), Vector2(cam.global_position.x, cam.global_position.z).length()])
+
+
+## Compares the feet of everybody near with the solid ground and with the ground that is drawn, for a while.
+func _feet(world: World, people: People) -> void:
+	var solid := {} # mesh -> TriangleMesh
+	var out := {}
+	var over := PackedFloat32Array()
+	for turn in 12:
+		for i in 60:
+			await get_tree().process_frame
+		var meshes: Array[MeshInstance3D] = []
+		for n: Node in world.find_children("*", "MeshInstance3D", true, false):
+			var mi := n as MeshInstance3D
+			if mi.is_visible_in_tree() and mi.mesh != null and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+				meshes.append(mi)
+		var eye := get_viewport().get_camera_3d().global_position
+		for p: Person in people.folk.values():
+			var at := p.place()
+			var here := world.to_local_pos(at[0], at[1], at[2])
+			if here.distance_to(eye) > 90.0 or p.vehicle != null or p.busy.contains("bench") or p.busy == "sit":
+				continue
+			var hit := people.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(here + Vector3.UP, here + Vector3.DOWN * 1.5, 1))
+			var drawn := -INF
+			var by := ""
+			for mi in meshes:
+				var inv := mi.global_transform.affine_inverse()
+				var a := inv * (here + Vector3.UP * 0.6)
+				var b := inv * (here + Vector3.DOWN * 0.8)
+				if not mi.mesh.get_aabb().grow(0.1).intersects_segment(a, b):
+					continue
+				if not solid.has(mi.mesh):
+					solid[mi.mesh] = mi.mesh.generate_triangle_mesh()
+				var t: TriangleMesh = solid[mi.mesh]
+				var h: Dictionary = t.intersect_segment(a, b) if t != null else {}
+				if not h.is_empty() and (mi.global_transform * (h["position"] as Vector3)).y > drawn:
+					drawn = (mi.global_transform * (h["position"] as Vector3)).y
+					by = String(world.get_path_to(mi))
+			if hit.is_empty() or drawn == -INF:
+				continue
+			var ray := (hit["position"] as Vector3).y
+			over.append(here.y - drawn)
+			var key := "%.0f %.0f" % [at[0], at[2]]
+			if maxf(absf(here.y - drawn), absf(here.y - ray)) > 0.04 and not out.has(key):
+				out[key] = "    %s: feet over drawn %.3f, over solid %.3f, drawn by %s, solid %s, busy '%s', %.1f m away" % [key, here.y - drawn, here.y - ray, by, world.get_path_to(hit["collider"]), p.busy, here.distance_to(eye)]
+	over.sort()
+	print("feet: %d looks, over the drawn ground from %.3f to %.3f m (middle 98 %%), %d places more than 4 cm out" % [over.size(), over[over.size() / 100], over[over.size() * 99 / 100], out.size()])
+	for key: String in out:
+		print(out[key])
+
+
+## What the renderer draws in each direction and in the mirrors, with people and without.
+func _cost(session: DriveSession, people: People, cam: Camera3D) -> void:
+	var views := {"main": get_viewport().get_viewport_rid()}
+	for v: Node in session.find_children("*", "SubViewport", true, false):
+		if (v as SubViewport).get_camera_3d() != null:
+			views[String(v.name)] = (v as SubViewport).get_viewport_rid()
+	print("cost: views %s" % [views.keys()])
+	var at := cam.global_position
+	var ahead := session.vehicle.global_rotation.y
+	cam.fov = 60.0
+	for mode in ["normal", "off"]:
+		Settings.put("people/density", mode)
+		await get_tree().create_timer(1.0 if mode == "normal" else 8.0).timeout
+		for turn in 4:
+			cam.global_transform = Transform3D(Basis(Vector3.UP, ahead + turn * PI * 0.5), at)
+			cam.make_current()
+			var sum := {}
+			await get_tree().create_timer(2.0).timeout
+			for i in 40:
+				await RenderingServer.frame_post_draw
+				if i < 10:
+					continue
+				for v: String in views:
+					for t in 2:
+						for k in [RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME]:
+							sum[[v, t, k]] = float(sum.get([v, t, k], 0.0)) + RenderingServer.viewport_get_render_info(views[v], t, k) / 30.0
+			var line := "cost: people %s (%d), turned %d deg:" % [mode, people.folk.size(), turn * 90]
+			for v: String in views:
+				line += "  %s %.0f draws %.0f k tri, shadows %.0f draws %.0f k tri" % [v, sum[[v, 0, 2]], sum[[v, 0, 1]] / 1000.0, sum[[v, 1, 2]], sum[[v, 1, 1]] / 1000.0]
+			print(line)
