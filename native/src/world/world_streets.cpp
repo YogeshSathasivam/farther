@@ -780,10 +780,16 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 				}
 			} else {
 				// Along the edge of one road, round the corner, and out along the edge of the next.
-				const std::vector<P2> &ea = a.edge[1], &eb = b.edge[0];
+				std::vector<P2> ea = a.edge[1], eb = b.edge[0];
 				const double la = long_of(ea), lb = long_of(eb), step = lod == 0 ? 3.0 : (lod == 1 ? 8.0 : 20.0);
 				double u = 0.0, v = 0.0;
 				P2 x, q0, q1;
+				if (turn <= 2.2) {
+					// A narrow street at a wide angle meets the edge of a broad one just past the middle.
+					for (std::vector<P2> *e : { &ea, &eb }) {
+						e->push_back(e->back() + unit(e->back() - (*e)[e->size() - 2]) * 5.0);
+					}
+				}
 				const bool meet = turn < 2.9 && cross_at(ea, eb, u, v);
 				const bool apart = !meet && turn > 2.2;
 				if (meet) {
@@ -865,8 +871,39 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 		}
 		// The asphalt between: a fan from the middle, or from the island.
 		const Vector3 nrm = Vector3((float)-n.gx, 1.0f, (float)-n.gz).normalized();
+		// A street that runs straight on over the side streets keeps its lane lines: the shader draws them, so each
+		// point only has to know where it lies along that street.
+		const Mouth *through = nullptr, *onward = nullptr;
+		if (n.control == town::GIVE_WAY && !n.dead_end) {
+			int pairs = 0;
+			for (size_t i = 0; i < arms.size(); i++) {
+				for (size_t k = i + 1; k < arms.size(); k++) {
+					const Road &a = *arms[i].road, &b = *arms[k].road;
+					if (dot(arms[i].away, arms[k].away) > -0.96 || a.lanes != b.lanes || a.lane_width != b.lane_width || a.median != b.median || a.rank != b.rank) {
+						continue;
+					}
+					if (!through || a.rank < through->road->rank) {
+						through = &arms[i];
+						onward = &arms[k];
+						pairs = 1;
+					} else if (a.rank == through->road->rank) {
+						pairs++;
+					}
+				}
+			}
+			if (pairs != 1) {
+				through = nullptr; // two alike cross here
+			}
+		}
+		const P2 along = through ? unit(onward->c - through->c) : P2{ 1.0, 0.0 };
 		auto tar = [&](P2 p, double y) {
-			return t.road.add(t.at(p, y), nrm, Vector2(0.0f, 0.0f), Vector2(100.0f, 1.0f), Color(0.0f, 0.0f, 1.0f, 1.0f), BARE);
+			if (!through) {
+				return t.road.add(t.at(p, y), nrm, Vector2(0.0f, 0.0f), Vector2(100.0f, 1.0f), Color(0.0f, 0.0f, 1.0f, 1.0f), BARE);
+			}
+			const Road &r = *through->road;
+			const double on = dot(p - through->c, along);
+			const Lanes over = { (float)r.lanes + 10.0f, (float)r.lane_width, (float)r.median, 0.0f };
+			return t.road.add(t.at(p, y), nrm, Vector2((float)dot(p - through->c, right_of(along)), (float)(through->starts ? through->s - on : through->s + on)), Vector2(100.0f, 1.0f), Color(0.0f, 0.0f, 1.0f, 1.0f), over);
 		};
 		// Round a roundabout the ring itself is one even plane; what is left of the way up or down to
 		// each road is made between the ring and the road's mouth.
@@ -908,7 +945,8 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 		}
 		if (round) {
 			// Kerb, an apron of setts, and a low mound of grass.
-			const int parts = lod == 0 ? 28 : (lod == 1 ? 14 : 8);
+			// Pieces short enough to look round from the driver's seat.
+			const int parts = std::clamp((int)std::lround(2.0 * PI * inner / (lod == 0 ? 0.9 : (lod == 1 ? 2.5 : 6.0))), 12, 160);
 			std::vector<Rim> rim;
 			std::vector<int> foot, top;
 			for (int k = 0; k <= parts; k++) {

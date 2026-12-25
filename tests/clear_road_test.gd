@@ -209,7 +209,7 @@ func _on_verge(p: Vector2) -> bool:
 		var far := _far_from(p, d)
 		if far < 0.0:
 			return false
-		lane = lane or far < 1.2 and float(d["pave"]) < 0.05
+		lane = lane or far < 1.5 and float(d["pave"]) < 0.05
 	return lane
 
 

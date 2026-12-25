@@ -131,6 +131,7 @@ void build_school(Site &s) {
 	float w = s.w, d = s.d, street = d * 0.5f;
 	float bd = std::fmin(11.0f, d * 0.3f), front = std::fmin(9.0f, d * 0.2f);
 	float n1 = street - front, n0 = n1 - bd;
+	s.face = n1;
 	float u0 = -w * 0.5f + 2.0f, u1 = std::fmin(u0 + w * 0.72f, w * 0.5f - 2.0f);
 	yard(s, Paint(ASPHALT, Color(0.62f, 0.62f, 0.62f)));
 	float top = slab(s, s.f, u0, n0, u1, n1, 2, 3.5f, 2.9f, f);
@@ -157,8 +158,8 @@ void build_school(Site &s) {
 		s.light(q.at(c, 2.7f, 1.8f), Color(1.0f, 0.95f, 0.85f), 8.0f);
 	}
 	// Lawn in front, a fence with a gate, a flag, the playground behind.
-	s.m.box(s.f, -w * 0.5f, 0.0f, n1 + 1.8f, mid - 2.0f, 0.06f, street, Paint(GRASS, Color(0.42f, 0.8f, 0.55f)), OPEN);
-	s.m.box(s.f, mid + 2.0f, 0.0f, n1 + 1.8f, w * 0.5f, 0.06f, street, Paint(GRASS, Color(0.42f, 0.8f, 0.55f)), OPEN);
+	s.paving(-w * 0.5f, n1 + 1.8f, mid - 2.0f, street, 0.06f, Paint(GRASS, Color(0.42f, 0.8f, 0.55f)));
+	s.paving(mid + 2.0f, n1 + 1.8f, w * 0.5f, street, 0.06f, Paint(GRASS, Color(0.42f, 0.8f, 0.55f)));
 	Color iron = hex(0x24402f);
 	fence(s, s.f, -w * 0.5f + 0.1f, street - 0.15f, mid - 2.0f, street - 0.15f, 1.5f, 2, iron);
 	fence(s, s.f, mid + 2.0f, street - 0.15f, w * 0.5f - 0.1f, street - 0.15f, 1.5f, 2, iron);
@@ -426,7 +427,8 @@ void build_church(Site &s) {
 	float street = s.d * 0.5f;
 	Vector3 dp = q.at(dc, 0, 0);
 	float du = (dp - G.o).dot(G.r), dn = (dp - G.o).dot(G.n);
-	m.box(G, du - 1.4f, -0.05f, dn, du + 1.4f, 0.03f, street, s.style == 1 || s.style == 3 ? Paint(COBBLE) : Paint(GRAVEL), OPEN);
+	s.face = dn;
+	s.paving(du - 1.4f, dn, du + 1.4f, street, 0.03f, s.style == 1 || s.style == 3 ? Paint(COBBLE) : Paint(GRAVEL));
 	Paint cope;
 	Paint gw = s.style == 5 ? Paint(RUBBLE) : garden_wall_of(s, cope);
 	if (s.style == 5) {
@@ -463,7 +465,8 @@ void build_hall(Site &s) {
 	d = std::fmax(d, 9.0f);
 	float n1 = s.d * 0.5f - std::fmin(9.0f, s.d * 0.3f), n0 = n1 - d, hu = w * 0.5f;
 	float v0 = 1.05f, storey_h = 4.1f, top = v0 + 2 * storey_h + 0.7f;
-	s.m.box(L, -s.w * 0.5f, -0.1f, -s.d * 0.5f, s.w * 0.5f, 0.03f, s.d * 0.5f, paving_of(s), OPEN);
+	s.face = n1 + 5.6f; // the steps before it stand on level ground
+	s.paving(-s.w * 0.5f, -s.d * 0.5f, s.w * 0.5f, s.d * 0.5f, 0.03f, paving_of(s));
 	for (int k = 0; k < 4; k++) {
 		Frame q = side_of(L, -hu, n0, hu, n1, k);
 		float len = k % 2 ? d : w;

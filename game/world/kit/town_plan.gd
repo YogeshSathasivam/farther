@@ -50,7 +50,7 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 			var h := absi(int(l["seed"]))
 			if name == "house" and float(l["w"]) > 14.5 and h % 100 < 34 and int(l["district"]) == 6:
 				name = "semi"
-			var lot := {"x": float(l["x"]), "z": float(l["z"]), "y": float(l["y"]), "yaw": float(l["yaw"]), "w": float(l["w"]), "d": float(l["d"]), "use": number_of(name), "name": name, "seed": h, "district": int(l["district"]), "style": style_at(cell, float(l["x"]), float(l["z"])), "left": false, "right": false}
+			var lot := {"x": float(l["x"]), "z": float(l["z"]), "y": float(l["y"]), "yaw": float(l["yaw"]), "w": float(l["w"]), "d": float(l["d"]), "use": number_of(name), "name": name, "seed": h, "district": int(l["district"]), "style": style_at(cell, float(l["x"]), float(l["z"])), "left": false, "right": false, "front_l": float(l.get("front_l", 0.0)), "front_r": float(l.get("front_r", 0.0))}
 			_own_things(lot, l)
 			made.append(lot)
 			if l.has("road"):
@@ -342,11 +342,17 @@ static func _parking(gen: WorldGen, tiles: Dictionary, d: Dictionary, key: Vecto
 	var bay := int(ceil((s0 + 2.0) / 5.8))
 	while (bay + 1) * 5.8 < s1 - 2.0:
 		var r := road_at(d, (bay + 0.5) * 5.8 * per)
+		# In a sharp bend a car's nose or tail would stand out into the lane.
+		var e := road_at(d, bay * 5.8 * per)
+		var g := road_at(d, (bay + 1.0) * 5.8 * per)
+		var tight := float(e["tx"]) * float(g["tx"]) + float(e["tz"]) * float(g["tz"]) < 0.985
 		for side: float in [-1.0, 1.0]:
 			var right := Vector2(-float(r["tz"]), float(r["tx"])) * side
 			var x := float(r["x"]) + right.x * (hw + park * 0.5)
 			var z := float(r["z"]) + right.y * (hw + park * 0.5)
 			var along := Vector3(float(r["tx"]), 0.0, float(r["tz"])) * side * drive_side
+			if tight:
+				continue
 			spots.append([x, float(r["y"]) + float(r["bank"]) * side * hw + 0.03, z, along, rng.randf(), rng.randf()])
 			ends.append_array([x, z, x + along.x * 2.3, z + along.z * 2.3, x - along.x * 2.3, z - along.z * 2.3])
 		bay += 1

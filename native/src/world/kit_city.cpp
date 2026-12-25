@@ -395,6 +395,7 @@ void build_shop(Site &s) {
 	b.u1 = s.w * 0.5f;
 	b.n1 = s.d * 0.5f - 0.25f;
 	b.n0 = b.n1 - d;
+	s.face = b.n1;
 	Frame front = side_of(s.f, b.u0, b.n0, b.u1, b.n1, 0);
 	int homes = b.floors > 0 && s.w > 6.5f ? 1 : 0;
 	float door_w = homes ? 1.5f : 0.0f;
@@ -447,6 +448,7 @@ void build_cafe(Site &s) {
 	b.u1 = w * 0.5f;
 	b.n1 = s.d * 0.5f - std::fmin(5.0f, (s.d - d) * 0.6f);
 	b.n0 = b.n1 - d;
+	s.face = b.n1;
 	Frame front = side_of(s.f, b.u0, b.n0, b.u1, b.n1, 0);
 	Shopfront p = shop_of(s, r.chance(0.6f) ? IN_CAFE : IN_MEALS, manner == 2 ? 2 : 0, b.ground - 0.1f);
 	p.awning = true;
@@ -457,7 +459,7 @@ void build_cafe(Site &s) {
 	upper(s, b, f, manner, false);
 	// A terrace with tables, planters round it.
 	float street = s.d * 0.5f;
-	s.m.box(s.f, -s.w * 0.5f, -0.1f, b.n1, s.w * 0.5f, 0.02f, street, paving_of(s), OPEN);
+	s.paving(-s.w * 0.5f, b.n1, s.w * 0.5f, street, 0.02f, paving_of(s));
 	if (s.lod < 2) {
 		Keep keep(s, false);
 		float n = street - 0.6f;
@@ -513,6 +515,7 @@ void build_office(Site &s) {
 	} else if (manner == 2) {
 		f.win = r.chance(0.5f) ? W_RIBBON : W_PUNCHED;
 	}
+	s.face = b.n1;
 	Frame front = side_of(s.f, b.u0, b.n0, b.u1, b.n1, 0);
 	// Ground floor: a hall behind glass, between columns.
 	s.m.panel(front, 0, -0.5f, w, 0.02f, Paint(GRANITE, hex(0x6a6c6c)), 0, 0.6f, 0.7f);
@@ -574,7 +577,7 @@ void build_office(Site &s) {
 	upper(s, b, f, manner, false);
 	float street = s.d * 0.5f;
 	if (street - b.n1 > 1.0f) {
-		s.m.box(s.f, -s.w * 0.5f, -0.1f, b.n1, s.w * 0.5f, 0.02f, street, Paint(STONE_PANEL, hex(0xa8a8a2)), OPEN);
+		s.paving(-s.w * 0.5f, b.n1, s.w * 0.5f, street, 0.02f, Paint(STONE_PANEL, hex(0xa8a8a2)));
 		for (float u : { -s.w * 0.32f, s.w * 0.32f }) {
 			planter(s, s.f.moved(u, 0.02f, street - 1.2f), 3.0f, 0.9f, 0.5f, Paint(GRANITE, hex(0x7a7c7c)));
 		}
@@ -607,6 +610,7 @@ void build_tower(Site &s) {
 	// The foot: a glass hall, wider than the tower.
 	float podium = 6.4f;
 	float pu = bw * 0.5f, pn1 = s.d * 0.5f - 2.0f, pn0 = std::fmax(pn1 - bd, -s.d * 0.5f + 0.5f);
+	s.face = pn1;
 	Frame front = side_of(L, -pu, pn0, pu, pn1, 0);
 	Shopfront p;
 	p.inside = IN_LOBBY;
@@ -743,6 +747,7 @@ void build_hotel(Site &s) {
 	b.n1 = s.d * 0.5f - (s.d > 24.0f ? 5.5f : 0.4f);
 	b.n0 = b.n1 - d;
 	float w = b.u1 - b.u0;
+	s.face = b.n1;
 	Frame front = side_of(s.f, b.u0, b.n0, b.u1, b.n1, 0);
 	s.m.panel(front, 0, -0.5f, w, 0.02f, Paint(GRANITE, hex(0x5a5c5c)), 0, 0.6f, 0.7f);
 	// Restaurant windows either side, a way in under a canopy in the middle.

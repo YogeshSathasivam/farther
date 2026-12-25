@@ -60,10 +60,56 @@ void Site::tree(const Vector3 &at, float size, int kind) {
 	out.trees.insert(out.trees.end(), { at.x, at.y, at.z, size, (float)kind });
 }
 
+// The same curve as WorldGen::road_query gives the ground beside a street.
+float Site::lie(float u, float n) const {
+	if (!slopes()) {
+		return 0.0f;
+	}
+	float t = std::fmin(std::fmax(u / w + 0.5f, 0.0f), 1.0f), front = fl + (fr - fl) * t, back = d * 0.5f - n;
+	if (kerbside) {
+		return front;
+	}
+	float g = (back - 0.4f) / std::fmin(std::fmax(std::fabs(front) * 2.2f, 3.0f), 11.0f);
+	g = std::fmin(std::fmax(g, 0.0f), 1.0f);
+	return front * (1.0f - g * g * (3.0f - 2.0f * g));
+}
+
+// Where a piece of ground has to be cut across to follow the way up or down to the pavement.
+static std::vector<float> cuts(const Site &s, float n0, float n1) {
+	std::vector<float> list = { n0 };
+	if (s.slopes() && !s.kerbside && s.lod < 2) {
+		float blend = std::fmin(std::fmax(std::fmax(std::fabs(s.fl), std::fabs(s.fr)) * 2.2f, 3.0f), 11.0f);
+		for (float t : { 1.0f, 0.75f, 0.5f, 0.25f, 0.0f }) {
+			float n = s.d * 0.5f - 0.4f - blend * t;
+			if (n > n0 + 0.15f && n < n1 - 0.15f) {
+				list.push_back(n);
+			}
+		}
+	}
+	list.push_back(n1);
+	return list;
+}
+
+void Site::paving(float u0, float n0, float u1, float n1, float v, const Paint &pt) {
+	std::vector<float> at = cuts(*this, n0, n1);
+	if (at.size() < 3) {
+		m.box(f, u0, -0.05f, n0, u1, v, n1, pt, OPEN);
+		return;
+	}
+	for (size_t i = 0; i + 1 < at.size(); i++) {
+		m.box(f, u0, -0.05f, at[i], u1, v, at[i + 1], pt, LEFT | RIGHT | (i + 2 == at.size() ? FRONT : 0));
+		m.deck(f, u0, at[i], u1, at[i + 1], v, pt); // so that the pattern runs on
+	}
+}
+
 void Site::ground(const Frame &w, float u0, float n0, float u1, float n1, float v, const Paint &pt) {
-	m.deck(w, u0, n0, u1, n1, v, pt);
-	Vector3 a = w.at(u0, v, n1), b = w.at(u1, v, n1), c = w.at(u1, v, n0), e = w.at(u0, v, n0);
-	out.faces.insert(out.faces.end(), { a, c, b, a, e, c });
+	// Only a piece that lies as the lot does reaches the street.
+	std::vector<float> at = (w.n - f.n).length_squared() < 1e-6f ? cuts(*this, n0, n1) : std::vector<float>{ n0, n1 };
+	for (size_t i = 0; i + 1 < at.size(); i++) {
+		m.deck(w, u0, at[i], u1, at[i + 1], v, pt);
+		Vector3 a = w.at(u0, v, at[i + 1]), b = w.at(u1, v, at[i + 1]), c = w.at(u1, v, at[i]), e = w.at(u0, v, at[i]);
+		out.faces.insert(out.faces.end(), { a, c, b, a, e, c });
+	}
 }
 
 uint8_t window_code(const Facade &f) {
@@ -325,12 +371,17 @@ void storey(Site &s, const Frame &w, float u0, float u1, float v0, float height,
 }
 
 void steps(Site &s, const Frame &w, float at, float width, float v0, const Paint &pt) {
-	int n = std::max(1, (int)std::round(v0 / 0.17f));
+	// Down to the ground before the door, which need not be level with the lot.
+	float foot = s.lie_at(w.at(at, 0, 0.7f)), rise = std::fmax(v0 - foot, 0.05f);
+	int n = std::max(1, (int)std::round(rise / 0.17f));
+	float tread = n > 3 ? std::fmax(0.95f / n, 0.2f) : 0.3f;
+	size_t from = s.m.pos.size();
 	for (int k = 0; k < n; k++) {
-		float top = v0 * (n - k) / n;
-		float out = 0.35f + 0.3f * k + (k == 0 ? 0.1f : 0.0f);
-		s.m.box(w, at - width * 0.5f, k + 1 < n ? v0 * (n - k - 1) / n : 0.0f, 0, at + width * 0.5f, top, out, pt, FRONT | LEFT | RIGHT | TOP, 0.8f, 1.0f);
+		float top = v0 - rise * k / n;
+		float out = 0.35f + tread * k + (k == 0 ? 0.1f : 0.0f);
+		s.m.box(w, at - width * 0.5f, k + 1 < n ? v0 - rise * (k + 1) / n : std::fmin(foot, 0.0f) - 0.1f, 0, at + width * 0.5f, top, out, pt, FRONT | LEFT | RIGHT | TOP, 0.8f, 1.0f);
 	}
+	s.settled.push_back({ from, s.m.pos.size() });
 }
 
 void bay_window(Site &s, const Frame &w, float at, float v0, float width, float deep, int floors, float height, const Facade &f, const Paint &roof) {

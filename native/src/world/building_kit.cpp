@@ -178,6 +178,66 @@ static Dictionary pack(const Out &o) {
 	return d;
 }
 
+struct Marks { // how much there was before a lot was built
+	size_t solid, loose, cut, glass, boxes, doors, benches, props, trees, cars, faces;
+	explicit Marks(const Out &o) :
+			solid(o.solid.pos.size()), loose(o.loose.pos.size()), cut(o.cut.pos.size()), glass(o.glass.pos.size()), boxes(o.boxes.size()), doors(o.doors.size()),
+			benches(o.benches.size()), props(o.props.size()), trees(o.trees.size()), cars(o.cars.size()), faces(o.faces.size()) {}
+};
+
+// Lets whatever stands or lies before a building follow the ground down or up to the pavement: paving, garden walls,
+// hedges, benches, tables. High up nothing moves, so that a post grows longer and a balcony stays where it is; and
+// of the building itself only the foot of its front does.
+static void drape(Site &s, const Marks &from) {
+	Out &o = s.out;
+	const float back = s.d * 0.5f - 11.4f;
+	auto moved = [&](const Vector3 &p) {
+		Vector3 q = p - s.f.o;
+		float n = q.dot(s.f.n), v = q.dot(s.f.up);
+		if ((n < back && !s.kerbside) || n < s.face - 0.01f || v > 2.4f || (n < s.face + 0.065f && v > 0.06f)) {
+			return 0.0f;
+		}
+		float t = std::fmax((v - 1.3f) / 1.1f, 0.0f);
+		return s.lie(q.dot(s.f.r), n) * (1.0f - t * t * (3.0f - 2.0f * t));
+	};
+	auto points = [&](std::vector<Vector3> &list, size_t start) {
+		size_t skip = 0;
+		for (size_t i = start; i < list.size(); i++) {
+			if (&list == &s.m.pos) {
+				while (skip < s.settled.size() && i >= s.settled[skip].second) {
+					skip++;
+				}
+				if (skip < s.settled.size() && i >= s.settled[skip].first) {
+					i = s.settled[skip].second - 1;
+					continue;
+				}
+			}
+			list[i] += s.f.up * moved(list[i]);
+		}
+	};
+	points(o.solid.pos, from.solid);
+	points(o.loose.pos, from.loose);
+	points(o.cut.pos, from.cut);
+	points(o.glass.pos, from.glass);
+	points(o.faces, from.faces);
+	for (size_t i = from.boxes; i + 6 < o.boxes.size(); i += 7) {
+		float *b = &o.boxes[i];
+		float low = moved(Vector3(b[0], b[1] - b[5] * 0.5f, b[2])), high = moved(Vector3(b[0], b[1] + b[5] * 0.5f, b[2]));
+		b[1] += (low + high) * 0.5f;
+		b[5] = std::fmax(b[5] + high - low, 0.05f);
+	}
+	auto things = [&](std::vector<float> &list, size_t start, size_t each, size_t x) {
+		for (size_t i = start; i + each <= list.size(); i += each) {
+			list[i + x + 1] += moved(Vector3(list[i + x], list[i + x + 1], list[i + x + 2]));
+		}
+	};
+	things(o.doors, from.doors, 4, 0);
+	things(o.benches, from.benches, 4, 0);
+	things(o.props, from.props, 6, 1);
+	things(o.trees, from.trees, 5, 0);
+	things(o.cars, from.cars, 6, 0);
+}
+
 static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const Frame &f) {
 	uint64_t seed = (uint64_t)(int64_t)lot.get("seed", 0);
 	Site s(out, f, (float)(double)lot.get("w", 12.0), (float)(double)lot.get("d", 16.0), lod, ((style % 6) + 6) % 6, seed * 0x9E3779B97F4A7C15ull + 12345);
@@ -186,13 +246,20 @@ static void add_lot(Out &out, const Dictionary &lot, int style, int lod, const F
 	PackedFloat32Array extra = lot.get("extra", PackedFloat32Array());
 	s.extra.assign(extra.ptr(), extra.ptr() + extra.size());
 	s.foot = (float)(double)lot.get("foot", 0.0);
+	s.fl = (float)(double)lot.get("front_l", 0.0);
+	s.fr = (float)(double)lot.get("front_r", 0.0);
+	const Marks before(out);
+	size_t first = out.boxes.size();
 	int use = (int)lot.get("use", 0), district = (int)lot.get("district", 0);
+	s.kerbside = use == U_BUS_STOP || use == U_TAXI_RANK;
 	if (lod < 2 && district >= 2 && district <= 4 && use != U_PARK && use != U_HOUSE && use != U_SEMI && use != U_SQUARE && use != U_BUS_STOP && use != U_TAXI_RANK) {
 		// In the middle of a town the ground is paved from the street to the yard behind.
-		s.m.deck(f, -s.w * 0.5f - 0.3f, -s.d * 0.5f - 0.3f, s.w * 0.5f + 0.3f, s.d * 0.5f + 1.5f, 0.015f, Paint(PAVING, Color(0.82f, 0.86f, 0.92f)));
+		s.paving(-s.w * 0.5f - 0.3f, -s.d * 0.5f - 0.3f, s.w * 0.5f + 0.3f, s.d * 0.5f + (s.slopes() ? 0.5f : 1.5f), 0.015f, Paint(PAVING, Color(0.82f, 0.86f, 0.92f)));
 	}
-	size_t first = out.boxes.size();
-	raise(s, (int)lot.get("use", 0));
+	raise(s, use);
+	if (s.slopes()) {
+		drape(s, before);
+	}
 	out.dice = out.dice * 31 + s.rng.s;
 	if (s.foot > 0.0f) {
 		// Stone under the walls, down to wherever the ground falls to.

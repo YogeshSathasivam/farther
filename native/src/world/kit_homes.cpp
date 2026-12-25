@@ -334,6 +334,7 @@ void build_house(Site &s, bool semi, bool farm) {
 		shift = r.f(-slack, slack) * 0.6f + (drive_right ? -1.0f : 1.0f) * std::fmin(slack, 1.0f);
 		shift = std::fmin(std::fmax(shift, -slack), slack);
 	}
+	s.face = n1;
 	float u0 = -hw * 0.5f + shift, u1 = hw * 0.5f + shift;
 	int floors = s.style == 4 || semi || farm ? 2 : r.chance(s.style == 2 ? 0.8f : 0.7f) ? 2 : 1;
 	float height = 2.75f, v0 = s.style == 2 ? 0.45f : r.f(0.18f, 0.42f);
@@ -457,7 +458,7 @@ void build_house(Site &s, bool semi, bool farm) {
 		gaps.push_back(Vector2(x - 0.65f, x + 0.65f));
 		if (s.lod < 2 && s.foot <= 0.0f) {
 			Keep keep(s, false);
-			m.box(L, x - 0.6f, -0.05f, n1 + 0.3f, x + 0.6f, 0.04f, street, path, OPEN);
+			s.paving(x - 0.6f, n1 + 0.3f, x + 0.6f, street, 0.04f, path);
 		}
 	}
 	if (s.style == 2 && floors > 1 && s.lod < 2) {
@@ -563,7 +564,7 @@ void build_house(Site &s, bool semi, bool farm) {
 	if (drive) {
 		float from = garage ? n1 - 0.6f : n0 + 1.0f;
 		Paint p = r.chance(0.35f) ? Paint(GRAVEL) : r.chance(0.5f) ? Paint(BLOCKS, r.chance(0.5f) ? Color(0.5f, 0.5f, 0.5f) : Color(0.75f, 0.52f, 0.42f)) : Paint(ASPHALT);
-		m.box(L, dc - 1.45f, -0.05f, from, dc + 1.45f, 0.035f, street, p, OPEN);
+		s.paving(dc - 1.45f, from, dc + 1.45f, street, 0.035f, p);
 		gaps.push_back(Vector2(dc - 1.6f, dc + 1.6f));
 		if (street - from > 5.2f) {
 			Vector3 at = L.at(dc, 0.04f, std::fmin(from + 2.8f, street - 2.4f));
@@ -608,6 +609,7 @@ void build_terrace(Site &s) {
 	float room = s.d - hd;
 	float setback = room > 8.0f ? r.f(2.2f, 3.4f) : room > 3.0f ? 1.4f : 0.0f;
 	float n1 = s.d * 0.5f - setback, n0 = n1 - hd;
+	s.face = n1;
 	int floors = r.chance(0.35f) ? 3 : 2;
 	float height = 2.85f, v0 = 0.36f;
 	float top = v0 + floors * height + 0.15f;
@@ -705,7 +707,7 @@ void build_terrace(Site &s) {
 			// A small yard and a wall to the pavement.
 			float street = s.d * 0.5f;
 			float x = u0 + d.at;
-			m.box(L, u0, -0.05f, n1, u1, 0.03f, street, paving_of(s), OPEN);
+			s.paving(u0, n1, u1, street, 0.03f, paving_of(s));
 			std::vector<Vector2> gap = { Vector2(x - 0.6f, x + 0.6f) };
 			front_edge(s, u0 + 0.03f, u1 - 0.03f, street - 0.02f, gap, s.style == 0 || s.style == 5 ? 3 : 1);
 			if (s.near()) {
@@ -871,6 +873,7 @@ void build_flats(Site &s) {
 	float d = std::fmin(r.f(11.0f, 13.5f), std::fmax(s.d - 2.0f, 6.0f));
 	float setback = s.d - d > 9.0f ? r.f(3.0f, 4.5f) : 0.4f;
 	float n1 = s.d * 0.5f - setback, n0 = n1 - d, u0 = -s.w * 0.5f + side, u1 = s.w * 0.5f - side, w = u1 - u0;
+	s.face = n1;
 	float top = v0 + floors * height + 0.2f;
 	Frame front = side_of(L, u0, n0, u1, n1, 0);
 	int rail = manner == 2 ? (r.chance(0.5f) ? R_GLASS : R_BARS) : s.style == 2 ? R_TIMBER : s.style == 3 ? R_SOLID : R_WROUGHT;
@@ -955,7 +958,7 @@ void build_flats(Site &s) {
 	float street = s.d * 0.5f;
 	if (setback > 2.0f && s.lod < 2) {
 		Keep keep(s, false);
-		m.box(L, -1.4f, -0.05f, n1, 1.4f, 0.04f, street, paving_of(s), OPEN);
+		s.paving(-1.4f, n1, 1.4f, street, 0.04f, paving_of(s));
 		hedge(s, L, -s.w * 0.5f + 0.1f, street - 0.8f, -1.9f, street - 0.15f, 0.9f);
 		hedge(s, L, 1.9f, street - 0.8f, s.w * 0.5f - 0.1f, street - 0.15f, 0.9f);
 		bicycle_stand(s, L.moved(3.6f, 0.0f, n1 + 1.2f), 4);
@@ -966,7 +969,7 @@ void build_flats(Site &s) {
 		}
 	} else if (s.lod < 2) {
 		Keep keep(s, false);
-		m.box(L, -s.w * 0.5f, -0.05f, n1, s.w * 0.5f, 0.03f, street, paving_of(s), OPEN);
+		s.paving(-s.w * 0.5f, n1, s.w * 0.5f, street, 0.03f, paving_of(s));
 	}
 	float back = n0 + s.d * 0.5f;
 	if (back > 5.0f) {

@@ -24,6 +24,7 @@ varying vec3 wp;
 varying vec4 vc;
 // Lanes each way, their width, the strip in the middle and the parking strip at the edge,
 // in metres. No lanes: an open road with one each way. Below 0: bare asphalt; below -1: paint.
+// Ten more: a junction over which a street of so many lanes runs straight on.
 varying flat vec4 plan;
 
 float hash(vec2 p) {
@@ -57,7 +58,9 @@ void fragment() {
 	float hw = UV2.x;
 	float cls = UV2.y;
 	float a = abs(lat);
-	bool bare = junction || plan.x < -0.5;
+	bool over = plan.x > 9.5;
+	float lanes = over ? plan.x - 10.0 : plan.x;
+	bool bare = junction || over || plan.x < -0.5;
 	bool street = plan.x > 0.5;
 	float dist = length(VERTEX);
 	float near = clamp(1.0 - dist / 110.0, 0.0, 1.0);
@@ -179,7 +182,7 @@ void fragment() {
 
 	// Painted lines, worn where tyres cross them.
 	float aa = fwidth(lat) * 1.1 + 0.001;
-	float line_fade = bare ? 0.0 : vc.r * clamp(1.0 - fwidth(lat) / 0.5, 0.0, 1.0);
+	float line_fade = bare && !over ? 0.0 : (over ? 0.85 : vc.r) * clamp(1.0 - fwidth(lat) / 0.5, 0.0, 1.0);
 	float edge = 1.0 - smoothstep(0.06, 0.06 + aa, abs(a - (hw - 0.24)));
 	float period = cls < 0.5 ? 12.0 : 9.0;
 	float ph = fract(along / period);
@@ -191,12 +194,12 @@ void fragment() {
 		edge = 0.0;
 		if (plan.z > 0.5) {
 			centre = 0.0; // an island stands there
-		} else if (plan.x > 1.5) {
+		} else if (lanes > 1.5 && !over) {
 			centre = 1.0 - smoothstep(0.05, 0.05 + aa, abs(a - 0.11)); // two unbroken lines
 		} else if (plan.y < 2.75) {
 			centre = 0.0; // too narrow for a line
 		}
-		for (float k = 1.0; k < plan.x - 0.5; k += 1.0) {
+		for (float k = 1.0; k < lanes - 0.5; k += 1.0) {
 			centre = max(centre, (1.0 - smoothstep(0.05, 0.05 + aa, abs(a - plan.z * 0.5 - k * plan.y))) * dash);
 		}
 		if (plan.w > 0.5) {

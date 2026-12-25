@@ -702,6 +702,7 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 			}
 		}
 	}
+	settle_lots(out);
 	// The open roads, from the edge of one settlement to the edge of the next.
 	const RawRoads own = raw_roads(ci, cj);
 	for (const auto &raw : own) {
@@ -798,13 +799,14 @@ void WorldGen::each_entry(const Cell &made, Each &&each) {
 		double reach = n->core + 1.0 + (n->k == 0 && n->type == 0 ? 64.0 : 14.0) + 40.0;
 		over(n->x - reach, n->x + reach, n->z - reach, n->z + reach, BUCKET, [&](uint64_t k) { each(node_buckets, k, (const NodeInfo *)n.get()); });
 	}
-	for (const auto &sp : *made.places) {
+	for (size_t i = 0; i < made.places->size(); i++) {
+		const auto &sp = (*made.places)[i];
 		if (!sp) {
 			continue;
 		}
 		const town::Ground &g = sp->plan.ground;
 		over(g.x0, g.x0 + g.w * g.step, g.z0, g.z0 + g.h * g.step, PLACE_BUCKET, [&](uint64_t k) { each(place_buckets, k, sp.get()); });
-		for (const auto *list : { &sp->plan.lots, &sp->plan.facilities }) {
+		for (const auto *list : { &made.lots[i], &made.facilities[i] }) {
 			for (const town::Lot &l : *list) {
 				if (l.use == town::BUS_STOP || l.use == town::TAXI_RANK) {
 					continue;
@@ -1190,6 +1192,106 @@ Dictionary WorldGen::get_node(int64_t ci, int64_t cj, int64_t k) {
 	return d;
 }
 
+// The open road beyond the last junction of a settlement, as far as its lots reach, at the height it will really have.
+// Its other end is left as it comes: too far away to matter.
+std::unique_ptr<WorldGen::Road> WorldGen::way_out(const Settlement &s, size_t arm) const {
+	const Settlement::Way &w = s.ways[arm];
+	const std::shared_ptr<const Road> raw = raw_road(w.ci, w.cj, w.dir);
+	if (!raw) {
+		return nullptr;
+	}
+	const auto &p = s.plan.pieces[arm];
+	const double cut = p.empty() ? 0.0 : p.back().s1, reach = 600.0;
+	auto r = w.starts ? cut_road(*raw, w.at + cut, std::min(w.at + cut + reach, raw->length)) : cut_road(*raw, std::max(w.at - cut - reach, 0.0), w.at - cut);
+	NodeInfo &here = w.starts ? r->a : r->b, &there = w.starts ? r->b : r->a;
+	here = town_node(s, p.empty() ? 0 : p.back().b);
+	const size_t end = w.starts ? r->x.size() - 1 : 0;
+	there = NodeInfo();
+	there.x = r->x[end];
+	there.z = r->z[end];
+	there.y = r->y[end];
+	settle_ends(*r, 60.0);
+	return r;
+}
+
+// Puts each lot at the level of the pavement in front of it: the ground of a settlement is only known every
+// twelve metres, and on a hill that is not near enough for a doorstep.
+void WorldGen::settle_lots(Cell &out) const {
+	std::unordered_map<int, const Road *> streets;
+	for (const auto &r : out.roads) {
+		streets[r->dir] = r.get();
+	}
+	for (size_t i = 0; i < out.places->size(); i++) {
+		if (!(*out.places)[i]) {
+			continue;
+		}
+		const Settlement &s = *(*out.places)[i];
+		std::vector<std::unique_ptr<Road>> outside(s.ways.size());
+		out.lots[i] = s.plan.lots;
+		out.facilities[i] = s.plan.facilities;
+		for (auto *list : { &out.lots[i], &out.facilities[i] }) {
+			for (town::Lot &l : *list) {
+				const Road *beside = nullptr;
+				if (l.arm >= 0 && l.piece < 0) {
+					// Beside the open road just outside the last junction.
+					auto &made = outside[(size_t)l.arm];
+					if (!made) {
+						made = way_out(s, (size_t)l.arm);
+					}
+					beside = made.get();
+				} else {
+					auto it = streets.find(l.arm < 0 ? s.first_street + l.street : s.ways[(size_t)l.arm].first_piece + l.piece);
+					beside = it == streets.end() ? nullptr : it->second;
+				}
+				if (!beside) {
+					continue;
+				}
+				const Road &r = *beside;
+				const double c = std::cos(l.yaw), t = std::sin(l.yaw);
+				double front[3];
+				for (int k = 0; k < 3; k++) {
+					const double u = (k - 1) * l.w * 0.5, x = l.x + c * u + t * l.d * 0.5, z = l.z - t * u + c * l.d * 0.5;
+					double best = 1e18;
+					for (size_t q = 0; q + 1 < r.x.size(); q++) {
+						const double ax = r.x[q], az = r.z[q], bx = r.x[q + 1] - ax, bz = r.z[q + 1] - az, len2 = bx * bx + bz * bz;
+						const double g = len2 > 1e-9 ? clamp01(((x - ax) * bx + (z - az) * bz) / len2) : 0.0;
+						const double dx = x - ax - bx * g, dz = z - az - bz * g, d = std::hypot(dx, dz);
+						if (d < best) {
+							best = d;
+							const double lat = (dx * -bz + dz * bx) / std::max(std::sqrt(len2), 1e-9), most = r.wide();
+							front[k] = lerp((double)r.y[q], (double)r.y[q + 1], g) + lerp((double)r.bank[q], (double)r.bank[q + 1], g) * std::clamp(lat, -most, most) + (r.pave > 0.0 ? 0.12 : -0.08);
+						}
+					}
+				}
+				switch (l.use) {
+					case town::TERRACE:
+					case town::APARTMENTS:
+					case town::SHOP:
+					case town::OFFICE:
+					case town::TOWER:
+					case town::HOTEL:
+					case town::CAFE: {
+						// These open onto the pavement: never lower than it, but for the upper end of a long front.
+						const double low = std::min(std::max(front[0], front[2]), front[1] + 0.25);
+						l.y = std::clamp(l.y, low, low + 0.15);
+						break;
+					}
+					case town::BUS_STOP:
+					case town::TAXI_RANK:
+						l.y = front[1];
+						break;
+					default: {
+						const double most = std::clamp(l.d * 0.03, 0.3, 1.6);
+						l.y = std::clamp(l.y, front[1] - most, front[1] + most);
+					}
+				}
+				l.front_l = std::clamp(front[0] - l.y, -4.0, 4.0);
+				l.front_r = std::clamp(front[2] - l.y, -4.0, 4.0);
+			}
+		}
+	}
+}
+
 Dictionary WorldGen::lot_dict(const Settlement &s, const town::Lot &l, const Cell &cell, int64_t ci, int64_t cj, int64_t number) const {
 	Dictionary d;
 	Vector3i road((int32_t)ci, (int32_t)cj, 0);
@@ -1245,6 +1347,8 @@ Dictionary WorldGen::lot_dict(const Settlement &s, const town::Lot &l, const Cel
 	d["along"] = along;
 	d["side"] = side;
 	d["district"] = l.district;
+	d["front_l"] = l.front_l;
+	d["front_r"] = l.front_r;
 	if (l.kind < 0) {
 		return d;
 	}
@@ -1307,7 +1411,8 @@ Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
 		for (const auto &r : cell.roads) {
 			roads.push_back(r->dir);
 		}
-		for (const auto &sp : *cell.places) {
+		for (size_t which = 0; which < cell.places->size(); which++) {
+			const auto &sp = (*cell.places)[which];
 			if (!sp) {
 				continue;
 			}
@@ -1335,7 +1440,7 @@ Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
 				if (!tarmac_here(l.x, l.z, std::hypot(l.w, l.d) * 0.5, own, &home)) {
 					return false; // most of them: nothing else is near
 				}
-				const double c = std::cos(l.yaw), t = std::sin(l.yaw), hw = std::max(l.w * 0.5 - 0.4, 0.1), hd = std::max(l.d * 0.5 - 0.4, 0.1);
+				const double c = std::cos(l.yaw), t = std::sin(l.yaw), hw = std::max(l.w * 0.5 - 0.05, 0.1), hd = std::max(l.d * 0.5 - 0.05, 0.1);
 				const int nw = std::max(1, (int)std::ceil(hw / 3.0)), nd = std::max(1, (int)std::ceil(hd / 3.0));
 				for (int a = -nw; a <= nw; a++) {
 					for (int b = -nd; b <= nd; b++) {
@@ -1347,14 +1452,24 @@ Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
 				}
 				return false;
 			};
-			for (const town::Lot &l : s.plan.lots) {
+			// Nor where the lot's own street bends into its front.
+			auto jutting = [&](const town::Lot &l) {
+				const double c = std::cos(l.yaw), t = std::sin(l.yaw);
+				for (double u : { -0.5, 0.5 }) {
+					if (tarmac_here(l.x + c * l.w * u + t * l.d * 0.5, l.z - t * l.w * u + c * l.d * 0.5, 0.15, Vector3i(0, 0, -1), &home)) {
+						return true;
+					}
+				}
+				return false;
+			};
+			for (const town::Lot &l : cell.lots[which]) {
 				Dictionary q = lot_dict(s, l, cell, ci, cj, 0);
-				if (!crossed(l, q)) {
+				if (!crossed(l, q) && !jutting(l)) {
 					lots.push_back(q);
 				}
 			}
 			int64_t number = s.first_node;
-			for (const town::Lot &l : s.plan.facilities) {
+			for (const town::Lot &l : cell.facilities[which]) {
 				Dictionary q = lot_dict(s, l, cell, ci, cj, number++);
 				if (!crossed(l, q)) {
 					facilities.push_back(q);
