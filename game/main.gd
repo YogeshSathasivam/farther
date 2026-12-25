@@ -582,6 +582,8 @@ func open_settings() -> void:
 
 ## A new version of the game: over the title or the main menu, never over a drive.
 func show_update() -> void:
+	if slides != null:
+		slides.hold(true)
 	var screen := UpdateWindow.new()
 	screen.updater = updater
 	overlay = screen
@@ -591,6 +593,8 @@ func show_update() -> void:
 	screen.closed.connect(func() -> void:
 		overlay = null
 		menu.set_process_input(true)
+		if slides != null:
+			slides.hold(false)
 		if not menu.at_title:
 			menu.come_back())
 
@@ -631,6 +635,8 @@ func quit_game() -> void:
 	Controls.stop_force()
 	Settings.save()
 	if updater.closing(): # a new version goes in first; it closes the game by itself
+		if session != null and not get_tree().paused:
+			_still_road()
 		get_tree().paused = true
 		Controls.enabled = false
 		var screen := UpdateWindow.new()
