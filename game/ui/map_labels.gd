@@ -13,7 +13,6 @@ const SIGNS := { # icon and colour of the round signs
 	"bus_depot": ["bus", "1f8a70"], "cafe": ["cafe", "a8652c"], "taxi_rank": ["taxi", "c79a12"], "bus_stop": ["bus", "1f8a70"], "airfield": ["airfield", "4a6d8c"], "quarry": ["quarry", "8a7558"], "circuit": ["track", "444a52"], "rail_crossing": ["crossing", "b8322e"], "landmark": ["star", "8a4fb0"]}
 const SITE_KINDS := {1: "airfield", 2: "quarry", 3: "circuit"}
 const PAD := Vector2(4.0, 2.0)
-const AT_ONCE := 200 # microseconds of choosing in one picture when shared out
 
 var painter: MapPainter
 var store: MapStore
@@ -33,6 +32,7 @@ var road_gap := 520.0 # points between two places where the name of the same roa
 var leave_out := "" # a road whose name is written elsewhere
 var steady := 0.13 # seconds between choosing again
 var share_out := false # chooses a little in each picture instead of all at once, for a map that must never cost much
+var at_once := 200 # microseconds of choosing in one picture when shared out
 var cost := 0.0 # milliseconds spent drawing since somebody last set it to 0
 var items: Dictionary = {} # id -> Item
 
@@ -82,6 +82,7 @@ func _ready() -> void:
 
 func step(dt: float) -> void:
 	_wait -= dt
+	var from := Time.get_ticks_usec()
 	var view := Vector4(painter.centre_x, painter.centre_z, painter.mpp, painter.heading)
 	if _wait <= 0.0 and not _choosing:
 		_wait = steady
@@ -89,10 +90,12 @@ func step(dt: float) -> void:
 	var changing := view != _seen_at or _choosing
 	if _choosing:
 		if share_out:
-			_go_on(Time.get_ticks_usec() + AT_ONCE)
+			_go_on(Time.get_ticks_usec() + at_once)
 		else:
 			while _choosing:
 				_go_on(1 << 62)
+	FrameProbe.note("map names chosen", from)
+	from = Time.get_ticks_usec()
 	for id: String in items:
 		var it: Item = items[id]
 		if (it.chosen and it.alpha < 1.0) or not it.chosen:
@@ -102,6 +105,7 @@ func step(dt: float) -> void:
 		return
 	_seen_at = view
 	_settle(dt)
+	FrameProbe.note("map names moved", from)
 	queue_redraw()
 
 

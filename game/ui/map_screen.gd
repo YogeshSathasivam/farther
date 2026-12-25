@@ -1,11 +1,9 @@
 class_name MapScreen
 extends UiScreen
 ## The map over the whole screen: the country as far as one cares to look, places to find in a list, and
-## the way to wherever one picks. Drag it, turn the mouse wheel over it, or move it with keys, a stick or a
-## steering wheel's buttons; what is under the cross in the middle can then be chosen.
-
-const CLOSEST := 0.3 # metres in a point
-const WIDEST_VIEW := 60.0
+## the way to wherever one picks. Move it with two fingers on a trackpad, drag it, turn the mouse wheel over it, or
+## use keys, a stick or a steering wheel's buttons; what is under the cross in the middle can then be chosen.
+## How it moves is worked out by MapMotion.
 
 var world: World
 var nav: Navigator
@@ -15,17 +13,19 @@ var vehicle: Vehicle
 var painter := MapPainter.new()
 var names := MapLabels.new()
 var panel := MapPanel.new()
-var centre := Vector2.ZERO # world x, z in the middle of the screen
-var mpp := 6.0
+var motion := MapMotion.new()
+var centre: Vector2: # world x, z in the middle of the screen
+	get:
+		return motion.centre
+var mpp: float: # metres in a point
+	get:
+		return motion.mpp
 var selected: Dictionary = {} # what has been picked: see _item
 var route: NavRoute
 var _pic := TextureRect.new()
 var _over := Control.new()
-var _want_mpp := 6.0
-var _about := Vector2.INF # point of the screen that stays where it is while zooming
-var _fly := Vector2.INF # where the middle is going by itself
-var _drift := Vector2.ZERO # points a second it goes on moving after being let go
-var _dragging := false
+var _fingers := "" # what two fingers move until they rest: map, list or card
+var _rested := 1.0 # seconds since they last did
 var _moved := 0.0
 var _pointer := Vector2.INF # where the mouse is, or INF when it is not in use
 var _hover: Dictionary = {}
@@ -44,7 +44,8 @@ var _found_task := -1
 var _found_out: Array = []
 var _key := false # the key to the colours is open
 var _hot: Array = [] # [Rect2, Callable]: what can be clicked on the cards
-var _steps_from := 0.0
+var _steps_from := 0.0 # turns of the way that are scrolled past, and where that is going
+var _steps_to := 0.0
 var _kept := [90, 70, 2]
 var _was_3d := false
 
@@ -58,6 +59,8 @@ func _backdrop() -> void:
 	_pic.stretch_mode = TextureRect.STRETCH_SCALE
 	names.painter = painter
 	names.store = painter.store
+	names.share_out = true # choosing them all in one picture would be felt while the map moves
+	names.at_once = 1200
 	names.text_size = float(Settings.v("ui/text_scale"))
 	names.visited = func(label: Dictionary) -> bool: return acts == null or acts.discovered(label.get("cell", Vector2i.ZERO))
 	for c: Control in [_pic, names, _over]:
@@ -81,16 +84,16 @@ func _build() -> void:
 	panel.picked.connect(_from_list)
 	panel.kind_changed.connect(_fill)
 	panel.typed.connect(_fill)
-	centre = _me()
-	_put(centre)
+	panel.pushed.connect(_two_fingers.bind("list"))
+	_put(_me())
 	for found: Signal in [nav.places_so_far, nav.places_found]:
 		found.connect(func(list: Array) -> void:
 			_places = list
 			_all_places = found == nav.places_found
-			_fill(true))
+			_news = true)
 	nav.landmarks_found.connect(func(list: Array) -> void:
 		_sites = list
-		_fill(true))
+		_news = true)
 	nav.find_places(9)
 	nav.find_landmarks(6)
 	nav.route_changed.connect(func() -> void:
@@ -106,7 +109,9 @@ func _build() -> void:
 	_say_hints()
 
 
-var _news := false
+var _news := false # there is more to put in the list
+var _pace := Vector2.ZERO # metres a second the map moves
+var _still := 0.0 # seconds since the map last moved or the list was filled
 
 
 func _exit_tree() -> void:
@@ -135,6 +140,8 @@ func _place() -> void:
 	panel.size = Vector2(minf(UiKit.px(380.0), size.x * 0.34), size.y - 24.0 - 74.0)
 	names.bounds = Rect2(Vector2.ZERO, size)
 	names.again()
+	motion.size = size
+	motion.cross = _cross()
 	_over.queue_redraw()
 
 
@@ -164,35 +171,20 @@ func _cross() -> Vector2:
 	return _open().get_center()
 
 
-## The middle of the screen when a place stands under the cross.
-func _middle_for(place: Vector2, at_mpp: float) -> Vector2:
-	return place - (_cross() - size * 0.5) * at_mpp
-
-
 func _put(place: Vector2) -> void:
-	centre = _middle_for(place, mpp)
-	_fly = Vector2.INF
+	motion.put(place)
 
 
 func _go(place: Vector2, at_mpp: float) -> void:
-	_want_mpp = clampf(at_mpp, CLOSEST, WIDEST_VIEW)
-	_about = Vector2.INF
-	_drift = Vector2.ZERO
-	_fly = place
+	motion.go(place, at_mpp)
 
 
 func to_screen(place: Vector2) -> Vector2:
-	return size * 0.5 + (place - centre) / mpp
+	return motion.to_screen(place)
 
 
 func to_world(at: Vector2) -> Vector2:
-	return centre + (at - size * 0.5) * mpp
-
-
-func zoom_by(factor: float, about: Vector2) -> void:
-	_want_mpp = clampf(_want_mpp * factor, CLOSEST, WIDEST_VIEW)
-	_about = about
-	_fly = Vector2.INF
+	return motion.to_world(at)
 
 
 func _process(dt: float) -> void:
@@ -202,20 +194,16 @@ func _process(dt: float) -> void:
 	_poll()
 	if not leaving:
 		_steer(dt)
-	var before := mpp
-	mpp = _want_mpp if absf(log(_want_mpp / mpp)) < 0.002 else mpp * pow(_want_mpp / mpp, 1.0 - exp(-dt * 11.0))
-	if _fly != Vector2.INF:
-		var now := centre + (_cross() - size * 0.5) * before
-		now = now.lerp(_fly, 1.0 - exp(-dt * 9.0))
-		centre = _middle_for(now, mpp)
-		if now.distance_to(_fly) < mpp * 0.4 and mpp == _want_mpp:
-			_put(_fly)
-	elif mpp != before:
-		var about := _about if _about != Vector2.INF else _cross()
-		centre += (about - size * 0.5) * (before - mpp)
-	if not _dragging and _drift.length() > 4.0:
-		centre -= _drift * dt * mpp
-		_drift *= exp(-dt * 4.2)
+	_rested += dt
+	var was := centre
+	motion.step(dt)
+	# What it is moving towards is made in time, but no further ahead than half a screen.
+	_pace = _pace.lerp((centre - was) / maxf(dt, 0.001), 1.0 - exp(-dt * 10.0)) if motion.moving else Vector2.ZERO
+	painter.ahead = (_pace * 0.3).limit_length(size.y * 0.5 * mpp)
+	if absf(_steps_to - _steps_from) > 0.002:
+		_steps_from = lerpf(_steps_from, _steps_to, 1.0 - exp(-dt * 16.0))
+	if motion.moving and _pointer != Vector2.INF and not motion.held():
+		_hover = _under(_pointer, 22.0) # the map moved away below it
 	painter.look(centre.x, centre.y, mpp)
 	painter.set_night(NavFace.night_of(world))
 	painter.step(dt)
@@ -227,8 +215,11 @@ func _process(dt: float) -> void:
 	for spot: Vector2 in _pins:
 		names.kept_clear.append(Rect2(to_screen(spot) - Vector2(17, 43), Vector2(34, 48)))
 	names.step(dt)
-	if _news and Engine.get_process_frames() % 20 == 0:
+	# The list is not sorted anew while the map moves: that would be felt.
+	_still = 0.0 if motion.moving else _still + dt
+	if _news and _still > 0.25:
 		_news = false
+		_still = 0.0
 		_fill(true)
 	_over.queue_redraw()
 
@@ -236,6 +227,7 @@ func _process(dt: float) -> void:
 ## Held keys, a stick, and the triggers.
 func _steer(dt: float) -> void:
 	if panel.active or panel.typing():
+		motion.hold(Vector2.ZERO, 0.0)
 		return
 	var pan := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
 	var pad := Controls.gamepad
@@ -245,13 +237,10 @@ func _steer(dt: float) -> void:
 		if absf(look.y) > 0.2:
 			close -= look.y
 		close += Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_LEFT)
-	if pan.length() > 0.12:
-		centre += pan.limit_length(1.0) * mpp * 780.0 * dt
-		_drift = Vector2.ZERO
-		_fly = Vector2.INF
-		_take_aim()
-	if absf(close) > 0.12:
-		zoom_by(pow(5.0, -clampf(close, -1.0, 1.0) * dt), _cross())
+	pan = pan if pan.length() > 0.12 else Vector2.ZERO
+	close = close if absf(close) > 0.12 else 0.0
+	motion.hold(pan, close)
+	if pan != Vector2.ZERO or close != 0.0:
 		_take_aim()
 	if _aiming:
 		_hover = _under(_cross(), 34.0)
@@ -265,12 +254,13 @@ func _take_aim() -> void:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var at: Vector2 = event.position
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			if not _scroll_steps(at, -1.0):
-				zoom_by(pow(1.22, -maxf(event.factor, 0.25)), at)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			if not _scroll_steps(at, 1.0):
-				zoom_by(pow(1.22, maxf(event.factor, 0.25)), at)
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			if event.pressed:
+				var clicks := MapMotion.clicks_of(event) * (1.0 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1.0)
+				if _on_card(at):
+					_steps_to += clicks * 2.0
+				else:
+					motion.turn_wheel(clicks, at)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			panel.field.release_focus()
 			_leave_list()
@@ -280,26 +270,43 @@ func _gui_input(event: InputEvent) -> void:
 					_accept()
 					_moved = INF # letting go must not pick the spot again
 					return
-				_dragging = not _on_card(at)
-				_drift = Vector2.ZERO
-				_fly = Vector2.INF
+				if not _on_card(at):
+					motion.grab(at)
 			else:
 				var clicked := _moved < 6.0
-				_dragging = false
+				motion.let_go()
 				if clicked and not _click(at):
 					_select(_at_pointer(at))
 	elif event is InputEventMouseMotion:
 		_aiming = false
 		_pointer = event.position
-		if _dragging:
+		if motion.held():
 			_moved += event.relative.length()
-			centre -= event.relative * mpp
-			_drift = _drift.lerp(event.velocity / maxf(get_viewport().get_final_transform().get_scale().x, 0.1), 0.5) if _moved > 6.0 else Vector2.ZERO
+			motion.drag(event.position)
 		_hover = _under(event.position, 22.0)
+	elif event is InputEventGesture and MapMotion.is_echo(event):
+		return
 	elif event is InputEventMagnifyGesture:
-		zoom_by(1.0 / maxf(event.factor, 0.1), event.position)
+		if not _on_card(event.position):
+			motion.pinch(event.factor, event.position)
 	elif event is InputEventPanGesture:
-		centre += event.delta * mpp * 16.0
+		_two_fingers(MapMotion.points_of(event, get_viewport().get_final_transform().get_scale().x), "card" if _on_card(event.position) else "map")
+
+
+## Two fingers moved over the map, the list or the card. What they began on goes on moving until they rest, also
+## while it glides, wherever the pointer is by then.
+func _two_fingers(points: Vector2, over: String) -> void:
+	if _rested > 0.15 or _fingers == "":
+		_fingers = over
+	_rested = 0.0
+	match _fingers:
+		"map":
+			motion.pan(points)
+		"list":
+			panel.push(points.y)
+		"card":
+			_steps_to += points.y / UiKit.px(48.0)
+			_steps_from = _steps_to
 
 
 func _button(event: InputEvent) -> bool:
@@ -361,13 +368,12 @@ func _button(event: InputEvent) -> bool:
 		for pair: Array in [["ui_left", Vector2.LEFT], ["ui_right", Vector2.RIGHT], ["ui_up", Vector2.UP], ["ui_down", Vector2.DOWN]]:
 			if event.is_action(pair[0]):
 				if UiNav.device != "pad":
-					var from: Vector2 = _fly if _fly != Vector2.INF else to_world(_cross())
-					_fly = from + (pair[1] as Vector2) * 110.0 * mpp
+					motion.nudge((pair[1] as Vector2) * 110.0)
 					_take_aim()
 				return true
 		for pair: Array in [["menu_page_left", 1.45], ["menu_page_right", 1.0 / 1.45]]:
 			if event.is_action(pair[0]):
-				zoom_by(float(pair[1]), _cross())
+				motion.zoom_step(float(pair[1]))
 				return true
 	for way: String in ["ui_left", "ui_right", "ui_up", "ui_down", "ui_focus_next", "ui_focus_prev"]:
 		if event.is_action(way):
@@ -682,7 +688,7 @@ func _poll() -> void:
 		WorkerThreadPool.wait_for_task_completion(_found_task)
 		_found_task = -1
 		_found = _found_out
-		_fill(true)
+		_news = true
 	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
@@ -708,6 +714,7 @@ func _take_route(r: NavRoute) -> void:
 	else:
 		painter.set_route(PackedFloat64Array())
 	_steps_from = 0.0
+	_steps_to = 0.0
 	if _fit and route != null:
 		_fit = false
 		_whole = true
@@ -746,13 +753,6 @@ func _click(at: Vector2) -> bool:
 			(h[1] as Callable).call()
 			return true
 	return _on_card(at) or panel.get_rect().has_point(at)
-
-
-func _scroll_steps(at: Vector2, way: float) -> bool:
-	if not _on_card(at):
-		return false
-	_steps_from = maxf(_steps_from + way * 2.0, 0.0)
-	return true
 
 
 func _draw_over() -> void:
@@ -928,6 +928,7 @@ func _draw_route_card() -> void:
 	var foot := UiKit.px(64.0)
 	var most := maxi(int((size.y - 62.0 - 24.0 - 120.0 - head - foot) / step), 1)
 	var shown := mini(turns.size(), most)
+	_steps_to = clampf(_steps_to, 0.0, float(turns.size() - shown))
 	_steps_from = clampf(_steps_from, 0.0, float(turns.size() - shown))
 	r.size.y = head + shown * step + foot
 	_box(r)
@@ -942,20 +943,25 @@ func _draw_route_card() -> void:
 	if clock != "":
 		UiKit.write_mid(_over, "strong", x, line, "at %s" % clock, UiKit.fs(16), UiKit.TEXT, HORIZONTAL_ALIGNMENT_RIGHT, w)
 	_over.draw_rect(Rect2(x, r.position.y + head - 3.0, w, 1.0), Color(1, 1, 1, 0.16))
-	for i in shown:
-		var t := turns[i + int(_steps_from)]
-		var y := r.position.y + head + (i + 0.5) * step
-		TurnSign.draw(_over, Vector2(x + step * 0.36, y), step * 0.66, t["sign"], UiKit.ACCENT, Color(UiKit.TEXT, 0.3))
+	for i in range(int(_steps_from), mini(ceili(_steps_from + shown - 0.01), turns.size())):
+		var t := turns[i]
+		var row := i - _steps_from # rows from the top; one that is partly past the top or the foot fades
+		var fade := clampf(1.0 - maxf(-row, row - shown + 1.0) * 2.2, 0.0, 1.0)
+		if fade <= 0.0:
+			continue
+		var y := r.position.y + head + (row + 0.5) * step
+		TurnSign.draw(_over, Vector2(x + step * 0.36, y), step * 0.66, t["sign"], Color(UiKit.ACCENT, fade), Color(UiKit.TEXT, 0.3 * fade))
 		var far := Activities.distance_text(float(t["at"]) - done)
 		var fw := UiKit.text_width("strong", far, UiKit.fs(14))
 		var tx := x + step * 0.92
 		var room := r.end.x - pad - tx - fw - 10.0
 		var road := String(t.get("road", ""))
-		UiKit.write_mid(_over, "strong", tx, y - (step * 0.17 if road != "" else 0.0), t["text"], UiKit.fs(15), UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, room)
+		UiKit.write_mid(_over, "strong", tx, y - (step * 0.17 if road != "" else 0.0), t["text"], UiKit.fs(15), Color(UiKit.TEXT, fade), HORIZONTAL_ALIGNMENT_LEFT, room)
 		if road != "":
-			UiKit.write_mid(_over, "body", tx, y + step * 0.2, road, UiKit.fs(13), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
-		UiKit.write_mid(_over, "strong", r.end.x - pad - fw, y, far, UiKit.fs(14), UiKit.DIM)
-		_hot.append([Rect2(x, y - step * 0.5, w, step), func() -> void: _go(route.at(float(t["at"])), 0.8)])
+			UiKit.write_mid(_over, "body", tx, y + step * 0.2, road, UiKit.fs(13), Color(UiKit.DIM, UiKit.DIM.a * fade), HORIZONTAL_ALIGNMENT_LEFT, room)
+		UiKit.write_mid(_over, "strong", r.end.x - pad - fw, y, far, UiKit.fs(14), Color(UiKit.DIM, UiKit.DIM.a * fade))
+		if fade > 0.8:
+			_hot.append([Rect2(x, y - step * 0.5, w, step), func() -> void: _go(route.at(float(t["at"])), 0.8)])
 	_press(Rect2(x, r.end.y - foot + UiKit.px(8.0), w, UiKit.px(42.0)), "CLEAR ROUTE", "", false, func() -> void: nav.clear_route())
 
 

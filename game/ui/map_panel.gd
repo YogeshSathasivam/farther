@@ -6,6 +6,7 @@ extends Control
 signal picked(item: Dictionary)
 signal kind_changed
 signal typed
+signal pushed(points: Vector2) # two fingers moved over it; whoever has it says whether that is meant for it
 
 const KINDS := [ # name, icon, words over the list
 	["places", "pin", "TOWNS AND VILLAGES"], ["jobs", "box", "WORK"], ["fuel", "fuel", "FUEL AND CHARGING"], ["parking", "parking", "PARKING"],
@@ -22,6 +23,7 @@ var note := "" # what to say when there is nothing in it
 var field := LineEdit.new()
 var _scroll := 0.0
 var _to := 0.0
+var _pointer := Vector2.INF
 var _hover := -1
 var _hover_kind := -1
 
@@ -38,6 +40,7 @@ func _ready() -> void:
 	add_child(field)
 	resized.connect(_place)
 	mouse_exited.connect(func() -> void:
+		_pointer = Vector2.INF
 		_hover = -1
 		_hover_kind = -1
 		queue_redraw())
@@ -107,24 +110,48 @@ func pick() -> void:
 		picked.emit(items[chosen])
 
 
+## Two fingers moved it: it goes just as far, at once.
+func push(points: float) -> void:
+	_scroll = clampf(_scroll + points, 0.0, _end())
+	_to = _scroll
+	_point_at()
+	queue_redraw()
+
+
+## How far the list can be scrolled.
+func _end() -> float:
+	return maxf(items.size() * _row() - (size.y - _top() - 8.0), 0.0)
+
+
+## What is under the pointer, which changes too when the list moves below it.
+func _point_at() -> void:
+	if _pointer == Vector2.INF:
+		return
+	_hover_kind = int(_pointer.x / _chip()) if _pointer.y < _chip() else -1
+	_hover = int((_pointer.y - _top() + _scroll) / _row()) if _pointer.y > _top() else -1
+
+
 func _process(dt: float) -> void:
-	_to = clampf(_to, 0.0, maxf(items.size() * _row() - (size.y - _top() - 8.0), 0.0))
+	_to = clampf(_to, 0.0, _end())
 	if absf(_to - _scroll) > 0.3:
 		_scroll = lerpf(_scroll, _to, 1.0 - exp(-dt * 16.0))
+		_point_at()
 		queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		var at: Vector2 = event.position
-		_hover_kind = int(at.x / _chip()) if at.y < _chip() else -1
-		_hover = int((at.y - _top() + _scroll) / _row()) if at.y > _top() else -1
+		_pointer = event.position
+		_point_at()
 		queue_redraw()
+	elif event is InputEventPanGesture:
+		if not MapMotion.is_echo(event):
+			pushed.emit(MapMotion.points_of(event, get_viewport().get_final_transform().get_scale().x))
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_to -= _row() * 1.5
+			_to -= _row() * 1.5 * MapMotion.clicks_of(event)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_to += _row() * 1.5
+			_to += _row() * 1.5 * MapMotion.clicks_of(event)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
 			if _hover_kind >= 0:
 				choose_kind(mini(_hover_kind, KINDS.size() - 1))

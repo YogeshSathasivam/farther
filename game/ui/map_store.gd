@@ -103,9 +103,8 @@ func _process(_dt: float) -> void:
 	_hand_out()
 	jobs.pump(1.5)
 	_sweep += 1
-	if _sweep > 240:
-		_sweep = 0
-		_tidy()
+	if _sweep % 80 == 0:
+		_tidy(_sweep / 80 % 3)
 
 
 ## Makes everything now asked for before going on. For tests and still pictures.
@@ -247,10 +246,29 @@ func touch(thing: RefCounted) -> void:
 	thing.set("used", _frame)
 
 
-## Lets go of what has not been looked at for longest.
-func _tidy() -> void:
-	_drop(land, most_land)
-	_drop(pieces, most_pieces)
+## Lets go of what has not been looked at for longest. Taking apart a town's worth of data takes tens of
+## milliseconds, so a thread does it, and what to let go of is looked for in three turns.
+func _tidy(turn: int) -> void:
+	var from := Time.get_ticks_usec()
+	var gone: Array = []
+	match turn:
+		0:
+			_drop(land, most_land, gone)
+		1:
+			_drop(pieces, most_pieces, gone)
+		2:
+			_drop_words(gone)
+	if not gone.is_empty():
+		jobs.add(0.0, gone.clear, _cleared)
+	FrameProbe.note("map tidied", from)
+
+
+func _cleared(_nothing: Variant) -> void:
+	pass
+
+
+## Names and raw data of cells that are no longer kept.
+func _drop_words(gone: Array) -> void:
 	var near := {}
 	for key: Vector4i in pieces:
 		if key.x == COARSE:
@@ -261,19 +279,22 @@ func _tidy() -> void:
 			near[Vector2i(key.y, key.z)] = true
 	for cell: Vector2i in labels.keys():
 		if not near.has(cell):
+			gone.append(labels[cell])
 			labels.erase(cell)
 	_lock.lock()
 	for cell: Vector2i in raw.keys():
 		if not pieces.has(Vector4i(DETAIL, cell.x, cell.y, 0)):
+			gone.append(raw[cell])
 			raw.erase(cell)
 	_lock.unlock()
 
 
-func _drop(from: Dictionary, most: int) -> void:
+func _drop(from: Dictionary, most: int, gone: Array) -> void:
 	if from.size() <= most:
 		return
 	var keys := from.keys()
 	keys.sort_custom(func(a: Variant, b: Variant) -> bool: return from[a].used < from[b].used)
 	for i in from.size() - most:
 		if from[keys[i]].used < _frame - 60:
+			gone.append(from[keys[i]])
 			from.erase(keys[i])

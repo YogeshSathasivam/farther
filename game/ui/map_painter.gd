@@ -64,6 +64,7 @@ var night := 0.0
 var houses := true
 var moved := true # something changed since the last picture
 var extra_reach := 1.0
+var ahead := Vector2.ZERO # metres the view will soon have moved: what is there is made and laid out in time
 
 var _env := Environment.new()
 var _fills: Dictionary = {} # layer -> material of the line itself, whose rim is drawn first
@@ -259,11 +260,17 @@ func step(dt: float) -> void:
 	if _restless or store.made != _made or not _asked.encloses(box) or absf(mpp - _asked_mpp) > _asked_mpp * 0.04:
 		_made = store.made
 		_asked = box.grow(minf(box.size.x, box.size.y) * 0.06)
+		if ahead != Vector2.ZERO:
+			_asked = _asked.merge(Rect2(_asked.position + ahead, _asked.size))
 		_asked_mpp = mpp
 		_restless = false
 		var wishes: Array = []
+		var from := Time.get_ticks_usec()
 		_choose_land(_asked, dt, wishes)
+		FrameProbe.note("map land", from)
+		from = Time.get_ticks_usec()
 		_choose_pieces(_asked, dt, wishes)
+		FrameProbe.note("map roads", from)
 		wishes.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 		store.wish(self, wishes)
 	elif Engine.get_process_frames() % 32 == 0:
@@ -271,7 +278,9 @@ func step(dt: float) -> void:
 	if night != _drawn_night:
 		_recolour()
 	if absf(mpp - _drawn_mpp) > mpp * (0.01 if tilted else 0.003): # a hundredth more or less cannot be seen
+		var from := Time.get_ticks_usec()
 		_rescale()
+		FrameProbe.note("map widths", from)
 	if moved or _held > 0:
 		_held = 2 if moved else _held - 1
 		moved = false

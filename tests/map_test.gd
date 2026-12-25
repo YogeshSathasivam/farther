@@ -154,6 +154,47 @@ class Work extends RefCounted:
 		return true
 
 
+## Two fingers over the map move the map, over the list the list, and what they began on keeps the glide.
+func _fingers(m: MapScreen) -> void:
+	for i in 60:
+		await get_tree().process_frame
+	m.panel.choose_kind(0)
+	var from := m.centre
+	var list_at := m.panel.get_rect().get_center()
+	for i in 10:
+		_pan(m, m._cross(), Vector2(6.0, 20.0))
+		await get_tree().process_frame
+	for i in 10:
+		_pan(m, list_at, Vector2(6.0, 20.0)) # the pointer has moved on, the glide has not ended
+		await get_tree().process_frame
+	await get_tree().process_frame
+	check(((m.centre - from) / m.mpp).distance_to(Vector2(120.0, 400.0)) < 1.0 and m.panel._scroll == 0.0, "two fingers move the map just as far, and its glide stays with it")
+	for i in 30:
+		await get_tree().process_frame
+	from = m.centre
+	for i in 10:
+		_pan(m, list_at, Vector2(6.0, 20.0))
+		await get_tree().process_frame
+	check(m.centre == from and absf(m.panel._scroll - minf(200.0, m.panel._end())) < 0.5, "over the list they move the list and not the map")
+	var place := m.to_world(m._cross())
+	var was := m.mpp
+	var pinch := InputEventMagnifyGesture.new()
+	pinch.position = m.get_viewport().get_final_transform() * m._cross()
+	pinch.factor = 1.25
+	Input.parse_input_event(pinch)
+	for i in 40:
+		await get_tree().process_frame
+	check(absf(was / m.mpp - 1.25) < 0.01 and m.to_screen(place).distance_to(m._cross()) < 0.1, "opening them brings it closer about the pointer")
+
+
+func _pan(m: MapScreen, at: Vector2, points: Vector2) -> void:
+	var to_window := m.get_viewport().get_final_transform()
+	var pan := InputEventPanGesture.new()
+	pan.position = to_window * at
+	pan.delta = points * to_window.get_scale().x
+	Input.parse_input_event(pan) # the way a trackpad's come in: Godot hands each on twice
+
+
 class WorkingActivities extends Activities:
 	var duty := Work.new()
 
@@ -392,7 +433,8 @@ func _drive() -> void:
 	check(s.nav.has_route and s.nav.dest_name != here["name"], "and the same button sets the route there")
 	# With a mouse: one click picks, a second sets the route, and letting go picks nothing.
 	s.nav.clear_route()
-	m._fly = Vector2.INF
+	await _fingers(m)
+	m.motion.stop()
 	for click: Array in [[true, false], [false, false], [true, true], [false, false]]:
 		var e := InputEventMouseButton.new()
 		e.button_index = MOUSE_BUTTON_LEFT
