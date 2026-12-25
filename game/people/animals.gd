@@ -185,8 +185,13 @@ func _find_herds(ex: float, ez: float, on: bool) -> void:
 static func _plan_herd(gen: WorldGen, cell: Vector2i, dusk: bool) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([cell.x, cell.y, 77])
-	var x := (cell.x + rng.randf_range(0.2, 0.8)) * CELL
-	var z := (cell.y + rng.randf_range(0.2, 0.8)) * CELL
+	var x := 0.0
+	var z := 0.0
+	for i in 10: # grazing land rather than somebody's wheat
+		x = (cell.x + rng.randf_range(0.2, 0.8)) * CELL
+		z = (cell.y + rng.randf_range(0.2, 0.8)) * CELL
+		if _grazing(gen, x, z):
+			break
 	var b := gen.biome_at(x, z)
 	if b[2] > 0.45 or b[6] > 0.3 or b[9] < 1.5:
 		return {}
@@ -216,7 +221,7 @@ static func _plan_herd(gen: WorldGen, cell: Vector2i, dusk: bool) -> Dictionary:
 		a.x = x + cos(g) * d
 		a.z = z + sin(g) * d
 		var s := gen.surface_at(a.x, a.z)
-		if not _is_open(s, 16.0) or s[8] >= 1.0 and s[4] < 60.0 or s[11] < 30.0:
+		if not _is_open(s, 16.0) or not _grazing(gen, a.x, a.z) or s[8] >= 1.0 and s[4] < 60.0 or s[11] < 30.0:
 			continue
 		if absf(gen.height(a.x + 3.0, a.z) - s[6]) > 1.1 or absf(gen.height(a.x, a.z + 3.0) - s[6]) > 1.1:
 			continue
@@ -336,7 +341,12 @@ func _choose(b: Beast, what: Dictionary) -> void:
 
 
 func _open(x: float, z: float) -> bool:
-	return _is_open(world.gen.surface_at(x, z), 14.0)
+	return _is_open(world.gen.surface_at(x, z), 14.0) and _grazing(world.gen, x, z)
+
+
+## Grass: a pasture, or land that is not farmed.
+static func _grazing(gen: WorldGen, x: float, z: float) -> bool:
+	return gen.crop_at(x, z) in ["", "pasture"]
 
 
 ## Open land: so far from the edge of any road, no junction, no tunnel under it, and dry.

@@ -143,6 +143,15 @@ String WorldGen::wood_at(double x, double z) const {
 	return String(NAMES[std::max_element(w, w + TREES) - w]);
 }
 
+String WorldGen::crop_at(double x, double z) const {
+	static const char *NAMES[] = { "pasture", "wheat", "rape", "maize", "ploughed", "vines", "orchard" };
+	Fields f;
+	fields(x, z, f);
+	double farm, hedge, tint;
+	tree_density(seed, x, z, height_from_fields(x, z, f), 1.0, f, farm, hedge, tint);
+	return farm > 0.5 ? String(NAMES[crop_of(tint)]) : String();
+}
+
 // ---------------------------------------------------------------------------
 // The lists
 // ---------------------------------------------------------------------------

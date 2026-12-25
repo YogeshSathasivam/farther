@@ -224,6 +224,7 @@ public:
 	Dictionary build_scatter(int64_t lod, int64_t ix, int64_t iz);
 	Dictionary build_plants(int64_t lod, int64_t ix, int64_t iz);
 	String wood_at(double x, double z) const; // the kind of wood here, empty in the open
+	String crop_at(double x, double z) const; // what the field there is used for, or nothing outside farmland
 	PackedFloat32Array build_grass(int64_t gx, int64_t gz, double cell_size, double spacing);
 	Dictionary find_spawn(double near_x, double near_z, int64_t want_biome);
 	Dictionary nearest_road(double x, double z, double max_dist);

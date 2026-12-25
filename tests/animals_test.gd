@@ -40,6 +40,7 @@ func _run() -> void:
 	var ms := 0.0
 	var in_road := 0
 	var wet := 0
+	var crops := 0
 	var buried := 0
 	var seen := 0
 	for i in 600:
@@ -54,6 +55,7 @@ func _run() -> void:
 						in_road += 1
 						if in_road < 8 and Args.has("verbose"):
 							print("    a %s %.1f m from the middle of a road %.1f m wide each way, surface %d, bridge %d, tunnel %.1f, at %.0f %.0f" % [b.kind, s[4], s[3], int(s[0]), int(s[7]), s[10], b.x, b.z])
+					crops += int(b.doing == Animals.Do.GRAZE and not world.gen.crop_at(b.x, b.z) in ["", "pasture"])
 					var in_water := int(s[0]) == Surfaces.WATER
 					var lifted := absf(b.y - s[6]) > 0.3
 					wet += int(in_water)
@@ -61,6 +63,7 @@ func _run() -> void:
 					if (in_water or lifted) and wet + buried < 8 and Args.has("verbose"):
 						print("    a %s in water: %s, %.2f m above the ground, doing %d, at %.0f %.0f" % [b.kind, in_water, b.y - s[6], b.doing, b.x, b.z])
 	check(in_road == 0, "%d of %d looks found one on a road" % [in_road, seen])
+	check(crops == 0, "%d found one grazing in a field of crops" % crops)
 	check(wet == 0, "%d found one in the water" % wet)
 	check(buried == 0, "%d found one above or below the ground" % buried)
 	print("  %.2f ms a frame" % (ms / 600.0))
