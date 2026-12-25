@@ -727,7 +727,7 @@ static var settle := [[0.08, 0.08, 0.08, 0.09, 0.11, 0.13], [0.13, 0.13, 0.13, 0
 static var settle_back := [[0.07, 0.07, 0.06, 0.06, 0.07, 0.08], [0.11, 0.11, 0.10, 0.10, 0.14, 0.15]]
 ## Share of the lock a key asks for the moment it goes down, and the seconds until it asks for all of it.
 static var TAP := [1.0, 1.0, 0.75, 0.45, 0.35, 0.30]
-static var GROW := [[0.10, 0.15, 0.30, 0.60, 0.70, 0.80], [0.10, 0.15, 0.30, 0.60, 0.36, 0.40]]
+static var GROW := [[0.10, 0.15, 0.30, 0.60, 0.60, 0.72], [0.10, 0.15, 0.30, 0.60, 0.38, 0.42]]
 
 
 ## Seconds until a held key asks for all of it: a car's nose follows at once, so it gets longer than a heavy vehicle's.
@@ -750,7 +750,9 @@ func _wind_wheel(dt: float, target: float, v: float, quick: float, hurry: float,
 	var top := lerpf(_along(wind[0], v), _along(wind[1], v), weight) * quick * (1.0 + hurry)
 	var soft: Array = settle_back if let_go else settle
 	# A slow rack is work for arms, not for a key: every car's wheel gets to the same place in about the same time.
-	top *= lerpf(1.0, clampf(half * 2.0 / RACK, 0.8, 2.0), RACK_SHARE * (lerpf(0.5, 1.0, smoothstep(6.0, 9.0, v)) if let_go else 1.0))
+	var rack := clampf(half * 2.0 / RACK, 0.8, 2.0)
+	var share := lerpf(0.5, 1.0, smoothstep(6.0, 9.0, v)) if let_go and rack > 1.0 else 1.0 # a bus swung back past straight
+	top *= lerpf(1.0, rack, RACK_SHARE * share)
 	if not let_go and target * steer < 0.0:
 		top *= ACROSS # the other way is asked for: no time to lose getting out of this one
 	top = minf(top, lerpf(1400.0, 445.0, smoothstep(8.0, 16.0, v)) * maxf(quick, 1.0) * (1.0 + hurry)) # on the open road no faster than hands
@@ -801,7 +803,7 @@ func _useful_lock(v: float, analogue := false) -> float:
 ## back: right at the limit the front tyres go vague, and the car would answer late and then all at once. The
 ## faster, the more is kept back: nobody can judge the limit at 120 km/h with a key.
 static var KEY_SLIP := 0.36
-static var KEY_GRIP := [0.95, 0.95, 0.95, 0.86, 0.66, 0.54]
+static var KEY_GRIP := [0.95, 0.95, 0.95, 0.80, 0.60, 0.50]
 static var EASE_GAS := 0.7
 static var EASE_REAR := 0.85
 static var REAR_FROM := 0.35
