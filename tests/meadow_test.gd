@@ -3,12 +3,12 @@ extends Node
 ## inside the car. It needs a window.
 ##   tools/godot_run.sh 280 --windowed --resolution 960x540 res://tests/meadow_test.tscn -- --quit=270 [--all] [--vehicle=coupe] [--pictures]
 ## The grass is painted in a glaring colour. Then a green box just outside the car shows where the view goes out through
-## a window or a mirror. Glare anywhere else is grass inside the car. Once the protection is switched off, to see that
+## a window or a mirror. Glare anywhere else is grass inside the car. At first the protection is switched off, to see that
 ## the test would notice.
 
 const SMALL := Vector2i(240, 135)
-## The glare lights up single points on window frames: up to 10 were seen. Unprotected cars show from 170 to 16000.
-const GLOW := 20
+## Points on the edge of a window frame may be taken for grass. Unprotected cars show from 170 to 16000.
+const FEW := 6
 
 var failures := 0
 var session: DriveSession
@@ -92,6 +92,12 @@ func _look(id: String, what: String, spot: Array) -> void:
 	glare.code = plain.code.replace("\tALBEDO = col;", "\tALBEDO = vec3(0.0);\n\tEMISSION = vec3(3.0, 0.0, 3.0);")
 	assert(glare.code != plain.code)
 	world.scatter.grass_material.shader = glare
+	# First where it stands in the middle of the field.
+	if what == "maize" and id != "lorry": # its floor is higher than any plant
+		_open = true
+		var got := await _leak(-1.2, box, "open_%s" % id)
+		_open = false
+		check(got.x > FEW * 10, "%s: with the protection off it is noticed (%d points)" % [id, got.x])
 	var worst := 0
 	var seen := 0
 	for fast: bool in [false, true]:
@@ -104,18 +110,12 @@ func _look(id: String, what: String, spot: Array) -> void:
 			seen = maxi(seen, got.y)
 		_pushed = null
 	check(seen > 200, "%s, %s: grass shows through the windows (%d of %d points)" % [id, what, seen, SMALL.x * SMALL.y])
-	check(worst <= GLOW, "%s, %s: none inside, standing and at 40 km/h (at most %d points)" % [id, what, worst])
-	if what == "maize" and id != "lorry": # its floor is higher than any plant
-		v.linear_velocity = Vector3.ZERO
-		_open = true
-		var got := await _leak(-1.2, box, "open_%s" % id)
-		_open = false
-		check(got.x > GLOW * 4, "%s: with the protection off it is noticed (%d points)" % [id, got.x])
+	check(worst <= FEW, "%s, %s: none inside, standing and at 40 km/h (at most %d points)" % [id, what, worst])
 	world.scatter.grass_material.shader = plain
 
 
 var _pushed: Vehicle
-var _open := false # the plants are told that there is no car
+var _open := false # the plants grow as if there were no floor over them
 
 
 func _physics_process(_dt: float) -> void:
@@ -125,8 +125,11 @@ func _physics_process(_dt: float) -> void:
 
 
 func _process(_dt: float) -> void:
+	var air := get_viewport().find_world_3d().environment
+	if air != null and session != null:
+		air.glow_enabled = false # or the glare would spill over the window frames
 	if _open:
-		RenderingServer.global_shader_parameter_set("car_half", Vector4.ZERO)
+		RenderingServer.global_shader_parameter_set("car_half", Vector4(50.0, 1000.0, 50.0, 1001.0)) # a floor no plant reaches
 
 
 func _box(v: Vehicle) -> MeshInstance3D:

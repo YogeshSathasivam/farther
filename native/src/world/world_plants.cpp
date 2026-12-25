@@ -296,6 +296,7 @@ void WorldGen::plants_in(int lod, int64_t ix, int64_t iz, std::vector<Plant> &ou
 				double bed = perlin(seed + 95, x / 34.0, z / 34.0);
 				if (r2 < 0.6 * smoothstep(-0.05, 0.25, bed) && water.fall < 0.012 && f.mount < 0.5) {
 					kind = REED;
+					room = 2.7; // not up through the wall of a bridge
 					scale = 0.75 + 0.5 * r3;
 				}
 			} else {
