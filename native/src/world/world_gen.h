@@ -276,6 +276,7 @@ private:
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Road>> raw_cache[4]; // by direction
 	mutable std::unordered_map<uint64_t, double> toil_cache; // edge_toil() by road
+	mutable std::unordered_map<uint64_t, bool> built_cache[4]; // edge_exists() by direction
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Settlements>> place_cache;
 	struct RouteCell; // the bare network of a cell, for finding routes
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const RouteCell>> route_cache;

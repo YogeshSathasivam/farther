@@ -969,6 +969,9 @@ int64_t WorldGen::evict_far(double x, double z, double radius) {
 	for (auto &one : raw_cache) {
 		prune(one);
 	}
+	for (auto &one : built_cache) {
+		prune(one);
+	}
 	prune(place_cache);
 	prune(route_cache);
 	std::vector<uint64_t> keys;

@@ -410,11 +410,11 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 Dictionary WorldGen::get_place(int64_t ci, int64_t cj) const {
 	Dictionary d;
 	const NodeInfo n = place_at(ci, cj);
-	// Nobody has settled where no road goes.
+	// Nobody has settled where no road goes. (A place that could have a road always has one: see edge_exists().)
 	bool road = false;
 	for (int dir = 0; dir < 4 && !road; dir++) {
 		NodeInfo a, b;
-		road = edge_exists(ci, cj, dir, a, b) || edge_exists(ci - DI[dir], cj - DJ[dir], dir, a, b);
+		road = edge_wanted(ci, cj, dir, a, b) || edge_wanted(ci - DI[dir], cj - DJ[dir], dir, a, b);
 	}
 	if (road && n.exists && n.type >= 1 && n.type <= 3) {
 		d["type"] = n.type;
