@@ -614,7 +614,8 @@ void WorldGen::settle_ends(Road &r, double most) {
 
 // Near its ends a road was laid out before anybody knew where the settlement would stop. Where it
 // stands high above the land there it goes on as a viaduct, and deep under it as a tunnel.
-void WorldGen::leave_land(Road &r) const {
+// keep: stretches from, to in metres along the road which are left as they are.
+void WorldGen::leave_land(Road &r, const std::vector<std::array<double, 2>> &keep) const {
 	const size_t n = r.x.size();
 	std::vector<double> at(n, 0.0), off(n, 0.0), cover(n, 0.0);
 	for (size_t i = 1; i < n; i++) {
@@ -622,7 +623,7 @@ void WorldGen::leave_land(Road &r) const {
 	}
 	for (size_t i = 1; i + 1 < n; i++) {
 		const double end = std::min(at[i] - r.a.radius, r.length - at[i] - r.b.radius);
-		if (end < 42.0 || end > 560.0) {
+		if (end < 42.0 || end > 560.0 || std::any_of(keep.begin(), keep.end(), [&](const std::array<double, 2> &k) { return at[i] > k[0] && at[i] < k[1]; })) {
 			continue;
 		}
 		off[i] = r.y[i] - base_height(r.x[i], r.z[i]);
@@ -634,13 +635,25 @@ void WorldGen::leave_land(Road &r) const {
 			}
 		}
 	}
+	// The length of a stretch off the land, with the part of it further along than was looked at.
+	auto whole = [&](size_t i, size_t j, double sign, double least) {
+		auto on = [&](size_t k) { return sign * (r.y[k] - base_height(r.x[k], r.z[k])) > least; };
+		double length = (double)(j - i) * ROAD_STEP;
+		for (size_t k = i; k-- > 0 && length < 640.0 && on(k);) {
+			length += ROAD_STEP;
+		}
+		for (size_t k = j; k < n && length < 640.0 && on(k); k++) {
+			length += ROAD_STEP;
+		}
+		return length;
+	};
 	for (size_t i = 0; i < n; i++) {
 		size_t j = i;
 		double top = 0.0;
 		for (; j < n && !r.tunnel[j] && (r.bridge[j] || off[j] > 6.0); j++) {
 			top = std::max(top, off[j]);
 		}
-		if (top > 11.0 && j - i >= 6) {
+		if (j - i >= 6 && worth_building(r.cls, true, top, whole(i, j, 1.0, 6.0))) {
 			std::fill(r.bridge.begin() + (int64_t)i, r.bridge.begin() + (int64_t)j, 1);
 		}
 		i = std::max(i, j);
@@ -654,7 +667,7 @@ void WorldGen::leave_land(Road &r) const {
 			any = any || r.tunnel[j];
 			fresh += r.tunnel[j] ? 0 : 1;
 		}
-		if (fresh > 0 && j - i >= 12 && (any || top > 16.0)) {
+		if (fresh > 0 && j - i >= 12 && (any || worth_building(r.cls, false, top, whole(i, j, -1.0, TUNNEL_ROOF + 1.0)))) {
 			for (size_t k = i; k < j; k++) {
 				r.tunnel[k] = 1;
 				r.inside[k] = (float)std::min(at[k] - at[i], at[j - 1] - at[k]);

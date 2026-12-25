@@ -275,6 +275,7 @@ private:
 	mutable Land::Once raw_made[4], places_made; // so that no two threads lay out the same roads or streets
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Road>> raw_cache[4]; // by direction
+	mutable std::unordered_map<uint64_t, double> toil_cache; // edge_toil() by road
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Settlements>> place_cache;
 	struct RouteCell; // the bare network of a cell, for finding routes
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const RouteCell>> route_cache;
@@ -301,7 +302,7 @@ private:
 	std::unique_ptr<Road> cut_road(const Road &raw, double s0, double s1) const;
 	bool has_hamlet(int64_t ci, int64_t cj, int dir) const;
 	static void settle_ends(Road &r, double ease);
-	void leave_land(Road &r) const;
+	void leave_land(Road &r, const std::vector<std::array<double, 2>> &keep = {}) const;
 	void add_farms(Road &r) const;
 	void make_cell(int64_t ci, int64_t cj, Cell &out) const;
 	void town_ground(double x, double z, RoadHit &hit) const;
@@ -313,6 +314,9 @@ private:
 	void settle_lots(Cell &out) const;
 	Dictionary lot_dict(const Settlement &s, const town::Lot &l, const Cell &cell, int64_t ci, int64_t cj, int64_t number) const;
 	bool edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const;
+	bool edge_wanted(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const;
+	double edge_toil(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const;
+	static bool worth_building(int cls, bool above, double top, double length);
 	void ensure_roads(double minx, double minz, double maxx, double maxz, double reach);
 	void settle_cell(int64_t ci, int64_t cj);
 	void index_site(const Site &st);

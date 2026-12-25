@@ -27,6 +27,7 @@ struct WorldGen::RouteCell {
 		std::vector<double> line; // x and z of its points
 		float limit, lane_width;
 		float climb, drop; // the steepest stretch of some thirty metres up and down, going forward
+		float bend; // radius of its tightest bend, in metres; 1000 when it is all but straight
 		uint8_t kind, cls, lanes, rank;
 		bool one_way, in_town, tight;
 		int name;
@@ -87,6 +88,14 @@ std::shared_ptr<const WorldGen::RouteCell> WorldGen::route_cell(int64_t ci, int6
 			};
 			away(true, e.ax, e.az);
 			away(false, e.bx, e.bz);
+			e.bend = 1000.0f;
+			for (size_t i = 2; i + 2 < n; i++) {
+				const double ux = r.x[i] - r.x[i - 2], uz = r.z[i] - r.z[i - 2], vx = r.x[i + 2] - r.x[i], vz = r.z[i + 2] - r.z[i];
+				const double turn = std::fabs(std::atan2(ux * vz - uz * vx, ux * vx + uz * vz));
+				if (turn > 0.01) {
+					e.bend = std::min(e.bend, (float)((std::hypot(ux, uz) + std::hypot(vx, vz)) * 0.5 / turn));
+				}
+			}
 			e.climb = e.drop = 0.0f;
 			for (size_t i = 0, k = 0; i < n; i++) {
 				double run = 0.0;
@@ -328,7 +337,7 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 	}
 	std::reverse(way.begin(), way.end());
 	Array legs;
-	double length = 0.0, climb = 0.0, drop = 0.0;
+	double length = 0.0, climb = 0.0, drop = 0.0, bend = 1000.0;
 	for (size_t i = 0; i < way.size(); i++) {
 		const State &s = states[(size_t)way[i]];
 		const Edge &e = *s.e;
@@ -340,6 +349,8 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 		leg["time"] = s.cost;
 		leg["climb"] = s.fwd ? e.climb : e.drop; // rise per metre at the steepest place, as driven
 		leg["drop"] = s.fwd ? e.drop : e.climb;
+		leg["bend"] = e.bend;
+		bend = std::min(bend, (double)e.bend);
 		climb = std::max(climb, (double)(s.fwd ? e.climb : e.drop));
 		drop = std::max(drop, (double)(s.fwd ? e.drop : e.climb));
 		leg["limit"] = e.limit;
@@ -387,6 +398,7 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 	out["length"] = length;
 	out["climb"] = climb; // the steepest of all its roads, whole roads counted at both ends
 	out["drop"] = drop;
+	out["bend"] = bend; // radius of the tightest bend along the roads themselves, not where they meet
 	out["past"] = by_node ? 0.0 : (end.fwd ? end.e->length - to_at : to_at);
 	out["x"] = gx;
 	out["z"] = gz;

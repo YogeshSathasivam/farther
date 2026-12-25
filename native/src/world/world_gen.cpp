@@ -74,6 +74,7 @@ void WorldGen::clear_cache() {
 	}
 	place_cache.clear();
 	route_cache.clear();
+	toil_cache.clear();
 }
 
 int64_t WorldGen::get_cached_cell_count() const {
@@ -201,7 +202,94 @@ void WorldGen::seat_node(NodeInfo &n) const {
 	}
 }
 
+static double tune(const char *name, double usual) { // LAB ONLY
+	const char *v = getenv(name);
+	return v ? atof(v) : usual;
+}
+
+// How hard the land is on a road from one junction to the next: how far, on the average, an evenly
+// graded line would stand off it, in metres, along the best of three ways.
+double WorldGen::edge_toil(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const {
+	const uint64_t k = hash_combine(seed, ci, cj, 260 + dir);
+	{
+		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		auto it = toil_cache.find(k);
+		if (it != toil_cache.end()) {
+			return it->second;
+		}
+	}
+	const double dx = b.x - a.x, dz = b.z - a.z, gap = std::hypot(dx, dz) + 1e-9;
+	const int n = std::max(4, (int)(gap / 110.0));
+	double best = 1e9;
+	std::vector<double> h((size_t)n + 1), over, below;
+	for (double bow : { 0.0, 450.0, -450.0 }) {
+		double long_way = gap;
+		for (int i = 0; i <= n; i++) {
+			const double t = (double)i / n, side = bow * std::sin(t * 3.14159265358979);
+			Fields f;
+			double river, level;
+			h[i] = i == 0 ? a.y : (i == n ? b.y : land->survey(a.x + dx * t - dz / gap * side, a.z + dz * t + dx / gap * side, f, river, level));
+		}
+		over = h;
+		below = h;
+		const double most = 0.09 * long_way / n;
+		for (int i = 1; i <= n; i++) {
+			over[i] = std::max(over[i], over[i - 1] - most);
+			below[i] = std::min(below[i], below[i - 1] + most);
+		}
+		for (int i = n - 1; i >= 0; i--) {
+			over[i] = std::max(over[i], over[i + 1] - most);
+			below[i] = std::min(below[i], below[i + 1] + most);
+		}
+		double sum = 0.0;
+		for (int i = 0; i <= n; i++) {
+			sum += (over[i] - below[i]) * 0.5;
+		}
+		best = std::min(best, sum / (n + 1));
+	}
+	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	toil_cache.emplace(k, best);
+	return best;
+}
+
+// Whether a road goes from one junction to the next. Nobody builds one over the worst of the mountains
+// where another way round leads to the same place: of the roads round one square of the network the
+// hardest is left out. (Leaving out the hardest of a ring never cuts a place off.)
 bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const {
+	if (!edge_wanted(ci, cj, dir, a, b)) {
+		return false;
+	}
+	static const double HARD = tune("T_HARD", 6.0);
+	const double toil = edge_toil(ci, cj, dir, a, b);
+	if (toil < HARD) {
+		return true;
+	}
+	auto easier = [&](int64_t i, int64_t j, int d) { // there is such a road, and it is easier than this one
+		NodeInfo p, q;
+		return edge_wanted(i, j, d, p, q) && edge_toil(i, j, d, p, q) < toil;
+	};
+	for (int side = 0; side < (dir < 2 ? 2 : 1); side++) {
+		// The square's lowest corner.
+		const int64_t i = dir == 1 ? ci - side : ci, j = dir == 0 ? cj - side : (dir == 3 ? cj - 1 : cj);
+		const bool low = dir == 0 && side == 0, high = dir == 0 && side == 1, left = dir == 1 && side == 0, right = dir == 1 && side == 1;
+		auto bottom = [&]() { return low || easier(i, j, 0); };
+		auto top = [&]() { return high || easier(i, j + 1, 0); };
+		auto west = [&]() { return left || easier(i, j, 1); };
+		auto east = [&]() { return right || easier(i + 1, j, 1); };
+		if (dir < 2 && bottom() && top() && west() && east()) {
+			return false;
+		}
+		if ((dir == 2 || (dir < 2 && easier(i, j, 2))) && ((!high && !left && bottom() && east()) || (!low && !right && west() && top()))) {
+			return false;
+		}
+		if ((dir == 3 || (dir < 2 && easier(i, j + 1, 3))) && ((!high && !right && west() && bottom()) || (!low && !left && top() && east()))) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool WorldGen::edge_wanted(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const {
 	static const int DI[4] = { 1, 0, 1, 1 };
 	static const int DJ[4] = { 0, 1, 1, -1 };
 	if (dir < 0 || dir > 3) {
@@ -374,6 +462,79 @@ static void round_bends(std::vector<Vec2d> &p, std::vector<uint8_t> &under, int 
 	}
 }
 
+// Smoothing draws a road off the slope it climbs: across a gully, or through a spur. This moves it
+// sideways, uphill where it would stand above the land and downhill where it would lie under it, until
+// it follows the hillside as a mountain road does. steep: the most it may climb; a, b: its two ends.
+static void hug_slopes(std::vector<Vec2d> &p, std::vector<uint8_t> &under, int fixed, double radius, double steep, const WorldGen::NodeInfo &a, const WorldGen::NodeInfo &b, const std::function<double(double, double)> &height) {
+	const double ASIDE = 9.0, STEP = WorldGen::ROAD_STEP;
+	std::vector<double> ground, y, over, shift, soft;
+	for (int round = 0; round < 18; round++) {
+		const int n = (int)p.size();
+		ground.resize((size_t)n);
+		for (int i = 0; i < n; i++) {
+			ground[i] = height(p[i].x, p[i].z);
+		}
+		// Half way between the lowest line above the land and the highest below it.
+		y = ground;
+		over = ground;
+		for (int i = 1; i < n; i++) {
+			over[i] = std::max(over[i], over[i - 1] - steep * STEP);
+			y[i] = std::min(y[i], y[i - 1] + steep * STEP);
+		}
+		for (int i = n - 2; i >= 0; i--) {
+			over[i] = std::max(over[i], over[i + 1] - steep * STEP);
+			y[i] = std::min(y[i], y[i + 1] + steep * STEP);
+		}
+		shift.assign((size_t)n, 0.0);
+		bool any = false;
+		for (int i = 0; i < n; i++) {
+			const double da = steep * std::max(i * STEP - a.radius - 30.0, 0.0), db = steep * std::max((n - 1 - i) * STEP - b.radius - 30.0, 0.0);
+			const double lo = std::max(a.y - da, b.y - db), hi = std::max(lo, std::min(a.y + da, b.y + db));
+			const double off = std::clamp((over[i] + y[i]) * 0.5, lo, hi) - ground[i];
+			if (i < fixed || i >= n - fixed || std::fabs(off) < 2.5 || under[i] || ground[i] < 2.0) {
+				continue;
+			}
+			const double dx = p[i + 1].x - p[i - 1].x, dz = p[i + 1].z - p[i - 1].z, l = std::hypot(dx, dz) + 1e-9;
+			const double across = (height(p[i].x - dz / l * ASIDE, p[i].z + dx / l * ASIDE) - height(p[i].x + dz / l * ASIDE, p[i].z - dx / l * ASIDE)) / (2.0 * ASIDE);
+			if (std::fabs(across) > 0.07) {
+				shift[i] = std::clamp(off / across * 0.6, -7.0, 7.0); // to the right
+				any = any || std::fabs(off) > 4.0;
+			}
+		}
+		if (!any) {
+			break;
+		}
+		for (int pass = 0; pass < 6; pass++) {
+			soft = shift;
+			for (int i = 1; i + 1 < n; i++) {
+				shift[i] = soft[i] * 0.5 + (soft[i - 1] + soft[i + 1]) * 0.25;
+			}
+		}
+		std::vector<Vec2d> q = p;
+		for (int i = fixed; i < n - fixed; i++) {
+			if (under[i] || under[i - 1] || under[i + 1]) {
+				continue;
+			}
+			const double dx = p[i + 1].x - p[i - 1].x, dz = p[i + 1].z - p[i - 1].z, l = std::hypot(dx, dz) + 1e-9;
+			q[i].x -= dz / l * shift[i];
+			q[i].z += dx / l * shift[i];
+		}
+		p.swap(q);
+		even_steps(p, under);
+		round_bends(p, under, fixed, radius);
+	}
+}
+
+// Whether a road of this rank gets a viaduct (or a tunnel) over dry land, "top" metres off it at the
+// most and "length" metres long. A main road crosses a valley high up; a small one bridges a gully, and
+// goes on banks and through cuttings for as long as the ground can hold them.
+bool WorldGen::worth_building(int cls, bool above, double top, double length) {
+	static const double VIADUCT[3] = { 11.0, 12.0, 14.0 }, SPAN[3] = { 1e9, 320.0, 84.0 };
+	static const double TUNNEL[3] = { 16.0, 17.0, 19.0 }, BORE[3] = { 1e9, 600.0, 240.0 };
+	const double BANK = 23.0; // the highest bank and the deepest cutting there can be
+	return top > (above ? VIADUCT : TUNNEL)[cls] && (length <= (above ? SPAN : BORE)[cls] || top > BANK);
+}
+
 std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const {
 	auto road = std::make_unique<Road>();
 	road->ci = ci;
@@ -392,6 +553,8 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	double k_slope = (road->cls == 0 ? 2.5 : (road->cls == 1 ? 5.0 : 9.0)) * road_twist * local_twist;
 
 	// --- A* over a coarse grid, trading distance against slope and water.
+	// A tunnel costs a small road more than it is worth, unless it is a short one.
+	const double bore_most = road->cls == 0 ? 560.0 : (road->cls == 1 ? 480.0 : 230.0), bore_cost = road->cls == 0 ? 2.0 : (road->cls == 1 ? 4.0 : 9.0);
 	const double G = 40.0;
 	double minx = std::min(a.x, b.x) - ROAD_MARGIN, maxx = std::max(a.x, b.x) + ROAD_MARGIN;
 	double minz = std::min(a.z, b.z) - ROAD_MARGIN, maxz = std::max(a.z, b.z) + ROAD_MARGIN;
@@ -453,6 +616,39 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	tx = std::clamp(tx, 0, W - 1);
 	tz = std::clamp(tz, 0, H - 1);
 
+	// The roads from the same two junctions to their other neighbours keep to ground of their own: whatever is
+	// nearer to the straight line of another road than to this one's is left to that road.
+	std::vector<std::array<double, 4>> rivals;
+	for (const NodeInfo *n : { &a, &b }) {
+		static const int DI[4] = { 1, 0, 1, 1 }, DJ[4] = { 0, 1, 1, -1 };
+		for (int d = 0; d < 4; d++) {
+			for (int in = 0; in < 2; in++) {
+				const int64_t fi = in ? n->ci - DI[d] : n->ci, fj = in ? n->cj - DJ[d] : n->cj;
+				NodeInfo p, q;
+				if ((fi != ci || fj != cj || d != dir) && edge_exists(fi, fj, d, p, q)) {
+					rivals.push_back({ p.x, p.z, q.x - p.x, q.z - p.z });
+				}
+			}
+		}
+	}
+	std::vector<uint8_t> whose((size_t)W * H, 0); // 1 this road's ground, 2 another's
+	auto foreign = [&](int gx, int gz) {
+		uint8_t &v = whose[(size_t)gz * W + gx];
+		if (v == 0) {
+			const double x = (double)(gx0 + gx) * G, z = (double)(gz0 + gz) * G;
+			auto away = [&](double px, double pz, double dx, double dz) {
+				const double t = clamp01(((x - px) * dx + (z - pz) * dz) / (dx * dx + dz * dz + 1e-9));
+				return std::hypot(x - px - dx * t, z - pz - dz * t);
+			};
+			const double own = away(a.x, a.z, b.x - a.x, b.z - a.z);
+			v = 1;
+			for (const auto &r : rivals) {
+				v = own > 60.0 && away(r[0], r[1], r[2], r[3]) < own ? 2 : v;
+			}
+		}
+		return v == 2;
+	};
+
 	std::vector<float> gcost((size_t)W * H, 1e30f);
 	std::vector<int32_t> parent((size_t)W * H, -1);
 	std::vector<uint8_t> closed((size_t)W * H, 0);
@@ -505,7 +701,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			if (x1 < 0 || z1 < 0 || x1 >= W || z1 >= H || hc < 8.0f || (hget(x1, z1) - hc) < unit * 0.17) {
 				continue;
 			}
-			for (int k = 2; unit * k <= 560.0; k++) {
+			for (int k = 2; unit * k <= bore_most; k++) {
 				int nx = cxg + NB[n][0] * k, nz = czg + NB[n][1] * k;
 				if (nx < 0 || nz < 0 || nx >= W || nz >= H) {
 					break;
@@ -536,7 +732,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 					continue;
 				}
 				int ni = nz * W + nx;
-				float ng = gcost[cur] + (float)(dist * 2.0 + 1200.0);
+				float ng = gcost[cur] + (float)(dist * bore_cost + 1200.0);
 				if (!closed[ni] && ng < gcost[ni]) {
 					gcost[ni] = ng;
 					parent[ni] = cur;
@@ -565,12 +761,17 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			double cost = dist * (1.0 + k_slope * sr * sr);
 			if (slope > gtop) {
 				// It cannot follow such ground, only cut into it or stand above it: better go round.
-				cost += dist * 22.0 * std::min(slope / gtop - 1.0, 2.5);
+				cost += dist * (road->cls == 0 ? 22.0 : 40.0) * std::min(slope / gtop - 1.0, 2.5);
 			}
 			if (hn < 1.2) {
 				cost += dist * 9.0; // water: possible, as a bridge, but expensive
 			}
 			cost += wet_cost(wget(nx, nz), NB[n][0] * G, NB[n][1] * G);
+			static const double TURN = tune("T_TURN", 400.0), RIVAL = tune("T_RIVAL", 14.0);
+			cost += TURN * (1.0 - on) * (1.0 - on); // a few long legs up a mountain, not many short ones
+			if (foreign(nx, nz)) {
+				cost += dist * RIVAL;
+			}
 			if (hn > 1250.0) {
 				cost += dist * 3.0;
 			}
@@ -659,20 +860,38 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		bored.resize(path.size(), 0);
 	}
 
-	// --- Smooth the grid path, then resample it evenly.
-	auto laplace = [](std::vector<Vec2d> &p, int iterations, int pin) {
+	// --- Smooth the grid path, then resample it evenly. On a steep slope only a little: the turns
+	// there are what takes the road up it. ease: how much each point gives way.
+	auto laplace = [](std::vector<Vec2d> &p, int iterations, int pin, const std::vector<double> *ease = nullptr) {
 		std::vector<Vec2d> q(p.size());
 		for (int it = 0; it < iterations; it++) {
 			q = p;
 			for (size_t i = pin; i + pin < p.size(); i++) {
-				q[i].x = p[i].x * 0.5 + (p[i - 1].x + p[i + 1].x) * 0.25;
-				q[i].z = p[i].z * 0.5 + (p[i - 1].z + p[i + 1].z) * 0.25;
+				const double k = ease ? (*ease)[i] : 0.5;
+				q[i].x = p[i].x * (1.0 - k) + (p[i - 1].x + p[i + 1].x) * k * 0.5;
+				q[i].z = p[i].z * (1.0 - k) + (p[i - 1].z + p[i + 1].z) * k * 0.5;
 			}
 			p.swap(q);
 		}
 	};
+	std::vector<double> give(path.size(), 0.5);
+	{
+		static const double SOFT = tune("T_SOFT", 0.07);
+		std::vector<double> steep(path.size(), 0.0);
+		for (size_t i = 0; i < path.size(); i++) {
+			const double x = path[i].x, z = path[i].z;
+			steep[i] = std::hypot(base_height(x + G, z) - base_height(x - G, z), base_height(x, z + G) - base_height(x, z - G)) / (2.0 * G);
+		}
+		for (size_t i = 0; i < path.size(); i++) {
+			double sum = 0.0;
+			for (int k = -3; k <= 3; k++) {
+				sum += steep[(size_t)std::clamp<int64_t>((int64_t)i + k, 0, (int64_t)path.size() - 1)] / 7.0;
+			}
+			give[i] = lerp(0.5, SOFT, smoothstep(gtop * 0.7, gtop * 1.6, sum));
+		}
+	}
 	if (path.size() > 2) {
-		laplace(path, road->cls == 0 ? 10 : 6, 1);
+		laplace(path, road->cls == 0 ? 10 : 6, 1, &give);
 	}
 	std::vector<double> cum(path.size(), 0.0);
 	for (size_t i = 1; i < path.size(); i++) {
@@ -683,6 +902,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	int count = std::max(4, (int)std::ceil(total / ROAD_STEP) + 1);
 	std::vector<Vec2d> pts((size_t)count);
 	std::vector<uint8_t> under((size_t)count, 0);
+	std::vector<double> yields((size_t)count, 0.5);
 	size_t seg = 0;
 	for (int i = 0; i < count; i++) {
 		double s = total * (double)i / (double)(count - 1);
@@ -691,6 +911,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		}
 		double span = std::max(cum[seg + 1] - cum[seg], 1e-6);
 		under[i] = bored[seg];
+		yields[i] = give[seg];
 		double t = clamp01((s - cum[seg]) / span);
 		const Vec2d &p1 = path[seg], &p2 = path[seg + 1];
 		const Vec2d &p0 = seg > 0 ? path[seg - 1] : p1;
@@ -699,11 +920,17 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		pts[i].x = 0.5 * ((2.0 * p1.x) + (-p0.x + p2.x) * t + (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t2 + (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t3);
 		pts[i].z = 0.5 * ((2.0 * p1.z) + (-p0.z + p2.z) * t + (2.0 * p0.z - 5.0 * p1.z + 4.0 * p2.z - p3.z) * t2 + (-p0.z + 3.0 * p1.z - 3.0 * p2.z + p3.z) * t3);
 	}
-	laplace(pts, road->cls == 0 ? 60 : (road->cls == 1 ? 36 : 20), 1);
-	open_bends(pts, under, std::max(2, (int)(stub * 0.7 / WorldGen::ROAD_STEP)), [this](double x, double z) { return base_height(x, z); });
-
-	round_bends(pts, under, std::max(2, (int)(stub * 0.7 / WorldGen::ROAD_STEP)), road->cls == 0 ? 33.0 : (road->cls == 1 ? 27.0 : 17.0));
-	laplace(pts, 10, std::max(2, (int)(stub * 0.7 / WorldGen::ROAD_STEP))); // into a bend and out of it by degrees
+	laplace(pts, road->cls == 0 ? 60 : (road->cls == 1 ? 36 : 20), 1, &yields);
+	{
+		const int held = std::max(2, (int)(stub * 0.7 / WorldGen::ROAD_STEP));
+		const double radius = road->cls == 0 ? 33.0 : (road->cls == 1 ? 27.0 : 17.0);
+		auto land_at = [this](double x, double z) { return base_height(x, z); };
+		open_bends(pts, under, held, land_at);
+		hug_slopes(pts, under, held, radius, gtop * 0.92, a, b, land_at);
+		open_bends(pts, under, held, land_at);
+		round_bends(pts, under, held, radius);
+		laplace(pts, 10, held); // into a bend and out of it by degrees
+	}
 
 	size_t n = pts.size();
 	road->x.resize(n);
@@ -877,7 +1104,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		const double wx = pts[i].x - a.x, wz = pts[i].z - a.z;
 		return s[i] > std::max(a.radius + 45.0, town_a * 1.05) && road->length - s[i] > std::max(b.radius + 45.0, town_b * 1.05) && std::fabs(wx * lz - wz * lx) < 1500.0;
 	};
-	auto leaves_land = [&](double sign, double least, double most, size_t few, std::vector<uint8_t> &mark) {
+	auto leaves_land = [&](double sign, double least, size_t few, std::vector<uint8_t> &mark) {
 		for (size_t i = 0; i < n; i++) {
 			size_t j = i;
 			double top = 0.0;
@@ -885,15 +1112,15 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 				top = std::max(top, sign * (yv[j] - ground[j]));
 				j++;
 			}
-			if (top > most && j - i >= few) {
+			if (j - i >= few && worth_building(road->cls, sign > 0.0, top, (double)(j - i) * ROAD_STEP)) {
 				std::fill(mark.begin() + (int64_t)i, mark.begin() + (int64_t)j, 1);
 			}
 			i = j;
 		}
 	};
 	std::vector<uint8_t> high_up(n, 0);
-	leaves_land(1.0, 6.0, 11.0, 6, high_up);
-	leaves_land(-1.0, TUNNEL_ROOF + 1.0, 16.0, 12, under);
+	leaves_land(1.0, 6.0, 6, high_up);
+	leaves_land(-1.0, TUNNEL_ROOF + 1.0, 12, under);
 	for (size_t i = 0, last = n; i < n; i++) {
 		if (!high_up[i]) {
 			continue;
