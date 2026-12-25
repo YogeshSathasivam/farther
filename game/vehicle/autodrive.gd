@@ -640,7 +640,7 @@ func _out_of_yard(v: Vehicle, dt: float) -> Dictionary:
 		_yard_look = 0.1
 		_yard_clear = _yard.clear_ahead(_yard_at, 5.0)
 		if world.people != null:
-			_yard_clear = minf(_yard_clear, float(world.people.on_road_ahead(v.global_position, fwd, 14.0, float(_body["width"]) * 0.5 + 0.5)) - float(v.spec["length"]) * 0.5 - 1.0)
+			_yard_clear = minf(_yard_clear, float(world.people.on_road_ahead(v.global_position, fwd, 14.0, float(_body["width"]) * 0.5 + 0.5, float(v.spec["length"]) * 0.5 - 0.2)) - float(v.spec["length"]) * 0.5 - 1.0)
 		# At the edge of the road it lets others by, but not for ever.
 		var left := (_yard.edge - _yard_at) * YardWay.STEP
 		if left > -0.5 and left < 3.0 and _yard_wait < 25.0 and _yard.someone_comes():
