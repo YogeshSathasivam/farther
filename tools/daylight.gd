@@ -91,8 +91,8 @@ func _moving() -> void:
 		await get_tree().create_timer(0.5).timeout
 		var car := session.vehicle.global_position
 		var eye := get_viewport().get_camera_3d().global_position
-		print("MOVING %4.1f s at %.0f %.0f: hour %.2f daylight %.2f enclosed %.2f ambient %.2f, tunnel at the car %.1f at the camera %.1f; picture %d" % [
-			(i + 1) * 0.5, car.x + world.origin_x, car.z + world.origin_z, air.time_hours, air.daylight, air.enclosed, air.env.ambient_light_energy,
+		print("MOVING %4.1f s at %.0f %.0f: hour %.2f daylight %.2f enclosed %.2f ambient %.2f, window drawn %s, tunnel at the car %.1f at the camera %.1f; picture %d" % [
+			(i + 1) * 0.5, car.x + world.origin_x, car.z + world.origin_z, air.time_hours, air.daylight, air.enclosed, air.env.ambient_light_energy, DisplayServer.window_can_draw(),
 			world.gen.surface_at(car.x + world.origin_x, car.z + world.origin_z)[10], world.gen.surface_at(eye.x + world.origin_x, eye.z + world.origin_z)[10], _now()])
 	get_tree().paused = true
 	air.attributes.auto_exposure_speed = 20.0

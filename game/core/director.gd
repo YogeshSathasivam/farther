@@ -278,8 +278,10 @@ static func picture_ready(tree: SceneTree, frames: int, covered := not DisplaySe
 			await RenderingServer.frame_post_draw
 		return
 	await tree.physics_frame # the last frame is complete, and nothing of the next one has been handed over yet
-	for i in maxi(frames, 2):
-		RenderingServer.force_draw(false)
+	# Each counts as a good part of a second, or the eye would still be used to the light of the frame drawn last,
+	# which may be the first of all: a sunny street then looks like dusk.
+	for i in maxi(frames, 8):
+		RenderingServer.force_draw(false, 0.4)
 
 
 func _save_shot(n: int) -> void:
