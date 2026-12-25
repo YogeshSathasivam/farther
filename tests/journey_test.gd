@@ -239,6 +239,7 @@ func _drive(offer: Dictionary, half: bool) -> void:
 	var dt := 1.0 / Engine.physics_ticks_per_second
 	var since := 0.0 # metres of this step with everything on board
 	var step := -1
+	var told := 0.0
 	ended = {}
 	var hits := func(b: Node) -> void:
 		var v := session.vehicle
@@ -247,6 +248,14 @@ func _drive(offer: Dictionary, half: bool) -> void:
 			var r := v.to_local(other.global_position)
 			print("    touches %s, %.1f m ahead and %.1f m to the right, at %.0f km/h; it goes %.0f km/h, turned %.0f; mine: %s; %s" % [b.get_class(), -r.z, r.x, v._last_velocity.length() * 3.6, other.linear_velocity.length() * 3.6, rad_to_deg((-v.global_transform.basis.z).signed_angle_to(-other.global_transform.basis.z, Vector3.UP)), not v.not_mine, hand.where()])
 	session.vehicle.body_entered.connect(hits)
+	session.vehicle.impact.connect(func(strength: float) -> void:
+		var v := session.vehicle
+		var state := PhysicsServer3D.body_get_direct_state(v.get_rid())
+		var at: PackedStringArray = []
+		for i in mini(state.get_contact_count(), 4):
+			var b := state.get_contact_collider_object(i) as Node
+			at.append("%s in %s at %s" % [b.name if b != null else "?", b.get_parent().name if b != null else "?", v.to_local(state.get_contact_local_position(i)).snappedf(0.1)])
+		print("    knock %.1f at %d, %d, %d km/h: %s" % [strength, int(duty.where().x), int(duty.where().y), int(v._last_velocity.length() * 3.6), ", ".join(at)]))
 	while t < limit and duty.job != null:
 		await get_tree().physics_frame
 		hand.step(dt)
@@ -257,6 +266,9 @@ func _drive(offer: Dictionary, half: bool) -> void:
 		if String(job.card().get("line", "")) != line:
 			line = job.card()["line"]
 			print("    t=%d  %s" % [int(t), line])
+		if t > told:
+			told = t + 60.0
+			print("    at %d s: %d, %d, %d km/h, %.2f km to go, %d s of computing" % [int(t), int(duty.where().x), int(duty.where().y), int(session.vehicle.speed_kmh()), session.nav.remaining / 1000.0, Time.get_ticks_msec() / 1000])
 		if job.at != step:
 			step = job.at
 			since = 0.0

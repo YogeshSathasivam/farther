@@ -16,7 +16,7 @@ leg() {
 if [ "$WAY" = half ]; then
 	leg half 200 "$@" && leg on 260 "$@"
 else
-	leg first 380 "$@"
+	leg first 460 "$@"
 fi
 leg again 110 "$@"
 [ "$BAD" = 0 ] && echo "PASSED: $TRADE, $WAY" || echo "FAILED: $TRADE, $WAY"

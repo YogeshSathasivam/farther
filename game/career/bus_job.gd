@@ -12,6 +12,8 @@ var on_board := 0
 var seats := 40
 var carried := 0
 var open := false
+const MOST_WAIT := 40.0 # seconds at a stop, when it is much too early
+
 var due := PackedFloat32Array() # when to leave each stop, in seconds from the start
 var _seen: Array = [] # Riders who ride along
 var _stepping_out: Array = [] # Riders who are on their way out of the door
@@ -149,6 +151,8 @@ func _doors(on: bool) -> void:
 
 func _during(s: Dictionary, dt: float) -> bool:
 	var n := int(s["n"])
+	if not open and _still > 0.0 and n < stops.size() - 1: # no long waits for the timetable
+		due[n] = minf(due[n], time + MOST_WAIT)
 	var early := due[n] - time
 	if _aboard_wait > 0.0:
 		_aboard_wait -= dt
