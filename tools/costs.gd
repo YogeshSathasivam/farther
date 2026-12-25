@@ -3,11 +3,12 @@ extends Node
 ## graphics chip (at two sharpnesses, to tell the cost of pixels from the rest), what is drawn, the time on the
 ## main thread and in physics, and the memory. The car stands still, traffic and people move.
 ##   tools/godot_run.sh 280 --windowed --resolution 1920x1080 res://tools/costs.tscn -- --defaults
-##      --cases=city,night,rain,forest,road --levels=low,medium,high --quit=270 [--parts] [--pictures]
+##      --cases=centre,centre_night,centre_rain,city,night,forest,road --levels=low,medium,high --quit=270 [--parts] [--pictures]
 ## With --parts it also turns one thing off after another, to show what each takes.
 
 const CASES := {
 	"city": [7, 15.0, "fair"], "night": [7, 22.0, "clear"], "rain": [7, 22.0, "rain"],
+	"centre": [7, 15.0, "fair", true], "centre_night": [7, 22.0, "clear", true], "centre_rain": [7, 22.0, "rain", true],
 	"forest": [1, 15.0, "fair"], "road": [5, 15.0, "fair"], "hills": [0, 15.0, "fair"], "wet": [1, 15.0, "rain"],
 }
 
@@ -51,10 +52,18 @@ func _run() -> void:
 		world.atmosphere.dynamic_weather = false
 		world.atmosphere.set_weather(c[2])
 		world.settle()
+		if c.size() > 3: # the middle of the nearest city, where most people, cars and houses are
+			var here := session.vehicle.global_position
+			for p: Dictionary in world.places.places_near(here.x + world.origin_x, here.z + world.origin_z, 12000.0):
+				if int(p["type"]) == 3:
+					session.vehicle.place(world.teleport(float(p["x"]), float(p["z"])))
+					world.settle()
+					break
 		session.driver.active = false
 		session.vehicle.in_handbrake = 1.0
 		await _seconds(9.0 if c[2] != "rain" else 16.0)
 		var at := session.vehicle.global_position
+		print("PEOPLE %s: %d cars about" % [name, world.traffic.cars.size() if "traffic" in world and world.traffic != null and "cars" in world.traffic else -1])
 		print("PLACE %s: start %d, %.0f:00, %s, at %.0f, %.0f" % [name, c[0], c[1], c[2], at.x + world.origin_x, at.z + world.origin_z])
 		for level in levels:
 			await _level(name, level)
