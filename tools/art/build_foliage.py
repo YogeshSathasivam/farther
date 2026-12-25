@@ -655,13 +655,13 @@ def build_bark(src, save, write_import, import_array):
 
 
 def build_grass(save, write_import, import_2d):
-    """Four pictures of low growth side by side: fine meadow grass, tall grass with
-    seed heads (also used for corn), broad-leaved weeds, and flowers.
+    """Five pictures of low growth side by side: fine meadow grass, tall grass with
+    seed heads (also used for corn), broad-leaved weeds, flowers, and maize.
     Red is how bright each spot is; green marks what is not green (heads, petals),
     and blue which colour that is. The game gives the grass its colour."""
     SIZE, SS = 512, 2
     rng = random.Random(77)
-    sheet = Image.new("RGBA", (SIZE * 4, SIZE), (110, 0, 0, 0))
+    sheet = Image.new("RGBA", (SIZE * 5, SIZE), (110, 0, 0, 0))
 
     def blade(d, x, h, lean, w, light):
         pts = []
@@ -678,11 +678,42 @@ def build_grass(save, write_import, import_2d):
                 d.polygon([(x0, y0), (x0 + side * hw0, y0), (x1 + side * hw1, y1), (x1, y1)], fill=(v, 0, 0, 255))
         return pts
 
+    def maize(d):
+        """A few stout stalks with long arching leaves, a cob in its husk half way up and a tassel on top."""
+        own = random.Random(78)
+        for k, at in enumerate((0.27, 0.74, 0.5)):
+            x, h, light = S * at, S * own.uniform(0.86, 0.95), 0.8 + 0.12 * k
+            d.polygon([(x - 7 * SS, S), (x - 3 * SS, S - h), (x + 3 * SS, S - h), (x + 7 * SS, S)], fill=(int(120 * light), 0, 0, 255))
+            for n in range(9):
+                t = 0.1 + 0.095 * n
+                y, side = S - h * t, 1 if (n + k) % 2 else -1
+                reach, rise = S * own.uniform(0.2, 0.27) * (1.0 - 0.35 * abs(t - 0.5) * 2), S * own.uniform(0.09, 0.14)
+                fall, wide = S * own.uniform(0.12, 0.2), own.uniform(24, 32) * SS
+                last = None
+                for i in range(13):
+                    u = i / 12.0
+                    px, py = x + side * reach * u, y - rise * math.sin(math.pi * min(u * 0.95, 1.0)) * 1.1 + fall * u ** 3
+                    w = wide * 0.5 * min(1.0, 0.45 + 2.2 * u) * (1.0 - u) ** 0.55
+                    if last:
+                        lx, ly, lw = last
+                        lo = light * (0.8 + 0.45 * math.sin(math.pi * u))
+                        d.polygon([(lx, ly - lw), (px, py - w), (px, py), (lx, ly)], fill=(int(min(255, 150 * lo)), 0, 0, 255))
+                        d.polygon([(lx, ly + lw), (px, py + w), (px, py), (lx, ly)], fill=(int(min(255, 118 * lo)), 0, 0, 255))
+                    last = (px, py, w)
+            side, y = own.choice((-1, 1)), S - h * own.uniform(0.44, 0.52)
+            for i in range(15): # the cob, wrapped in its husk but for the silk at the tip
+                u = i / 14.0
+                cx, cy, w = x + side * (7 + 20 * u) * SS, y - 62 * SS * u, 10 * SS * math.sin(math.pi * (0.2 + 0.72 * u)) + 1
+                d.ellipse([cx - w, cy - 5 * SS, cx + w, cy + 5 * SS], fill=(int(150 + 25 * (i % 2)), 150 if u < 0.8 else 255, 60, 255))
+            for i in range(9):
+                a = -0.75 + 1.5 * i / 8.0
+                d.line([(x, S - h + 14 * SS), (x + math.sin(a) * 40 * SS, S - h - math.cos(a) * 24 * SS + 8 * SS)], fill=(150, 255, 60, 255), width=3 * SS)
+
     S = SIZE * SS
-    for cell in range(4):
+    for cell in range(5):
         im = Image.new("RGBA", (S, S), (110, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        count = [70, 44, 26, 40][cell]
+        count = [70, 44, 26, 40, 0][cell]
         for k in range(count):
             depth = k / float(count)
             x = S * (0.5 + 0.44 * max(-1.0, min(1.0, rng.gauss(0, 0.5))))
@@ -727,6 +758,8 @@ def build_grass(save, write_import, import_2d):
                     ex, ey = cx + math.cos(aa) * r * 0.62, cy + math.sin(aa) * r * 0.4
                     d.ellipse([ex - r * 0.34, ey - r * 0.24, ex + r * 0.34, ey + r * 0.24], fill=(rng.randint(185, 245), 255, kind, 255))
                 d.ellipse([cx - r * 0.26, cy - r * 0.2, cx + r * 0.26, cy + r * 0.2], fill=(200, 255, 120, 255))
+        if cell == 4:
+            maize(d)
         im = im.resize((SIZE, SIZE), Image.LANCZOS)
         a = np.asarray(im)
         flat = bleed(im, a[..., 3] > 90, 6).convert("RGBA")

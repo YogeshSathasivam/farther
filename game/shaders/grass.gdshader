@@ -47,20 +47,20 @@ void vertex() {
 	float crop = INSTANCE_CUSTOM.y;
 	float rnd = INSTANCE_CUSTOM.z;
 	height_t = COLOR.r;
-	// Which of the four pictures: corn and dry ground have seed heads, lush ground weeds and flowers.
+	// Which of the five pictures: corn and dry ground have seed heads, lush ground weeds and flowers, the last is maize.
 	float pick = fract(rnd * 17.31);
 	float cell = 0.0;
 	int use = crop > 0.01 ? crop_of((crop - 0.5) * 2.0) : 0;
 	vec4 look = crop > 0.01 ? crop_look(use, season_now) : vec4(0.0, 0.0, 0.0, 1.0);
 	if (crop > 0.01) {
-		cell = use == 1 ? 1.0 : (use == 3 ? 0.0 : (season_now < 0.5 && use == 2 ? 3.0 : 2.0));
+		cell = use == 1 ? 1.0 : (use == 3 ? 4.0 : (season_now < 0.5 && use == 2 ? 3.0 : 2.0));
 		// Wheels leave a pair of bare tracks through a field every eighteen metres.
 	} else if (pick > 0.82) {
 		cell = moist > 0.4 ? (pick > 0.945 ? 3.0 : 2.0) : 1.0;
 	} else if (pick > 0.62) {
 		cell = 1.0;
 	}
-	UV.x = (UV.x + cell) * 0.25;
+	UV.x = (UV.x + cell) * 0.2;
 	straw = crop;
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	vec3 wo = origin + world_origin;
@@ -174,7 +174,7 @@ void fragment() {
 	vec3 col = tint * t.r * 2.1;
 	vec3 petal = t.b > 0.7 ? vec3(0.85, 0.86, 0.88) : (t.b > 0.35 ? vec3(0.85, 0.62, 0.05) : (t.b < 0.12 ? vec3(0.62, 0.2, 0.5) : vec3(0.42, 0.33, 0.16)));
 	if (straw > 0.01) {
-		petal = straw > 0.75 && straw <= 0.81 ? vec3(0.8, 0.62, 0.02) : tint * 1.5;
+		petal = straw > 0.75 && straw <= 0.81 ? vec3(0.8, 0.62, 0.02) : (crop_of((straw - 0.5) * 2.0) == 3 ? vec3(0.4, 0.33, 0.13) : tint * 1.5);
 	}
 	col = mix(col, petal * t.r * 1.25, t.g * (1.0 - snow_cover));
 	ALBEDO = col;
