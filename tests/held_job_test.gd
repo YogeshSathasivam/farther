@@ -67,11 +67,12 @@ func _run() -> void:
 	c.home_seed = 20261224
 	c._dirty = true
 	c.save(true)
-	for trade in Args.text("only", "taxi,delivery,truck,lorry,bus").replace("+", ",").split(","):
-		await _trade(trade)
-	if not Args.has("only"):
-		await _gone()
-		_nonsense()
+	for trade in Args.text("only", "taxi,delivery,truck,lorry,bus,rest").replace("+", ",").split(","):
+		if trade == "rest":
+			await _gone()
+			_nonsense()
+		else:
+			await _trade(trade)
 	await _end()
 	Career.tidy_up()
 	print("HELD JOB TEST %s" % ("PASSED" if failures == 0 else "FAILED (%d)" % failures))

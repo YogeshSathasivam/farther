@@ -219,7 +219,7 @@ func _play() -> void:
 	check(float(hour["delivery own"]) > float(hour["taxi lent"]) * 0.75 and float(hour["delivery own"]) < float(hour["taxi own"]), "deliveries are a fair start, and a taxi of one's own beats them")
 	check(float(hour["lorry own"]) > float(hour["truck own"]) and float(hour["truck own"]) > float(hour["taxi own"]), "bigger vehicles earn more")
 	for id: String in ["truck", "bus", "lorry"]:
-		var hours: float = Economy.PRICES.get(id, {"bus": 285000, "lorry": 128000}.get(id, 0)) * Economy.PRICE_SHARE / (float(hour[id + " own"]) - float(hour[id + " lent"]))
+		var hours: float = Economy.vehicle_price(id) / (float(hour[id + " own"]) - float(hour[id + " lent"]))
 		print("    a %s of one's own pays for itself after %.1f hours" % [id, hours])
 		check(hours < 16.0, "    which is in reach")
 	rng.seed = 5

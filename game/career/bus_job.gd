@@ -3,6 +3,7 @@ extends Job
 ## A bus line: from stop to stop by the timetable, with the doors, the bell, and people getting on and off.
 
 const SHOWN := 5 # how many of those who wait can be seen at a stop; the others are there all the same
+const RUDE := {"school": "“Again! Do that again!” Please don't", "match": "The fans cheer. The driver should not"}
 const TICKET_WORDS := ["Good morning!", "A single, please.", "Is this the right bus?", "Hello!", "Thank you, driver."]
 
 var stops: Array = []
@@ -13,6 +14,7 @@ var carried := 0
 var open := false
 var due := PackedFloat32Array() # when to leave each stop, in seconds from the start
 var _seen: Array = [] # Riders who ride along
+var _stepping_out: Array = [] # Riders who are on their way out of the door
 var _off := 0 # still to get off here
 var _on := 0
 var _flow := 0.0
@@ -50,11 +52,16 @@ func _next_line(i: int) -> String:
 func _crowd(i: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([offer["seed"], i])
-	var busy: float = {"city": 1.25, "suburb": 0.9, "country": 0.6}.get(kind, 1.0)
+	var busy: float = {"city": 1.25, "suburb": 0.9, "country": 0.6, "night_bus": 1.1, "school": 1.7, "express": 1.4, "match": 2.6}.get(kind, 1.0)
 	var last := i == stops.size() - 1
 	var on := 0 if last else roundi(rng.randf_range(1.0, 6.5) * busy * duty.busy_hour())
 	var off := on_board if last else (0 if i == 0 else rng.randi_range(0, mini(on_board, roundi(4.0 * busy))))
-	if on + off == 0:
+	if kind == "match" or (kind == "school" and stops[-1].get("name", "") == "School"):
+		off = on_board if last else 0 # all of them want to the same place
+	elif kind == "school":
+		on = roundi(rng.randf_range(14.0, 24.0)) if i == 0 else 0
+		off = on_board if last else (0 if i == 0 else mini(on_board, ceili(on_board / float(stops.size() - i))))
+	if on + off == 0 and not (kind == "school" and i > 0):
 		on = 1
 	return [mini(on, seats - on_board + off), off]
 
@@ -115,7 +122,7 @@ func use() -> bool:
 		return false
 	if not open:
 		_doors(true)
-	elif _off + _on <= 0:
+	elif not _at_the_doors():
 		_doors(false)
 	else:
 		duty.say("People are still getting on and off", 2.5)
@@ -125,7 +132,7 @@ func use() -> bool:
 func use_label() -> String:
 	if step().get("do", "") != "call":
 		return ""
-	return "Open the doors" if not open else ("Close the doors" if _off + _on <= 0 else "")
+	return "Open the doors" if not open else ("Close the doors" if not _at_the_doors() else "")
 
 
 func _doors(on: bool) -> void:
@@ -179,6 +186,8 @@ func _during(s: Dictionary, dt: float) -> bool:
 			duty.sound("ticket", 0.4)
 	if _off + _on > 0:
 		line = "%d getting off, %d getting on" % [_off, _on] if _off > 0 and _on > 0 else ("%d getting off" % _off if _off > 0 else "%d getting on" % _on)
+	elif _at_the_doors():
+		line = "The last ones are getting off"
 	else:
 		line = "Close the doors" if early < 20.0 or n == stops.size() - 1 else "Leave in %d s" % ceili(early)
 		if duty.on_auto_hands() and (early < 5.0 or n == 0 or n == stops.size() - 1):
@@ -209,6 +218,13 @@ func _out() -> void:
 	var r: Rider = _seen.pop_front()
 	if is_instance_valid(r):
 		r.leave(duty.vehicle, WorldLink.door(duty.vehicle, 1), _away(1))
+		_stepping_out.append(r)
+
+
+## Whether somebody is still getting on or off.
+func _at_the_doors() -> bool:
+	_stepping_out = _stepping_out.filter(func(r: Variant) -> bool: return is_instance_valid(r) and not (r as Rider).outside())
+	return _off + _on > 0 or not _stepping_out.is_empty()
 
 
 func _leave_stop(n: int) -> void:
@@ -217,6 +233,8 @@ func _leave_stop(n: int) -> void:
 			_seen.append(r)
 		elif is_instance_valid(r):
 			r.dismiss()
+	if _on > 0:
+		duty.say("Somebody did not get on. They will take the next one", 3.0)
 	riders.clear()
 	_gaps.append(float(steps[at - 1].get("gap", 1.0)))
 	score.loaded = on_board > 0 or n == 0
@@ -229,6 +247,9 @@ func _leave_stop(n: int) -> void:
 
 
 func _complain(what: String, _text: String) -> void:
+	if RUDE.has(kind):
+		duty.say(RUDE[kind], 3.0)
+		return
 	duty.say({"brake": "“Hold tight!” Somebody nearly fell over", "side": "“Mind the bends, driver!”", "throttle": "“Easy! We're standing back here!”"}.get(what, "“What was that?”"), 3.0)
 
 

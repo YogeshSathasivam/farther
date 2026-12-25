@@ -8,6 +8,7 @@ signal gone
 
 const PACE := 1.45 # metres a second
 const LONGEST := 14.0 # seconds before a walk is taken as done
+const LONGEST_TOLD := 60.0 # the same where the body tells by itself, counted while the vehicle stands
 
 enum {WAITING, COMING, RIDING, LEAVING, AWAY}
 
@@ -16,6 +17,7 @@ var state := WAITING
 var body: Object # a Person
 var _walk: Array[Vector3] = []
 var _late := 0.0
+var _vehicle: Vehicle
 var _tells := false # the body says itself when it is in and out
 var _look := 0 # the number their looks come from
 
@@ -32,6 +34,10 @@ func appear(w: World, at: Vector3, facing: Vector3, look_seed: int) -> void:
 			body.connect("boarded", func() -> void:
 				if state == COMING:
 					_done())
+			if body.has_signal("left_behind"):
+				body.connect("left_behind", func() -> void:
+					if state == COMING:
+						state = WAITING)
 			body.connect("left", func() -> void:
 				if state == LEAVING:
 					_done())
@@ -62,6 +68,7 @@ func board(v: Vehicle, door: Dictionary) -> void:
 		return
 	state = COMING
 	_late = 0.0
+	_vehicle = v
 	if body != null and body.has_method("board"):
 		body.call("board", v, _which(door))
 	_walk = [v.global_transform * (door["step"] as Vector3)]
@@ -71,6 +78,7 @@ func board(v: Vehicle, door: Dictionary) -> void:
 func leave(v: Vehicle, door: Dictionary, away: Array[Vector3]) -> void:
 	state = LEAVING
 	_late = 0.0
+	_vehicle = v
 	var step := v.global_transform * (door["step"] as Vector3)
 	step.y = world.ground_at(step)
 	global_position = step
@@ -91,6 +99,11 @@ func shift(by: Vector3) -> void:
 		_walk[i] += by
 
 
+## Whether somebody who is getting out has both feet on the ground, so that the doors can close.
+func outside() -> bool:
+	return state != LEAVING or not _tells or not is_instance_valid(body) or not String(body.get("busy")) in ["leave", "board", "ride"]
+
+
 func riding() -> bool:
 	return state == RIDING
 
@@ -98,7 +111,8 @@ func riding() -> bool:
 func _physics_process(dt: float) -> void:
 	if state != COMING and state != LEAVING:
 		return
-	_late += dt
+	if not _tells or not is_instance_valid(_vehicle) or absf(_vehicle.speed) < 0.6:
+		_late += dt
 	var to := _walk[0] if not _walk.is_empty() else global_position
 	var rel := Vector3(to.x - global_position.x, 0.0, to.z - global_position.z)
 	var step := PACE * dt
@@ -107,7 +121,7 @@ func _physics_process(dt: float) -> void:
 		global_position.y = world.ground_at(global_position)
 	elif not _walk.is_empty():
 		_walk.pop_front()
-	if (_tells or not _walk.is_empty()) and _late < LONGEST:
+	if (_tells or not _walk.is_empty()) and _late < (LONGEST_TOLD if _tells else LONGEST):
 		return
 	_done()
 

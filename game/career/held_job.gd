@@ -50,10 +50,10 @@ static func still_there(offer: Dictionary, link: WorldLink) -> bool:
 
 static func spots_of(offer: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for k: String in ["from", "to", "via"]:
+	for k: String in ["from", "to", "via", "stop"]:
 		if offer.get(k) is Dictionary:
 			out.append(offer[k])
-	for k: String in ["drops", "stops"]:
+	for k: String in ["drops", "stops", "vias"]:
 		for one: Variant in offer.get(k, []):
 			if one is Dictionary:
 				out.append(one)

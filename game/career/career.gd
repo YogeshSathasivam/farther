@@ -35,6 +35,8 @@ var medals := {} # challenge id -> [medal 1..3, points]
 var seen := {} # hints and first times: name -> true
 var bill := 0.0 # knocks between jobs, not paid yet
 var held := {} # the job in hand, as HeldJob packs it
+var known := {} # who one has worked for: name -> [jobs, stars on average, the day of the last one]
+var special_day := 0 # the last day on which the job of the day was done
 var _dirty := false
 var _writing := -1 # the task that writes the file during a drive
 var _wrote := true
@@ -188,6 +190,29 @@ func jobs_done(trade: String = "") -> int:
 	for t: String in ratings:
 		n += int(ratings[t][1])
 	return n
+
+
+func standing(trade: String) -> int:
+	return Economy.standing(jobs_done(trade), rating(trade))
+
+
+## How often one has worked for somebody.
+func times(who: String) -> int:
+	return int((known.get(who, [0]) as Array)[0])
+
+
+## Somebody one worked for remembers it. Of very many, those not seen for longest are forgotten.
+func remember(who: String, stars: float) -> void:
+	var k: Array = known.get(who, [0, stars, day])
+	var n := int(k[0])
+	known[who] = [n + 1, lerpf(float(k[1]), stars, 1.0 / (mini(n, 9) + 1.0)), day]
+	if known.size() > 160:
+		var oldest := ""
+		for other: String in known:
+			if oldest == "" or int(known[other][2]) < int(known[oldest][2]):
+				oldest = other
+		known.erase(oldest)
+	_dirty = true
 
 
 ## Books a finished job. what: {trade, stars, total, xp, km, title}. Returns the new level if one was reached, else 0.
@@ -355,9 +380,23 @@ func stat(what: String) -> float:
 func drove(id: String, metres: float) -> void:
 	if owns(id):
 		vehicles[id]["km"] = float(vehicles[id]["km"]) + metres / 1000.0
+		vehicles[id]["wear"] = minf(wear(id) + metres / 1000.0 / Economy.SERVICE_KM, 1.3)
 	today()["km"] = float(today()["km"]) + metres / 1000.0
 	count("km", metres / 1000.0)
 	fresh = false
+
+
+## How much a vehicle wants a service: 0 not at all, 1 it is due.
+func wear(id: String) -> float:
+	return float((vehicles.get(id, {}) as Dictionary).get("wear", 0.0))
+
+
+func service(id: String) -> void:
+	var cost := Economy.service_price(id, wear(id))
+	if owns(id) and money >= cost:
+		spend_what_there_is(cost, "repairs", "Service")
+		vehicles[id]["wear"] = 0.0
+		_dirty = true
 
 
 ## Keeps the better of an old and a new medal. Returns what the medal is worth, only for a better one than before.
@@ -397,7 +436,7 @@ func tell_time(hours: float) -> bool:
 
 func _give() -> Dictionary:
 	return {"version": VERSION, "money": money, "xp": xp, "ratings": ratings, "licences": licences, "vehicles": vehicles, "active": active, "day": day, "clock": clock,
-		"home_seed": home_seed, "at": at, "days": days, "log": log, "stats": stats, "medals": medals, "seen": seen, "bill": bill, "fresh": fresh, "held": held}
+		"home_seed": home_seed, "at": at, "days": days, "log": log, "stats": stats, "medals": medals, "seen": seen, "bill": bill, "fresh": fresh, "held": held, "known": known, "special_day": special_day}
 
 
 ## Takes what a file said, one thing at a time. Whatever is missing or makes no sense is left as it was at the start.
@@ -439,9 +478,18 @@ func _take(d: Dictionary) -> void:
 	var spot := _dict(d.get("at"))
 	if spot.has("x") and spot.has("z"):
 		at = {"x": _num(spot["x"], 0.0), "z": _num(spot["z"], 0.0), "fx": _num(spot.get("fx"), 0.0), "fz": _num(spot.get("fz"), -1.0)}
+	for id: String in vehicles:
+		vehicles[id]["wear"] = clampf(_num(_dict(_dict(d.get("vehicles")).get(id)).get("wear"), 0.0), 0.0, 1.3)
 	held = _dict(d.get("held"))
 	if HeldJob.about(held).is_empty() or HeldJob.offer_of(held).is_empty():
 		held = {}
+	known = {}
+	var people := _dict(d.get("known"))
+	for who: Variant in people:
+		var k := _list(people[who])
+		if who is String and k.size() >= 2:
+			known[who] = [maxi(int(_num(k[0], 0.0)), 0), clampf(_num(k[1], 4.0), 1.0, 5.0), int(_num(k[2], 0.0)) if k.size() > 2 else 0]
+	special_day = int(_num(d.get("special_day"), 0.0))
 	days = []
 	for one: Variant in _list(d.get("days")):
 		if one is Dictionary:

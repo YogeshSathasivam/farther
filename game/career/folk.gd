@@ -8,28 +8,28 @@ const FIRST := ["Ingrid", "Matteo", "Bea", "Yusuf", "Olga", "Dario", "Wanda", "C
 ## What somebody says: with the job, to a driver known already, to an old hand, and after a good, a fair and a poor drive.
 const VOICES := {
 	"dry": {
-		"ask": ["It needs to be somewhere else. That is where you come in.", "Nothing special. Just bring it there in one piece."],
+		"ask": ["It needs to be somewhere else. That is where you come in.", "Nothing special. Just bring it there in one piece.", "I would do it myself, but I have met my driving.", "The address is right. I checked it twice. Once would have done."],
 		"again": ["You again. Good. You know how it goes.", "I had hoped it would be you. Do not let it go to your head."],
 		"fond": ["I told them nobody else is to touch it.", "I have stopped worrying when you drive. It leaves me with nothing to do."],
 		"good": ["No complaints. That is high praise from me.", "On paper it looks perfect. In the yard too."],
 		"fair": ["It arrived. We will leave it at that.", "Fine. Mostly."],
 		"poor": ["It looks as if it had walked here.", "We will say it was the weather."]},
 	"warm": {
-		"ask": ["Thank you for helping us out. Take your time.", "So good that you are free. Have a safe drive."],
+		"ask": ["Thank you for helping us out. Take your time.", "So good that you are free. Have a safe drive.", "They are waiting for this. You will make somebody's day.", "Drive carefully, and never mind the clock too much."],
 		"again": ["How nice, it's you! That makes my day easier.", "Hello again! I kept this one for you."],
 		"fond": ["There is always coffee here for you, you know that.", "My family asks after you by now."],
 		"good": ["Wonderful. They were so happy with it.", "You are a treasure. Thank you."],
 		"fair": ["Thank you, dear. It all worked out.", "Thanks for the trouble. See you soon."],
 		"poor": ["Never mind. We all have days like that.", "Oh dear. Well, nobody was hurt."]},
 	"brisk": {
-		"ask": ["Quick one for you. Address is on the paper.", "Load, drive, done. All clear?"],
+		"ask": ["Quick one for you. Address is on the paper.", "Load, drive, done. All clear?", "Everything is ready. You only have to drive.", "No questions? Good. Go."],
 		"again": ["You know the drill. Off you go.", "Good, somebody who doesn't need explaining."],
 		"fond": ["For you I don't even check the papers.", "My best driver. Don't tell the others."],
 		"good": ["Spot on. Next!", "That is how it's done."],
 		"fair": ["All right. Done is done.", "That'll do."],
 		"poor": ["We need to do better than that.", "Bumpy, was it? I can tell."]},
 	"cheery": {
-		"ask": ["Beautiful day for a drive, isn't it? Every day is!", "You drive, I'll cross my fingers. Teamwork!"],
+		"ask": ["Beautiful day for a drive, isn't it? Every day is!", "You drive, I'll cross my fingers. Teamwork!", "This one's been looking forward to the trip all morning!", "Off on an adventure! Well, a delivery. Same thing!"],
 		"again": ["Hey, look who's here! My lucky star!", "It's you! The coffee machine and I are both delighted."],
 		"fond": ["We should put your picture on the wall. I've picked the nail.", "I'd name a lorry after you, if they let me."],
 		"good": ["Ha! Not a scratch! You're a magician.", "They rang to say thanks. They never ring!"],
@@ -71,8 +71,8 @@ static func says(c: Dictionary, when: String, n: int) -> String:
 
 
 ## The words that come with a job, for somebody who drove for them so many times.
-static func greeting(c: Dictionary, times: int) -> String:
-	return says(c, "ask" if times < 2 else ("again" if times < 7 else "fond"), times)
+static func greeting(c: Dictionary, times: int, n: int = 0) -> String:
+	return says(c, "ask" if times < 2 else ("again" if times < 7 else "fond"), times + n)
 
 
 static func thanks(c: Dictionary, stars: float, times: int) -> String:

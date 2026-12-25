@@ -49,6 +49,9 @@ const DEFAULTS: Dictionary = {
 	"drive/steer_rotation": 0, # degrees of wheel rotation lock to lock; 0 = as the vehicle was built
 	"drive/autodrive_style": "normal", # relaxed, normal, brisk
 	"drive/fuel": false, # fuel is used in free drive too; the career always does
+	"career/fuel": true, # what the career looks after besides the driving; each can be left out
+	"career/wear": true,
+	"career/breaks": true,
 	"drive/autodrive_mode": "full", # full, cruise (speed only), lane (steering only)
 	# Controls
 	"controls/level": "auto", # auto, keyboard, gamepad, wheel

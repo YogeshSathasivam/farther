@@ -10,6 +10,8 @@ const WISHES := {
 	"quiet": ["Just some peace and quiet, please.", "No horn today, please. Long night."],
 }
 const CHAT := ["Lovely light today, isn't it?", "My sister just moved out here.", "I always forget how green it is.", "Do you drive all day?", "I could look out of the window for hours.", "They say it might rain tomorrow.", "There's a very good bakery round here.", "I used to drive one of these myself.", "This is the best part of the day.", "Have you been driving long?"]
+const SEEN := ["Oh, look at that!", "Could you go a little slower here? How lovely.", "I must send my sister a picture of this.", "So this is it! It looked smaller in the book.", "We would never have found this on our own."]
+const BACK := ["That was quick, wasn't it? On we go.", "Got it! Thank you for waiting.", "There was a queue. Sorry! We can go."]
 const NIGHT_CHAT := ["So quiet at this hour.", "Look at all the lights.", "What a night!", "I'm glad you're still working."]
 
 var who := ""
@@ -37,11 +39,24 @@ func _plan() -> void:
 		steps.append({"do": "stop", "spot": from, "line": "Pick up %s at %s" % [who, from["name"]]})
 	else:
 		steps.append({"do": "stop", "spot": from, "line": "Somebody is waving. Pull over"})
+	if offer.get("luggage", false):
+		steps.append(LUGGAGE.duplicate())
 	steps.append({"do": "board", "line": "%s is getting in" % who})
+	if offer.has("stop"):
+		var shop: Dictionary = offer["stop"]
+		steps.append({"do": "stop", "spot": shop, "line": "First to %s" % shop["name"], "errand": true})
+		steps.append({"do": "leave", "line": "%s is getting out" % who})
+		steps.append({"do": "wait", "seconds": 7.0, "line": "%s will be back in a moment" % who, "moving": "Wait here for %s" % who})
+		steps.append({"do": "board", "line": "%s is getting in" % who, "again": true})
+	for v: Dictionary in offer.get("vias", []):
+		steps.append({"do": "via", "spot": v, "line": "Past %s" % v["name"], "reach": 130.0, "sight": true})
 	if offer.has("via"):
 		steps.append({"do": "via", "spot": offer["via"], "line": "The pretty way, by %s" % offer["via"]["name"], "reach": 130.0})
 	steps.append({"do": "stop", "spot": to, "line": "To %s" % to["name"], "drop": true})
 	steps.append({"do": "leave", "line": "%s is getting out" % who})
+	if offer.get("luggage", false):
+		var out := LUGGAGE.duplicate()
+		steps.insert(steps.size() - 1, out)
 
 
 func own() -> Dictionary:
@@ -65,12 +80,12 @@ func _started(s: Dictionary) -> void:
 		if riders.is_empty():
 			_wait_there(duty.vehicle.global_transform)
 		duty.board_lamp(1)
-	elif s["do"] == "stop" and s.get("drop", false):
+	elif s["do"] == "stop" and (s.get("drop", false) or s.get("errand", false)):
 		duty.meter("%d" % (int(_fare() / 10.0) * 10))
 
 
 func _kerb_known(s: Dictionary, k: Dictionary) -> void:
-	if not s.get("drop", false) and riders.is_empty():
+	if not s.get("drop", false) and not s.get("errand", false) and riders.is_empty():
 		_wait_there(_standing(k), k["edge"])
 
 
@@ -87,15 +102,28 @@ func _wait_there(xf: Transform3D, edge: Vector3 = Vector3.INF) -> void:
 
 
 func _ended(s: Dictionary) -> void:
-	if s["do"] == "board":
+	if s["do"] == "board" and s.get("again", false):
+		score.loaded = true
+		_says(BACK[int(offer["seed"]) % BACK.size()])
+	elif s["do"] == "board":
 		clock_on = true
 		score.loaded = true
-		if want != "":
+		if offer.has("story"):
+			_says(String(offer["story"]), 7.0)
+		elif offer.has("stop"):
+			_says("To %s, please. But first I need to stop at %s." % [offer["to"]["name"], offer["stop"]["name"]], 6.0)
+		elif kind == "sights":
+			_says("Show us the best of it, please. We are in no hurry.", 5.0)
+		elif kind == "clinic":
+			_says("To the hospital, please. Only a check, but drive gently, will you?", 5.0)
+		elif want != "":
 			_says(WISHES[want][int(offer["seed"]) % 2], 5.0)
 		else:
 			_says("To %s, please." % offer["to"]["name"], 4.0)
-	elif s["do"] == "stop" and s.get("drop", false):
+	elif s["do"] == "stop" and (s.get("drop", false) or s.get("errand", false)):
 		score.loaded = false
+	elif s["do"] == "via" and s.get("sight", false):
+		_says(SEEN[(int(offer["seed"]) + at) % SEEN.size()])
 
 
 func _says(text: String, seconds: float = 4.0) -> void:
@@ -111,7 +139,7 @@ func _way_known(way_km: float) -> void:
 	if s["do"] in ["via", "stop"] and clock_on and allowed <= 0.0 and want == "hurry":
 		allowed = time + WorldLink.drive_time(way_km) * 0.92 + 20.0
 	# The fare is for the way there is, never less than was agreed.
-	if s.get("drop", false) and not offer.has("via"):
+	if s.get("drop", false) and not (offer.has("via") or offer.has("vias") or offer.has("stop")):
 		var fair := Economy.pay_for("taxi", way_km, float(offer.get("factor", 1.0)))
 		pay = maxi(pay, mini(fair, roundi(pay * 1.6)))
 		km = maxf(km, way_km)
@@ -141,7 +169,7 @@ func tick(dt: float) -> void:
 			wish = -1
 			_says("So much for peace and quiet …")
 	var gone := driven / maxf(km * 1000.0, 1.0)
-	if want != "quiet" and gone > _chat_at and gone < 0.85 and km > 1.5 and absf(duty.vehicle.speed) > 5.0:
+	if want != "quiet" and not offer.has("story") and kind != "sights" and score.loaded and gone > _chat_at and gone < 0.85 and km > 1.5 and absf(duty.vehicle.speed) > 5.0:
 		_chat_at += 0.45
 		var lines := NIGHT_CHAT if duty.dark() else CHAT
 		_says(lines[(int(offer["seed"]) / 3 + int(_chat_at * 10.0)) % lines.size()])
@@ -171,7 +199,10 @@ func _words() -> Array:
 
 func _goodbye(out: Dictionary) -> void:
 	var stars_now := float(out["stars"])
-	_says("Perfect, thank you!" if stars_now >= 4.6 else ("Thank you, goodbye." if stars_now >= 3.4 else "Well … we got here."), 4.0)
+	if offer.has("story"):
+		_says("Thank you! Until next time." if stars_now >= 3.4 else "Thank you. A little gentler next time, yes?", 4.0)
+	else:
+		_says("Perfect, thank you!" if stars_now >= 4.6 else ("Thank you, goodbye." if stars_now >= 3.4 else "Well … we got here."), 4.0)
 	duty.meter("")
 	duty.board_lamp(0)
 

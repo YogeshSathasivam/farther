@@ -25,7 +25,7 @@ const RATES := {
 	"taxi": [110.0, 124.0],
 	"truck": [340.0, 114.0],
 	"lorry": [520.0, 142.0],
-	"bus": [260.0, 150.0],
+	"bus": [260.0, 156.0],
 }
 const PER_RIDER := 11.0 # a bus ticket
 const LENT_SHARE := 0.6 # of the pay, with somebody else's vehicle; the firm pays its fuel and repairs
@@ -35,6 +35,11 @@ const FUEL_PRICE := {"petrol": 4.2, "diesel": 4.0, "electric": 1.9} # a litre, o
 ## Roads here are short and days are quick, so tanks empty this many times faster than real ones.
 const FUEL_PACE := 10.0
 const HELP_PRICE := 120
+const SERVICE_KM := 220.0 # driven until a service is due
+const SERVICE_SHARE := 0.008 # of the price of the vehicle, for a full one
+const BREAK_AFTER := 1500.0 # seconds at the wheel until a break does good
+const BREAK_LONG := 12.0 # seconds that it takes
+const RESTED := 0.05 # more pay for the next job
 const FINES := {"speed": 25, "red": 40}
 const PRICE_SHARE := 0.1 # credits for what a price in the vehicle's description says
 const SELL_SHARE := 0.6
@@ -80,7 +85,7 @@ static func xp_for_job(km: float, stars: float, auto_share: float) -> int:
 
 static func vehicle_price(id: String) -> int:
 	var s := VehicleSpecs.get_spec(id)
-	return roundi(float(s.get("price", PRICES.get(id, 40000))) * PRICE_SHARE / 50.0) * 50
+	return roundi(float(s.get("price", PRICES.get(id, 40000))) * PRICE_SHARE * (SECOND_HAND if id == "bus" else 1.0) / 50.0) * 50
 
 
 const PRICES := {"hatchback": 21000, "coupe": 44000, "supercar": 230000, "sedan_ev": 64000, "pickup": 42000, "truck": 72000, "muscle": 51000, "suv": 69000}
@@ -196,6 +201,46 @@ static func new_rating(old: float, count: int, stars: float) -> float:
 ## Better rated drivers are offered better work.
 static func rating_factor(stars: float) -> float:
 	return 1.0 + clampf((stars - 4.0) * 0.12, -0.12, 0.12)
+
+
+## How well one is known in a trade: 0 new, 1 known, 2 trusted, 3 a first choice.
+const STANDING := ["New here", "Known", "Trusted", "First choice"]
+const STANDS := [[0, 0.0], [4, 3.4], [15, 3.8], [40, 4.2]] # jobs done, and stars
+
+
+static func standing(jobs: int, stars: float) -> int:
+	var out := 0
+	for i in STANDS.size():
+		if jobs >= int(STANDS[i][0]) and stars >= float(STANDS[i][1]):
+			out = i
+	return out
+
+
+static func standing_factor(s: int) -> float:
+	return 1.0 + 0.025 * clampi(s, 0, 3)
+
+
+## What it still takes to be better known, in words. "" at the top.
+static func standing_next(jobs: int, stars: float) -> String:
+	var s := standing(jobs, stars)
+	if s >= STANDS.size() - 1:
+		return ""
+	var want: Array = STANDS[s + 1]
+	if jobs < int(want[0]):
+		return "%s after %d more" % [STANDING[s + 1], int(want[0]) - jobs]
+	return "%s from %.1f stars" % [STANDING[s + 1], float(want[1])]
+
+
+const SECOND_HAND := 0.6 # nobody could ever pay for a new bus
+
+## What a service costs. wear: 0 as new, 1 due.
+static func service_price(id: String, wear: float) -> int:
+	return maxi(roundi(vehicle_price(id) * SERVICE_SHARE * clampf(wear, 0.0, 1.3) / 5.0) * 5, 20)
+
+
+## Every filling station has its own price: up to a tenth less or more than the usual.
+static func fuel_price(kind: String, at: Dictionary) -> float:
+	return float(FUEL_PRICE[kind]) * (1.0 + (float(absi(hash(["price", at.get("id", Vector3i.ZERO)])) % 21) - 10.0) / 100.0)
 
 
 ## What a knock costs to put right, for one's own vehicle.

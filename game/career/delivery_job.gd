@@ -2,21 +2,29 @@ class_name DeliveryJob
 extends Job
 ## Something to be brought from one place to another in a car or a van.
 
+const WORDS := {
+	"food": "It is hot now. Off you go!",
+	"flowers": "Whole and in time, please: there is only one wedding",
+	"supplies": "The cafés open soon. They will be glad to see you",
+	"move": "That was the last box. Drive gently, please: it is everything they own",
+}
+
 
 func _plan() -> void:
 	profile = "car"
 	score.fragile = float(offer.get("fragile", 1.0)) / (1.0 + 0.12 * int(duty.vehicle.spec.get("comfort", 0)))
 	var what: String = offer["what"]
+	var slow := 9.0 if kind == "move" else 4.0
 	if offer.has("from"):
 		steps.append({"do": "stop", "spot": offer["from"], "line": "Fetch %s from %s" % [what, offer["from"]["name"]]})
-		steps.append({"do": "wait", "seconds": 4.0, "line": "Loading %s" % what, "sound": "load_open", "moving": "Stand still while it is loaded", "load": true})
+		steps.append({"do": "wait", "seconds": slow, "line": "Loading %s" % what, "sound": "load_open", "moving": "Stand still while it is loaded", "load": true})
 	else:
 		steps.append({"do": "call", "line": "Loading", "load": true})
 	var drops: Array = offer["drops"]
 	for i in drops.size():
 		var d: Dictionary = drops[i]
 		steps.append({"do": "stop", "spot": d, "line": "Bring %s to %s" % [what, d["name"]]})
-		steps.append({"do": "wait", "seconds": 3.5, "line": "Unloading", "sound": "load_open", "moving": "Stand still while it is unloaded", "last": i == drops.size() - 1})
+		steps.append({"do": "wait", "seconds": slow - 0.5, "line": "Unloading", "sound": "load_open", "moving": "Stand still while it is unloaded", "last": i == drops.size() - 1})
 
 
 func _ended(s: Dictionary) -> void:
@@ -24,7 +32,9 @@ func _ended(s: Dictionary) -> void:
 		clock_on = true
 		score.loaded = true
 		duty.sound("load_shut", 0.7)
-		if offer.get("urgent", false):
+		if kind in WORDS:
+			duty.say(WORDS[kind], 4.0)
+		elif offer.get("urgent", false):
 			duty.say("They are waiting for it: be there in time", 4.0)
 		elif float(offer.get("fragile", 1.0)) > 1.7:
 			duty.say("Fragile! Take the bends gently", 4.0)
@@ -50,6 +60,8 @@ func _complain(_what: String, _text: String) -> void:
 
 func _words() -> Array:
 	var w := super()
+	if kind == "food" and allowed > 0.0:
+		w.push_front(["Still hot" if time <= allowed else "It has gone cold", time <= allowed])
 	w.push_front(["The load is whole" if score.care > 0.95 else ("The load is a little worse for it" if score.care > 0.7 else "The load has suffered"), score.care > 0.7])
 	return w
 

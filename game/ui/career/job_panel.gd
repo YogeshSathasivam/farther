@@ -142,7 +142,8 @@ func _draw_foot() -> void:
 func _draw_request(open: float) -> void:
 	var o := duty.asking
 	var w := 540.0 * _u # beside the clock
-	var h := 126.0 * _u
+	var says := String(o.get("says", ""))
+	var h := (150.0 if says != "" else 126.0) * _u
 	var y := -h * open
 	_plate(_foot, Rect2(-w * 0.5, y, w, h), open)
 	_foot.draw_rect(Rect2(-w * 0.5, y, 4.0 * _u, h), Color(UiKit.ACCENT, open))
@@ -151,17 +152,19 @@ func _draw_request(open: float) -> void:
 	var pay := Economy.money(float(o["pay"])) if duty.career != null else Activities.distance_text(float(o["km"]) * 1000.0)
 	var pw := UiKit.text_width("num", pay, int(28.0 * _u))
 	var room := w - 76.0 * _u - pw - 36.0 * _u
-	var head := String(o["title"]).to_upper()
+	var head := ("TODAY'S SPECIAL   " if o.get("special", false) else "") + String(o["title"]).to_upper()
 	if String(o.get("sub", "")) != "":
 		head += "   " + String(o["sub"])
 	UiKit.write_mid(_foot, "bold", x, y + 21.0 * _u, head, int(14.0 * _u), Color(UiKit.ACCENT_HI, open), HORIZONTAL_ALIGNMENT_LEFT, room)
 	UiKit.write_mid(_foot, "strong", x, y + 46.0 * _u, String(o["line"]), int(18.0 * _u), Color(UiKit.TEXT, open), HORIZONTAL_ALIGNMENT_LEFT, room)
 	UiKit.write_mid(_foot, "num", w * 0.5 - pw - 18.0 * _u, y + 30.0 * _u, pay, int(28.0 * _u), Color(UiKit.TEXT, open))
-	var far := "%s away, %s to drive" % [Activities.distance_text(float(o["away"])), Activities.distance_text(float(o["km"]) * 1000.0)]
+	var far := String(o["far"]) if o.has("far") else "%s away, %s to drive" % [Activities.distance_text(float(o["away"])), Activities.distance_text(float(o["km"]) * 1000.0)]
 	UiKit.write_mid(_foot, "body", x, y + 68.0 * _u, far, int(14.0 * _u), Color(UiKit.DIM, open))
+	if says != "":
+		UiKit.write_mid(_foot, "body", x, y + 91.0 * _u, says, int(14.0 * _u), Color(UiKit.TEXT, open * 0.85), HORIZONTAL_ALIGNMENT_LEFT, w - 94.0 * _u)
 	var bx := x
-	bx += _button(_foot, bx, y + 98.0 * _u, "Take it", false, open) + 28.0 * _u
-	_button(_foot, bx, y + 98.0 * _u, "No, thanks", true, open)
+	bx += _button(_foot, bx, y + h - 28.0 * _u, String(o.get("yes", "Take it")), false, open) + 28.0 * _u
+	_button(_foot, bx, y + h - 28.0 * _u, String(o.get("no", "No, thanks")), true, open)
 	var left := clampf(duty.asking_left / Duty.ASK_TIME, 0.0, 1.0)
 	_foot.draw_rect(Rect2(-w * 0.5, -3.0 * _u, w * left, 3.0 * _u), Color(UiKit.ACCENT, open))
 
@@ -228,7 +231,10 @@ func _draw_card() -> void:
 	var words: Array = r["words"]
 	var lines: Array = r["lines"]
 	var paid := bool(r.get("paid", false)) and not lines.is_empty()
-	var h := (118.0 + words.size() * 24.0 + (lines.size() * 24.0 + 58.0 if paid else 0.0)) * _u
+	var thanks: PackedStringArray = _broken(String(r.get("thanks", "")), w - 48.0 * _u, int(14.0 * _u))
+	if r.has("standing"):
+		words = words + [["You are now: %s" % String(Economy.STANDING[int(r["standing"])]).to_lower(), true]]
+	var h := (118.0 + thanks.size() * 20.0 + words.size() * 24.0 + (lines.size() * 24.0 + 58.0 if paid else 0.0)) * _u
 	_plate(_card, Rect2(x, 0, w, h), a)
 	_card.draw_rect(Rect2(x, 0, 4.0 * _u, h), Color(UiKit.ACCENT, a))
 	var tx := x + 24.0 * _u
@@ -244,6 +250,9 @@ func _draw_card() -> void:
 		draw_stars(_card, Vector2(tx, 62.0 * _u), 26.0 * _u, stars * clampf((_card_age - 0.3) / 0.8, 0.0, 1.0), a)
 		UiKit.write_mid(_card, "strong", tx, 62.0 * _u, Economy.star_words(stars), int(17.0 * _u), Color(UiKit.TEXT, a), HORIZONTAL_ALIGNMENT_RIGHT, room)
 	var y := 98.0 * _u
+	for t in thanks:
+		UiKit.write_mid(_card, "body", tx, y - 4.0 * _u, t, int(14.0 * _u), Color(UiKit.TEXT, a * 0.85))
+		y += 20.0 * _u
 	for one: Array in words:
 		_card.draw_circle(Vector2(tx + 5.0 * _u, y), 3.5 * _u, Color(UiKit.GOOD if one[1] else UiKit.ACCENT_HI, a), true, -1.0, true)
 		UiKit.write_mid(_card, "body", tx + 18.0 * _u, y, String(one[0]), int(15.0 * _u), Color(UiKit.TEXT, a), HORIZONTAL_ALIGNMENT_LEFT, room - 18.0 * _u)
@@ -261,6 +270,22 @@ func _draw_card() -> void:
 	UiKit.write_mid(_card, "num", tx, y + 14.0 * _u, Economy.money(shown), int(30.0 * _u), Color(UiKit.TEXT, a), HORIZONTAL_ALIGNMENT_RIGHT, room)
 	if int(r.get("xp", 0)) > 0:
 		UiKit.write_mid(_card, "strong", tx, y + 14.0 * _u, "+%d experience" % int(r["xp"]), int(15.0 * _u), Color(UiKit.DIM, a))
+
+
+## A sentence in lines that fit. At most three.
+static func _broken(text: String, room: float, size: int) -> PackedStringArray:
+	var out := PackedStringArray()
+	var line := ""
+	for word in text.split(" ", false):
+		var longer := word if line == "" else line + " " + word
+		if line != "" and UiKit.text_width("body", longer, size) > room:
+			out.append(line)
+			line = word
+		else:
+			line = longer
+	if line != "":
+		out.append(line)
+	return out.slice(0, 3)
 
 
 ## Five stars, filled as far as a rating goes.

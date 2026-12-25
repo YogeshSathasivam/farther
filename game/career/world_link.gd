@@ -7,6 +7,10 @@ var world: World # null in the menus: finding work needs only the generator
 var nav: Navigator
 var places: Places
 var world_seed := 0
+var _yards := {} # square of the map -> the fenced yards in and around it
+var _home := {}
+var _ways := {} # kilometres by road that have been worked out already
+var _lock := Mutex.new()
 
 
 func _init(world_gen: WorldGen, in_world: World = null, navigator: Navigator = null) -> void:
@@ -29,6 +33,9 @@ func _reachable(f: Dictionary) -> bool:
 	return (f["road"] as Vector3i) != Vector3i.ZERO or float(f["along"]) > 0.0
 
 
+const STEEP := 0.13 # rise for each metre that a loaded lorry is still sent up
+
+
 ## Yards with a fence and one gate: metres from the end of the front to the middle of the gate.
 const GATED := {"depot": 7.5, "bus_depot": 7.75}
 
@@ -42,9 +49,34 @@ static func gate(f: Dictionary) -> PackedVector2Array:
 	return PackedVector2Array([at - out * 15.0, at, at + out * 5.0])
 
 
+## The yards within 130 m of a point and a few beyond. Looked up once for each square: this is asked several times a
+## second, and the places of the world must not be worked out again for it.
+func _yards_near(x: float, z: float) -> Array:
+	var square := Vector2i(int(floor(x / 200.0)), int(floor(z / 200.0)))
+	_lock.lock()
+	var known: Variant = _yards.get(square)
+	_lock.unlock()
+	if known != null:
+		return known
+	var list := places.facilities_near((square.x + 0.5) * 200.0, (square.y + 0.5) * 200.0, 275.0, GATED.keys())
+	_lock.lock()
+	if _yards.size() > 4000:
+		_yards.clear()
+	_yards[square] = list
+	_lock.unlock()
+	return list
+
+
+## Looks up the yards round a place ahead of time. For a thread of its own.
+func know_yards(x: float, z: float) -> void:
+	for j in range(-1, 2):
+		for i in range(-1, 2):
+			_yards_near(x + i * 200.0, z + j * 200.0)
+
+
 ## The yard that a point is in, or {}. past: metres that still count in front of its gate.
 func yard_at(x: float, z: float, past: float = 1.0) -> Dictionary:
-	for f: Dictionary in places.facilities_near(x, z, 130.0, GATED.keys()):
+	for f: Dictionary in _yards_near(x, z):
 		var yaw := float(f["yaw"])
 		var out := Vector2(sin(yaw), cos(yaw))
 		var rel := Vector2(x - float(f["x"]), z - float(f["z"]))
@@ -191,6 +223,33 @@ func address(rng: RandomNumberGenerator, x: float, z: float, least: float, most:
 	return {}
 
 
+## Buildings of some uses near a point, such as shops or churches, nearest first.
+func lot_spots(x: float, z: float, reach: float, uses: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for p: Dictionary in places.places_near(x, z, reach + 1500.0):
+		for l: Dictionary in places.cell(p["cell"])["lots"]:
+			if not uses.has(int(l.get("use", 0))) or not _reachable(l):
+				continue
+			var d := Vector2(float(l["x"]) - x, float(l["z"]) - z).length()
+			if d > reach or out.any(func(o: Dictionary) -> bool: return is_equal_approx(o["x"], float(l["x"])) and is_equal_approx(o["z"], float(l["z"]))):
+				continue
+			var s := spot(l, _lot_name(l, String(p["name"])))
+			s["kind"] = "shop" if int(l["use"]) == LotUse.SHOP else ""
+			s["town"] = p["name"]
+			s["dist"] = d
+			out.append(s)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["dist"] < b["dist"])
+	return out
+
+
+func _lot_name(lot: Dictionary, town: String) -> String:
+	var road := String(places.road_name(lot["road"]))
+	var what: String = {LotUse.SHOP: "the shop", LotUse.SCHOOL: "the school", LotUse.CHURCH: "the church", LotUse.HOTEL: "the hotel", LotUse.HALL: "the town hall", LotUse.STADIUM: "the stadium"}.get(int(lot["use"]), "")
+	if what == "":
+		return address_name(lot, town)
+	return "%s in %s, %s" % [what, road, town] if road != "" else "%s in %s" % [what, town]
+
+
 static func _lived_in(lot: Dictionary) -> bool:
 	return int(lot.get("use", 0)) <= 11 or int(lot.get("use", 0)) in [13, 24]
 
@@ -199,6 +258,19 @@ func address_name(lot: Dictionary, town: String) -> String:
 	var road := String(places.road_name(lot["road"]))
 	var number := int(float(lot["along"]) / 9.0) * 2 + (1 if int(lot["side"]) < 0 else 2)
 	return "%d %s, %s" % [number, road, town] if road != "" else "%d %s" % [number, town]
+
+
+## Where careers begin in this world. Worked out once.
+func home() -> Dictionary:
+	_lock.lock()
+	var known := _home
+	_lock.unlock()
+	if known.is_empty():
+		known = first_spot()
+		_lock.lock()
+		_home = known
+		_lock.unlock()
+	return known
 
 
 func town_at(x: float, z: float) -> String:
@@ -247,12 +319,31 @@ func go(s: Dictionary, profile: String = "car") -> void:
 	var f := yard_at(p.x + world.origin_x, p.z + world.origin_z)
 	if not f.is_empty():
 		nav.yard = {"road": f["road"], "along": _gate_along(f)}
+	world.jobs.add(2500.0, know_yards.bind(float(s["x"]), float(s["z"])), func(_r: Variant) -> void: pass)
 	nav.go_to_point(to)
 
 
 ## Kilometres by road from one spot to another, or -1 if no road leads there. Takes a while: not for the main thread.
-## either: one may set off in both directions, as out of a gate.
-func road_km(a: Dictionary, b: Dictionary, profile: String = "car", either: bool = false) -> float:
+## either: one may set off in both directions, as out of a gate. strict: no way counts on which something big would
+## have to turn round in the street. A "lorry" is a truck with a trailer, which is not sent up steep hills either.
+func road_km(a: Dictionary, b: Dictionary, profile: String = "car", either: bool = false, strict: bool = true) -> float:
+	# The same ways are asked for again and again while lines and offers are put together.
+	var id := hash([a["road"], a["along"], a["side"], b["road"], b["along"], b["side"], profile, either, strict, GATED.has(a.get("kind", ""))])
+	_lock.lock()
+	var known: Variant = _ways.get(id)
+	_lock.unlock()
+	if known != null:
+		return known
+	var km := _measure(a, b, profile, either, strict)
+	_lock.lock()
+	if _ways.size() > 6000:
+		_ways.clear()
+	_ways[id] = km
+	_lock.unlock()
+	return km
+
+
+func _measure(a: Dictionary, b: Dictionary, profile: String, either: bool, strict: bool) -> float:
 	var from: Vector3i = a["road"]
 	var at := float(a["along"])
 	var forward := int(a["side"]) * RoadCursor.side > 0.0
@@ -260,9 +351,17 @@ func road_km(a: Dictionary, b: Dictionary, profile: String = "car", either: bool
 	var turn := 45.0 if profile == "car" else 600.0
 	if either or GATED.has(a.get("kind", "")):
 		turn = 0.0
-	var way := gen.plan_route(from, at, forward, b["road"], float(b["along"]), side, Vector3i(0, 0, -1), int(Navigator.PROFILES[profile]), turn, RoadCursor.side)
+	var way := gen.plan_route(from, at, forward, b["road"], float(b["along"]), side, Vector3i(0, 0, -1), int(Navigator.PROFILES["truck" if profile == "lorry" else profile]), turn, RoadCursor.side)
 	if way.has("error") or (way.get("legs", []) as Array).is_empty():
 		return -1.0
+	if profile == "lorry" and maxf(float(way.get("climb", 0.0)), float(way.get("drop", 0.0))) > STEEP:
+		return -1.0
+	if strict and profile != "car":
+		var last := Vector3i(0, 0, -1)
+		for leg: Dictionary in way["legs"]:
+			if leg["key"] == last:
+				return -1.0
+			last = leg["key"]
 	var first: Dictionary = way["legs"][0]
 	var begun := at if first["forward"] else float(first["length"]) - at
 	return maxf(float(way["length"]) - float(way["past"]) - begun, 0.0) / 1000.0

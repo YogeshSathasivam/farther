@@ -65,6 +65,11 @@ var _chosen := {} # an offer to start as soon as the vehicle is on a road
 var _chosen_wait := 0.0
 var _refit := false
 var _pressed_at := -1 # the last tick the button was looked at
+var rested := false # had a break: the next job pays a little more
+var _wheel_time := 0.0 # seconds at the wheel since the last break
+var _break := 0.0
+var _overdue := false # wants a service
+var _fuel_was := 0.0
 var _to_take_up := {} # the job from last time, as soon as the vehicle stands on a road or in a yard
 
 
@@ -74,6 +79,7 @@ func _ready() -> void:
 	add_child(guide)
 	world.shifted.append(_shift)
 	taking = career != null
+	Settings.changed.connect(_on_setting)
 	_chosen = session.options.get("job", {})
 	if career != null:
 		if career.home_seed == 0:
@@ -105,8 +111,7 @@ func attach(v: Vehicle) -> void:
 	vehicle = v
 	lent = career != null and not career.owns(v.spec_id)
 	fuel.setup(v.spec)
-	v.fuel = float(career.vehicles[v.spec_id]["fuel"]) if career != null and not lent else 1.0
-	v.fuel_used = career != null or bool(Settings.v("drive/fuel"))
+	_use_fuel()
 	v.impact.connect(_on_impact)
 	if job != null:
 		job.score.attach(v)
@@ -116,6 +121,19 @@ func attach(v: Vehicle) -> void:
 		career.active = v.spec_id
 
 
+## Whether fuel runs down is a setting, which may be changed during a drive too.
+func _use_fuel() -> void:
+	vehicle.fuel_used = bool(Settings.v("career/fuel" if career != null else "drive/fuel"))
+	vehicle.fuel = float(career.vehicles[vehicle.spec_id]["fuel"]) if vehicle.fuel_used and career != null and not lent else 1.0
+	stranded = 0.0
+
+
+func _on_setting(key: String) -> void:
+	if key == ("career/fuel" if career != null else "drive/fuel") and vehicle != null and is_instance_valid(vehicle):
+		_keep_fuel()
+		_use_fuel()
+
+
 func _on_impact(strength: float) -> void:
 	# Knocks between jobs, to one's own vehicle.
 	if career != null and not lent and job == null and strength > 2.0:
@@ -123,7 +141,7 @@ func _on_impact(strength: float) -> void:
 
 
 func _keep_fuel() -> void:
-	if career != null and vehicle != null and is_instance_valid(vehicle) and career.owns(vehicle.spec_id):
+	if career != null and vehicle != null and is_instance_valid(vehicle) and vehicle.fuel_used and career.owns(vehicle.spec_id):
 		career.vehicles[vehicle.spec_id]["fuel"] = vehicle.fuel
 
 
@@ -251,6 +269,10 @@ func hours() -> float:
 	return float(world.atmosphere.time_hours) if world.atmosphere != null else 12.0
 
 
+func sky() -> String:
+	return String(world.atmosphere.weather) if world.atmosphere != null else "fair"
+
+
 ## How many people are about, against the usual: more in the morning and after work, few at night.
 func busy_hour() -> float:
 	var h := hours()
@@ -294,6 +316,28 @@ func offer_help(id: String, label: String) -> void:
 
 func trailer() -> Node3D:
 	return vehicle.get("trailer") as Node3D if vehicle != null and "trailer" in vehicle else null
+
+
+## Gets the shapes of a trailer from the disk on a thread, long before it is there to be hitched.
+func trailer_ahead(id: String) -> void:
+	for file: String in [id, id + "_lod", "running"]:
+		var path := "res://assets/vehicles/trailers/%s.glb" % file
+		if not _asked_for.has(path) and ResourceLoader.exists(path):
+			_asked_for[path] = true
+			ResourceLoader.load_threaded_request(path)
+			_ahead.append(path)
+
+
+var _ahead: Array[String] = []
+var _asked_for := {}
+var _shapes: Array[Resource] = [] # kept, so that they are still there when they are asked for
+
+
+func _fetch_ahead() -> void:
+	for path: String in _ahead.duplicate():
+		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			_ahead.erase(path)
+			_shapes.append(ResourceLoader.load_threaded_get(path))
 
 
 func bring_trailer(id: String, full: float, xform: Transform3D) -> void:
@@ -454,6 +498,8 @@ func cannot(offer: Dictionary) -> String:
 		return ""
 	if not (Economy.TRADES[trade]["for"] as Array).has(Economy.category_of(vehicle.spec_id)):
 		return "Needs a %s" % {"taxi": "taxi", "truck": "truck", "bus": "bus"}.get(trade, "car or van")
+	if offer.get("van", false) and Economy.category_of(vehicle.spec_id) != "van":
+		return "Needs a van"
 	if String(offer.get("trailer", "")) != "" and not vehicle.spec.has("hitch"):
 		return "Needs a lorry that can pull a trailer"
 	if trade == "truck" and String(offer.get("trailer", "")) == "" and vehicle.spec.has("hitch"):
@@ -478,7 +524,8 @@ func start(offer: Dictionary) -> bool:
 		_hand_on(_to_take_up)
 	_begin(offer)
 	if job != null:
-		say(job.title + ": " + job.line, 5.0)
+		var words := job.opening()
+		say(words if words != "" else job.title + ": " + job.line, 6.0)
 	return true
 
 
@@ -502,6 +549,8 @@ func _begin(offer: Dictionary, kept: Dictionary = {}) -> void:
 
 
 func _on_finished(summary: Dictionary) -> void:
+	if asking.has("dare"):
+		asking = {}
 	var ended := job
 	job = null
 	acts.job = null
@@ -552,7 +601,7 @@ func look_for_work() -> void:
 	_looked_at = where()
 	var h := hours()
 	_looked_salt = int(h / Market.HOURS)
-	var m := Market.ask(link, career, h)
+	var m := Market.ask(link, career, h, sky())
 	var p := _looked_at
 	world.jobs.add(4000.0, func() -> Dictionary:
 		var out := {}
@@ -608,10 +657,23 @@ func _requests() -> void:
 	changed.emit()
 
 
+## Something comes up on the way: a question with a yes and a no, both of them fair.
+func ask_on_the_way(o: Dictionary) -> void:
+	if asking.is_empty() and not filling:
+		asking = o
+		asking_left = ASK_TIME
+		sound("request", 0.6)
+		changed.emit()
+
+
 func accept() -> void:
 	var o := asking
 	asking = {}
-	if not o.is_empty():
+	if o.has("dare"):
+		if job != null:
+			job.dare_taken(o["dare"])
+		changed.emit()
+	elif not o.is_empty():
 		start(o)
 
 
@@ -631,13 +693,14 @@ func _hail_ahead() -> bool:
 	ahead.advance(minf(c.to_junction() - 40.0, 210.0))
 	var p := ahead.point()
 	var spot := {"x": p.x + world.origin_x, "z": p.z + world.origin_z, "name": "the roadside", "kind": "", "road": ahead.key, "along": ahead.along(), "side": 1, "id": Vector3i.ZERO}
-	var m := Market.ask(link, career, hours())
+	var m := Market.ask(link, career, hours(), sky())
 	var n := _ask_count
 	searching = true
 	world.jobs.add(500.0, func() -> Dictionary:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = hash([int(spot["x"]), int(spot["z"]), n])
-		return m.trip(rng, float(spot["x"]), float(spot["z"]), 0.0, 0.0, spot), func(o: Dictionary) -> void:
+		var kinds: Array[String] = m.kinds_for("taxi").filter(func(k: String) -> bool: return bool(Kinds.ALL[k].get("hail", false)))
+		return m.trip(rng, Kinds.draw(rng, kinds, {}), float(spot["x"]), float(spot["z"]), 0.0, 0.0, spot), func(o: Dictionary) -> void:
 			searching = false
 			if not o.is_empty() and job == null and hail.is_empty() and asking.is_empty() and _to(spot) > 60.0:
 				_put_hail(o, spot))
@@ -733,6 +796,7 @@ func _physics_process(delta: float) -> void:
 func _each_second() -> void:
 	_keep_board()
 	_sweep()
+	_fetch_ahead()
 	var p := where()
 	var gone := p.distance_to(_last) if _known else 0.0
 	_last = p
@@ -741,6 +805,7 @@ func _each_second() -> void:
 		return
 	if gone < 120.0:
 		career.drove(vehicle.spec_id, gone)
+	_keep_well(gone)
 	if career.tell_time(hours()):
 		say("Day %d" % career.day, 4.0)
 	_save_wait -= 1.0
@@ -752,6 +817,36 @@ func _each_second() -> void:
 		career.at = {"x": p.x, "z": p.y, "fx": f.x, "fz": f.z}
 		career._dirty = true
 		career.save_soon()
+
+
+## Service and breaks: a word at the right time, and never more than that.
+func _keep_well(gone: float) -> void:
+	var due := not lent and bool(Settings.v("career/wear")) and career.wear(vehicle.spec_id) >= 1.0
+	if due and not _overdue and job == null:
+		say("The %s is due for a service: see My vehicles on the career page" % vehicle.spec["model"], 6.0)
+	_overdue = due if job == null else _overdue
+	if not bool(Settings.v("career/breaks")):
+		return
+	if gone > 2.0:
+		var before := _wheel_time
+		_wheel_time += 1.0
+		_break = 0.0
+		if before < Economy.BREAK_AFTER and _wheel_time >= Economy.BREAK_AFTER:
+			say("You have been at the wheel for a good while. A short break does you good: services, a café or a car park will do", 7.0)
+	elif _wheel_time >= Economy.BREAK_AFTER and gone < 0.5:
+		_break += 1.0
+		if _break == 3.0:
+			var p := where()
+			var places: Object = link.places
+			world.jobs.add(500.0, func() -> bool:
+				return not (places.facilities_near(p.x, p.y, 85.0, ["services", "cafe", "parking", "fuel"]) as Array).is_empty(), func(good: bool) -> void:
+					if not good:
+						_break = -1.0e6) # not here
+		elif _break >= Economy.BREAK_LONG:
+			_break = 0.0
+			_wheel_time = 0.0
+			rested = true
+			say("A coffee, a stretch, and on we go. The next job pays %d%% more" % roundi(Economy.RESTED * 100.0), 5.0)
 
 
 # --- The one button ---
@@ -799,7 +894,7 @@ func job_wants() -> String:
 ## What is said beside the button: [short press, long press], either may be empty.
 func button_words() -> Array:
 	if not asking.is_empty():
-		return ["Take it", "No, thanks"]
+		return [asking.get("yes", "Take it"), asking.get("no", "No, thanks")]
 	if job is BusJob and (job as BusJob).use_label() != "":
 		return [(job as BusJob).use_label(), ""]
 	if not help.is_empty():
@@ -922,6 +1017,9 @@ var _reach := 0.0
 func _fuel() -> void:
 	if vehicle.fuel > 0.0:
 		fuel.burn(vehicle, dt)
+		if _overdue:
+			vehicle.fuel = maxf(vehicle.fuel - (_fuel_was - vehicle.fuel) * 0.08, 0.0) if _fuel_was > vehicle.fuel else vehicle.fuel
+		_fuel_was = vehicle.fuel
 		if vehicle.fuel <= 0.0:
 			say("Out of %s. %s" % ["charge" if fuel.kind == "electric" else "fuel", "Call for help and somebody comes"], 6.0)
 			driver.set_autodrive(false)
@@ -949,6 +1047,7 @@ func _fuel() -> void:
 
 
 var _finding := false
+var _priced: Variant = null # the station whose price was told last
 
 
 func _find_station() -> void:
@@ -979,6 +1078,11 @@ func _at_pump() -> void:
 		at_pump = station
 		if absf(vehicle.speed) < 6.0 and vehicle.fuel < 0.9 and career != null and career.first("hint_fuel"):
 			say("Stop here and hold the button to fill up", 5.0)
+		elif at_pump.get("id") != _priced and absf(vehicle.speed) < 6.0 and vehicle.fuel < 0.9 and career != null and not lent:
+			_priced = at_pump["id"]
+			var each := Economy.fuel_price(fuel.kind, at_pump)
+			var usual := float(Economy.FUEL_PRICE[fuel.kind])
+			say("%s: %.1f cr a %s%s" % [station["name"], each, "litre" if fuel.kind != "electric" else "kWh", ", cheaper than usual" if each < usual * 0.96 else (", dearer than usual" if each > usual * 1.04 else "")], 4.0)
 
 
 func _start_filling() -> void:
@@ -992,7 +1096,7 @@ func _fill() -> void:
 		_stop_filling()
 		return
 	var more := minf(dt / float(FILL_TIME[fuel.kind]), 1.0 - vehicle.fuel)
-	var price := more * fuel.tank * float(Economy.FUEL_PRICE[fuel.kind])
+	var price := more * fuel.tank * Economy.fuel_price(fuel.kind, at_pump)
 	var pays := career != null and not lent
 	if pays and fill_cost + price > career.money:
 		say("That is all your money for now", 3.0)

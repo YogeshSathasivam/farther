@@ -18,6 +18,7 @@ signal finished(summary: Dictionary)
 
 const NEAR := 230.0 # metres from which the place to stop is shown
 const STILL := 0.45 # m/s that count as standing
+const LUGGAGE := {"do": "wait", "seconds": 2.6, "line": "Luggage", "sound": "load_open", "moving": "Stand still for the luggage"}
 const KEPT := ["allowed", "clock_on", "bonus", "wish", "driven", "pay", "km"] # what goes on file with a job in hand
 
 var duty: Duty
@@ -59,6 +60,8 @@ var _begun := false
 var _moved := Vector2.ZERO
 var _leg_km := 0.0
 var _safe_wait := 0.0
+var dare := {} # something agreed on the way: {kind: quick or gentle, until, pay, care}
+var _dare_at := -1.0 # how far along the way the question comes; below zero there is none
 
 
 ## Sets up from an offer. Called once by Duty before the first step.
@@ -74,6 +77,56 @@ func prepare(d: Duty, from: Dictionary) -> void:
 	pay = int(from.get("pay", 0))
 	km = float(from.get("km", 1.0))
 	_plan()
+	_plan_dare()
+
+
+# --- Something that comes up on the way ---
+
+## Now and then the customer has another wish half way. Yes earns a little more if it is kept; if not, or for a no,
+## nothing is lost.
+func _plan_dare() -> void:
+	if not trade in ["taxi", "delivery", "truck"] or km < 2.0 or offer.has("story") or kind in ["sights", "clinic", "errand"] or String(offer.get("wish", "")) != "":
+		return
+	var n := absi(hash(["dare", offer.get("seed", 0)]))
+	if n % 100 < 28:
+		_dare_at = 0.22 + 0.2 * float((n / 100) % 100) / 100.0
+
+
+func _dare(way_left: float) -> void:
+	_dare_at = -1.0
+	if way_left < 900.0:
+		return
+	var extra := maxi(roundi(pay * 0.14 / 5.0) * 5, 15)
+	var who := String(offer.get("who", "")) if trade == "taxi" else String((offer.get("contact", {}) as Dictionary).get("who", "The customer"))
+	var gentle := float(offer.get("fragile", 1.0)) > 1.4 or absi(hash(offer.get("seed", 0))) % 3 == 0
+	var d := {"kind": "gentle" if gentle else "quick", "pay": extra}
+	var line_now := ""
+	if gentle:
+		d["harsh"] = _harsh()
+		line_now = "“Could you drive the rest very gently?”" if trade == "taxi" else "“Between us: it breaks easily. Gently from here?”"
+	else:
+		var long := WorldLink.drive_time(way_left / 1000.0, trade == "truck") * (1.02 if trade != "truck" else 1.15) + 20.0
+		d["long"] = long
+		line_now = "“Could you make it in %d minutes?”" % ceili(long / 60.0)
+		d["long"] = ceili(long / 60.0) * 60.0
+	duty.ask_on_the_way({"dare": d, "id": "dare", "title": "%s asks" % who, "icon": icon, "line": line_now, "pay": extra, "km": way_left / 1000.0, "away": 0.0, "far": "Said yes and not managed? Then nothing changes.", "yes": "Gladly", "no": "Better not"})
+
+
+func _harsh() -> int:
+	var n := 0
+	for what: String in score.harsh:
+		n += int(score.harsh[what])
+	return n
+
+
+func dare_taken(d: Dictionary) -> void:
+	dare = d
+	if d["kind"] == "quick":
+		dare["until"] = time + float(d["long"])
+
+
+func _dare_kept() -> bool:
+	return float(dare.get("there", time)) <= float(dare.get("until", 0.0)) if dare["kind"] == "quick" else _harsh() <= int(dare.get("harsh", 0)) and score.knocks <= 0.0
 
 
 ## For each kind of job: puts the steps together.
@@ -92,6 +145,8 @@ func step() -> Dictionary:
 func next() -> void:
 	var done := step()
 	if not done.is_empty():
+		if done["do"] == "stop" and dare.get("kind", "") == "quick" and not dare.has("there"):
+			dare["there"] = time
 		_ended(done)
 	at += 1
 	_enter()
@@ -120,6 +175,14 @@ func _enter() -> void:
 		_note()
 
 
+## What there is to say when the job is taken: whoever gives it, or what is special about this kind the first time.
+func opening() -> String:
+	var hint := Kinds.text(kind, "hint")
+	if hint != "" and duty.career != null and duty.career.first("hint_" + kind):
+		return hint
+	return String(offer.get("says", ""))
+
+
 # --- Going on after a break ---
 
 ## Remembers how things stand. Only on the way somewhere: whoever stops half way through loading loads again.
@@ -128,6 +191,7 @@ func _note() -> void:
 	var now := {"at": at}
 	for k: String in KEPT:
 		now[k] = get(k)
+	now["dare"] = dare.duplicate()
 	safe = {"line": line, "job": now, "own": own()}
 
 
@@ -153,6 +217,11 @@ func go_on(kept: Dictionary) -> void:
 			TYPE_FLOAT:
 				set(k, Career._num(v, float(get(k))))
 	score.take(kept["score"])
+	_dare_at = -1.0
+	if was.get("dare") is Dictionary and (was["dare"] as Dictionary).get("kind", "") in ["quick", "gentle"]:
+		dare = {"kind": was["dare"]["kind"], "pay": clampi(int(Career._num(was["dare"].get("pay"), 0.0)), 0, pay), "until": Career._num(was["dare"].get("until"), 0.0), "harsh": int(Career._num(was["dare"].get("harsh"), 0.0))}
+		if was["dare"].has("there"):
+			dare["there"] = Career._num(was["dare"]["there"], 0.0)
 	at = clampi(int(Career._num(was.get("at"), 0.0)), 0, steps.size() - 1)
 	while at > 0 and not steps[at]["do"] in ["via", "stop"]:
 		at -= 1
@@ -190,6 +259,8 @@ func tick(dt: float) -> void:
 	if s.is_empty():
 		return
 	_still = _still + dt if absf(v.speed) < STILL and v.linear_velocity.length() < 0.9 else 0.0
+	if _dare_at >= 0.0 and clock_on and s["do"] == "stop" and driven > km * 1000.0 * _dare_at and duty.nav.has_route and absf(v.speed) > 4.0:
+		_dare(duty.nav.remaining)
 	if s["do"] in ["via", "stop"]:
 		_safe_wait -= dt
 		if _safe_wait <= 0.0:
@@ -358,8 +429,19 @@ func _board(s: Dictionary) -> void:
 			r.board(duty.vehicle, WorldLink.door(duty.vehicle, i))
 			i += 1
 	var all := true
-	for r in riders:
-		all = all and (not is_instance_valid(r) or r.riding())
+	for i in riders.size():
+		var r := riders[i]
+		if not is_instance_valid(r):
+			continue
+		all = all and r.riding()
+		if r.state == Rider.WAITING:
+			# The vehicle drove off without them. Back beside them, they try again.
+			if _told != "behind":
+				_told = "behind"
+				duty.say("Somebody is still outside. Go back for them", 4.0)
+			elif _still > 0.5 and r.global_position.distance_to(duty.vehicle.global_position) < 16.0:
+				_told = ""
+				r.board(duty.vehicle, WorldLink.door(duty.vehicle, i))
 	line = String(s.get("line", ""))
 	if _still <= 0.0 and duty.vehicle.speed > 1.5 and _told != "wait":
 		_told = "wait"
@@ -385,8 +467,12 @@ func _leave(_s: Dictionary) -> void:
 			if is_instance_valid(r):
 				r.leave(duty.vehicle, WorldLink.door(duty.vehicle, i), _away(i))
 			i += 1
-	_wait -= duty.dt
-	if _wait <= 0.0:
+	if duty.vehicle.linear_velocity.length() < 0.9:
+		_wait -= duty.dt
+	var out := true
+	for r in riders:
+		out = out and (not is_instance_valid(r) or r.outside())
+	if _wait <= 0.0 and (out or _wait < -25.0):
 		_shut()
 		riders.clear()
 		next()
@@ -554,6 +640,12 @@ func complete() -> void:
 	# Being set down close to the end does not count as driving there.
 	var share := clampf(driven / maxf(km * 1000.0 * 0.6, 1.0), 0.0, 1.0)
 	var lent := career != null and duty.lent
+	if career != null and duty.rested:
+		duty.rested = false
+		pay = roundi(pay * (1.0 + Economy.RESTED))
+	if not dare.is_empty() and _dare_kept():
+		bonus += int(dare["pay"])
+		bonus_name = "As agreed on the way" if bonus == int(dare["pay"]) else bonus_name
 	var facts := {"pay": roundi(pay * share), "pay_name": pay_name, "stars": rated, "tip": tips, "bonus": roundi(bonus * share), "bonus_name": bonus_name, "lent": lent, "helped": helped, "auto": score.auto_share(),
 		"fines": score.speeding * int(Economy.FINES["speed"]) + score.reds * int(Economy.FINES["red"]),
 		"repairs": Economy.repair_cost(duty.vehicle.spec_id, score.knocks) if score.knocks > 0.0 else 0}
@@ -563,13 +655,25 @@ func complete() -> void:
 	if career != null:
 		if duty.lent:
 			career.bill = 0.0
+		var by := String(offer.get("by", ""))
+		if by != "":
+			out["thanks"] = Folk.thanks(offer.get("contact", {}), rated, career.times(by))
+			career.remember(by, rated)
+		if offer.get("special", false):
+			career.special_day = career.day
+		var stood := career.standing(trade)
 		out["level"] = career.finish_job({"trade": trade, "stars": rated, "total": sum["total"], "xp": xp, "km": driven / 1000.0, "title": title})
+		if career.standing(trade) > stood:
+			out["standing"] = career.standing(trade)
 	_goodbye(out)
 	finished.emit(out)
 
 
 func _words() -> Array:
 	var w := score.words()
+	if not dare.is_empty():
+		var kept := _dare_kept()
+		w.append([("In time, as agreed" if kept else "Not in the time agreed") if dare["kind"] == "quick" else ("Gently, as agreed" if kept else "Not as gently as agreed"), kept])
 	if allowed > 0.0:
 		w.append(["On time" if time <= allowed else "%d min late" % ceili((time - allowed) / 60.0), time <= allowed])
 	return w
@@ -613,6 +717,8 @@ func target() -> Dictionary:
 
 
 func time_left() -> Variant:
+	if dare.get("kind", "") == "quick" and not dare.has("there") and time <= float(dare["until"]):
+		return float(dare["until"]) - time
 	if allowed <= 0.0:
 		return null
 	return maxf(allowed - time, 0.0)

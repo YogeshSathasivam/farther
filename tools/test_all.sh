@@ -95,6 +95,14 @@ run "autodrive lane keeping and cruise" godot --fixed-fps 30 res://tests/modes_t
 run "routes, deliveries and time trials" godot --fixed-fps 30 res://tests/activities_test.tscn -- --minutes=12
 run "the career's money, file and first hours" godot res://tests/career_test.tscn
 run "work on offer, and how parking is judged" godot res://tests/market_test.tscn
+run "every kind of job can be found" godot res://tests/kinds_test.tscn -- --find
+for t in taxi delivery van truck lorry bus; do
+	run "kinds of job: $t" godot --fixed-fps 30 res://tests/kinds_test.tscn -- --trade=$t
+done
+for t in taxi delivery truck lorry bus rest; do
+	run "a job in hand over a break: $t" godot --fixed-fps 30 res://tests/held_job_test.tscn -- --only=$t
+done
+run "service, breaks and questions on the way" godot --fixed-fps 30 res://tests/career_life_test.tscn
 run "the career's screens" godot --fixed-fps 60 res://tests/career_ui_test.tscn
 run "fuel and charge used" godot --fixed-fps 30 res://tests/fuel_test.tscn
 for t in taxi delivery truck bus; do

@@ -97,6 +97,7 @@ func _find_at_home() -> void:
 	var p := _where()
 	var placed := career.at.has("x")
 	var hours := career.clock
+	var sky := String(Settings.v("world/weather"))
 	var out := _found
 	_task = WorkerThreadPool.add_task(func() -> void:
 		var gen := WorldGen.new()
@@ -106,7 +107,7 @@ func _find_at_home() -> void:
 			out["at"] = link.first_spot()
 			if not (out["at"] as Dictionary).is_empty():
 				p = Vector2(out["at"]["x"], out["at"]["z"])
-		var market := Market.ask(link, career, hours)
+		var market := Market.ask(link, career, hours, sky)
 		for trade: String in TRADE_ORDER:
 			out[trade] = market.find(trade, p.x, p.y, 5), false, "career work")
 
@@ -164,7 +165,7 @@ func vehicle_for(offer: Dictionary) -> String:
 	order.append(Economy.TRADES[trade]["lend"])
 	order.append_array(VehicleSpecs.ORDER)
 	for id: String in order:
-		if VehicleSpecs.ORDER.has(id) and Economy.suits(id, trade) and (trade != "truck" or pulls == VehicleSpecs.get_spec(id).has("hitch")):
+		if VehicleSpecs.ORDER.has(id) and Economy.suits(id, trade) and (trade != "truck" or pulls == VehicleSpecs.get_spec(id).has("hitch")) and (not offer.get("van", false) or Economy.category_of(id) == "van"):
 			return id
 	return ""
 
@@ -354,9 +355,11 @@ func _best_offer() -> Dictionary:
 
 func _about(o: Dictionary) -> String:
 	var id := vehicle_for(o)
-	var out := String(o["line"]) + "."
+	var out := "%s. %s" % [String(o["title"]), String(o.get("about", ""))]
 	if String(o.get("sub", "")) != "":
-		out += "  " + String(o["sub"]) + "."
+		out += "\n%s." % String(o["sub"])
+	if String(o.get("says", "")) != "":
+		out += "\n%s" % String(o["says"])
 	out += "\n%s to drive, and it starts %s from here." % [Activities.distance_text(float(o["km"]) * 1000.0), Activities.distance_text(float(o["away"]))]
 	if free:
 		return out + ("" if id == duty.vehicle.spec_id or id == "" else "\nWith the %s." % VehicleSpecs.get_spec(id)["model"])
@@ -373,12 +376,12 @@ func _jobs() -> void:
 	for trade: String in TRADE_ORDER:
 		var t: Dictionary = Economy.TRADES[trade]
 		var list: Array = _board.get(trade, [])
-		_heading("%s     RATING %.1f" % [String(t["name"]).to_upper(), career.rating(trade)] if career.jobs_done(trade) > 0 else String(t["name"]).to_upper())
+		_heading("%s     RATING %.1f     %s" % [String(t["name"]).to_upper(), career.rating(trade), String(Economy.STANDING[career.standing(trade)]).to_upper()] if career.jobs_done(trade) > 0 else String(t["name"]).to_upper())
 		if list.is_empty():
 			_add(UiRow.action("Nothing near here just now", "New work comes every %d hours of the day." % Market.HOURS, "", func() -> void: pass))
 		for o: Dictionary in list:
 			var why := _why_not(o)
-			var r := _add(UiRow.action(String(o["line"]), _about(o), _worth(o) if why == "" or why.begins_with("Finish") else why, _take.bind(o)))
+			var r := _add(UiRow.action(("Today's special: " if o.get("special", false) else "") + String(o["line"]), _about(o), _worth(o) if why == "" or why.begins_with("Finish") else why, _take.bind(o)))
 			r.value_from = 0.68
 			r.plain = true
 			_offers[r] = o
@@ -466,6 +469,22 @@ func _one_vehicle(id: String) -> void:
 			UiKit.sound("select")
 			_refresh()
 			_tell("%s fitted." % u["name"])))
+		row.plain = true
+		_vehicles[row] = id
+	if bool(Settings.v("career/wear")):
+		var wear := career.wear(id)
+		var price := Economy.service_price(id, wear)
+		var fresh := wear < 0.15
+		var row := _add(UiRow.action("Service   %s" % ("not needed yet" if fresh else ("due" if wear >= 1.0 else "good for another %s" % Activities.distance_text((1.0 - wear) * Economy.SERVICE_KM * 1000.0))), "Oil, brakes and a look at everything. Once it is overdue, the vehicle uses a little more fuel. Nothing breaks.", "" if fresh else Economy.money(price), func() -> void:
+			if fresh:
+				_tell("It is as good as new.")
+			elif career.money < price:
+				_tell("That needs %s more" % Economy.money(price - career.money))
+			else:
+				career.service(id)
+				UiKit.sound("select")
+				_refresh()
+				_tell("As good as new.")))
 		row.plain = true
 		_vehicles[row] = id
 	_heading("LET IT GO")
@@ -586,7 +605,8 @@ func _draw_side() -> void:
 	elif _offers.has(_row):
 		var o: Dictionary = _offers[_row]
 		if career.jobs_done(o["trade"]) > 0:
-			UiKit.write_mid(_side, "strong", 0.0, _side.size.y - 62.0, "Your rating", UiKit.fs(14), UiKit.DIM)
+			var next := Economy.standing_next(career.jobs_done(o["trade"]), career.rating(o["trade"]))
+			UiKit.write_mid(_side, "strong", 0.0, _side.size.y - 62.0, "Your rating" + ("" if next == "" else ".  %s" % next), UiKit.fs(14), UiKit.DIM)
 			JobPanel.draw_stars(_side, Vector2(0, _side.size.y - 40.0), 22.0, career.rating(o["trade"]))
 	elif String(pages[page]) == "Record":
 		_draw_days(Rect2(0, _side.size.y - UiKit.px(170.0), w, UiKit.px(150.0)))
