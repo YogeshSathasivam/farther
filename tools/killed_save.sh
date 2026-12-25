@@ -11,8 +11,9 @@ for i in $(seq 1 "$TIMES"); do
 	command rm -f "$SAVES"/known-*
 	"$GODOT" --headless --path "$ROOT" res://tests/killed_save_test.tscn -- --quit=900000 --saves="$SAVES" > "$SAVES/run.log" 2>&1 &
 	PID=$!
-	for w in $(seq 1 600); do [ -s "$SAVES/known-0" ] && break; sleep 0.05; done
-	[ -s "$SAVES/known-0" ] || { echo "FAIL  it never saved"; cat "$SAVES/run.log"; BAD=1; }
+	SAVED=0
+	for w in $(seq 1 600); do [ -s "$SAVES/known-0" ] && { SAVED=1; break; }; sleep 0.05; done
+	[ "$SAVED" = 1 ] || { echo "FAIL  it never saved"; cat "$SAVES/run.log"; BAD=1; }
 	sleep "0.$(printf %03d $((RANDOM % 700)))"
 	kill -9 "$PID"; wait "$PID" 2>/dev/null
 	NOW="$(cat "$SAVES"/known-* 2>/dev/null | sort -n | tail -1)"; [ -n "$NOW" ] && LEAST="$NOW"
