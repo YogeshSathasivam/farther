@@ -38,6 +38,8 @@ func _reachable(f: Dictionary) -> bool:
 const STEEP := 0.13 # rise for each metre that a loaded lorry is still sent up
 
 
+const CORNER := 26.0 # metres that a gate must be away from a junction to send lorries there
+
 ## Yards with a fence and one gate: metres from the end of the front to the middle of the gate.
 const GATED := {"depot": 7.5, "bus_depot": 7.75}
 
@@ -188,16 +190,23 @@ func face_route(c: RoadCursor) -> void:
 	c.choices.clear()
 
 
-
-
 static func _gate_along(f: Dictionary) -> float:
 	return maxf(float(f["along"]) + int(f["side"]) * (float(f["w"]) * 0.5 - float(GATED[f["kind"]])), 0.0)
+
+
+## Whether a yard has its gate right beside a junction: there a lorry has no room to turn, and lights may stand in the way.
+func _at_a_corner(f: Dictionary) -> bool:
+	if not GATED.has(f.get("kind", "")):
+		return false
+	var k: Vector3i = f["road"]
+	var g := _gate_along(f)
+	return g < CORNER or g > float(gen.get_road(k.x, k.y, k.z).get("length", INF)) - CORNER
 
 
 func facility_spots(x: float, z: float, reach: float, kinds: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for f: Dictionary in places.facilities_near(x, z, reach, kinds):
-		if _reachable(f):
+		if _reachable(f) and not _at_a_corner(f):
 			var s := spot(f)
 			if GATED.has(s["kind"]):
 				# One drives to the gate, which is not in the middle.

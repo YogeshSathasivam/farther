@@ -646,9 +646,9 @@ func where() -> String:
 				var b := state.get_contact_collider_object(i) as Node
 				if b != null and b != session.vehicle and b != _with:
 					hits.append("%s in %s at %s of the %s" % [b.name, b.get_parent().name, one.to_local(state.get_contact_local_position(i)).snappedf(0.1), "lorry" if one == session.vehicle else "trailer"])
-	return "point %d of %d, this part from %d to %d %s, %.1f m beside it, heading %.0f off, folded %.0f instead of %.0f, %.1f km/h, throttle %.2f brake %.2f steer %.2f, touches %s" % [_near, path.size(), _seg, _seg_end, "ahead" if int(path[_seg_end][4]) > 0 else "back",
+	return "gear %d, touches %s, point %d of %d, this part from %d to %d %s, %.1f m beside it, heading %.0f off, folded %.0f instead of %.0f, %.1f km/h, throttle %.2f brake %.2f steer %.2f" % [session.vehicle.gear, hits, _near, path.size(), _seg, _seg_end, "ahead" if int(path[_seg_end][4]) > 0 else "back",
 		Vector2(float(now[0]) - float(p[0]), float(now[1]) - float(p[1])).length(), rad_to_deg(angle_difference(p[2], now[2])), rad_to_deg(angle_difference(now[3], now[2])), rad_to_deg(angle_difference(p[3], p[2])), session.vehicle.speed * 3.6,
-		Controls.script_input["throttle"], Controls.script_input["brake"], Controls.script_input["steer"], hits]
+		Controls.script_input["throttle"], Controls.script_input["brake"], Controls.script_input["steer"]]
 
 
 func _drive(dt: float, v: Vehicle, want: float, steer: float) -> void:
