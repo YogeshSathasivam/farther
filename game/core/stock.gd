@@ -41,6 +41,11 @@ static func ready() -> bool:
 ## Waits until all of it is there. For starts that skip the menus.
 static func wait() -> void:
 	if _thread != null:
+		# The thread hands its pictures to the renderer, which needs this one to take them: only waiting would
+		# leave both standing.
+		while _thread.is_alive():
+			RenderingServer.force_sync()
+			OS.delay_msec(2)
 		_thread.wait_to_finish()
 		_thread = null
 		share = 1.0
