@@ -19,6 +19,7 @@ var auto_lights := true
 ## The wipers follow the rain until the driver sets them: -1 by themselves, 0 off, 1 slow, 2 fast.
 var wiper_mode := -1
 var _turned_in := false
+var _coming: Array[Node] = [] # a vehicle that is made but not yet in the drive
 var _tell_wait := 0.0
 var _seated := 0.0 # seconds in the driver's seat
 
@@ -37,6 +38,7 @@ func start_slowly(opts: Dictionary, told: Callable = Callable()) -> void:
 			told.call(share)
 	opts["in_slices"] = true
 	process_mode = Node.PROCESS_MODE_DISABLED
+	VehicleModel.ask(opts.get("vehicle", Settings.v("drive/vehicle")))
 	var steps := _steps(opts)
 	if world is World:
 		steps = steps.slice(0, 1) + (world as World).build_steps() + steps.slice(1)
@@ -60,7 +62,12 @@ func start_slowly(opts: Dictionary, told: Callable = Callable()) -> void:
 		return
 	say.call(0.9)
 	await get_tree().process_frame
+	while not VehicleModel.there():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
 	await Slices.run(self, _spawn_steps(opts.get("vehicle", Settings.v("drive/vehicle")), spot))
+	VehicleModel.let_go()
 	if not is_inside_tree():
 		return
 	if world is World:
@@ -190,6 +197,8 @@ func take(find: Callable, id: String = "") -> void:
 	# A new part of the country has to be finished before it is seen; close by, it is there already.
 	var far := Vector2(from.x, from.z).distance_to(Vector2(spot["x"], spot["z"])) > 250.0
 	var change := id != "" and id != vehicle.spec_id
+	if change:
+		VehicleModel.ask(id)
 	# Everything holds still behind the dark, so that the pieces of the change can be spread over frames.
 	if far or change:
 		process_mode = Node.PROCESS_MODE_DISABLED
@@ -197,7 +206,12 @@ func take(find: Callable, id: String = "") -> void:
 	if not is_inside_tree():
 		return
 	if change:
+		while not VehicleModel.there():
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
 		await Slices.run(self, _spawn_steps(id, xf))
+		VehicleModel.let_go()
 		if not is_inside_tree():
 			return
 		hud.say(vehicle.spec["name"])
@@ -250,25 +264,41 @@ func spawn_vehicle(id: String, xf: Transform3D) -> void:
 
 
 func _spawn_steps(id: String, xf: Transform3D) -> Array[Callable]:
-	return [_spawn_body.bind(id), _spawn_looks.bind(id), _spawn_place.bind(xf), _spawn_trailer, _spawn_join.bind(id)]
+	var v := Vehicle.new()
+	var looks := VehicleVisual.new()
+	looks.is_player = true
+	_coming = [v, looks]
+	var steps: Array[Callable] = [_spawn_body.bind(v, looks, id)]
+	steps.append_array(looks.setup_steps(v, id, VehicleSpecs.get_spec(id), VehicleSpecs.paint_colour(id)))
+	steps.append_array([_spawn_looks, _spawn_place.bind(xf), _spawn_trailer, _spawn_join.bind(id)])
+	return steps
 
 
-func _spawn_body(id: String) -> void:
+func _exit_tree() -> void:
+	for n in _coming:
+		n.free()
+	_coming.clear()
+
+
+func _spawn_body(v: Vehicle, looks: VehicleVisual, id: String) -> void:
 	if vehicle != null:
 		vehicle.queue_free()
-	vehicle = Vehicle.new()
+	vehicle = v
 	vehicle.name = "PlayerVehicle"
 	add_child(vehicle)
 	if acts != null and acts.duty != null:
 		vehicle.fitted = acts.duty.fitted_for(id)
 	vehicle.setup(id)
-
-
-func _spawn_looks(id: String) -> void:
-	visual = VehicleVisual.new()
-	visual.is_player = true
+	visual = looks
+	visual.visible = false # until it is complete
+	visual.process_mode = Node.PROCESS_MODE_DISABLED
 	vehicle.add_child(visual)
-	visual.setup(vehicle, VehicleSpecs.paint_colour(id))
+	_coming.clear()
+
+
+func _spawn_looks() -> void:
+	visual.visible = true
+	visual.process_mode = Node.PROCESS_MODE_INHERIT
 	visual.blinked.connect(func(on: bool) -> void: _sound("tick" if on else "tock"))
 	visual.wiped.connect(func() -> void: _sound("wiper"))
 

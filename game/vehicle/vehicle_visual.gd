@@ -60,12 +60,17 @@ var _steer_drawn := 0.0
 
 
 func setup(v: Vehicle, colour: Color = Color(-1, 0, 0)) -> void:
+	for step in setup_steps(v, v.spec_id, v.spec, colour):
+		step.call()
+
+
+## The same in pieces, for spreading over several frames.
+func setup_steps(v: Vehicle, id: String, its_spec: Dictionary, colour: Color = Color(-1, 0, 0)) -> Array[Callable]:
 	vehicle = v
-	spec = v.spec
 	var chosen := {}
 	for key: String in VehicleOptions.DEFAULTS:
-		chosen[key] = VehicleOptions.get_value(v.spec_id, key)
-	dress(v.spec_id, v.spec, colour, chosen)
+		chosen[key] = VehicleOptions.get_value(id, key)
+	return dress_steps(id, its_spec, colour, chosen)
 
 
 ## Shows the player's latest choices on the vehicle already standing there.
@@ -75,8 +80,21 @@ func apply_options() -> void:
 
 ## Builds the vehicle without needing a driving one, for showrooms and pictures.
 func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) -> void:
+	for step in dress_steps(id, its_spec, colour, chosen):
+		step.call()
+
+
+func dress_steps(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) -> Array[Callable]:
 	spec = its_spec
 	options = chosen
+	var steps: Array[Callable] = [_strip]
+	steps.append_array(VehicleModel.build_steps(self, id, colour if colour.r >= 0.0 else spec["paint"]))
+	steps.append_array([_light_up, _write_on, _set_wiper_glass, _hang_dials, _hang_mirrors, _show])
+	return steps
+
+
+func _strip() -> void:
+	body = null
 	for c in get_children():
 		remove_child(c)
 		c.queue_free()
@@ -93,8 +111,10 @@ func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) 
 	cluster = null
 	screen = null
 	instruments = null
-	if not VehicleModel.build(self, id, colour if colour.r >= 0.0 else spec["paint"]):
-		push_error("No model for vehicle '%s'" % id)
+
+
+func _light_up() -> void:
+	if body == null:
 		return
 	shadow = ContactShadow.make(spec)
 	add_child(shadow)
@@ -106,19 +126,35 @@ func dress(id: String, its_spec: Dictionary, colour: Color, chosen: Dictionary) 
 		_build_glow()
 		_build_rear_glow()
 		_build_cabin_lamps()
+
+
+func _write_on() -> void:
+	if body == null:
+		return
 	_plates()
 	_roof_words()
 	set_route(route[0], route[1])
 	set_fare(fare)
-	_set_wiper_glass()
+
+
+func _hang_dials() -> void:
 	if is_player and cluster != null:
 		instruments = Instruments.new()
 		add_child(instruments)
 		instruments.setup(self)
-	if is_player and vehicle != null and not vehicle.freeze:
+
+
+func _hang_mirrors() -> void:
+	if body != null and is_player and vehicle != null and not vehicle.freeze:
 		var mirrors := Mirrors.new()
 		add_child(mirrors)
 		mirrors.setup(self, mirror)
+
+
+func _show() -> void:
+	if body == null:
+		push_error("No model for this vehicle")
+		return
 	set_lights(lights_on)
 
 
