@@ -14,6 +14,9 @@ const ROWS := ["terrace", "shop", "office", "hotel", "flats"]
 const GATES := {"factory": 13.0, "warehouse": 13.0, "fuel": 22.0, "bus_depot": 16.0, "depot": 18.0, "services": 20.0, "car_park": 9.0, "parking": 9.0, "hospital": 12.0, "station": 14.0, "stadium": 14.0, "school": 6.0}
 ## Of these the ones whose gate is at one end: metres from there to its middle.
 const END_GATES := {"depot": 7.5, "bus_depot": 7.75, "parking": 7.5}
+## And of these the ones that lorries with a trailer turn into: metres to both sides where the other side of the street is
+## kept free too. Posts may stand 4 m into it, see furnish_street.
+const SWINGS := {"depot": 24.0}
 ## Lots with paving or a building all over, where the trees of the block have no place.
 const NO_TREES := ["terrace", "flats", "shop", "office", "tower", "school", "church", "hospital", "station", "hotel", "hall", "stadium", "factory", "warehouse", "square", "car_park", "parking", "fuel", "bus_depot", "depot", "cafe", "services"]
 
@@ -67,6 +70,12 @@ static func sort_cell(gen: WorldGen, cell: Dictionary, roads: Dictionary, drive_
 					var middle := float(l["along"]) + (float(l["w"]) * 0.5 - float(END_GATES[name])) * int(l["side"]) if name in END_GATES else float(l["along"])
 					row.append_array([middle - half, middle + half])
 					clear[key] = row
+					if name in SWINGS:
+						# A lorry with a trailer swings out to the other side of the street before it turns in, nose over the kerb.
+						var other := [key[0], -int(l["side"])]
+						var across: PackedFloat32Array = clear.get(other, PackedFloat32Array())
+						across.append_array([middle - SWINGS[name], middle + SWINGS[name]])
+						clear[other] = across
 	for key: Array in by_side:
 		_join(by_side[key])
 	for lot: Dictionary in made:

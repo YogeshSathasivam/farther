@@ -19,6 +19,7 @@ var gate_at := -1 # the path ends in a yard
 var at := 0
 var said := ""
 
+var _gate_line := Vector2.INF # the gate it is bound for
 var _route: Array = []
 var _step := -2
 var _opened := false # the doors, at this stop
@@ -76,8 +77,10 @@ func step(dt: float) -> void:
 		tries = 0
 		_pull_out = 0.0
 		_opened = false
-		path.clear()
 		_route = []
+		# With a trailer in the gate the last way is still driven to its end, see _dock.
+		if v.trailer == null or gate_at < 0 or job.step().get("do", "") != "dock":
+			path.clear()
 	if nav.has_route and not nav.route.is_empty() and not is_same(nav.route, _route):
 		_route = nav.route
 		_build(job.step())
@@ -351,6 +354,8 @@ func _look_at_junction(auto: Autodrive) -> void:
 	var node := c.junction_ahead()
 	if _known.has(node) or not c.plan.has(node) or c.to_junction() > 140.0:
 		return
+	if gate_at >= 0 and not _route.is_empty() and c.key == _route[-1]["key"]:
+		return # the gate comes before it
 	var way := auto._next_way(c)
 	if way == null:
 		return
@@ -369,6 +374,18 @@ func _look_at_junction(auto: Autodrive) -> void:
 		if fresh[i].distance_to(fresh[i - 1]) > 5.0: # it turns on the spot there: no line for the middle of a vehicle
 			print("        by hand: no use for the way through %s: %.0f m, bends up to 1/%.1f m, %.1f m behind" % [node, way.length, 1.0 / maxf(absf(way.bend(way.length * i / n)), 0.001), behind])
 			return
+	var over := 30 # points until it is back on the path that was there
+	if gate_at >= 0 and _gate_line != Vector2.INF:
+		# A gate soon after the corner: over to the way in at it while there is room, not when the way through is done.
+		for i in range(1, fresh.size()):
+			if fresh[i].distance_to(_gate_line) < 30.0:
+				var on := path[_nearest(fresh[i], at, path.size())]
+				if i * 2 > fresh.size() or fresh[i].distance_to(on) < 2.5:
+					fresh = fresh.slice(0, i + 1)
+					quick = quick.slice(0, i + 1)
+					n = i
+					over = 7
+					break
 	var a := _nearest(fresh[0], at, at + 130)
 	var b := _nearest(fresh[n], a, a + n * 2 + 30)
 	if a < at + 2 and at + 1 < path.size() and b > a:
@@ -394,8 +411,8 @@ func _look_at_junction(auto: Autodrive) -> void:
 	var moved := path.duplicate()
 	for i in range(maxi(at, a - 30), a):
 		moved[i] = path[i] + _right(i) * off_a * smoothstep(float(maxi(at, a - 30)), float(a), float(i))
-	for i in range(b, mini(b + 30, path.size())):
-		moved[i] = path[i] + _right(i) * off_b * smoothstep(float(b + 30), float(b), float(i))
+	for i in range(b, mini(b + over, path.size())):
+		moved[i] = path[i] + _right(i) * off_b * smoothstep(float(b + over), float(b), float(i))
 	var top := minf(pace[a], pace[b]) if b < pace.size() else pace[a]
 	for i in quick.size():
 		quick[i] = minf(quick[i], maxf(top, 6.0))
@@ -572,6 +589,7 @@ func _build(s: Dictionary) -> void:
 	_limit = PackedFloat32Array()
 	lights.clear()
 	gate_at = -1
+	_gate_line = Vector2.INF
 	var yard := link.yard_at(me.x, me.y)
 	if not yard.is_empty():
 		# Straight out of the bay first, then to the gate.
@@ -664,6 +682,7 @@ func _build(s: Dictionary) -> void:
 					_round(pts, 9.0, last)
 				_slow(pts, 3.5)
 				gate_at = pts.size() - 1
+				_gate_line = g[1]
 		else:
 			var more := 0.0
 			while end < pts.size() - 1 and more < 45.0:
@@ -823,7 +842,8 @@ func _even(pts: PackedVector2Array) -> void:
 	for again in 3:
 		var old := path.duplicate()
 		for i in range(1, path.size() - 1):
-			path[i] = (old[i - 1] + old[i] * 2.0 + old[i + 1]) * 0.25
+			if _gate_line.distance_squared_to(old[i]) > 900.0: # the way in at a gate leaves no room to cut its corner
+				path[i] = (old[i - 1] + old[i] * 2.0 + old[i + 1]) * 0.25
 	for i in range(2, path.size() - 2):
 		var turn := absf((path[i] - path[i - 2]).angle_to(path[i + 2] - path[i]))
 		if turn > 0.004:

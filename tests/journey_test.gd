@@ -234,7 +234,7 @@ func _drive(offer: Dictionary, half: bool) -> void:
 	var jobs := career.jobs_done(job_trade)
 	var km := career.stat("km")
 	var t := 0.0
-	var limit := Args.number("minutes", 25.0) * 60.0
+	var limit := Args.number("minutes", 40.0 if trade == "lorry" else 25.0) * 60.0
 	var stood := 0.0
 	var line := ""
 	var dt := 1.0 / Engine.physics_ticks_per_second

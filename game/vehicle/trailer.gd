@@ -30,6 +30,7 @@ var legs := 1.0
 var _pin := Vector3.ZERO
 var _bogie := 0.0
 var _joint := RID()
+var _waits := false # for its lorry to wake up
 var _drawing := -1.0
 var _from := Transform3D.IDENTITY
 var look: TrailerLook
@@ -193,6 +194,7 @@ func let_go() -> void:
 		PhysicsServer3D.free_rid(_joint)
 		_joint = RID()
 	freeze = true
+	_waits = false
 	_drawing = -1.0
 	var v := tow
 	tow = null
@@ -226,8 +228,18 @@ func reach() -> float:
 
 func _physics_process(dt: float) -> void:
 	legs = move_toward(legs, 0.0 if tow != null and _drawing < 0.0 else 1.0, dt * 0.7)
-	if tow == null or not tow.can_process(): # the lorry is being put somewhere else
+	if tow == null:
 		return
+	if not tow.can_process():
+		# The lorry is being put somewhere else, and wakes up after this. Until then nothing holds the trailer up.
+		if _drawing < 0.0 and not freeze:
+			freeze = true
+			_waits = true
+		return
+	if _waits:
+		_waits = false
+		freeze = false
+		come_along()
 	if _drawing >= 0.0:
 		_drawing += dt / DRAW_TIME
 		var goal := _standing(tow.hitch_point(), _flat(global_transform.basis.z))
