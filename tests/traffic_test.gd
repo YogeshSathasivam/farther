@@ -129,7 +129,7 @@ func _run() -> void:
 		impacts += 1
 		if dv > 3.0:
 			hard_impacts += 1
-			if Args.has("verbose"):
+			if hard_impacts <= 5: # always told: it is so rare that it has to be explained the first time
 				var pv := session.vehicle
 				var near: TrafficCar = null
 				for c in traffic.cars:
