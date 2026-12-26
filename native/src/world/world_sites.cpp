@@ -169,7 +169,7 @@ static double paving_out(const WorldGen::Site &s, double u, double v) {
 // settle_cell, once all of them are known.
 void WorldGen::place_site(Road &road) const {
 	size_t n = road.x.size();
-	uint64_t salt = hash_combine(seed, (uint64_t)(road.ci * 8 + road.dir), (uint64_t)road.cj, 960);
+	uint64_t salt = hash_combine(seed, (uint64_t)(road.ci * 8 + (road.dir & 7)), (uint64_t)road.cj, 960 + (uint64_t)(road.dir >> 3) * 1000);
 	double first = (double)(salt & 0xffff) / 65536.0;
 	if (first > 0.36) {
 		return;
