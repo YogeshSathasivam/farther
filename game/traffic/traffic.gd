@@ -29,6 +29,7 @@ var driver: PlayerDriver
 var cars: Array[TrafficCar] = []
 var junctions := {} # node_id -> who is crossing
 var _between := {} # metres between two ways through a junction, see _ways_apart
+const LONG := 5.9 # metres from which on a vehicle needs more than its lane in a turn
 const STANDS_BACK: Array[String] = ["way out", "others first", "behind", "no room"] # these would not go if they were let through
 const SMALL := {"base": 2.75, "rear": 1.4, "front": 3.75, "back": 1.0, "width": 1.9, "run": 8.0, "bend": 0.2} # any car, for finding ways
 var plans: TurnPlans # the ways through junctions that traffic takes
@@ -1168,7 +1169,7 @@ func _in_sweep(boxes: Array[Vector2], car: TrafficCar, at: Vector2, facing: Vect
 func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 	var way := car.next_way()
 	if way == null:
-		return car.length + car.tail > 7.5 and car.way_pending() # something long does not set off before it knows
+		return car.length + car.tail > LONG and car.way_pending() # something long does not set off before it knows
 	var boxes: Array[Vector2] = []
 	for o in cars:
 		if o == car or not o.waiting or o.cursor == null or o.cursor.key != way.to or o.cursor.junction_ahead() != node_id or o.has_lock:
@@ -1184,12 +1185,17 @@ func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 
 ## How many metres before the line to wait, so that something long on its way into this very road gets round the corner.
 func _room_for_long(car: TrafficCar, node_id: Vector3i, line: float) -> float:
-	if line < 1.0 or not _long_crossing(node_id, car.cursor.key):
+	if line < 1.0:
 		return 0.0
+	# Those on their way through, and those who have not got in for a while because somebody always stood here.
+	var coming: Array[TrafficCar] = []
+	for o in cars:
+		if o != car and o.length + o.tail > LONG and o.is_moving_traffic() and o.cursor != null and (o.lock_node == node_id if o.has_lock else (o.refused == "no room" and o.waiting and o.stopped_for > 8.0 and o.cursor.junction_ahead() == node_id)):
+			coming.append(o)
 	var back := 0.0
-	for h: TrafficCar in junctions[node_id]["holders"]:
-		var way := h.lock_way
-		if h.length + h.tail <= 8.0 or way == null or way.to != car.cursor.key or way.to_forward == car.cursor.forward:
+	for h in coming:
+		var way := h.lock_way if h.has_lock else h.next_way()
+		if way == null or way.to != car.cursor.key or way.to_forward == car.cursor.forward:
 			continue
 		var stand := car.cursor.copy()
 		if not stand.advance(maxf(line - back, 0.1)):
@@ -1230,7 +1236,7 @@ func _ways_apart(car: TrafficCar, a: TurnWay, other: TrafficCar, b: TurnWay) -> 
 	if a == null or b == null:
 		return false
 	# Long ones swing out in a turn.
-	var need := car.half_w + other.half_w + 0.5 + (1.2 if a.way != 0 and car.length + car.tail > 7.5 else 0.0) + (1.2 if b.way != 0 and other.length + other.tail > 7.5 else 0.0)
+	var need := car.half_w + other.half_w + 0.5 + (1.2 if a.way != 0 and car.length + car.tail > LONG else 0.0) + (1.2 if b.way != 0 and other.length + other.tail > LONG else 0.0)
 	var until := _clear_after(a, b, need)
 	if until <= 0.0:
 		return true
