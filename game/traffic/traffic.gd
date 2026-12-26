@@ -1073,18 +1073,16 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 	if not _way_out_free(_next_road(car.cursor), node_id, car.length + car.tail, car):
 		# Never into a junction that cannot be left. After a fair wait, another way will do.
 		car.refused = "way out"
-		if car.stopped_for > 20.0 and car.cursor.plan.is_empty():
-			for o: Array in world.roads.roads_at(node_id):
-				if o[0] != car.cursor.key and _may_enter(o) and (not car.cursor.long or RoadCursor.fits_long(world.roads.roads[o[0]]["data"])) and _way_out_free(o, node_id, car.length + car.tail, car):
-					car.cursor.choices[node_id] = [o[0], o[1]]
-					car.change_way()
-					break
+		if car.stopped_for > 20.0:
+			_take_another(car, node_id)
 		return false
 	if _held_up(car):
 		car.refused = "behind"
 		return false
 	if _mouth_blocked(car, node_id):
 		car.refused = "no room"
+		if car.stopped_for > 15.0 and car.next_way() != null:
+			_take_another(car, node_id) # two long ones may each stand in the other's way
 		return false
 	if _others_first(car, node_id):
 		car.refused = "others first"
@@ -1107,6 +1105,23 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 		car.refused = "yields"
 		return false
 	return true
+
+
+## Takes another road than the one it wanted: one with room, and if there is one, where nobody waits to come out.
+func _take_another(car: TrafficCar, node_id: Vector3i) -> void:
+	if not car.cursor.plan.is_empty():
+		return
+	var wanted := _next_road(car.cursor)
+	var pick: Array = []
+	for o: Array in world.roads.roads_at(node_id):
+		if o[0] == car.cursor.key or o == wanted or not _may_enter(o) or (car.cursor.long and not RoadCursor.fits_long(world.roads.roads[o[0]]["data"])) or not _way_out_free(o, node_id, car.length + car.tail, car):
+			continue
+		pick = o
+		if not cars.any(func(c: TrafficCar) -> bool: return c.waiting and c.cursor != null and c.cursor.key == o[0] and c.cursor.junction_ahead() == node_id):
+			break
+	if not pick.is_empty():
+		car.cursor.choices[node_id] = [pick[0], pick[1]]
+		car.change_way()
 
 
 ## Whether whoever is right in front waits at the junction or stands: the junction is no use to those behind.
@@ -1174,8 +1189,6 @@ func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 	for o in cars:
 		if o == car or not o.waiting or o.cursor == null or o.cursor.key != way.to or o.cursor.junction_ahead() != node_id or o.has_lock:
 			continue
-		if o.refused == "no room" and o.stopped_for < car.stopped_for:
-			continue # each in the other's way: whoever has waited longer
 		if boxes.is_empty():
 			boxes = _sweep(car, way)
 		if _in_sweep(boxes, car, Vector2(o.global_position.x, o.global_position.z), Vector2(o.heading.x, o.heading.z).normalized(), o):
@@ -1187,10 +1200,10 @@ func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 func _room_for_long(car: TrafficCar, node_id: Vector3i, line: float) -> float:
 	if line < 1.0:
 		return 0.0
-	# Those on their way through, and those who have not got in for a while because somebody always stood here.
+	# Those on their way through, and those who wait to: whoever stood at the line would keep them out.
 	var coming: Array[TrafficCar] = []
 	for o in cars:
-		if o != car and o.length + o.tail > LONG and o.is_moving_traffic() and o.cursor != null and (o.lock_node == node_id if o.has_lock else (o.refused == "no room" and o.waiting and o.stopped_for > 8.0 and o.cursor.junction_ahead() == node_id)):
+		if o != car and o.length + o.tail > LONG and o.is_moving_traffic() and o.cursor != null and (o.lock_node == node_id if o.has_lock else (o.waiting and o.cursor.key != car.cursor.key and o.cursor.junction_ahead() == node_id)):
 			coming.append(o)
 	var back := 0.0
 	for h in coming:
