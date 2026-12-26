@@ -271,7 +271,7 @@ func way_in(f: Dictionary, coming: Vector2) -> PackedVector2Array:
 	var room := middle + half
 	var near_side := (Vector2(-over.y, over.x) * RoadCursor.side).dot(out) < 0.0
 	var lane := middle + clampf(half - 2.2, 1.0, 4.0) * (-1.0 if near_side else 1.0)
-	var line := room - clampf(1.0 + 0.2 * (room - 7.5), 1.0, 2.5)
+	var line := room - clampf(1.6 + 0.2 * (room - 7.5), 1.6, 3.1) # or the tail hangs over the far kerb where the street bends
 	var goal := g[1] + over * clampf(2.3 - 0.24 * (room - 7.5), 0.5, 2.6)
 	var pts := PackedVector2Array()
 	for i in range(-40, -int(SWING)):
