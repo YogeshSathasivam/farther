@@ -1332,7 +1332,9 @@ void build_bus_depot(Site &s) {
 			parked_line(s, g, u, street - 14.5f, u + 3.0f, street - 2.0f, 0.12f);
 		}
 		for (int k = 0; k < 3; k++) {
-			lamp_low(s, s.f.at(-s.w * 0.4f + s.w * 0.4f * k, 0.03f, street - 1.0f), 9.0f, 3);
+			// The first one stands beside the way in, not in it.
+			const float from = -s.w * 0.5f + 14.4f, to = s.w * 0.4f;
+			lamp_low(s, s.f.at(from + (to - from) * 0.5f * k, 0.03f, street - 1.0f), 9.0f, 3);
 		}
 	}
 	yard_fence(s, -s.w * 0.5f + 2.5f, -s.w * 0.5f + 13.0f);

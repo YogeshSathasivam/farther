@@ -457,7 +457,7 @@ func _physics_process(dt: float) -> void:
 		autodrive.watch_progress(vehicle, cmd, dt)
 	if auto == "full" and autodrive.gives_up:
 		autodrive.fresh()
-		set_autodrive(false, "the way is blocked")
+		set_autodrive(false, "the way is blocked, please drive on yourself")
 		auto = ""
 		_waits = true
 	if _waits:

@@ -365,8 +365,8 @@ func _look_ahead(car: TrafficCar) -> void:
 				if o == car.squeezing and o.speed < 1.0 and car.turn != null:
 					# In a turn only the true way of its body tells.
 					if round_it.is_empty():
-						round_it = _sweep(car, car.turn, car.turn_s)
-					if not _in_sweep(round_it, car, Vector2(o.global_position.x, o.global_position.z), Vector2(o.heading.x, o.heading.z).normalized(), o, 0.05):
+						round_it = _sweep(car.body, car.length, car.turn, car.turn_s)
+					if not _in_sweep(round_it, car.half_w, car.body, Vector2(o.global_position.x, o.global_position.z), Vector2(o.heading.x, o.heading.z).normalized(), o, 0.05):
 						g = -1.0
 				elif o == car.squeezing and o.speed < 1.0:
 					if not _brushes(Vector2(car.half_w, car.length), prev_p, p, t, o.global_position, o.heading, Vector2(o.half_w, o.length)):
@@ -1156,7 +1156,7 @@ func _request(car: TrafficCar, node_id: Vector3i, line: float) -> bool:
 	if sig == SIG_AMBER and line > car.speed * car.speed / 6.0:
 		car.refused = "amber"
 		return false
-	if _player_claims(node_id, car, line):
+	if _player_claims(node_id, car, line) or _player_turns_back(node_id):
 		car.refused = "player"
 		return false
 	if not _way_out_free(_next_road(car.cursor), node_id, car.length + car.tail, car):
@@ -1227,9 +1227,9 @@ func _held_up(car: TrafficCar) -> bool:
 
 ## Where the body of a vehicle is, step by step, on its way through a junction and on along the next road: a place and
 ## the way it faces, one after the other. Its rear wheels keep to the line, so its nose swings out by itself.
-func _sweep(car: TrafficCar, way: TurnWay, from: float = -1.0) -> Array[Vector2]:
+func _sweep(body: Dictionary, long: float, way: TurnWay, from: float = -1.0) -> Array[Vector2]:
 	var out: Array[Vector2] = []
-	var ahead := (float(car.body["front"]) - float(car.body["back"])) * 0.5
+	var ahead := (float(body["front"]) - float(body["back"])) * 0.5
 	var s := way.length * 0.4 if from < 0.0 else from
 	while s < way.length:
 		var p := way.scene_point(s, world.origin_x, world.origin_z)
@@ -1247,7 +1247,7 @@ func _sweep(car: TrafficCar, way: TurnWay, from: float = -1.0) -> Array[Vector2]
 	if not on.advance(maxf(way.trail, 0.1)):
 		return out
 	var lane := on.lane_offset(way.lane_out)
-	for k in ceili((car.length + 16.0) / 2.0):
+	for k in ceili((long + 16.0) / 2.0):
 		if on.key != way.to:
 			break
 		var p := on.lane_point(lane)
@@ -1261,8 +1261,8 @@ func _sweep(car: TrafficCar, way: TurnWay, from: float = -1.0) -> Array[Vector2]
 
 
 ## Whether a vehicle that stands at a place would be touched by one that takes such a way.
-func _in_sweep(boxes: Array[Vector2], car: TrafficCar, at: Vector2, facing: Vector2, stands: TrafficCar, spare: float = 0.15) -> bool:
-	var mine := Vector2(car.half_w + spare, (float(car.body["front"]) + float(car.body["back"])) * 0.5 + 0.3)
+func _in_sweep(boxes: Array[Vector2], half_w: float, body: Dictionary, at: Vector2, facing: Vector2, stands: TrafficCar, spare: float = 0.15) -> bool:
+	var mine := Vector2(half_w + spare, (float(body["front"]) + float(body["back"])) * 0.5 + 0.3)
 	var other := Vector2(stands.half_w, stands.length * 0.5)
 	for k in range(0, boxes.size(), 2):
 		if boxes[k].distance_squared_to(at) < 900.0 and _boxes_touch(boxes[k], boxes[k + 1], mine, at, facing, other):
@@ -1281,8 +1281,8 @@ func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 		if o == car or not o.waiting or o.cursor == null or o.cursor.key != way.to or o.cursor.junction_ahead() != node_id or o.has_lock:
 			continue
 		if boxes.is_empty():
-			boxes = _sweep(car, way)
-		if _in_sweep(boxes, car, Vector2(o.global_position.x, o.global_position.z), Vector2(o.heading.x, o.heading.z).normalized(), o):
+			boxes = _sweep(car.body, car.length, way)
+		if _in_sweep(boxes, car.half_w, car.body, Vector2(o.global_position.x, o.global_position.z), Vector2(o.heading.x, o.heading.z).normalized(), o):
 			return true
 	return false
 
@@ -1298,22 +1298,54 @@ func _room_for_long(car: TrafficCar, node_id: Vector3i, line: float) -> float:
 			coming.append(o)
 	var back := 0.0
 	for h in coming:
-		var way := h.lock_way if h.has_lock else h.next_way()
-		if way == null or way.to != car.cursor.key or way.to_forward == car.cursor.forward:
-			continue
-		var stand := car.cursor.copy()
-		if not stand.advance(maxf(line - back, 0.1)):
-			continue
-		var facing := Vector2(stand.tangent().x, stand.tangent().z).normalized()
-		var spot := stand.lane_point(car.lane)
-		var at := Vector2(spot.x, spot.z)
-		var boxes := _sweep(h, way)
-		while _in_sweep(boxes, h, at, facing, car):
-			back += 2.0
-			at -= facing * 2.0
-			if back > 20.0:
-				return 0.0 # no better further back
+		back = _back_from(car, line, back, h.lock_way if h.has_lock else h.next_way(), h.body, h.length, h.half_w)
+	if _player_length + _player_tail > LONG and _player_cursor.valid() and _player_cursor.key != car.cursor.key and _player_cursor.junction_ahead() == node_id and _player_cursor.to_junction() < 70.0:
+		back = _back_from(car, line, back, _player_way(), driver.autodrive.body(), _player_length, _player_half_w)
 	return minf(back, line) # too near already: it stops at once
+
+
+## The same for one of them, where so much is needed for the others already.
+func _back_from(car: TrafficCar, line: float, back: float, way: TurnWay, body: Dictionary, long: float, half_w: float) -> float:
+	if way == null or way.to != car.cursor.key or way.to_forward == car.cursor.forward:
+		return back
+	var stand := car.cursor.copy()
+	if not stand.advance(maxf(line - back, 0.1)):
+		return back
+	var facing := Vector2(stand.tangent().x, stand.tangent().z).normalized()
+	var spot := stand.lane_point(car.lane)
+	var at := Vector2(spot.x, spot.z)
+	var boxes := _sweep(body, long, way)
+	var more := back
+	while _in_sweep(boxes, half_w, body, at, facing, car):
+		more += 2.0
+		at -= facing * 2.0
+		if more > 20.0:
+			return back # no better further back
+	return more
+
+
+## The player's way through the junction it is at or comes to, or null: known only while autodrive has the wheel.
+func _player_way() -> TurnWay:
+	if driver == null or not driver.autodrive_on:
+		return null
+	return driver.autodrive.turn if driver.autodrive.turn != null else driver.autodrive.way_ahead()
+
+
+## Whether somebody waits in the mouth of the road the player's long vehicle turns into, where it needs the room.
+func _player_mouth_blocked(node_id: Vector3i) -> bool:
+	var way := _player_way() if _player_length + _player_tail > LONG else null
+	if way == null:
+		return false
+	var body: Dictionary = driver.autodrive.body()
+	var boxes: Array[Vector2] = []
+	for o in cars:
+		if not o.waiting or o.has_lock or o.cursor == null or o.cursor.key != way.to or o.cursor.junction_ahead() != node_id:
+			continue
+		if boxes.is_empty():
+			boxes = _sweep(body, _player_length, way)
+		if _in_sweep(boxes, _player_half_w, body, Vector2(o.global_position.x, o.global_position.z), Vector2(o.heading.x, o.heading.z).normalized(), o):
+			return true
+	return false
 
 
 ## Whether anybody on another road, whose way this one would cross, has stood before a junction for longer and could go.
@@ -1467,6 +1499,14 @@ func _must_yield(car: TrafficCar, node_id: Vector3i, joining: bool) -> bool:
 		elif theirs < mine and car.stopped_for < 14.0 and o.cursor.to_junction() / maxf(o.speed, 2.0) < 5.0:
 			return true
 	return false
+
+
+## Whether the player's autodrive is turning something long round there, forward and back: that takes the whole junction.
+func _player_turns_back(node_id: Vector3i) -> bool:
+	if driver == null or not driver.autodrive_on:
+		return false
+	var way: TurnWay = driver.autodrive.turn
+	return way != null and way.awkward and way.node == node_id
 
 
 ## The player gets the junction if they are coming up to it at speed.
@@ -1807,7 +1847,7 @@ func obstacle_for(v: Vehicle) -> Array:
 	elif sig < 0 and c.to_junction() < 60.0 and _player_still < 40.0:
 		var info: Dictionary = world.roads.nodes.get(node_id, {})
 		var line := c.to_junction() - float(info.get("radius", 12.0)) - 3.5 - _player_length * 0.5
-		if line > 0.0 and line + 5.0 < best and (_long_crossing(node_id, c.key) or (line > v.speed * v.speed / 8.0 and _crossed(node_id, c)) or not _way_out_free(_next_road(c), node_id, _player_length + _player_tail, player)):
+		if line > 0.0 and line + 5.0 < best and (_player_mouth_blocked(node_id) or _long_crossing(node_id, c.key) or (line > v.speed * v.speed / 8.0 and _crossed(node_id, c)) or not _way_out_free(_next_road(c), node_id, _player_length + _player_tail, player)):
 			best = line + 5.0
 			best_speed = 0.0
 	if is_inf(best):

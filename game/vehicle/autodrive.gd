@@ -279,6 +279,11 @@ func _next_way(c: RoadCursor, urgent: bool = true) -> TurnWay:
 	return way
 
 
+## Its size, as TurnWay counts it.
+func body() -> Dictionary:
+	return _body
+
+
 ## The way it will take through the junction ahead, for the traffic to go by. Null while it is not known, or on it.
 func way_ahead() -> TurnWay:
 	return _next_way(cursor, false) if turn == null else null
@@ -793,7 +798,10 @@ func _leave(v: Vehicle, pos: Vector3, dt: float) -> Dictionary:
 	var steer := _steer_to(v, target, speed)
 	if local.z > 0.0:
 		steer = 1.0 if local.x > 2.0 else -1.0 # it is behind: turn right round
-	return _pedals(v, clampf(far * 0.12, 5.0, 13.0) if absf(steer) < 0.4 else 4.5, steer, dt)
+	var allowed := clampf(far * 0.12, 5.0, 13.0) if absf(steer) < 0.4 else 4.5
+	if is_instance_valid(v.trailer) and far < 60.0:
+		allowed = 3.0 # a yard is tight for a trailer
+	return _pedals(v, allowed, steer, dt)
 
 
 ## How far to turn the wheel to pass through a point ahead.

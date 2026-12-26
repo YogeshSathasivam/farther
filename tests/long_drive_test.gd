@@ -105,6 +105,11 @@ func _run() -> void:
 			var by := Args.text("watch").split_floats(",") # x, z: tells all about it there, twice a second
 			if here.distance_to(Vector2(by[0], by[1])) < 30.0:
 				print("    %s; uphill %.3f, speed %.2f, wants %.2f, pedals %.2f %.2f, steer %.2f, backing %.1f, tries %d, in its way %s" % [_place(), -v.global_transform.basis.z.y, v.speed, auto.target_speed, v.in_throttle, v.in_brake, v.in_steer, auto._backing, auto._tries, world.traffic.obstacle_for(v)])
+				for car: TrafficCar in world.traffic.cars if i % 600 == 0 else ([] as Array[TrafficCar]):
+					var to := car.global_position - v.global_position
+					if to.length() < 28.0 and car.cursor != null:
+						var name_of: Callable = func(x: Object) -> String: return "nobody" if x == null or not is_instance_valid(x) else ("the player" if x == v else "%s %d" % [(x as TrafficCar).spec_id if x is TrafficCar else x.get_class(), x.get_instance_id() % 1000])
+						print("        %s: %.1f m ahead, %.1f right, facing %.1f, %.0f km/h, stopped %.0f s, on %s, %.0f m to go, next %s, waits %s, has the junction %s, refused '%s', behind %s at %.1f, in a turn %s, squeezes by %s" % [name_of.call(car), to.dot(-v.global_transform.basis.z), to.dot(v.global_transform.basis.x), car.heading.dot(-v.global_transform.basis.z), car.speed * 3.6, car.stopped_for, car.cursor.key, car.cursor.to_junction(), world.traffic._next_road(car.cursor), car.waiting, car.has_lock, car.refused, name_of.call(car.lead), car.lead_gap, car.turn != null, name_of.call(car.squeezing)])
 		if auto.cursor.valid():
 			var d := auto.cursor.data()
 			var kind := "motorway" if int(d.get("kind", 0)) == 2 else ("slip road" if int(d.get("kind", 0)) == 3 else ("town" if auto.cursor.built_up() else "country"))
