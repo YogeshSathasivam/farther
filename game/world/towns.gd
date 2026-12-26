@@ -8,6 +8,7 @@ extends Node3D
 ## at night (level 2). What comes and what goes fades across, so that nothing pops.
 
 const GROUP := 4 # squares along the side of a group
+const SPILL := 120.0 # metres that what belongs to a plot may stand beyond the square it is listed under
 const SIGNS := 260.0 # how far off signs are put up, metres
 const KEEP := 1.14 # how much further something must be to go than it was when it came
 const FADE_TIME := 0.45
@@ -697,7 +698,7 @@ func _update_parked() -> void:
 			var square: Dictionary = group["squares"][at]
 			var spots: Array = square.get("stands", [])
 			var cars: Dictionary = square["cars"]
-			if spots.is_empty() or (cars.is_empty() and _distance(at.x * TownPlan.TILE, at.y * TownPlan.TILE, TownPlan.TILE) > PARK_NEAR):
+			if spots.is_empty() or (cars.is_empty() and _distance(at.x * TownPlan.TILE, at.y * TownPlan.TILE, TownPlan.TILE) > PARK_NEAR + SPILL):
 				continue
 			for k in spots.size():
 				var spot: Array = spots[k]
@@ -747,7 +748,7 @@ func _spots_near(sort: String, lod: int, x: float, z: float, reach: float) -> Ar
 	var list: Array = []
 	for id: Vector4i in groups:
 		var group: Dictionary = groups[id]
-		if not group["near"] or _away(group["x"], group["z"], TownPlan.TILE * GROUP, x, z) > reach:
+		if not group["near"] or _away(group["x"], group["z"], TownPlan.TILE * GROUP, x, z) > reach + SPILL:
 			continue
 		for at: Vector2i in group["squares"]:
 			var square: Dictionary = group["squares"][at]

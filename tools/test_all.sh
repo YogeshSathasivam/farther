@@ -126,6 +126,7 @@ run "every kind of job can be found" godot res://tests/kinds_test.tscn -- --find
 for t in taxi delivery van truck lorry bus; do
 	run "kinds of job: $t" godot --fixed-fps 30 res://tests/kinds_test.tscn -- --trade=$t
 done
+run "doors and benches close by, over the edges of the map's squares" godot res://tests/near_search_test.tscn
 for t in taxi delivery truck lorry bus rest; do
 	run "a job in hand over a break: $t" godot --fixed-fps 30 res://tests/held_job_test.tscn -- --only=$t
 done
