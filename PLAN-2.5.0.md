@@ -77,6 +77,7 @@ Anything the owner notes while playing 2.0.0 is added here.
 - **Menus:** every page opens at once and looks finished.
 
 Anything the owner notes while playing 2.0.0 is added to section 1.
+- Autodrive passes somebody standing in the lane rather fast: 0.9 m beside them at about 11 m/s, when it came at 70 km/h. It should be nearer walking pace. `tests/people_ahead_test.tscn` allows 11.7 m/s, and one run in seven had 11.8.
 
 ## 9. Order of work
 
