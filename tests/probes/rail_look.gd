@@ -156,7 +156,7 @@ func _find(kind: String, skip: int) -> Dictionary:
 					if (int(gen.get_road(ci, cj, dir)["kind"]) == 2) != (kind == "motorway"):
 						continue
 					for q: Dictionary in gen.get_road(ci, cj, dir).get("rail_crosses", []):
-						if int(q["kind"]) == maxi(["level", "over", "under"].find("over" if kind == "motorway" else kind), 0):
+						if int(q["kind"]) == maxi(["level", "over", "under"].find("over" if kind in ["motorway", "traffic_over"] else kind), 0):
 							skip -= 1
 							if skip < 0:
 								q["road"] = Vector3i(ci, cj, dir)
@@ -191,6 +191,9 @@ func _pictures(kind: String, s: Dictionary) -> void:
 		var c := _at(x + t.x * 20.0, z + t.z * 20.0, 0.0)
 		await _shot("mouth", c + t * 25.0 + Vector3.UP * 3.0, c - t * 20.0 + Vector3.UP * 3.0)
 		await _shot("mouth_high", c + t * 45.0 + Vector3(-t.z, 0.0, t.x) * 40.0 + Vector3.UP * 30.0, c - t * 20.0)
+		return
+	if kind.begins_with("traffic"):
+		await _traffic_pictures(kind, s)
 		return
 	if kind == "driver" or kind == "goods":
 		await _crossing_pictures(kind, s)
@@ -254,6 +257,43 @@ func _pictures(kind: String, s: Dictionary) -> void:
 				await _seconds(12.0)
 				await _shot("train_stands", mid + out_ * 30.0 + t * 45.0 + Vector3.UP * 14.0, mid)
 				break
+
+
+## Cars of the traffic right on the rails, or on the bridge over them: do their wheels stand on the road?
+func _traffic_pictures(kind: String, s: Dictionary) -> void:
+	Traffic.apply_preset("rush_hour")
+	var x: float = s["x"]
+	var z: float = s["z"]
+	var t := Vector3(s["tx"], 0.0, s["tz"])
+	var road_id: Vector3i = s["road"]
+	var r := Rails._along(world.gen.get_road(road_id.x, road_id.y, road_id.z)["points"], s["at"])
+	var road := Vector3(r.x, 0.0, r.y)
+	# The player's car waits in the field: a jump would put it on the road.
+	var field := Vector2(x + t.x * 45.0 - t.z * 25.0, z + t.z * 45.0 + t.x * 25.0)
+	session.vehicle.place(Transform3D(Basis.IDENTITY, world.to_local_pos(field.x, world.gen.height(field.x, field.y) + 0.8, field.y)))
+	session.vehicle.in_handbrake = 1.0
+	var got := 0
+	var seen := {}
+	for i in 60 * 120:
+		await get_tree().process_frame
+		var mid: Vector3 = world.to_local_pos(x, world.gen.surface_at(x, z)[0], z)
+		for car: TrafficCar in world.traffic.get("cars"):
+			var to: Vector3 = car.global_position - mid
+			to.y = 0.0
+			if to.length() < 3.5 and not seen.has(car.get_instance_id()):
+				seen[car.get_instance_id()] = true
+				got += 1
+				var at := car.global_position
+				cam.look_at_from_position(at + t * 7.0 - road * 3.0 + Vector3.UP * 1.1, at + Vector3.UP * 0.4)
+				cam.make_current()
+				await RenderingServer.frame_post_draw
+				if got == 1:
+					await RenderingServer.frame_post_draw # the first is still seen by the camera before
+				get_viewport().get_texture().get_image().save_png("%s_%s_%d.png" % [out, kind, got])
+				print("picture %s %d: %s at %.1f m/s, %s from the middle" % [kind, got, car.spec_id, car.speed, to])
+				break
+		if got >= 4:
+			return
 
 
 ## A crossing that closes, from the driver's seat, or a goods train that goes over it, from beside the road.
