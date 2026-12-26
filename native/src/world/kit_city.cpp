@@ -709,6 +709,19 @@ void build_tower(Site &s) {
 			Facade g = f;
 			g.win = W_CURTAIN_DARK;
 			wall(s, q, len, 0, 1, p.height, 1.8f, g);
+			// The hall goes round the corners: whoever comes along a side street looks in as well.
+			if (s.lod < 2 && len > 5.0f) {
+				Paint hall(PLAIN);
+				hall.mode = SHOP;
+				hall.a = IN_LOBBY;
+				float a = 0.4f, b = len - 0.4f, foot = 0.12f, top = p.height - 0.55f;
+				m.quad(q.at(a, foot, 0.05f), q.at(b, foot, 0.05f), q.at(b, top, 0.05f), q.at(a, top, 0.05f), Vector2(a, foot), Vector2(b, foot), Vector2(b, top), Vector2(a, top), hall, 1.0f, 1.0f, Vector2(len, p.height));
+				int posts = s.lod == 0 ? std::max(1, (int)(len / 2.4f)) : 0;
+				for (int i = 1; i < posts; i++) {
+					float u = a + (b - a) * i / posts;
+					m.box(q, u - 0.03f, foot, 0.05f, u + 0.03f, top, 0.1f, f.trim, FRONT | LEFT | RIGHT);
+				}
+			}
 		}
 		m.panel(q, 0, p.height, len, podium, Paint(STONE_PANEL, hex(0x8a8e90)), 0.0f);
 		int cols = std::max(2, (int)(len / 7.0f));
