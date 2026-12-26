@@ -590,7 +590,8 @@ func haul(rng: RandomNumberGenerator, kind: String, x: float, z: float) -> Dicti
 		o["back"] = true
 		o["km"] = km + home
 	for pair: Array in [["bay_from", from], ["bay_to", to]]:
-		var bays: Array = (link.places.facility(pair[1]["id"]) as Dictionary).get("bays", [])
+		var f: Dictionary = link.places.facility(pair[1]["id"])
+		var bays: Array = f.get("bays", []) if not with_trailer or f.is_empty() else WorldLink.lorry_bays(f)
 		if not bays.is_empty():
 			o[pair[0]] = (bays[rng.randi() % bays.size()] as Dictionary).duplicate()
 	if with_trailer and not (o.has("bay_from") and o.has("bay_to")):

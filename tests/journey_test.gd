@@ -244,6 +244,9 @@ func _drive(offer: Dictionary, half: bool) -> void:
 	var ways := session.nav.replans
 	ended = {}
 	own_knocks = 0
+	var creeps := false
+	var creeps_from := Vector2.INF
+	var creeps_at := 0.0
 	var gate_near := -1 # the step for which the person has taken over before a gate
 	var hits := func(b: Node) -> void:
 		var v := session.vehicle
@@ -310,7 +313,11 @@ func _drive(offer: Dictionary, half: bool) -> void:
 			duty.use_long()
 			hand.gave_up = false
 		stood = stood + dt if absf(session.vehicle.speed) < 0.6 else 0.0
-		if stood > (240.0 if Args.text("traffic", "empty") != "empty" else 100.0): # a queue may take its time
+		if t > creeps_at + 120.0: # neither standing nor getting anywhere is no better
+			creeps = duty.where().distance_to(creeps_from) < 6.0 and duty.job.step().get("do", "") in ["via", "stop"] and Args.text("traffic", "empty") == "empty"
+			creeps_from = duty.where()
+			creeps_at = t
+		if creeps or stood > (240.0 if Args.text("traffic", "empty") != "empty" else 100.0): # a queue may take its time
 			var v := session.vehicle
 			var a: Autodrive = session.driver.autodrive
 			print("    it stands at %.0f, %.0f: %s" % [duty.where().x, duty.where().y, hand.where()])

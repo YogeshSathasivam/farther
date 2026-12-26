@@ -129,20 +129,35 @@ func yard_at(x: float, z: float, past: float = 1.0) -> Dictionary:
 ## swings wide round the gate post, of which only the piece just ahead is given: [the nearest point, one to steer for].
 func way_out(x: float, z: float, v: Vehicle = null, anew: bool = false) -> PackedVector2Array:
 	var here := Vector2(x, z)
-	if anew: # as long as somebody drives by hand
+	if anew and absf(v.speed) < 0.5 and here.distance_to(_way_from) > 0.5: # driven by hand: from wherever it stands last
 		_way = PackedVector2Array()
 	if v == null or v.trailer == null:
 		_way = PackedVector2Array()
 		var f := yard_at(x, z)
 		return gate(f) if not f.is_empty() else _way
-	# The way through the town may be known only a moment later: then the turn may have to go to the other side.
-	if _way.is_empty() or (_way_at < 18 and nav != null and nav.has_route and not is_same(nav.route, _way_route)):
+	if _way.is_empty():
 		var f := yard_at(x, z)
 		if f.is_empty():
 			return _way
-		_way = _way_with_trailer(f)
+		_way = _way_with_trailer(f, here, Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized())
+		_way_from = here
 		_way_route = nav.route if nav != null else []
 		_way_at = 0
+	elif _way_at < _way.size() - 46 - int(OVER_BY.x) - 14 and nav != null and nav.has_route and not is_same(nav.route, _way_route):
+		# The way through the town was known only a moment later: the turn may have to go to the other side. What leads to
+		# the gate stays as it is, or a lorry that is half round its bend would begin another one.
+		var f := yard_at(x, z)
+		_way_route = nav.route
+		if not f.is_empty():
+			var fresh := _way_with_trailer(f, here, Vector2.ZERO)
+			var out := (gate(f)[2] - gate(f)[1]).normalized()
+			var till := _way.size() - 1
+			while till > 0 and (gate(f)[1] - _way[till]).dot(out) < OVER_BY.x - 1.0:
+				till -= 1
+			for i in fresh.size():
+				if (gate(f)[1] - fresh[i]).dot(out) < OVER_BY.x - 1.0:
+					_way = _way.slice(0, till + 1) + fresh.slice(i)
+					break
 	var near := INF
 	for i in range(_way_at, mini(_way_at + 60, _way.size())):
 		var d := _way[i].distance_squared_to(here)
@@ -154,7 +169,7 @@ func way_out(x: float, z: float, v: Vehicle = null, anew: bool = false) -> Packe
 	var nose := v.global_transform.basis.z
 	var tail := v.trailer.global_transform.basis.z
 	var lined := Vector2(-nose.x, -nose.z).dot(on) > 0.97 and Vector2(-tail.x, -tail.z).dot(on) > 0.86
-	if near > 40.0 * 40.0 or _way_at > _way.size() - 10 or (_way_at > 40 and lined):
+	if near > 40.0 * 40.0 or _way_at > _way.size() - 10 or (_way_at > _way.size() - 46 and lined):
 		_way = PackedVector2Array()
 		return _way
 	return PackedVector2Array([_way[_way_at], _way[mini(_way_at + 7, _way.size() - 1)]])
@@ -162,39 +177,153 @@ func way_out(x: float, z: float, v: Vehicle = null, anew: bool = false) -> Packe
 
 var _way := PackedVector2Array() # a point for every metre
 var _way_at := 0
+var _way_from := Vector2.INF
 var _way_route: Array = [] # the route it was made for
 
-const SWING := 8.0 # metres: the turn of a lorry's front out of a gate
+const SWING := 6.5 # metres: the turn of a lorry's front out of a gate
 
 
-func _way_with_trailer(f: Dictionary) -> PackedVector2Array:
+## From where the lorry stands to the road, a point for every metre. The trailer cuts every corner, so it goes straight
+## out of the bay first, over to the gate in a wide S, straight again, and only turns with its front in the street.
+## turn: to one side of the street whatever the route says, for tests.
+func _way_with_trailer(f: Dictionary, here: Vector2, nose: Vector2, turn: float = 0.0) -> PackedVector2Array:
 	var g := gate(f)
 	var out := (g[2] - g[1]).normalized()
 	var along := Vector2(-out.y, out.x) * RoadCursor.side # to the right of whoever comes out: the way of the near lane
 	var middle := 9.0
-	var lane := 2.0
+	var half := 3.75
 	var hit := gen.nearest_road(g[2].x, g[2].y, 60.0)
 	if hit.get("found", false):
-		middle = clampf((Vector2(float(hit["x"]), float(hit["z"])) - g[1]).dot(out), 5.0, 30.0)
-		lane = clampf(float(hit["half_width"]) - 2.2, 1.0, 4.0)
+		middle = clampf((Vector2(float(hit["x"]), float(hit["z"])) - g[1]).dot(out), 3.5, 30.0)
+		half = float(hit["half_width"])
 		var t := Vector2(float(hit["tx"]), float(hit["tz"]))
 		if nav != null and nav.has_route and not nav.route.is_empty() and nav.route[0]["key"] == hit["key"]:
 			t = t if nav.route[0]["forward"] else -t
 			along = along if t.dot(along) > 0.0 else -along
-	# Out on the side away from the turn, round to the middle of the road, and over to the own lane from there.
+	if turn != 0.0: # asked for one side: 1 is to the right of the gate as gate() measures
+		along = Vector2(-out.y, out.x) * turn
+	# Out on the side away from the turn, with the front nearly over to the far kerb, and back to the own lane from there.
+	# The numbers come from working out the swept ground for every width of street and every distance of it: the less
+	# room there is, the wider the swing. tests/lorry_yards_test.gd measures all yards with them.
 	var near_side := along.dot(Vector2(-out.y, out.x) * RoadCursor.side) > 0.0
-	var from := g[1] - along * 2.0
-	var deep := middle + (0.5 if near_side else 0.0) # how far out the turn ends: worked out for gates 10 m and roads 7.5 m wide
+	var room := middle + half
+	var from := g[1] - along * clampf(2.75 - 0.36 * (room - 7.0), 0.25, 2.75)
+	var deep := room - clampf(1.0 + 0.38 * (room - 7.0), 1.0, 4.0) # how far out the turn ends
+	var lane := middle + clampf(half - 2.2, 1.0, 4.0) * (-1.0 if near_side else 1.0) # out to the own lane
 	var pts := PackedVector2Array()
-	for i in range(-24, int(deep - SWING) + 1):
+	var begun := -24
+	if nose.dot(out) > 0.85:
+		# As long a straight before the gate as goes without a sharp S, so that the trailer has come into line there.
+		for before: float in [18.0, 15.0, 13.5, OVER_BY.x]:
+			pts = _over_to(from - out * before, out, here, 50.0 if before > 16.0 else (65.0 if before > OVER_BY.x else 86.0))
+			if not pts.is_empty():
+				begun = -int(before)
+				break
+	for i in range(begun, int(deep - SWING) + 1):
 		pts.append(from + out * float(i))
 	var hub := from + out * (deep - SWING) + along * SWING
 	for i in range(1, 14):
 		var a := PI * 0.5 * i / 14.0
 		pts.append(hub - along * cos(a) * SWING + out * sin(a) * SWING)
 	for i in 46:
-		var back := (lane + 0.5 if near_side else -lane) * smoothstep(0.0, 24.0, float(i))
-		pts.append(hub + out * (SWING - back) + along * float(i))
+		var p := hub + out * SWING + along * float(i)
+		pts.append(p - out * ((deep - lane) * smoothstep(0.0, 24.0, float(i)) - _strays(p, g[1], out, middle, hit)))
+	return pts
+
+
+## How much further out than at the gate the middle of a street is beside a point: it may bend. 0 where another one begins.
+func _strays(p: Vector2, gate_at: Vector2, out: Vector2, middle: float, at_gate: Dictionary) -> float:
+	var hit := gen.nearest_road(p.x, p.y, 30.0)
+	if not hit.get("found", false) or not at_gate.get("found", false) or hit["key"] != at_gate["key"]:
+		return 0.0
+	var here := Vector2(float(hit["x"]), float(hit["z"]))
+	var way := Vector2(float(hit["tx"]), float(hit["tz"]))
+	if absf(way.cross(out)) < 0.5:
+		return 0.0
+	# Where its line crosses the line through the point, straight out.
+	var t := (p - here).cross(out) / way.cross(out)
+	return (here + way * t - gate_at).dot(out) - middle
+
+
+## The bays of a depot that a trailer can be brought to and fetched from: the four nearest to the gate. From the others a
+## lorry would have to cross the yard at a right angle, with no room to straighten up before the gate.
+static func lorry_bays(f: Dictionary) -> Array:
+	var at := gate(f)[1]
+	var bays: Array = (f.get("bays", []) as Array).duplicate()
+	bays.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return Vector2(float(a["x"]), float(a["z"])).distance_squared_to(at) < Vector2(float(b["x"]), float(b["z"])).distance_squared_to(at))
+	return bays.slice(0, 4)
+
+
+## The way in at a gate for a lorry with a trailer that comes along the street in this direction: a point for every
+## metre from 40 m before it. It swings out over the street first, or the trailer takes the gate post with it.
+func way_in(f: Dictionary, coming: Vector2) -> PackedVector2Array:
+	var g := gate(f)
+	var out := (g[2] - g[1]).normalized()
+	var over := Vector2(-out.y, out.x)
+	over = over if over.dot(coming) > 0.0 else -over
+	var middle := 9.0
+	var half := 3.75
+	var hit := gen.nearest_road(g[2].x, g[2].y, 60.0)
+	if hit.get("found", false):
+		middle = clampf((Vector2(float(hit["x"]), float(hit["z"])) - g[1]).dot(out), 3.5, 30.0)
+		half = float(hit["half_width"])
+	var room := middle + half
+	var near_side := (Vector2(-over.y, over.x) * RoadCursor.side).dot(out) < 0.0
+	var lane := middle + clampf(half - 2.2, 1.0, 4.0) * (-1.0 if near_side else 1.0)
+	var line := room - clampf(1.0 + 0.2 * (room - 7.5), 1.0, 2.5)
+	var goal := g[1] + over * clampf(2.3 - 0.24 * (room - 7.5), 0.5, 2.6)
+	var pts := PackedVector2Array()
+	for i in range(-40, -int(SWING)):
+		var p := goal + over * float(i)
+		pts.append(p + out * (lerpf(lane, line, smoothstep(-34.0, -SWING - 5.0, float(i))) + _strays(p + out * middle, g[1], out, middle, hit)))
+	var hub := goal - over * SWING + out * (line - SWING)
+	for i in range(0, 14):
+		var a := PI * 0.5 * i / 13.0
+		pts.append(hub + over * sin(a) * SWING + out * cos(a) * SWING)
+	for i in range(1, 36):
+		pts.append(goal + out * (line - SWING - i))
+	return pts
+
+
+const OVER_BY := Vector2(12.0, 6.0) # metres: straight before the gate at least, and straight out of the bay
+const BEND := 10.0 # metres: how tight the S is
+
+
+## From a place in the yard over to another one, facing out in both, turning by so many degrees at most on the way. Empty
+## if there is no room for it.
+func _over_to(from: Vector2, out: Vector2, here: Vector2, most: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	var over := Vector2(-out.y, out.x)
+	var aside := (from - here).dot(over)
+	var ahead := (from - here).dot(out)
+	if absf(aside) < 0.5:
+		return pts
+	over *= signf(aside)
+	aside = absf(aside)
+	# Two bends the same way round by the same angle, with a straight between them.
+	for first: float in [OVER_BY.y, OVER_BY.y * 0.5, 0.0]:
+		var room := ahead - first
+		for i in range(1, int(most)):
+			var a := deg_to_rad(float(i))
+			var line := (room - 2.0 * BEND * sin(a)) / cos(a)
+			if line < 0.0:
+				break
+			if 2.0 * BEND * (1.0 - cos(a)) + line * sin(a) < aside:
+				continue
+			var all := 2.0 * BEND * a + line
+			var p := here
+			for k in int(first):
+				pts.append(here + out * float(k))
+			p = here + out * first
+			var n := int(ceil(all))
+			var step := all / n
+			for k in n:
+				pts.append(p)
+				var gone := (k + 0.5) * step
+				var turned := minf(gone / BEND, a) if gone < BEND * a + line else maxf(a - (gone - BEND * a - line) / BEND, 0.0)
+				p += (out * cos(turned) + over * sin(turned)) * step
+			return pts
 	return pts
 
 

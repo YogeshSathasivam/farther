@@ -92,6 +92,17 @@ func _yard(duty: Duty, f: Dictionary, drive: bool) -> void:
 	var c := {}
 	var time := 0.0
 	for go in 4:
+		if go > 0: # as anybody would: out again, straight on, and back in
+			print("        try %d ended %.2f m to the side, %.1f degrees, %.2f m off the door: out again" % [go, c["side"], c["angle"], c["ahead"]])
+			var from := v.global_position
+			var since := 0.0
+			while v.global_position.distance_to(from) < 13.0 and since < 14.0:
+				driver._drive(1.0 / Engine.physics_ticks_per_second, v, 1.6, 0.0)
+				await get_tree().physics_frame
+				since += 1.0 / Engine.physics_ticks_per_second
+			driver._hold()
+			await _wait(1.0)
+			time += since + 1.0
 		if not driver.plan(there, f):
 			break
 		while not driver.step(1.0 / Engine.physics_ticks_per_second):

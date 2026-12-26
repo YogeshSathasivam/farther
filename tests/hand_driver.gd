@@ -113,6 +113,9 @@ func step(dt: float) -> void:
 
 ## Into a bay tail first, or back under a trailer.
 func _dock(dt: float, duty: Duty, v: Vehicle) -> void:
+	if in_yard == null and tries == 0 and v.trailer != null and gate_at >= 0 and path.size() > 8 and at < path.size() - 4:
+		_drive(dt, v, duty.job) # the trailer still hangs in the gate: on to the end of the way first
+		return
 	if _pull_out > 0.0: # not well enough: out of the bay again, straight on, and back in
 		_pull_out -= dt
 		if v.global_position.distance_to(_pulled_from) < 13.0 and _pull_out > 0.0:
@@ -623,13 +626,19 @@ func _build(s: Dictionary) -> void:
 				var last := pts.size() - 1
 				var way := (pts[last] - pts[maxi(last - 3, 0)]).normalized()
 				var t := (g[1] - pts[last]).cross(out) / way.cross(out) if absf(way.cross(out)) > 0.3 else 0.0
-				# With a trailer a little further, as it cuts the corner, and in along the far side of the gate.
-				var wide := 5.0 if v.trailer != null else 0.0
-				_line(pts, pts[last] + way * (maxf(t, 0.0) + wide), 5.0)
-				if wide > 0.0:
-					_line(pts, g[1] + way * 1.2, 3.0)
-				_line(pts, g[0] - out * 3.0 + way * wide * 0.24, 3.0)
-				_round(pts, 9.0, last)
+				if v.trailer != null:
+					# It cuts the corner, so it swings out first.
+					var turn := link.way_in(f, way)
+					while last > 2 and (pts[last] - turn[0]).dot((turn[1] - turn[0]).normalized()) > -3.0:
+						last -= 1
+					pts.resize(last + 1)
+					_limit.resize(last + 1)
+					for p in turn:
+						_put(pts, p, 3.0)
+				else:
+					_line(pts, pts[last] + way * maxf(t, 0.0), 5.0)
+					_line(pts, g[0] - out * 3.0, 3.0)
+					_round(pts, 9.0, last)
 				_slow(pts, 3.5)
 				gate_at = pts.size() - 1
 		else:
