@@ -394,6 +394,8 @@ They come before anything new; steady running and driving feel come first of all
 
 Seen in the version of that morning. Each is ticked off only after it has been tried again in the joined version.
 
+**Tried again on 26 December, late afternoon, all fifteen: none of them is left.** 69 tests (kerbs, map, houses, drives, signs, every vehicle on the keys, traffic, every kind of turn) pass; the picture, the cockpit in tall grass, the lorry, traffic cars, the rear of the car and the title page were looked at. The picture is as sharp at 100 km/h as at rest. What the computer cannot judge is the feel of a real trackpad and of a real steering wheel. Found on the way and put right: autodrive took no notice of people on the road; now it waits for them as the traffic does.
+
 1. **Blurred view.** Everything but the display was soft while driving. The picture must stay sharp on every level: the automatic resolution never falls so far that it shows, and movement is not smeared.
 2. **No way back onto the road.** After leaving the road, kerbs and pavements stop the car. Every vehicle must get back up a normal kerb, slowly and at a slant, from grass and from a standstill.
 3. **Map by trackpad.** Two fingers move the map wildly, and moving and zooming are not smooth. The map must follow the fingers exactly, glide out softly, and zoom smoothly to the pointer.
