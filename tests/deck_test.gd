@@ -13,7 +13,7 @@ const STEP := 2.0
 ## lorry with a trailer does not: WorldGen says so in the road's "tightest".
 const LEFT := {20261224: ["0,7,1"], 1: ["5,-9,0", "-5,4,3", "-5,5,0", "-5,5,2"], 2: ["4,-3,0"], 3: ["-1,8,1"],
 		7: ["3,5,0", "3,5,1", "-4,-8,1", "0,-1,1", "-5,8,0"], 42: ["-7,-8,0", "-8,-8,0"]}
-const DROP := 1.2 # deeper than this beside the road, a wall is needed
+const DROP := 1.2 # where the finished ground lies deeper than this beside the road, a wall is needed
 
 var failures := 0
 
@@ -79,8 +79,8 @@ func _world(s: int, reach: int) -> void:
 		var n := bridge.size()
 		if not bool(d["in_town"]) and int(d["kind"]) < 2: # motorway_test measures those
 			_bends(sharp, road[0], d)
-		var wide := maxf(hw + 1.0, LORRY * 0.5)
-		box.size = Vector3(wide * 2.0, HIGH - LOW, STEP * 1.1)
+		var fast := int(d["kind"]) >= 2
+		var lanes: Dictionary = {} # sample a bridge begins at -> the roads that run beside it
 		# A slip road parts from a motorway where a wall of that may just have ended.
 		var f := 0.34 if int(d["kind"]) == 3 else 0.0
 		while f < n - 1.01:
@@ -91,15 +91,30 @@ func _world(s: int, reach: int) -> void:
 			var back := -Vector3(at["tx"], rise, at["tz"]).normalized()
 			var up := back.cross(right).normalized()
 			query.transform = Transform3D(Basis(right, up, back).orthonormalized(), o + up * (LOW + HIGH) * 0.5)
+			# On motorways and slip roads the hard shoulder has to be free too.
+			var i := int(f)
+			var wide := minf(minf(d["left"][i], d["left"][i + 1]), minf(d["right"][i], d["right"][i + 1])) if fast else hw + 1.0
+			box.size = Vector3(maxf(wide, LORRY * 0.5) * 2.0, HIGH - LOW, STEP * 1.1)
 			places += 1
 			if not space.intersect_shape(query, 1).is_empty():
 				_note(stuck, road[0], o, f)
 			if bridge[int(f)] == 1 and bridge[int(f) + 1] == 1:
 				for side: float in [-1.0, 1.0]:
-					var out := o + right * side * (hw + 4.0)
+					var out := o + right * side * (_edge(d, f, side) + 4.0)
 					edges += 1
-					if o.y - gen.base_height(out.x, out.z) < DROP or _on_road(d, out, f):
+					if o.y - gen.height(out.x, out.z) < DROP or _on_road(d, out, f):
 						continue
+					if fast:
+						var from := i
+						while from > 0 and bridge[from - 1] == 1:
+							from -= 1
+						if not lanes.has(from):
+							var to := i
+							while to < n - 1 and bridge[to + 1] == 1:
+								to += 1
+							lanes[from] = Roadside.others(gen, d, from, to)
+						if Roadside.on_lane(lanes[from], o + right * side * (_edge(d, f, side) + 0.7)):
+							continue # another road's tarmac lies there
 					# An opening counts from 1.2 m: no vehicle is so narrow, and none has to be found twice.
 					if _free(space, d, f, side) and ((_free(space, d, f + 0.1, side) and _free(space, d, f + 0.2, side)) or (f >= 0.2 and _free(space, d, f - 0.1, side) and _free(space, d, f - 0.2, side))):
 						_note(open, road[0], o, f)
@@ -112,13 +127,19 @@ func _world(s: int, reach: int) -> void:
 	_tell(s, open, "seed %d: a wall wherever the deck has an edge (%d places)" % [s, edges])
 
 
-## Whether nothing stands between the edge of the road and the place beside it where the drop was measured.
+## How far the paving reaches on one side.
+func _edge(d: Dictionary, f: float, side: float) -> float:
+	return Bridges.wall_at(d, f, side) - Bridges.BESIDE_RAIL if int(d["kind"]) >= 2 else float(d["half_width"])
+
+
+## Whether nothing stands beside the edge of the road. In the crook of a sharp corner the two walls meet well over
+## four metres from it.
 func _free(space: PhysicsDirectSpaceState3D, d: Dictionary, f: float, side: float) -> bool:
 	var at := TownBuilder.curve_at(d, f)
-	var hw := float(d["half_width"])
+	var edge := _edge(d, f, side)
 	var out := Vector3(-float(at["tz"]), float(at["bank"]), float(at["tx"])).normalized() * side
 	var from := Vector3(at["x"], float(at["y"]) + 0.3, at["z"])
-	var ray := PhysicsRayQueryParameters3D.create(from + out * (hw + 0.2), from + out * (hw + 4.0))
+	var ray := PhysicsRayQueryParameters3D.create(from + out * (edge + 0.2), from + out * (edge + 5.5))
 	ray.hit_back_faces = true
 	return space.intersect_ray(ray).is_empty()
 

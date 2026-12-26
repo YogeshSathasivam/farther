@@ -1,6 +1,7 @@
 extends Node
-## Steel barriers once stood right across the roundabouts of motorway junctions, for they follow the line of their
-## road to its very end. None may stand on a roundabout or on the lanes of another road.
+## Steel barriers, bridge walls and direction signs once stood right across the roundabouts of motorway junctions, for
+## they follow the line of their road to its very end. Nothing solid may stand on the tarmac of another road or a
+## roundabout, or in the mouth of its own.
 ##   tools/godot_run.sh 170 --headless res://tests/barriers_test.tscn -- [--seed=] [--reach=3] [--quit=900]
 
 const NEAR := 32.0
@@ -34,8 +35,8 @@ func _ready() -> void:
 	side.set("world", world)
 	var fast := 0
 	var spent := 0.0 # milliseconds
-	var looked := {"barriers": 0}
-	var bad := {"barriers": {}}
+	var looked := {"barriers": 0, "bridge walls": 0}
+	var bad := {"barriers": {}, "bridge walls": {}}
 	for key: Vector3i in roads:
 		var d: Dictionary = roads[key]
 		var pts: PackedFloat64Array = d["points"]
@@ -51,6 +52,21 @@ func _ready() -> void:
 			var p := Vector3(rails[i + 3] + float(made["ox"]), rails[i + 7], rails[i + 11] + float(made["oz"]))
 			looked["barriers"] += 1
 			_judge(p, key, bad["barriers"])
+		if d["in_town"]:
+			continue
+		for run: Array in Bridges.runs(d):
+			if Args.has("list") and int(d["kind"]) >= 2:
+				print("    bridge of road %s, kind %d, points %d to %d, at (%.0f, %.0f), half width %.1f, edges %.1f %.1f" % [key, d["kind"], run[0], run[1], pts[int(run[0]) * 2], pts[int(run[0]) * 2 + 1], d["half_width"], d["left"][run[0]], d["right"][run[0]]])
+			var ends := Bridges.reach(gen, d, int(run[0]), int(run[1]))
+			var lanes: Array = Roadside.others(gen, d, int(run[0]), int(run[1])) if int(d["kind"]) >= 2 else []
+			for k in int((ends.y - ends.x) * 4.0) + 1:
+				var r := TownBuilder.curve_at(d, ends.x + k * 0.25)
+				for s: float in [-1.0, 1.0]:
+					if not Bridges.walled(d, lanes, ends.x + k * 0.25, s):
+						continue
+					var lat := s * (Bridges.wall_at(d, ends.x + k * 0.25, s) + Bridges.WALL * 0.5)
+					looked["bridge walls"] += 1
+					_judge(Vector3(float(r["x"]) - float(r["tz"]) * lat, float(r["y"]), float(r["z"]) + float(r["tx"]) * lat), key, bad["bridge walls"])
 	check(fast > 20 and rings.size() > 10, "there are motorways and roundabouts to look at (%d roads, %d of them fast, %d roundabouts)" % [roads.size(), fast, rings.size()])
 	for what: String in bad:
 		var found: Dictionary = bad[what]

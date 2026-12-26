@@ -7,6 +7,7 @@ extends Node3D
 const REACH := 2600.0
 const SHOULDER := 1.6 # the road's own surface runs this far out
 const WALL := 0.4
+const BESIDE_RAIL := 0.5 # on motorways and slip roads: from the edge of the paving, with the steel barrier in between
 
 var world: World
 var _built: Dictionary = {} # Vector4i(ci, cj, dir, first sample) -> Node3D, or null while on its way
@@ -34,6 +35,30 @@ static func runs(d: Dictionary) -> Array:
 			j += 1
 		out.append([i, j])
 		i = b.find(1, j + 1)
+	return out
+
+
+## From where to where the walls stand, as places along the road like those of its points. The ground is left alone one
+## point further each way than the bridge; the ends stand in the banks there. But never in a roundabout or its mouths.
+static func reach(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Vector2:
+	var pts: PackedFloat64Array = d["points"]
+	var n := pts.size() / 2
+	var out := Vector2(maxf(i0 - 1.2, 0.0), minf(i1 + 1.2, n - 1.01))
+	for end: String in ["a_node", "b_node"]:
+		var id: Vector3i = d[end]
+		var node := gen.get_node(id.x, id.y, id.z)
+		if int(node.get("control", 0)) != 3:
+			continue
+		var middle := Vector2(float(node["x"]), float(node["z"]))
+		var first := end == "a_node"
+		while (out.x < i0 if first else out.y > i1): # the deck itself ends before every ring
+			var at := TownBuilder.curve_at(d, out.x if first else out.y)
+			if Vector2(float(at["x"]), float(at["z"])).distance_to(middle) > float(node["radius"]) + 1.0:
+				break
+			if first:
+				out.x = minf(out.x + 0.25, i0)
+			else:
+				out.y = maxf(out.y - 0.25, i1)
 	return out
 
 
@@ -105,18 +130,39 @@ static func _underside(length: float, stone: bool, height: float) -> Array:
 	return out
 
 
+## How far from the middle of the road its wall stands on one side. Motorways are wider where slip roads join.
+static func wall_at(d: Dictionary, f: float, side: float) -> float:
+	if int(d["kind"]) < 2 or not d.has("right"):
+		return float(d["half_width"]) + SHOULDER
+	var edge: PackedFloat32Array = d["right"] if side > 0.0 else d["left"]
+	var i := clampi(int(f), 0, edge.size() - 2)
+	return lerpf(edge[i], edge[i + 1], f - i) + BESIDE_RAIL
+
+
+## Whether there is a wall on that side at all: not where two roads run together, nor on the lanes of one that joins.
+static func walled(d: Dictionary, lanes: Array, f: float, side: float) -> bool:
+	if int(d["kind"]) < 2 or not d.has("beside"):
+		return true
+	var beside: PackedByteArray = d["beside"]
+	var i := clampi(int(f), 0, beside.size() - 2)
+	if beside[i] == 1 or beside[i + 1] == 1:
+		return false
+	var r := TownBuilder.curve_at(d, f)
+	var lat := side * (wall_at(d, f, side) + WALL * 0.5)
+	return not Roadside.on_lane(lanes, Vector3(float(r["x"]) - float(r["tz"]) * lat, float(r["y"]), float(r["z"]) + float(r["tx"]) * lat))
+
+
 func _work(d: Dictionary, i0: int, i1: int) -> Dictionary:
 	return build(world.gen, d, i0, i1)
 
 
 ## The mesh and the solid shape of one bridge, from its first sample to its last.
 func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
-	var hw := float(d["half_width"])
+	var lanes: Array = Roadside.others(gen, d, i0, i1) if int(d["kind"]) >= 2 else []
 	var pts: PackedFloat64Array = d["points"]
-	var n := pts.size() / 2
-	# The ground is left alone one sample further each way; the ends stand in the banks there.
-	var f0 := maxf(i0 - 1.2, 0.0)
-	var f1 := minf(i1 + 1.2, n - 1.01)
+	var ends := reach(gen, d, i0, i1)
+	var f0 := ends.x
+	var f1 := ends.y
 	var ox := pts[i0 * 2]
 	var oz := pts[i0 * 2 + 1]
 	var length := (f1 - f0) * 6.0
@@ -126,7 +172,7 @@ func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 	for i in range(i0, i1 + 1, 3):
 		height = maxf(height, float(d["y"][i]) - gen.base_height(pts[i * 2], pts[i * 2 + 1]))
 	var profile := _underside(length, stone, height)
-	var tight := _tight(d, int(f0), int(f1), hw + SHOULDER + WALL)
+	var tight := _tight(d, int(f0), int(f1))
 	# More rows where the underside runs straight, so that the bridge follows the road; many round a corner.
 	var rows: Array = []
 	for k in profile.size():
@@ -138,30 +184,32 @@ func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 			for q in range(1, parts):
 				rows.append([lerpf(profile[k - 1][0], profile[k][0], float(q) / parts), profile[k][1] if is_inf(profile[k - 1][1]) else lerpf(profile[k - 1][1], profile[k][1], float(q) / parts)])
 		rows.append(profile[k])
-	var out := hw + SHOULDER + WALL
-	var inner := hw + SHOULDER - 0.05
 	var top := 0.85 if stone else 0.5
 	var tone := Color(1.0, 0.0, 0.0) if stone else Color(0.5, 0.0, 0.0)
 	var tones := [tone, tone, tone, tone]
 	var prev: Dictionary = {}
 	for row: Array in rows:
-		var at := TownBuilder.curve_at(d, f0 + float(row[0]) / 6.0)
+		var place := f0 + float(row[0]) / 6.0
+		var at := TownBuilder.curve_at(d, place)
+		var wide := [wall_at(d, place, -1.0), wall_at(d, place, 1.0)]
 		var o := Vector3(float(at["x"]) - ox, float(at["y"]), float(at["z"]) - oz)
 		var right := Vector3(-float(at["tz"]), 0.0, float(at["tx"]))
 		var under := o.y - float(row[1])
 		if is_inf(row[1]):
 			var ground := INF
-			for side: float in [-1.0, 0.0, 1.0]:
-				ground = minf(ground, gen.base_height(float(at["x"]) + right.x * out * side, float(at["z"]) + right.z * out * side))
+			for lat: float in [-float(wide[0]) - WALL, 0.0, float(wide[1]) + WALL]:
+				ground = minf(ground, gen.base_height(float(at["x"]) + right.x * lat, float(at["z"]) + right.z * lat))
 			under = minf(ground - 0.8, o.y - 1.5)
-		var here := {"o": o, "right": right, "bank": float(at["bank"]), "s": float(row[0]), "under": under, "ahead": Vector3(float(at["tx"]), 0.0, float(at["tz"]))}
-		for side: float in [-1.0, 1.0]:
-			here[side] = not tight.is_empty() and _on_road(d, f0 + float(row[0]) / 6.0, float(at["x"]) + right.x * inner * side, float(at["z"]) + right.z * inner * side)
+		var here := {"o": o, "right": right, "bank": float(at["bank"]), "s": float(row[0]), "under": under, "ahead": Vector3(float(at["tx"]), 0.0, float(at["tz"])), "wide": wide, "wall": [false, false]}
+		for k in 2:
+			var lat := (k * 2.0 - 1.0) * (float(wide[k]) - 0.05)
+			var own := not tight.is_empty() and _on_road(d, place, float(at["x"]) + right.x * lat, float(at["z"]) + right.z * lat)
+			here["wall"][k] = not own and walled(d, lanes, place, k * 2.0 - 1.0)
 		if not prev.is_empty():
-			_piece(shell, prev, here, out, inner, top, tones, stone)
+			_piece(shell, prev, here, top, tones, stone)
 		prev = here
 	if not stone:
-		_rails(shell, d, f0, length, hw, ox, oz, top)
+		_rails(shell, d, lanes, f0, length, ox, oz, top)
 	shell.st.generate_tangents()
 	var shape := ConcavePolygonShape3D.new()
 	shape.backface_collision = true
@@ -171,7 +219,8 @@ func build(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Dictionary:
 
 ## The samples at which the road bends so sharply that a wall on the inside of the bend would come to stand
 ## on the road.
-static func _tight(d: Dictionary, i0: int, i1: int, out: float) -> PackedInt32Array:
+static func _tight(d: Dictionary, i0: int, i1: int) -> PackedInt32Array:
+	var out := float(d["half_width"]) + SHOULDER + WALL
 	var found := PackedInt32Array()
 	var pts: PackedFloat64Array = d["points"]
 	for i in range(maxi(i0, 1), mini(i1 + 1, pts.size() / 2 - 1)):
@@ -197,61 +246,71 @@ static func _on_road(d: Dictionary, f: float, x: float, z: float) -> bool:
 
 
 ## One length of the bridge: both walls, the coping on them, and the underside.
-func _piece(shell: Tunnels.Shell, a: Dictionary, b: Dictionary, out: float, inner: float, top: float, tones: Array, stone: bool) -> void:
+func _piece(shell: Tunnels.Shell, a: Dictionary, b: Dictionary, top: float, tones: Array, stone: bool) -> void:
 	var at := func(r: Dictionary, lat: float, y: float) -> Vector3:
 		var o: Vector3 = r["o"]
 		var p := o + (r["right"] as Vector3) * lat
 		p.y = y
 		return p
-	var deck := func(r: Dictionary, side: float) -> float: return (r["o"] as Vector3).y + float(r["bank"]) * side * inner
+	var wide := func(r: Dictionary, side: float) -> float: return float(r["wide"][1 if side > 0.0 else 0])
+	var deck := func(r: Dictionary, side: float) -> float: return (r["o"] as Vector3).y + float(r["bank"]) * side * (wide.call(r, side) - 0.05)
+	var la: float = -wide.call(a, -1.0) - WALL # the outer faces, left and right
+	var lb: float = -wide.call(b, -1.0) - WALL
+	var ra: float = wide.call(a, 1.0) + WALL
+	var rb: float = wide.call(b, 1.0) + WALL
 	var sa := float(a["s"])
 	var sb := float(b["s"])
 	if sb - sa < 0.001:
 		# A face standing upright: the side of a pier.
 		var n: Vector3 = (a["ahead"] as Vector3) * (1.0 if float(a["under"]) < float(b["under"]) else -1.0)
 		var h := float(b["under"]) - float(a["under"])
-		shell.quad([at.call(a, -out, a["under"]), at.call(a, out, a["under"]), at.call(b, out, b["under"]), at.call(b, -out, b["under"])], [n, n, n, n], [Vector2(0.0, 0.0), Vector2(out * 2.0, 0.0), Vector2(out * 2.0, -h), Vector2(0.0, -h)], tones, false)
+		shell.quad([at.call(a, la, a["under"]), at.call(a, ra, a["under"]), at.call(b, rb, b["under"]), at.call(b, lb, b["under"])], [n, n, n, n], [Vector2(0.0, 0.0), Vector2(ra - la, 0.0), Vector2(ra - la, -h), Vector2(0.0, -h)], tones, false)
 		return
 	for side: float in [-1.0, 1.0]:
-		if a[side] or b[side]:
-			continue # the road itself lies there
+		if not a["wall"][1 if side > 0.0 else 0] or not b["wall"][1 if side > 0.0 else 0]:
+			continue
+		var ia: float = wide.call(a, side) - 0.05 # the inner face, the outer one
+		var ib: float = wide.call(b, side) - 0.05
+		var oa := ia + WALL + 0.05
+		var ob := ib + WALL + 0.05
 		var ta: float = deck.call(a, side) + top
 		var tb: float = deck.call(b, side) + top
 		var n0: Vector3 = (a["right"] as Vector3) * side
 		var n1: Vector3 = (b["right"] as Vector3) * side
-		shell.quad([at.call(a, out * side, a["under"]), at.call(b, out * side, b["under"]), at.call(b, out * side, tb), at.call(a, out * side, ta)], [n0, n1, n1, n0], [Vector2(sa, ta - float(a["under"]) + 0.2), Vector2(sb, tb - float(b["under"]) + 0.2), Vector2(sb, 0.2), Vector2(sa, 0.2)], tones, false)
-		shell.quad([at.call(a, inner * side, ta - top - 0.4), at.call(b, inner * side, tb - top - 0.4), at.call(b, inner * side, tb), at.call(a, inner * side, ta)], [-n0, -n1, -n1, -n0], [Vector2(sa, top + 0.4), Vector2(sb, top + 0.4), Vector2(sb, 0.0), Vector2(sa, 0.0)], tones, true)
+		shell.quad([at.call(a, oa * side, a["under"]), at.call(b, ob * side, b["under"]), at.call(b, ob * side, tb), at.call(a, oa * side, ta)], [n0, n1, n1, n0], [Vector2(sa, ta - float(a["under"]) + 0.2), Vector2(sb, tb - float(b["under"]) + 0.2), Vector2(sb, 0.2), Vector2(sa, 0.2)], tones, false)
+		shell.quad([at.call(a, ia * side, ta - top - 0.4), at.call(b, ib * side, tb - top - 0.4), at.call(b, ib * side, tb), at.call(a, ia * side, ta)], [-n0, -n1, -n1, -n0], [Vector2(sa, top + 0.4), Vector2(sb, top + 0.4), Vector2(sb, 0.0), Vector2(sa, 0.0)], tones, true)
 		# The coping stands out a little on both sides.
 		var lip := 0.07 if stone else 0.03
 		var high := 0.14
 		var up := [Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP]
-		shell.quad([at.call(a, (inner - lip) * side, ta + high), at.call(b, (inner - lip) * side, tb + high), at.call(b, (out + lip) * side, tb + high), at.call(a, (out + lip) * side, ta + high)], up, [Vector2(sa, 0.2), Vector2(sb, 0.2), Vector2(sb, 0.7), Vector2(sa, 0.7)], tones, true)
-		for edge: Array in [[out + lip, 1.0], [inner - lip, -1.0]]:
-			var e0 := n0 * float(edge[1])
-			var e1 := n1 * float(edge[1])
-			shell.quad([at.call(a, float(edge[0]) * side, ta - 0.02), at.call(b, float(edge[0]) * side, tb - 0.02), at.call(b, float(edge[0]) * side, tb + high), at.call(a, float(edge[0]) * side, ta + high)], [e0, e1, e1, e0], [Vector2(sa, 0.3), Vector2(sb, 0.3), Vector2(sb, 0.15), Vector2(sa, 0.15)], tones, false)
+		shell.quad([at.call(a, (ia - lip) * side, ta + high), at.call(b, (ib - lip) * side, tb + high), at.call(b, (ob + lip) * side, tb + high), at.call(a, (oa + lip) * side, ta + high)], up, [Vector2(sa, 0.2), Vector2(sb, 0.2), Vector2(sb, 0.7), Vector2(sa, 0.7)], tones, true)
+		for edge: Array in [[oa + lip, ob + lip, 1.0], [ia - lip, ib - lip, -1.0]]:
+			var e0 := n0 * float(edge[2])
+			var e1 := n1 * float(edge[2])
+			shell.quad([at.call(a, float(edge[0]) * side, ta - 0.02), at.call(b, float(edge[1]) * side, tb - 0.02), at.call(b, float(edge[1]) * side, tb + high), at.call(a, float(edge[0]) * side, ta + high)], [e0, e1, e1, e0], [Vector2(sa, 0.3), Vector2(sb, 0.3), Vector2(sb, 0.15), Vector2(sa, 0.15)], tones, false)
 	var slope := (float(b["under"]) - float(a["under"])) / (sb - sa)
 	var down := ((a["ahead"] as Vector3) * slope + Vector3.DOWN).normalized()
-	shell.quad([at.call(a, -out, a["under"]), at.call(b, -out, b["under"]), at.call(b, out, b["under"]), at.call(a, out, a["under"])], [down, down, down, down], [Vector2(sa, 0.0), Vector2(sb, 0.0), Vector2(sb, out * 2.0), Vector2(sa, out * 2.0)], tones, false)
+	shell.quad([at.call(a, la, a["under"]), at.call(b, lb, b["under"]), at.call(b, rb, b["under"]), at.call(a, ra, a["under"])], [down, down, down, down], [Vector2(sa, 0.0), Vector2(sb, 0.0), Vector2(sb, rb - lb), Vector2(sa, ra - la)], tones, false)
 
 
 ## A pair of steel rails on posts along each low wall.
-func _rails(shell: Tunnels.Shell, d: Dictionary, f0: float, length: float, hw: float, ox: float, oz: float, top: float) -> void:
-	var lat := hw + SHOULDER + WALL * 0.5
+func _rails(shell: Tunnels.Shell, d: Dictionary, lanes: Array, f0: float, length: float, ox: float, oz: float, top: float) -> void:
 	var tone := Color(0.5, 0.0, 0.0)
 	var tones := [tone, tone, tone, tone]
 	var uv := [Vector2(0.0, 0.5), Vector2(1.0, 0.5), Vector2(1.0, 0.6), Vector2(0.0, 0.6)]
 	var count := int(length / 2.5)
-	var tight := _tight(d, int(f0), int(f0 + length / 6.0), hw + SHOULDER + WALL)
+	var tight := _tight(d, int(f0), int(f0 + length / 6.0))
 	for side: float in [-1.0, 1.0]:
 		var before := Vector3.ZERO
 		var stood := false
 		for k in count + 1:
-			var at := TownBuilder.curve_at(d, f0 + length * k / count / 6.0)
+			var place := f0 + length * k / count / 6.0
+			var lat := wall_at(d, place, side) + WALL * 0.5
+			var at := TownBuilder.curve_at(d, place)
 			var right := Vector3(-float(at["tz"]), 0.0, float(at["tx"]))
 			var ahead := Vector3(float(at["tx"]), 0.0, float(at["tz"]))
 			var foot := Vector3(float(at["x"]) - ox, float(at["y"]) + float(at["bank"]) * side * lat + top + 0.1, float(at["z"]) - oz) + right * (lat * side)
-			if not tight.is_empty() and _on_road(d, f0 + length * k / count / 6.0, float(at["x"]) + right.x * lat * side, float(at["z"]) + right.z * lat * side):
+			if not walled(d, lanes, place, side) or (not tight.is_empty() and _on_road(d, place, float(at["x"]) + right.x * lat * side, float(at["z"]) + right.z * lat * side)):
 				stood = false
 				continue
 			for f: Array in [[right, ahead], [-right, ahead], [ahead, right], [-ahead, right]]:
