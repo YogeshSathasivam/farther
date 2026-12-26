@@ -164,6 +164,8 @@ Section "Farther"
   ${EndIf}
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Farther" "DisplayName" "Farther"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Farther" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Farther" "Publisher" "Yogesh (yogeshdesign.com)"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Farther" "URLInfoAbout" "https://yogeshdesign.com"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Farther" "DisplayIcon" "$INSTDIR\Farther.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Farther" "UninstallString" "$\"$INSTDIR\Uninstall.exe$\""
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\Farther" "NoModify" 1
