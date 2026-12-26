@@ -132,6 +132,7 @@ func _check_long() -> void:
 
 ## A jump to where the squares have just been asked for, and nobody has made them yet.
 func _check_rushed() -> void:
+	world.teleport(path_x[0], path_z[0]) # always from the city: where the drive ended depends on how busy the computer is
 	world.jobs.drain() # on a busy computer the streets that far away may not be there yet
 	var here := Vector2(world.focus_x, world.focus_z)
 	for key: Vector3i in world.roads.roads:
