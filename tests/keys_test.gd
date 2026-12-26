@@ -13,6 +13,7 @@ const NAMES := {"right": "a town corner to the right", "left": "a town corner to
 
 var failures := 0
 var title := "KEYS"
+var patience := 90.0 # seconds until a drive counts as not finished
 var car: Vehicle
 var driver: PlayerDriver
 var stick := false # the same course with a stick, held as exactly as a thumb can
@@ -256,7 +257,7 @@ func _follow(kind: String) -> Dictionary:
 	var stand := 0.0
 	var last := line.p.size() - 1
 	var fixed := car.speed_kmh()
-	while at < last - 1 and t - began < 90.0:
+	while at < last - 1 and t - began < patience:
 		var here := Vector2(car.global_position.x - from.x, car.global_position.z - from.z)
 		while at < last and here.distance_to(line.p[at + 1]) <= here.distance_to(line.p[at]):
 			at += 1
