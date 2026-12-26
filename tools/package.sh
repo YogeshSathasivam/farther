@@ -25,8 +25,8 @@ if [ "$WHAT" = "windows" ] || [ "$WHAT" = "all" ]; then
 	[ -f build/windows/Farther.exe ] || { echo "Windows export failed"; exit 1; }
 	cp build/windows/Farther.exe build/windows/Farther.pck build/windows/*.dll "$STAGE/"
 	# Windows line endings so Notepad shows them properly.
-	for f in tools/packaging/READ-ME-FIRST.txt LICENSE CREDITS.md; do
-		name="$(basename "$f")"; case "$name" in LICENSE) name="LICENSE.txt";; CREDITS.md) name="CREDITS.txt";; esac
+	for f in tools/packaging/READ-ME-FIRST.txt LICENSE THIRD-PARTY-NOTICES.md; do
+		name="$(basename "$f")"; case "$name" in LICENSE) name="LICENSE.txt";; THIRD-PARTY-NOTICES.md) name="THIRD-PARTY-NOTICES.txt";; esac
 		sed 's/$/\r/' "$f" > "$STAGE/$name"
 	done
 	rm -f "dist/Farther-$VERSION-windows-x64.zip"

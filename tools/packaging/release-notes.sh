@@ -5,7 +5,9 @@ set -e
 cd "$(dirname "$0")/../.."
 V="$1"
 cat <<TEXT
-An endless open-world driving game for Windows and Mac. Free and open source, with no accounts and no internet needed.
+An endless open-world driving game for Windows and Mac. Free, with no accounts and no internet needed.
+
+Designed and built by Yogesh, [yogeshdesign.com](https://yogeshdesign.com).
 
 | | Download |
 |---|---|
@@ -16,6 +18,8 @@ The game is not signed with paid certificates, so both systems warn you the firs
 
 - **Windows:** choose **More info**, then **Run anyway**.
 - **Mac:** drag Farther to Applications, right-click it and choose **Open**. On macOS 15 and later you may need **System Settings › Privacy & Security › Open Anyway**.
+
+At each start the game looks here for a newer version and offers it. **Settings › Interface** turns that off.
 
 Before you play, see the [known limits](https://github.com/YogeshSathasivam/farther/blob/v$V/README.md#known-limits).
 TEXT

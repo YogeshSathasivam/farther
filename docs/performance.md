@@ -4,20 +4,15 @@
 The PC figures are estimates until players confirm them. The Mac download also contains an Intel version, which
 has only been started on an Apple computer pretending to be an Intel one, never on a real Intel Mac.
 
-Measured on the M3 Pro, drawing every one of 1920×1080 pixels, in frames per second (average, driving):
+Measured with 2.0.0 on the M3 Pro, High at 1080p, by day, on autodrive:
 
-| Preset | Forest (heaviest) | Farmland | City |
-|---|---|---|---|
-| Low | 120 | 140 | 130 |
-| Medium | 86 | 101 | 101 |
-| High | 60 | 67 | 74 |
-| Ultra | 44 | 48 | 56 |
+| | City | Forest |
+|---|---|---|
+| Average, frames per second | 72 | 67 |
+| Slowest 1% | 48 | 55 |
 
-As installed, Low, Medium and High draw a slightly smaller picture and sharpen it up to full size, which is
-faster still (forest on High: 63 to 65). Rain in a town is the hardest case found: 58 on High. The view from
-the driver's seat costs a little more, because the mirrors are real. With "Keep the frame rate up" on (the
+A rainy night in a city centre is the hardest case, and has not been measured yet. With "Keep the frame rate up" on (the
 default), the game lowers the sharpness a little in heavy places to stay at your target.
-
 
 ## Measuring it yourself
 

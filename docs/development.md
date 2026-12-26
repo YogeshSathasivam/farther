@@ -31,9 +31,12 @@ tools/test_all.sh quick     # shorter drives, before a pull request
 tools/test_all.sh           # everything, before a release
 ```
 
-The tests drive the game without a window: long drives on autodrive, traffic, every menu, all eight vehicles on dry,
+The tests drive the game without a window: long drives on autodrive, traffic, every menu, all thirteen vehicles on dry,
 wet and snowy roads, the simulated wheel, tunnels and landmarks. Five run side by side; `JOBS=3` uses less of the
 computer. A script error anywhere counts as a failure. Each test says at the top of its file how to run it alone.
+
+`tools/journey.sh bus whole` plays a whole career of one trade: accept a job, do it, get paid, save and go on. `half` quits in the
+middle and starts the game again. A test with a window but without the director must turn vertical sync off on a Mac.
 
 ## Command-line options
 
@@ -47,10 +50,11 @@ tools/godot_run.sh 60 --windowed --resolution 1600x900 -- --scene=world --start=
 |---|---|
 | `--scene=world` or `track` | Goes straight into a drive |
 | `--start=0` to `11` | Kind of place ([list](performance.md#measuring-it-yourself)) |
-| `--vehicle=coupe` | `hatchback`, `coupe`, `muscle`, `supercar`, `sedan_ev`, `suv`, `pickup` or `truck` |
+| `--vehicle=coupe` | `hatchback`, `coupe`, `muscle`, `supercar`, `sedan_ev`, `suv`, `pickup`, `classic`, `camper`, `taxi`, `truck`, `bus` or `lorry` |
 | `--time=18.5` `--weather=rain` `--season=autumn` | Conditions |
 | `--set=graphics/preset=ultra,…` | Any setting, for this run only |
 | `--drive=auto` | Autodrive from the start |
+| `--goto=<kind of place>` `--back=200` | Starts so many metres before the nearest one |
 | `--menu=garage` | Opens a screen; the list is in `game/main.gd` |
 | `--shots=5 --label=name` | Saves a picture to `tests/output/` after 5 seconds |
 | `--bench=6` `--spikes=25` `--gaps=250` | [Measuring](performance.md#measuring-it-yourself) |

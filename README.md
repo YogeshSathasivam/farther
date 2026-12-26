@@ -2,41 +2,45 @@
 
 [![Build and release](https://github.com/YogeshSathasivam/farther/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/YogeshSathasivam/farther/actions/workflows/build.yml)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
-[![Godot 4.8](https://img.shields.io/badge/Godot-4.8-478cbf.svg)](https://godotengine.org/)
 
 An endless open-world driving game for Windows and Mac. Pick a vehicle, pick a place and drive: the world
-is generated as you go, so the road never runs out. Free, open source, no accounts and no internet needed.
+is made as you go, so the road never runs out. Drive freely, or make a career of it with a taxi, a van, a truck or a bus.
+Free, no accounts and no internet needed.
 
-![A forest road](docs/screenshots/forest.jpg)
+**Designed and built by Yogesh · [yogeshdesign.com](https://yogeshdesign.com)**
+
+![The title screen of Farther](docs/screenshots/title.jpg)
 
 | | | |
 |---|---|---|
-| ![Coast at dusk](docs/screenshots/coast_dusk.jpg) | ![A city in the rain at night](docs/screenshots/city_rain_night.jpg) | ![Desert](docs/screenshots/desert.jpg) |
-| ![Snow](docs/screenshots/snow.jpg) | ![A town](docs/screenshots/town.jpg) | ![The map](docs/screenshots/map.jpg) |
-| ![A race circuit](docs/screenshots/circuit.jpg) | ![From the driver's seat](docs/screenshots/cockpit.jpg) | ![The garage](docs/screenshots/garage.jpg) |
+| ![A road out of the forest](docs/screenshots/forest.jpg) | ![Evening near the coast](docs/screenshots/coast_dusk.jpg) | ![Desert](docs/screenshots/desert.jpg) |
+| ![A bus in a town](docs/screenshots/town.jpg) | ![A city street](docs/screenshots/city.jpg) | ![Snow](docs/screenshots/snow.jpg) |
+| ![From the driver's seat](docs/screenshots/cockpit.jpg) | ![The garage](docs/screenshots/garage.jpg) | ![The career](docs/screenshots/career.jpg) |
 
 **Documentation:** [Playing](docs/playing.md) · [Performance](docs/performance.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Art](docs/art.md) · [Changelog](CHANGELOG.md)
 
 ## What is in it
 
-- **An endless world.** Hills, forest, mountains, desert, coast and farmland, joined by a road network of
-  main roads, back roads and gravel tracks, with tunnels through the mountains and villages, towns and cities
-  along the way. Every world comes from a number: the same number always gives the same world, so you can share one.
-- **Places to find.** Airfields with a runway to stretch out on, quarries, and race circuits that time your
-  laps and remember your best in each vehicle. They are marked on the map, which can guide you to them.
-- **Eight vehicles.** Hatchback, sports coupe, supercar, muscle car, electric sedan, family SUV, 4x4 pickup and
-  box truck. Each has its own engine and sound, gearbox, tyres and handling, and a full interior with working
-  dials, mirrors, wipers and indicators. In the garage you can change the paint and its finish, roof
-  colour, wheels, brake calipers, rear wing, window tint, ride height, number plate and cabin trim.
+- **An endless world.** Hills, forest, mountains, desert, coast and farmland, joined by motorways, main roads,
+  back roads and gravel tracks, with bridges, tunnels, roundabouts, villages, towns and cities along the way. Every
+  world comes from a number: the same number always gives the same world, so you can share one.
+- **A career.** Start with a little money and work your way up: parcels and deliveries, taxi trips, loads for a box
+  truck, and bus lines with stops, passengers and a timetable. Earn licences, buy and improve vehicles of your own, and
+  stop whenever you like: a job goes on where you left it.
+- **Free drive, kept apart from it.** No money and nothing locked. All thirteen vehicles from the first minute.
+- **Thirteen vehicles.** From a small classic to a supercar, a taxi, a camper van, a twelve-metre bus and a lorry with
+  trailers. Each has its own engine and sound, gearbox, tyres and handling, and a full interior with working dials,
+  mirrors, wipers and indicators. The driver's hands turn the wheel with you.
+- **People and animals.** People walk, wait, cross and shop, and get on and off your bus or into your taxi. Cows, sheep
+  and horses stand in the fields, and deer live in the forests.
 - **Driving that reacts.** Tyre grip depends on load, surface and weather. Rain, snow, fog, time of day and
-  seasons all change how the car behaves, what you can see and how other drivers act.
+  seasons all change how the car behaves and what you can see. On some nights there are northern lights.
 - **Traffic you can tune.** Five presets from empty roads to chaos, and sliders for how busy, how fast, how
-  lawful and how bold. Traffic lights, queues, overtaking, breakdowns and roadworks. Cones, signs, fences and
-  marker posts give way when you hit them, and grass and bushes flatten.
-- **Things to do.** Free roaming, routes to any place on the map, deliveries, time trials, a photo mode, and
-  an autodrive for when you just want to watch the scenery.
-- **Three ways to drive.** A keyboard (or gamepad) with a handful of keys; a steering wheel and pedals; or a
-  wheel with an H-shifter and clutch. The game shows only the options that apply to what is plugged in.
+  lawful and how bold. Traffic lights, queues, overtaking, breakdowns and roadworks.
+- **Places to find.** Airfields, quarries, race circuits that time your laps, and sights to photograph for your album.
+- **More to do.** Routes to any place on the map, time trials, parking challenges, a photo mode, and an autodrive for
+  when you just want to watch the scenery.
+- **Three ways to drive.** A keyboard or gamepad; a steering wheel and pedals; or a wheel with an H-shifter and clutch.
 
 
 ## Get the game
@@ -76,16 +80,16 @@ game opens in a few seconds. The first drive then picks a picture quality, which
 | Processor (PC) | 4 cores, such as Core i5-6600K or Ryzen 5 1600 | 6 cores, such as Core i5-12400 or Ryzen 5 5600 |
 | Graphics (PC) | GTX 1050 Ti or RX 570, 4 GB, Vulkan | RTX 3060 or RX 6600 |
 | Memory | 8 GB | 16 GB |
-| Disk | 1 GB | 1 GB, on an SSD |
+| Disk | 2 GB | 2 GB, on an SSD |
 
 
-These are provisional: the game has only been measured on one MacBook Pro with an M3 Pro, where High runs at about
-60 frames a second at 1080p in the heaviest scenery. See [Performance](docs/performance.md).
+These are provisional: the game has only been measured on one MacBook Pro with an M3 Pro, where High at 1080p by day
+runs at 67 frames a second or more in a forest and 72 in a city. See [Performance](docs/performance.md).
 
 ## Controls
 
-Drive with **W A S D** or the arrows, **Space** for the handbrake, **C** for the camera, **F** for autodrive, **M** for the map
-and **Esc** for the menu. Gamepads work too. [All the controls](docs/playing.md#controls), and
+Drive with **W A S D** or the arrows, **Space** for the handbrake, **C** for the camera, **F** for autodrive, **M** for the map,
+**Enter** for whatever a job asks for (doors, loading, filling up) and **Esc** for the menu. Gamepads work too. [All the controls](docs/playing.md#controls), and
 [how to set up a steering wheel](docs/playing.md#steering-wheels).
 
 ## Build from source
@@ -103,6 +107,7 @@ tools/build_native.sh macos
 
 ## Known limits
 
+- **The lorry career is not open yet.** The lorry and its trailers can be driven in free drive.
 - **Force feedback is experimental.** It has only been tested against a simulated wheel. Start with a low strength.
 - **Nobody has played the Windows version yet.** It passes the automated tests on Windows, but those draw
   nothing on screen. The same goes for Intel Macs.
@@ -118,9 +123,9 @@ Reports from real steering wheels and Windows PCs are the most useful thing you 
 [CONTRIBUTING.md](CONTRIBUTING.md). In the game, **Settings › Interface › Save a problem report** writes a file to
 attach to an [issue](https://github.com/YogeshSathasivam/farther/issues/new/choose).
 
-## Licence and credits
+## Who makes it
 
-Code is under the [MIT licence](LICENSE). The game's own art and sounds are CC0. Textures and rock models come from
-[Poly Haven](https://polyhaven.com/) (CC0). The full list is in [CREDITS.md](CREDITS.md).
+Farther is designed and built by **Yogesh**. More of my work: [yogeshdesign.com](https://yogeshdesign.com).
 
-Inspired by [Slow Roads](https://slowroads.io/). Farther shares the idea and none of its code or assets.
+The code is under the [MIT licence](LICENSE), and the art and sounds are CC0. The notices that have to come with the game
+are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

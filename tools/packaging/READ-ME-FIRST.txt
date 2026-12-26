@@ -1,9 +1,10 @@
 Farther 2.0.0
 =============
 
-An endless open-world driving game. Pick a vehicle, pick a place and drive.
-Free and open source (MIT licence). Source, help and updates: see the project
-page on GitHub.
+An endless open-world driving game. Pick a vehicle, pick a place and drive,
+or make a career of it with a taxi, a van, a truck or a bus.
+
+Designed and built by Yogesh - yogeshdesign.com
 
 Starting the game
 -----------------
@@ -36,7 +37,8 @@ Keys
   N / .               music on or off / next track
   V                   next vehicle         F1      hide the display
   J / K               indicators           U       hazard lights
-  I                   wipers               G       low range (4x4)
+  I                   wipers               G       low range, or hitch
+  Enter               work: doors, load    ;       full beam
   Esc                 pause and settings
 Every key can be changed under Settings > Controls.
 

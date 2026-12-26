@@ -5,6 +5,33 @@ Changes that matter to someone playing or building the game. The layout follows
 
 ## [Unreleased]
 
+## [2.0.0]
+
+### Added
+
+- A career: deliveries, taxi, box truck and bus, with money, licences, a home, and vehicles of your own. Free drive stays apart from it, with nothing locked.
+- Five vehicles, making thirteen: a small classic, a camper van, a taxi, a city bus and a lorry with trailers.
+- Towns with people in them, new buildings and streets, motorways, bridges and roundabouts.
+- Farm animals and deer, northern lights and rainbows, sights to photograph, and an album.
+- Hands on the steering wheel, which turns with yours, and a free look all round with the mouse.
+- The game looks for new versions when it starts, and can put them in by itself. Settings › Interface turns that off.
+- Fuel and charging, parking challenges, and trailers that can be hitched and backed up.
+
+### Changed
+
+- Steering on keys is calm and exact, and the picture no longer shakes in bends.
+- A round navigation display, and a new map that is sharp at every size and works with a trackpad.
+- A new logo, opening, title, loading screens and menus.
+- Autodrive takes roundabouts and junctions as a careful driver does, gets into the right lane in time, and waits for people.
+- Every setting of a vehicle can be its own: steering, force, aids, gearbox and view.
+
+### Fixed
+
+- The mouse arrow no longer shows while driving, and the view no longer stops part of the way round.
+- Grass no longer grows through the floor of the car.
+- Vehicles get back onto the road over a kerb.
+- Long freezes when the garage opened for the first time and on the way to special places.
+
 ## [1.0.0] - 2026-12-25
 
 The first public release.
@@ -35,5 +62,6 @@ The first public release.
 - A rare crash in the first seconds of loading a drive, caused by a fault in Godot 4.8 that the game now avoids.
 - The menu music is ready sooner, and no longer holds up the other sounds for so long on slower computers.
 
-[Unreleased]: https://github.com/YogeshSathasivam/farther/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/YogeshSathasivam/farther/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/YogeshSathasivam/farther/compare/v1.0.0...v2.0.0
 [1.0.0]: https://github.com/YogeshSathasivam/farther/releases/tag/v1.0.0

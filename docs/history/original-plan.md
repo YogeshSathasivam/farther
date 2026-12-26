@@ -3,43 +3,21 @@
 > **Kept as history.** This is the plan written before the game was built, and it is not kept up to date. For how
 > things are now, start with the [documentation](../README.md).
 
-A free, installable 3D driving game for **Windows and macOS**, released publicly on GitHub and built in **Godot 4.8**. It has the calm, beautiful, endless driving of [Slow Roads](https://slowroads.io/), with a deeper simulation underneath: real force feedback, weather that changes the driving, and freedom to leave the road.
+A free, installable 3D driving game for **Windows and macOS**, released publicly on GitHub and built in **Godot 4.8**. Calm, beautiful, endless driving with a deep simulation underneath: real force feedback, weather that changes the driving, and freedom to leave the road.
 
 Status: plan only. Nothing has been installed or built yet.
 
-**Version 2 changes:** Slow Roads is now the minimum quality bar. The game is for the public, with minimum requirements. All car models are made by us. There are three control levels. The full game is built in one continuous run.
+**Version 2 changes:** The game is for the public, with minimum requirements. All car models are made by us. There are three control levels. The full game is built in one continuous run.
 
-**Version 3 changes:** very realistic graphics, as close to Forza as we can get, is now a milestone. Slow Roads stays as the minimum.
+**Version 3 changes:** very realistic graphics are now a milestone.
 
 **Version 4 changes:** the build no longer needs the G29 plugged in. It uses a simulated wheel, and an early Windows test build is made for a real G29 test.
 
-## 1. Quality bar: Slow Roads is the minimum, Forza is the goal
+## 1. Quality bar
 
-- **Minimum (must pass):** match or beat Slow Roads. The game is not finished below this.
-- **Milestone (aim for):** very realistic graphics, as close to Forza Horizon as we can get.
-
-### The minimum: Slow Roads
-
-I ran Slow Roads (web version 2.4.2) and read about its Steam version. We must match or beat it on every row.
-
-| | Slow Roads today | Our game |
-|---|---|---|
-| Landscape | Rolling hills, dense grass, varied trees, fences, clear blue sky | At least as dense and varied, with real-world scanned textures and moving vegetation |
-| Light | Clean daylight with soft shadows | Physically based sky, full day and night cycle, volumetric fog |
-| Weather | Sun, cloud, snow. Rain is on its roadmap | Rain, storms, snow, fog and wind, all affecting grip |
-| Road | One endless road that never branches | A connected network with junctions, towns and highways |
-| Off-road | Trail roads. The web version's physics assumes you stay on the road | Drive anywhere, with physics for each surface |
-| Cars | Smooth, simple bodies with opaque windows | Panel gaps, clear glass, modelled interior, working lights and dashboard |
-| Wheel | Supported, but no force feedback yet | Force feedback from the tyres |
-| Traffic | Density, speed, lanes | Those plus behaviour, vehicle mix, events and presets |
-| Autodrive | Yes | Yes: full, steering only, or speed only |
-| Start-up | Quick, straight into driving | Same: driving within seconds, menus out of the way |
-
-**How it is checked:** I take matching screenshots of both games (same kind of scene, time of day and camera) and compare them side by side. A scene that looks worse than Slow Roads is not finished.
-
-### The milestone: close to Forza
-
-Forza is made by large teams with scanned cars and an engine built for it, so an exact match is not realistic. What we can do is copy the things that make it look real, and measure how close we get.
+- **Minimum (must pass):** dense and varied landscape, natural light, all weathers, a connected road network, driving anywhere,
+  modelled cars and driving within seconds of starting.
+- **Milestone (aim for):** very realistic graphics.
 
 | Area | What we build |
 |---|---|
@@ -56,20 +34,10 @@ Forza is made by large teams with scanned cars and an engine built for it, so an
 
 **Known limit:** Godot 4.8's ray tracing is experimental and does not work on Mac. The look must therefore succeed without it. Ray-traced reflections on Windows are a possible later extra, not part of this build.
 
-**Graphics presets:** Low, Medium, High, Ultra and Cinematic. The Forza goal is judged on Ultra while driving, and on Cinematic for photo mode. Cinematic may run below 60 fps.
+**Graphics presets:** Low, Medium, High, Ultra and Cinematic. Cinematic is for photo mode and may run below 60 fps.
 
-**How it is judged:** ten fixed test scenes, including car close-up, cockpit, wet road at night, forest at sunrise, mountain and city. I compare each with public Forza Horizon images of similar scenes, for reference only and never as assets, and score five things from 1 to 5: car, light, road, landscape and weather.
-
-- **Reached:** an average of 4 or more, with nothing below 3
-- I improve the lowest score first, for at least three full rounds
-- You get the images and scores, including the weak ones. Your eye makes the final call
-- If it falls short, the game still ships as long as the Slow Roads minimum passes, and the report says what is missing
-
-### Can we use Slow Roads' own assets?
-
-**No.** Its site states a [CC BY-NC-ND 4.0](https://creativecommons.org/licenses/by-nc-nd/4.0/) licence. "ND" means changed versions may not be shared, so tweaking its models and releasing them would break the licence. The name is also a registered trademark. "Slow Roads source" copies on GitHub don't change this.
-
-We can take inspiration from its style and ideas, but every asset and line of code will be ours or freely licensed.
+**How it is judged:** ten fixed test scenes, scored from 1 to 5 for car, light, road, landscape and weather. Reached: an average of
+4 or more, with nothing below 3.
 
 ## 2. Minimum requirements
 
@@ -183,7 +151,7 @@ Six original designs, with no real brands. All are available from the start.
 - **Customise**: paint, wheels, plate, tyres, ride height, engine and handling setup
 - **Physics**: tyre grip with load, temperature and wear; suspension; engine, clutch, gearbox and differentials; aerodynamics; ABS, traction and stability control
 
-**The hardest part of the Forza goal:** without scans or bought models, cars are where the gap will show most. The sports coupe is taken to full quality first, inside and out, and then sets the standard for the other five. Each car is a replaceable file, so contributors can improve them.
+**The hardest part of the graphics goal:** without scans or bought models, cars are where the gap will show most. The sports coupe is taken to full quality first, inside and out, and then sets the standard for the other five. Each car is a replaceable file, so contributors can improve them.
 
 ## 6. Endless world
 
@@ -195,7 +163,7 @@ Generated from a **seed**. The same seed gives the same world on every computer,
 
 **Roads:** large cells each hold a town or landmark. Neighbouring cells agree where roads cross their border, so they always join. Routes avoid steep ground, are smoothed into natural curves with banking, and terrain is shaped to fit. Bridges and tunnels are added where needed. Road style can be set from gentle to twisty.
 
-**Areas:** rolling hills, forest, farmland, mountain and snow, desert, coast, towns and city. Hills, forest and coast get the most polish, since they are the direct comparison with Slow Roads.
+**Areas:** rolling hills, forest, farmland, mountain and snow, desert, coast, towns and city. Hills, forest and coast get the most polish.
 
 **Landmarks:** viewpoints, dams, airfields, quarries, circuits and abandoned places.
 
@@ -249,7 +217,7 @@ Cars keep gaps, change lanes, obey lights and give way.
 
 The README will explain both. You can add certificates later without changing the game.
 
-**Name:** it needs its own name, not close to "Slow Roads". Working title: **Farther**. I have not checked it for trademarks.
+**Name:** working title: **Farther**. I have not checked it for trademarks.
 
 ## 11. Build: the full game in one continuous run
 
@@ -262,8 +230,8 @@ Once you say go, I build everything in this plan without stopping for approval b
 5. Six vehicles with interiors
 6. Traffic and towns
 7. Adaptive settings, activities, sound, menus
-8. Performance presets and side-by-side comparison with Slow Roads (the minimum)
-9. **Graphics milestone:** close to Forza, at least three rounds of scoring and improving
+8. Performance presets and the minimum
+9. **Graphics milestone:** at least three rounds of scoring and improving
 10. Automated tests, long test drives, fixes
 11. Windows and Mac packages, README, release files
 
@@ -285,7 +253,7 @@ If one part gets stuck, I continue with the rest and return to it. Nothing is dr
 ### Finished means
 
 - [ ] Every feature in sections 3 to 9 works in the packaged app, not only in the editor
-- [ ] Hills, forest and coast match or beat Slow Roads in side-by-side screenshots
+- [ ] Hills, forest and coast meet the minimum in screenshots
 - [ ] 60 fps at 1080p High on this Mac, and the Low preset is measured
 - [ ] A 500 km automated drive has no gaps, falls or crashes, and memory stays steady
 - [ ] The same seed gives the same world on repeated runs
@@ -297,7 +265,7 @@ If one part gets stuck, I continue with the rest and return to it. Nothing is dr
 
 **Milestone, reported separately:**
 
-- [ ] Close to Forza: average score of 4 or more across the ten test scenes, with nothing below 3
+- [ ] Graphics milestone: average score of 4 or more across the ten test scenes, with nothing below 3
 - [ ] Ultra runs at 30 fps or more on this Mac at 1080p
 
 ### What I can't finish alone
@@ -316,7 +284,7 @@ If one part gets stuck, I continue with the rest and return to it. Nothing is dr
 | Real G29 problems are found late, because the build uses a simulated wheel | The Windows test build comes early. All wheel code is kept in one place, so fixes don't affect the rest of the game |
 | G29 force feedback on Mac is untested | Labelled experimental. Direct USB commands are the Mac fallback |
 | Godot also opens the wheel, which may conflict | Our extension takes over all wheel input |
-| The Forza look is not fully reached | Slow Roads is the guaranteed minimum. Scores show what is missing, and car files can be upgraded later |
+| The graphics goal is not fully reached | The minimum is guaranteed. Scores show what is missing, and car files can be upgraded later |
 | Realistic graphics slow the game down | Costly effects are limited to Ultra and Cinematic. High must hold 60 fps on this Mac |
 | Endless roads look repetitive | Automatic checks on slope and curves, plus varied landmarks |
 

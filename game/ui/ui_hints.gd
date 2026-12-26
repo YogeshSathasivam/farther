@@ -6,6 +6,7 @@ extends Control
 var items: Array = [] # [[what, text], ...]
 var align_right := false
 var note := "" # small words at the other end
+var note_colour := UiKit.FAINT
 var _rects: Array = []
 var _hover := -1
 
@@ -47,9 +48,9 @@ func _draw() -> void:
 		_rects.append(Rect2(from - 6.0, 0.0, x - from - 16.0, size.y))
 	if note != "":
 		if align_right:
-			UiKit.write_mid(self, "body", 0.0, mid, note, UiKit.fs(13), UiKit.FAINT)
+			UiKit.write_mid(self, "body", 0.0, mid, note, UiKit.fs(13), note_colour)
 		else:
-			UiKit.write_mid(self, "body", 0.0, mid, note, UiKit.fs(13), UiKit.FAINT, HORIZONTAL_ALIGNMENT_RIGHT, size.x)
+			UiKit.write_mid(self, "body", 0.0, mid, note, UiKit.fs(13), note_colour, HORIZONTAL_ALIGNMENT_RIGHT, size.x)
 
 
 func _at(p: Vector2) -> int:

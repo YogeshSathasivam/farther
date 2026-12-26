@@ -95,7 +95,8 @@ func _build() -> void:
 	for pair: Array in [[3, "track"], [4, "settings"], [5, "wheel"], [6, "quit"]]:
 		_tiles[pair[0]].icon = pair[1]
 	_last = FREE
-	hints.note = "v%s" % ProjectSettings.get_setting("application/config/version")
+	hints.note_colour = Color(UiKit.TEXT, 0.8)
+	hints.note = "%s   v%s" % [UiKit.MAKER, ProjectSettings.get_setting("application/config/version")]
 	refresh()
 	if not at_title:
 		_open = 1.0
@@ -237,6 +238,7 @@ func _draw() -> void:
 	draw_line(Vector2(x, y - 34.0), Vector2(x + 60.0, y - 34.0), Color(UiKit.ACCENT, a), 3.0)
 	UiKit.write_mid(self, "bold", x, y, "PRESS ANY BUTTON", UiKit.fs(24), Color(UiKit.PLATE, a))
 	UiKit.write_mid(self, "body", x, y + 34.0, "An endless road, yours to drive.", UiKit.fs(17), Color(UiKit.TEXT, a * 0.92))
+	UiKit.write_mid(self, "strong", x, size.y - 46.0, UiKit.MAKER, UiKit.fs(16), Color(UiKit.TEXT, a * 0.85))
 
 
 func _input(event: InputEvent) -> void:

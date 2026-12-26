@@ -279,6 +279,7 @@ func _draw() -> void:
 	UiKit.write_mid(self, "strong", 0.0, y, say, UiKit.fs(20), UiKit.TEXT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	if _seen and progress < 0.0 and not only_cover:
 		UiKit.write_mid(self, "body", 0.0, y + UiKit.px(30.0), "The first start on a computer can take a couple of minutes. Later ones take seconds.", UiKit.fs(16), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+	UiKit.write_mid(self, "strong", 0.0, size.y - UiKit.px(46.0), UiKit.MAKER, UiKit.fs(16), UiKit.DIM, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	# Three dots that take turns, for as long as it lasts.
 	var t := (Time.get_ticks_msec() - _began) / 1000.0
 	for i in 3:

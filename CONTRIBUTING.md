@@ -31,7 +31,7 @@ Do commit the `.import` and `.uid` files Godot writes beside new files.
 
 ## Art
 
-Your own work or CC0 only, listed in [CREDITS.md](CREDITS.md). Nothing from other games, and no real vehicle
+Your own work or CC0 only, listed in [docs/art.md](docs/art.md#where-the-originals-come-from). Nothing from other games, and no real vehicle
 brands. [Art](docs/art.md) explains how each kind is made.
 
 ## Style

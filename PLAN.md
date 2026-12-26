@@ -41,7 +41,7 @@ them.
 - **No questions along the way.** Where something is open, I decide, and list the decisions that matter at the end.
 - **Art:** made by the project's own scripts, or free CC0 material. I will download CC0 textures from Poly Haven and
   ambientCG, and CC0 human base models from MakeHuman, up to about 5 GB in all. Originals stay out of git, and
-  everything used is listed in `CREDITS.md`. No real brands, badges or copies of real vehicles.
+  everything used is listed in `docs/art.md`. No real brands, badges or copies of real vehicles.
 
 ---
 
@@ -74,7 +74,7 @@ Measured by running the game with scripted steering, before changing anything.
 - When you stop moving the mouse while driving, the view glides back to the road the short way round. Standing still, it
   stays where you left it. Settings: look freely or only while a button is held, speed, invert, and return on or off.
 
-### 3.2 Steering and driving feel, in the style of Euro Truck Simulator 2
+### 3.2 Steering and driving feel
 - The wheel turns at a human speed, with a soft start and stop. It is quicker when parking and finer at high speed, and it
   centres gently when you let go.
 - Stability control blends in and out, and normal turns no longer set it off.
@@ -327,7 +327,7 @@ mode, in-car radio, and online multiplayer. Taxi, truck and bus jobs still score
 | [ ] | Hide the device mouse arrow in the game | 3.1 |
 | [ ] | Custom mouse arrow in the menus | 3.1 |
 | [ ] | Free 360° mouse look | 3.1 |
-| [ ] | No shake when turning, smooth like Euro Truck Simulator 2 | 3.2 |
+| [ ] | No shake when turning, smooth | 3.2 |
 | [ ] | Driver's hands on the wheel | 3.3 |
 | [ ] | Steering wheel turns with the car | 3.3 |
 | [ ] | Realistic nav widget | 3.4 |

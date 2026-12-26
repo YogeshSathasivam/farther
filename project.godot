@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Farther"
-config/description="An endless open-world driving game."
+config/description="An endless open-world driving game. Built by Yogesh, yogeshdesign.com."
 config/version="2.0.0"
 config/icon="res://icon.png"
 run/main_scene="res://game/main.tscn"

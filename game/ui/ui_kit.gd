@@ -33,6 +33,12 @@ static func px(size: float) -> float:
 	return size * (0.55 + 0.45 * float(Settings.v("ui/text_scale")))
 
 
+# --- Whose game it is ---
+
+const MAKER := "Built by Yogesh  ·  yogeshdesign.com"
+const MAKER_PAGE := "https://yogeshdesign.com"
+
+
 # --- Typefaces ---
 
 ## wide: titles. bold and medium: labels in capitals. num: slanted figures. body and strong: sentences.

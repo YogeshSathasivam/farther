@@ -468,6 +468,8 @@ func _page_interface() -> void:
 		_side.queue_redraw()
 		if path != "":
 			OS.shell_show_in_file_manager(path)))
+	_heading("ABOUT")
+	_add(UiRow.action("Built by Yogesh", "Farther is designed and built by Yogesh.\n\nyogeshdesign.com", "Visit", func() -> void: OS.shell_open(UiKit.MAKER_PAGE)))
 
 
 func _updates() -> void:
