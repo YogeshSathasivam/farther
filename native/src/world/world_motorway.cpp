@@ -44,7 +44,7 @@ inline int64_t ifloor(double v) { return (int64_t)std::floor(v); }
 inline int64_t wide_of(int64_t c) { return c >= 0 ? c / WIDE : -((-c + WIDE - 1) / WIDE); }
 
 struct Round {
-	double x, z, r;
+	double x, z, r, core; // it keeps r away where it can, and core always
 };
 
 // A line of straights and wide bends. It is given as corners; the first two and the last two lie on the straights that
@@ -85,11 +85,12 @@ bool wide_bends(std::vector<double> &x, std::vector<double> &z, const std::vecto
 	auto deep = [&](const std::vector<P> &q) { // metres that it goes into places
 		double sum = 0.0;
 		for (const Round &o : keep_off) {
-			double most = 0.0;
+			double least = 1e18;
 			for (size_t i = 0; i + 1 < q.size(); i++) {
-				most = std::max(most, o.r - 60.0 - aside({ o.x, o.z }, q[i], q[i + 1]));
+				least = std::min(least, aside({ o.x, o.z }, q[i], q[i + 1]));
 			}
-			sum += most;
+			// To graze a place is better than a sharp bend, to run right through it is not.
+			sum += std::max(0.0, o.r - 60.0 - least) + std::max(0.0, o.core - least) * 20.0;
 		}
 		return sum;
 	};
@@ -417,13 +418,17 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 
 	// What it keeps clear of.
 	std::vector<Round> keep_off;
+	std::vector<std::array<double, 2>> middles; // of the places, and their levels
+	std::vector<double> levels;
 	const double G = 100.0, WANDER = 2600.0;
 	const double minx = std::min(a.x, b.x) - WANDER, maxx = std::max(a.x, b.x) + WANDER, minz = std::min(a.z, b.z) - WANDER, maxz = std::max(a.z, b.z) + WANDER;
 	for (int64_t cj = ifloor(minz / CELL) - 1; cj <= ifloor(maxz / CELL) + 1; cj++) {
 		for (int64_t ci = ifloor(minx / CELL) - 1; ci <= ifloor(maxx / CELL) + 1; ci++) {
 			const NodeInfo n = place_at(ci, cj);
 			if (n.exists) {
-				keep_off.push_back({ n.x, n.z, n.type >= 1 && n.type <= 3 ? place_radius(ci, cj, n) * 1.35 + 360.0 : 430.0 });
+				keep_off.push_back({ n.x, n.z, n.type >= 1 && n.type <= 3 ? place_radius(ci, cj, n) * 1.35 + 360.0 : 430.0, n.type >= 1 && n.type <= 3 ? place_radius(ci, cj, n) * 1.1 + 100.0 : 170.0 });
+				middles.push_back({ n.x, n.z });
+				levels.push_back(n.y);
 			}
 		}
 	}
@@ -488,7 +493,7 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 		}
 	};
 	// It leaves each junction straight on. If no gentle line comes of that, it is looked for once more with longer straights.
-	double tightest = 0.0;
+	double most_worth = -1e18;
 	std::vector<double> best_x, best_z;
 	const std::vector<uint8_t> places = shut;
 	for (double STUB : { 1000.0, 1700.0, 2400.0 }) {
@@ -587,12 +592,22 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 			const double ax = px[i] - px[i - 5], az = pz[i] - pz[i - 5], bx = px[i + 5] - px[i], bz = pz[i + 5] - pz[i];
 			least = std::min(least, 0.5 * (std::hypot(ax, az) + std::hypot(bx, bz)) / std::max(std::fabs(std::atan2(ax * bz - az * bx, ax * bx + az * bz)), 1e-9));
 		}
-		if (least > tightest) {
-			tightest = least;
+		double into = 0.0;
+		for (const Round &o : keep_off) {
+			double beside = 1e18;
+			for (size_t i = 0; i < px.size(); i += 6) {
+				beside = std::min(beside, std::hypot(px[i] - o.x, pz[i] - o.z));
+			}
+			into += std::max(0.0, o.core - beside);
+		}
+		const bool clear = into < 1.0;
+		const double worth = std::min(least, 1000.0) * 0.1 + (least > 400.0 ? 5000.0 : 0.0) - into * 10.0;
+		if (worth > most_worth) {
+			most_worth = worth;
 			best_x = px;
 			best_z = pz;
 		}
-		if (wide || tightest > 440.0) {
+		if (clear && (wide || least > 440.0)) {
 			break;
 		}
 	}
@@ -709,6 +724,36 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 	for (size_t i = 0; i < n; i++) {
 		if (m->s[i] < 400.0 || m->length - m->s[i] < 400.0) {
 			y[i] = m->s[i] < 400.0 ? ya : yb;
+		}
+	}
+	// Where there was no way but close past a place, it goes by in a cutting: the roads from there have no length to
+	// climb onto their bridges over it.
+	bool lower = false;
+	t = y;
+	for (size_t i = 0; i < n; i++) {
+		for (size_t q = 0; q < middles.size(); q++) {
+			const double d = std::hypot(px[i] - middles[q][0], pz[i] - middles[q][1]);
+			if (d < 170.0) {
+				t[i] = std::min(t[i], std::max(levels[q] - CLEAR - 0.3 + 0.06 * std::max(0.0, d - 60.0), 6.0));
+				lower = lower || t[i] < y[i];
+			}
+		}
+	}
+	if (lower) {
+		for (size_t i = 1; i < n; i++) {
+			t[i] = std::min(t[i], t[i - 1] + most * (m->s[i] - m->s[i - 1]));
+		}
+		for (size_t i = n - 1; i-- > 0;) {
+			t[i] = std::min(t[i], t[i + 1] + most * (m->s[i + 1] - m->s[i]));
+		}
+		y = t;
+		pin(0.044);
+		box(6);
+		box(6);
+		for (size_t i = 0; i < n; i++) {
+			if (m->s[i] < 400.0 || m->length - m->s[i] < 400.0) {
+				y[i] = m->s[i] < 400.0 ? ya : yb;
+			}
 		}
 	}
 	// What is still missing over the water: it climbs in good time, never more steeply than anywhere else. Water high
