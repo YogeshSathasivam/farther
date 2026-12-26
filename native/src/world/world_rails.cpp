@@ -1907,6 +1907,11 @@ void WorldGen::cut_rails(int64_t ci, int64_t cj, Cell &out) const {
 			i = j - 1;
 		}
 	}
+	// get_cell() asks for the road to the station while others wait for its lock: it is made here, before that.
+	RailStop p;
+	if (station_of(ci, cj, p)) {
+		eased_road(p.ri, p.rj, p.dir);
+	}
 }
 
 // ---------------------------------------------------------------------------
