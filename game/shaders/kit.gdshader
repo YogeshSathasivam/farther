@@ -338,18 +338,30 @@ void fragment() {
 		if (a < 14) {
 			vec2 g = UV + into.xy / into.z * 0.45;
 			float shelf = 0.62;
-			float step_w = a == 1 ? 0.95 : 0.46;
+			float step_w = a == 1 ? 0.95 : 0.27;
 			float no = floor(g.x / step_w);
 			float h1 = hash(vec3(no, 5.0, seed)), h2 = hash(vec3(no, 11.0, seed + 2.0)), h3 = hash(vec3(no, 23.0, seed + 4.0));
-			float tall = step_w > 0.9 ? 1.45 + 0.2 * h1 : 0.18 + 0.5 * h1;
+			// Three or four alike stand together.
+			float set = hash(vec3(floor(no * 0.28), 31.0, seed + 1.0)), sort = hash(vec3(floor(no * 0.28), 37.0, seed + 3.0));
+			float tall = step_w > 0.9 ? 1.45 + 0.2 * h1 : 0.13 + 0.3 * sort * sort + 0.03 * h1;
 			vec2 o = vec2((fract(g.x / step_w) - 0.5) * step_w, g.y - shelf);
-			float half_w = step_w * (step_w > 0.9 ? 0.2 : 0.22 + 0.2 * h2);
-			// Dummies are narrow at the neck; the rest are boxes, rows and bunches.
-			half_w *= step_w > 0.9 ? 0.55 + 0.45 * smoothstep(tall, tall * 0.8, o.y) + 0.25 * smoothstep(0.5, 0.0, o.y) : 1.0;
+			float up = clamp(o.y / tall, 0.0, 1.0);
+			float half_w = step_w * (step_w > 0.9 ? 0.2 : 0.24 + 0.16 * h2);
+			// Dummies are narrow at the neck; the rest are bottles, boxes, and bowls and bunches.
+			if (step_w > 0.9) {
+				half_w *= 0.55 + 0.45 * smoothstep(tall, tall * 0.8, o.y) + 0.25 * smoothstep(0.5, 0.0, o.y);
+			} else if (set < 0.35) {
+				half_w *= 0.3 + 0.38 * smoothstep(0.78, 0.6, up);
+			} else if (set > 0.7) {
+				half_w *= sqrt(max(1.0 - (up - 0.45) * (up - 0.45) * 2.6, 0.0));
+			}
 			float there = step(h3, late ? 0.3 : 0.82) * rect(vec2(o.x, o.y - tall * 0.5), vec2(half_w, tall * 0.5), px);
 			there *= 1.0 - smoothstep(60.0, 110.0, dist);
-			vec3 hue = 0.5 + 0.5 * cos(6.2832 * (h2 * 0.8 + vec3(0.0, 0.33, 0.62)) + h1 * 3.0);
-			vec3 goods = mix(vec3(0.7, 0.66, 0.6), hue, 0.55) * (0.65 + 0.5 * o.y / tall) * (1.0 - 0.35 * abs(o.x) / half_w);
+			vec3 hue = 0.5 + 0.5 * cos(6.2832 * (sort * 2.0 + h1 * 0.12 + vec3(0.0, 0.1, 0.22)));
+			vec3 goods = mix(vec3(0.62, 0.53, 0.42), hue * vec3(0.72, 0.6, 0.5), 0.7) * (0.6 + 0.4 * up) * (1.0 - 0.5 * o.x * o.x / (half_w * half_w + 1e-4));
+			if (step_w < 0.9) {
+				goods = mix(goods, vec3(0.86, 0.82, 0.72), 0.8 * step(set, 0.7) * step(0.22, up) * step(up, 0.46)); // a label
+			}
 			inside = mix(inside, goods, there);
 			// The board they stand on.
 			inside = mix(inside, vec3(0.46, 0.4, 0.33), rect(vec2(0.0, g.y - shelf + 0.05), vec2(1.0, 0.05), px));

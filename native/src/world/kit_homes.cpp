@@ -307,6 +307,8 @@ static void body(Site &s, const Frame &w, float u0, float n0, float u1, float n1
 			wall(s, q, len, v0, floors, height, k % 2 ? std::fmax(bay, 3.2f) : bay, g, 0.5f, joined || (k % 2 && !side_windows));
 			if (joined) {
 				party_wall(s, q, len, v0, v0 + floors * height, g, k);
+			} else if (k % 2 && len > 5.0f) {
+				wall_things(s, q, len, v0, height, floors - 1, height, k + 120);
 			}
 		}
 		s.lod = near;
@@ -669,7 +671,12 @@ void build_terrace(Site &s) {
 			win.win = part > 5.0f && s.style == 0 ? (int)W_CASEMENT_WIDE : -1;
 			items.push_back(win);
 		}
-		storey(s, front, 0, part, v0, height, g, items);
+		// New rows have a ground floor of brick or boards under the plain render.
+		Facade low = g;
+		if (s.style == 4) {
+			low.wall = s.seed % 3 == 0 ? Paint(BRICK_BROWN, Color(0.55f, 0.52f, 0.5f)) : s.seed % 3 == 1 ? Paint(BOARDS, hex(0x9a7450)) : Paint(BRICK_YELLOW, Color(0.5f, 0.49f, 0.47f));
+		}
+		storey(s, front, 0, part, v0, height, low, items);
 		if (bays) {
 			bay_window(s, front, at(0.66f), v0, std::fmin(part * 0.46f, 2.4f), 0.7f, r.chance(0.3f) && floors > 2 ? 2 : 1, height, g, roof.top);
 		}
@@ -707,6 +714,21 @@ void build_terrace(Site &s) {
 			Keep keep(s, false);
 			// A stone hood over the door.
 			m.box(front, d.at - 0.75f, v0 + 2.62f, 0, d.at + 0.75f, v0 + 2.76f, 0.35f, g.trim, ALL);
+		}
+		if (s.lod < 2 && s.style == 4) {
+			// Light and shade on a new front: a slab over the door on a screen, a band, a fin between two houses.
+			Keep keep(s, false);
+			const Paint dark(PLAIN, hex(0x3a3e42), METAL);
+			const float a = d.at - 0.85f, b = d.at + 0.85f, screen = d.at > part * 0.5f ? b - 0.06f : a;
+			m.box(front, a, v0 + 2.66f, 0, b, v0 + 2.78f, 0.95f, dark, ALL);
+			m.box(front, screen, v0 - 0.3f, 0, screen + 0.06f, v0 + 2.66f, 0.85f, low.wall.shaded(0.8f), SIDES);
+			m.box(front, 0, v0 + height - 0.09f, 0, part, v0 + height + 0.07f, 0.06f, dark, FRONT | TOP | BOTTOM);
+			if (h < n - 1) {
+				m.box(front, part - 0.1f, v0, 0, part + 0.1f, top, 0.2f, g.wall.shaded(0.9f), ALL);
+			}
+		} else if (s.lod < 2 && s.style != 2 && g.wall.layer != CLAPBOARD && g.win != W_FRENCH) {
+			Keep keep(s, false);
+			m.box(front, 0, v0 + height - 0.02f, 0, part, v0 + height + 0.12f, 0.05f, g.trim, FRONT | TOP | BOTTOM);
 		}
 		// Where one house ends and the next begins: a chimney stack, a pipe.
 		if (!flat && s.lod < 2 && s.style != 2 && (h % 2 == 0 || h == n - 1)) {
@@ -984,6 +1006,11 @@ void build_flats(Site &s) {
 			}
 			for (float v : { v0 + height - 0.12f, top - 0.14f }) {
 				m.box(front, 0, v, 0, w, v + 0.24f, 0.36f, edge, FRONT | TOP | BOTTOM);
+				for (int k = 1; k < 4; k += 2) {
+					if (!(k == 1 ? s.right : s.left)) {
+						m.box(side_of(L, u0, n0, u1, n1, k), 0, v, 0, d, v + 0.24f, 0.12f, edge, FRONT | TOP | BOTTOM | LEFT | RIGHT);
+					}
+				}
 			}
 		}
 	}

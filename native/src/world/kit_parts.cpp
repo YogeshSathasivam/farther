@@ -1154,12 +1154,53 @@ void ivy(Site &s, const Frame &w, float u0, float u1, float v1, int salt) {
 	// Strips of leaves of uneven height, the middle ones the tallest.
 	Rng luck = side_luck(s, salt);
 	Paint leaves(HEDGE, Color(0.62f, 0.7f, 0.5f));
-	int n = std::max(3, (int)((u1 - u0) / 0.7f));
+	const int n = std::max(5, (int)((u1 - u0) / (s.lod ? 0.6f : 0.32f)));
+	const float wide = (u1 - u0) / n, phase = luck.f(0.0f, 6.0f);
 	for (int k = 0; k < n; k++) {
-		float a = u0 + (u1 - u0) * k / n, b = u0 + (u1 - u0) * (k + 1) / n;
-		float t = std::fabs((k + 0.5f) / n - 0.5f) * 2.0f;
-		float top = v1 * (1.0f - 0.55f * t * t) * luck.f(0.72f, 1.0f);
-		s.m.box(w, a, 0, 0, b, top, 0.07f + 0.09f * luck.f(), leaves, s.lod ? FRONT : OPEN, 0.7f, 1.0f);
+		const float a = u0 + wide * k, b = a + wide, t = std::fabs((k + 0.5f) / n - 0.5f) * 2.0f;
+		const float top = std::fmax(v1 * (1.0f - 0.75f * t * t) * (0.86f + 0.1f * std::sin(k * 1.1f + phase)) * luck.f(0.86f, 1.0f), 0.5f), out = 0.05f + 0.1f * luck.f();
+		s.m.box(w, a, 0, 0, b, top, out, leaves, s.lod ? FRONT : FRONT | LEFT | RIGHT, 0.7f, 1.0f);
+		// Up to a point, leaning back to the wall.
+		const float tip = top + wide * luck.f(0.7f, 1.6f), at = a + wide * luck.f(0.2f, 0.8f);
+		const Vector3 p = w.at(a, top, out), q = w.at(b, top, out), r = w.at(at, tip, 0.01f);
+		s.m.tri(p, q, r, Vector2(a, top), Vector2(b, top), Vector2(at, tip), leaves);
+		if (s.near()) {
+			s.m.tri(w.at(a, top, 0), p, r, Vector2(0, top), Vector2(out, top), Vector2(out, tip), leaves);
+			s.m.tri(q, w.at(b, top, 0), r, Vector2(0, top), Vector2(out, top), Vector2(out, tip), leaves);
+		}
+	}
+}
+
+// What hangs on the side of a building: a downpipe with a waste pipe, meter boxes, vents.
+void wall_things(Site &s, const Frame &w, float len, float v0, float first, int floors, float each, int salt) {
+	Rng luck = side_luck(s, salt);
+	if (!s.near()) {
+		return;
+	}
+	Keep keep_902(s, true);
+	float top = v0 + first + floors * each;
+	Paint pipe(PLAIN, luck.chance(0.5f) ? hex(0x2a2c2c) : hex(0x6a6e6c), GLOSS), box(PLAIN, hex(0xcfcfc8));
+	float u = len * 0.93f;
+	s.m.rod(w.at(u, 0.05f, 0.08f), w.at(u, top - 0.15f, 0.08f), 0.045f, 0.045f, 6, pipe);
+	s.m.box(w, u - 0.13f, top - 0.35f, 0, u + 0.13f, top - 0.1f, 0.2f, pipe, ALL);
+	for (float v = 1.2f; v < top - 0.6f; v += 2.4f) {
+		s.m.box(w, u - 0.08f, v, 0, u + 0.08f, v + 0.05f, 0.13f, pipe, ALL);
+	}
+	if (floors > 0 && luck.chance(0.6f)) {
+		// The waste of the bathroom joins it.
+		float a = len * 0.7f, v = v0 + first + 0.25f;
+		s.m.rod(w.at(a, v + 0.12f, 0.07f), w.at(u, v, 0.07f), 0.035f, 0.035f, 5, pipe);
+	}
+	float m = len * 0.1f;
+	s.m.box(w, m, 0.55f, 0, m + 0.42f, 1.15f, 0.17f, box, OPEN);
+	if (luck.chance(0.5f)) {
+		s.m.box(w, m + 0.6f, 0.6f, 0, m + 0.9f, 1.05f, 0.14f, box.shaded(0.8f), OPEN);
+	}
+	for (int j = 0; j <= floors; j++) {
+		if (luck.chance(0.5f)) {
+			float a = len * luck.f(0.38f, 0.45f), v = (j ? v0 + first + (j - 1) * each : v0) + 2.1f;
+			s.m.panel(w, a, v, a + 0.22f, v + 0.16f, Paint(SHUTTER, hex(0x8a8a84)), 0.015f);
+		}
 	}
 }
 
@@ -1207,34 +1248,7 @@ void open_side(Site &s, const Frame &w, float len, float v0, float first, int fl
 		}
 		storey(s, w, 0, len, v, j ? each : first, f, row, j ? 1.0f : 0.75f);
 	}
-	if (!s.near()) {
-		return;
-	}
-	Keep keep_902(s, true);
-	float top = v0 + first + floors * each;
-	Paint pipe(PLAIN, luck.chance(0.5f) ? hex(0x2a2c2c) : hex(0x6a6e6c), GLOSS), box(PLAIN, hex(0xcfcfc8));
-	float u = len * 0.93f;
-	s.m.rod(w.at(u, 0.05f, 0.08f), w.at(u, top - 0.15f, 0.08f), 0.045f, 0.045f, 6, pipe);
-	s.m.box(w, u - 0.13f, top - 0.35f, 0, u + 0.13f, top - 0.1f, 0.2f, pipe, ALL);
-	for (float v = 1.2f; v < top - 0.6f; v += 2.4f) {
-		s.m.box(w, u - 0.08f, v, 0, u + 0.08f, v + 0.05f, 0.13f, pipe, ALL);
-	}
-	if (floors > 0 && luck.chance(0.6f)) {
-		// The waste of the bathroom joins it.
-		float a = len * 0.7f, v = v0 + first + 0.25f;
-		s.m.rod(w.at(a, v + 0.12f, 0.07f), w.at(u, v, 0.07f), 0.035f, 0.035f, 5, pipe);
-	}
-	float m = len * 0.1f;
-	s.m.box(w, m, 0.55f, 0, m + 0.42f, 1.15f, 0.17f, box, OPEN);
-	if (luck.chance(0.5f)) {
-		s.m.box(w, m + 0.6f, 0.6f, 0, m + 0.9f, 1.05f, 0.14f, box.shaded(0.8f), OPEN);
-	}
-	for (int j = 0; j <= floors; j++) {
-		if (luck.chance(0.5f)) {
-			float a = len * luck.f(0.38f, 0.45f), v = (j ? v0 + first + (j - 1) * each : v0) + 2.1f;
-			s.m.panel(w, a, v, a + 0.22f, v + 0.16f, Paint(SHUTTER, hex(0x8a8a84)), 0.015f);
-		}
-	}
+	wall_things(s, w, len, v0, first, floors, each, k + 100);
 }
 
 void party_wall(Site &s, const Frame &w, float len, float v0, float v1, const Facade &f, int k) {

@@ -210,6 +210,8 @@ void ivy(Site &s, const Frame &w, float u0, float u1, float v1, int salt);
 void stair_shaft(Site &s, const Frame &L, float u, float n0, float n1, float v0, float top, const Paint &wall_paint);
 void open_side(Site &s, const Frame &w, float len, float v0, float first, int floors, float storey, const Facade &f, int k);
 // The ground floor of a modern building's side: high windows and louvres.
+// What hangs on the side of a building: a downpipe, meter boxes, vents.
+void wall_things(Site &s, const Frame &w, float len, float v0, float first, int floors, float each, int salt);
 // Something to see on the upper part of a wall without windows, where the next house may be lower.
 void party_wall(Site &s, const Frame &w, float len, float v0, float v1, const Facade &f, int k);
 void service_side(Site &s, const Frame &w, float len, float height, const Paint &wall, int k);
