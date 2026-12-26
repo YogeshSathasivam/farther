@@ -3,6 +3,10 @@ extends RefCounted
 ## Drives a vehicle along the road: steers for a point ahead in its lane, takes every junction by a line worked
 ## out beforehand for its own size (see TurnWay), and slows for bends, turns, weather and whatever is in front.
 
+const TRIES := 3 # so often it backs out of one place and tries again
+const BEHIND := 4.0 # metres that it looks behind it when it backs out
+const LONG := 75.0 # seconds of trying without getting on
+const AWAY := 40.0 # metres from there that count as getting on: backing out goes some way too
 const SNUG := 0.05 # metres to the kerb that a trailer needs at the least
 const GENTLE := 3.0 # the most it is pushed sideways only to come back to its line, m/s2
 
@@ -35,7 +39,15 @@ var _reseat := 0.0
 var _astray := 0.0 # seconds that it has faced the wrong way for its road, or been well off it
 var _lateral := 0.0 # metres to the right of the middle of its road
 var _blocked := 0.0
+var _queued := false # at rest behind something that stands
 var _backing := 0.0
+var gives_up := false # it cannot get on: the driver has to take over
+var _tail := BoxShape3D.new() # the end of the vehicle, to look behind it
+var _balked := 0 # how often something stood behind it while it turned back
+var _stuck_dir := Vector3.ZERO # and which way it faced there
+var _tries := 0 # how often it has backed out of the same place
+var _stuck_at := Vector2.INF # where it last got on, in the world
+var _stuck_for := 0.0 # seconds spent there trying to
 var _back_steer := 0.0
 var _wide := 0.0 # metres a long vehicle is held to the outside of a bend, so its tail does not cut the corner
 var bend := 0.0 # one over the radius of the sharpest bend just ahead, left is positive, for anything long
@@ -194,6 +206,14 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 			var gap: float = float(o[0]) - 6.0 - speed * 0.9
 			var their: float = o[1]
 			allowed = minf(allowed, maxf(0.0, their + gap * 0.5))
+			# Behind something that stands: come to rest and stay, not creep up for ever slower. On when it moves on.
+			_queued = their < 0.3 and gap < (1.8 if _queued else 1.0) and speed < 0.9
+			if _queued:
+				_blocked = 0.0
+				target_speed = 0.0
+				return {"steer": steer, "throttle": 0.0, "brake": 0.45}
+		else:
+			_queued = false
 	if pass_shift != 0.0 or absf(_shift) > 0.1:
 		allowed = minf(allowed, 4.0 if absf(_shift - pass_shift) > 0.8 else 9.0) # carefully round whatever it is
 	return _pedals(v, allowed, steer, dt)
@@ -209,6 +229,11 @@ func fresh() -> void:
 	_astray = 0.0
 	_backing = 0.0
 	_blocked = 0.0
+	_tries = 0
+	_stuck_for = 0.0
+	_stuck_at = Vector2.INF
+	gives_up = false
+	_queued = false
 	_kerb = 0.0
 	_moved = true
 
@@ -341,9 +366,11 @@ func _turn_back(v: Vehicle, rear: Vector3, fwd: Vector3) -> Dictionary:
 	if _moves.is_empty():
 		if absf(speed) > 0.15:
 			return {"steer": 0.0, "throttle": 0.0, "brake": 0.5, "reverse": speed < 0.0}
-		_plan_shunt(here, faces)
+		if _balked < TRIES:
+			_plan_shunt(here, faces)
 		_move = 0
 		if _moves.is_empty():
+			_balked = 0
 			turn.awkward = false # no way to be found: then round as well as it goes
 			return {"steer": 0.0, "throttle": 0.0, "brake": 0.5}
 	# How far along it is: the nearest step of this stretch, up to where the gear changes.
@@ -369,6 +396,7 @@ func _turn_back(v: Vehicle, rear: Vector3, fwd: Vector3) -> Dictionary:
 	if end == n - 1 and (left < 0.4 or (gear > 0.0 and _move >= end)):
 		# Out of it, and in line with the road.
 		_moves.clear()
+		_balked = 0
 		cursor.key = turn.to
 		cursor.forward = turn.to_forward
 		cursor.idx = 0.0
@@ -385,6 +413,11 @@ func _turn_back(v: Vehicle, rear: Vector3, fwd: Vector3) -> Dictionary:
 		return {"steer": steer, "throttle": 0.0, "brake": 0.6, "reverse": gear > 0.0}
 	if speed * gear < -0.15 or (absf(speed) < 0.2 and absf(v.in_steer - steer) > 0.25):
 		return {"steer": steer, "throttle": 0.0, "brake": 0.6, "reverse": gear < 0.0} # first turn the wheels
+	if gear < 0.0 and _free_behind(v) < 0.35:
+		# The plan knows the kerbs, not what stands behind them: think again from here.
+		_balked += 1
+		_moves.clear()
+		return {"steer": steer, "throttle": 0.0, "brake": 0.8, "reverse": true}
 	var most := minf(1.7, sqrt(2.0 * 0.8 * maxf(left, 0.0)) + 0.35)
 	return {"steer": steer, "throttle": clampf((most - speed * gear) * 0.35 + 0.08, 0.0, 0.45), "brake": clampf((speed * gear - most - 0.3) * 0.4, 0.0, 0.6), "reverse": gear < 0.0}
 
@@ -701,9 +734,11 @@ func _out_of_yard(v: Vehicle, dt: float) -> Dictionary:
 			_yard_clear = minf(_yard_clear, float(world.people.on_road_ahead(v.global_position, fwd, 14.0, float(_body["width"]) * 0.5 + 0.5, float(v.spec["length"]) * 0.5 - 0.2)) - float(v.spec["length"]) * 0.5 - 1.0)
 		# At the edge of the road it lets others by, but not for ever.
 		var left := (_yard.edge - _yard_at) * YardWay.STEP
-		if left > -0.5 and left < 3.0 and _yard_wait < 25.0 and _yard.someone_comes():
+		if left > -0.5 and left < 3.0 and _yard_wait < 60.0 and (_yard.taken(_yard_at, 0.0) or _yard.someone_comes()):
 			_yard_wait += 0.1
 			_yard_clear = minf(_yard_clear, maxf(left, 0.0))
+		elif left <= -0.5 and _yard.taken(_yard_at, 0.5):
+			_yard_clear = 0.0 # out already, and somebody is right in front
 	if _yard_clear < 5.0:
 		allowed = minf(allowed, maxf(_yard_clear - 1.0, 0.0))
 	if allowed < 0.3:
@@ -776,6 +811,40 @@ func _steer_to(v: Vehicle, target: Vector3, speed: float) -> float:
 	return _with_grip(v, steer_angle, float(spec["wheelbase"]), speed)
 
 
+## Whether it has been trying for long without getting on. Waiting for others or at a stop does not count.
+func watch_progress(v: Vehicle, cmd: Dictionary, dt: float) -> void:
+	var here := Vector2(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
+	var fwd := -v.global_transform.basis.z
+	# Coming round is getting on as well.
+	if here.distance_to(_stuck_at) > AWAY or fwd.dot(_stuck_dir) < 0.6:
+		_stuck_at = here
+		_stuck_dir = fwd
+		_stuck_for = 0.0
+		_tries = 0
+	elif target_speed > 0.8 and (float(cmd.get("throttle", 0.0)) > 0.05 or bool(cmd.get("reverse", false))):
+		_stuck_for += dt
+		if _stuck_for > LONG:
+			gives_up = true
+
+
+## Metres that are free behind the tail, up to BEHIND: posts, walls, vehicles and all else that is solid.
+func _free_behind(v: Vehicle) -> float:
+	var last: WheeledBody = v
+	var tail := float(_body["rear"]) + float(_body["back"])
+	if is_instance_valid(v.trailer):
+		last = v.trailer
+		tail = float(v.trailer.spec["length"]) * 0.5
+	var high := clampf(float(last.spec.get("height", 2.6)), 1.2, 4.0)
+	_tail.size = Vector3(float(last.spec["width"]) + 0.1, high - 0.6, 0.8)
+	var look := PhysicsShapeQueryParameters3D.new()
+	look.shape = _tail
+	look.collision_mask = YardWay.SOLID
+	look.exclude = [v.get_rid()] if last == v else [v.get_rid(), last.get_rid()]
+	look.transform = last.global_transform * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.6 + _tail.size.y * 0.5, tail - 0.4))
+	look.motion = last.global_transform.basis.z * BEHIND
+	return v.get_world_3d().direct_space_state.cast_motion(look)[0] * BEHIND
+
+
 ## The pedals for a wanted speed, and what to do when wedged.
 func _pedals(v: Vehicle, allowed: float, steer: float, dt: float) -> Dictionary:
 	var speed := maxf(v.speed, 0.0)
@@ -789,6 +858,9 @@ func _pedals(v: Vehicle, allowed: float, steer: float, dt: float) -> Dictionary:
 		# Feed the power in gently on a slippery road or while turning hard.
 		throttle = minf(throttle, lerpf(1.0, 0.3, clampf(absf(steer) * 2.0, 0.0, 1.0)))
 		throttle = minf(throttle, lerpf(1.0, 0.55, snow))
+		# Uphill it takes more than that to get away at all.
+		if speed < 3.0:
+			throttle = minf(throttle + clampf(-v.global_transform.basis.z.y * 3.0, 0.0, 0.5), 1.0)
 	elif err < -0.3:
 		brake = clampf((-err - 0.3) * 0.2 + (_ease * 0.07 if _ease > 1.2 else 0.0), 0.0, 0.9)
 
@@ -796,13 +868,23 @@ func _pedals(v: Vehicle, allowed: float, steer: float, dt: float) -> Dictionary:
 	# towards the road, and try again.
 	if _backing > 0.0:
 		_backing -= dt
-		return {"steer": -_back_steer, "throttle": 0.55, "brake": 0.0, "reverse": true}
-	if v.speed < -0.8:
+		var free := _free_behind(v)
+		if free < 0.4:
+			_backing = 0.0
+			return {"steer": -_back_steer, "throttle": 0.0, "brake": 0.8, "reverse": true}
+		# At a walking pace, and slower the nearer it comes to something.
+		var most := minf(2.0, sqrt(2.0 * 1.2 * (free - 0.35)))
+		return {"steer": -_back_steer, "throttle": clampf((most + v.speed) * 0.5, 0.0, 0.55), "brake": clampf((-v.speed - most - 0.2) * 0.5, 0.0, 0.8), "reverse": true}
+	if v.speed < -0.3:
 		return {"steer": steer, "throttle": 0.0, "brake": 0.7}
-	if throttle > 0.2 and v.in_throttle > 0.2 and absf(v.speed) < 0.5: # really pushing, not just waiting
+	if throttle > 0.2 and v.in_throttle > 0.2 and absf(v.speed) < 0.5 and allowed > 1.2: # really pushing, not just creeping
 		_blocked += dt
 		if _blocked > 2.5:
 			_blocked = 0.0
+			_tries += 1
+			if _tries > TRIES:
+				gives_up = true
+				return {"steer": steer, "throttle": 0.0, "brake": 0.6}
 			_backing = 2.4
 			_back_steer = 0.85 * (1.0 if steer >= 0.0 else -1.0)
 	else:

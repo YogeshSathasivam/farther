@@ -385,8 +385,9 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 	var flat := Vector3(fwd.x, 0.0, fwd.z).normalized()
 	# From lane to turn and back its middle and its rear axle do not lie quite in line: no more than its wheels could do.
 	var jump := Vector3(heading.x, 0.0, heading.z).normalized().signed_angle_to(flat, Vector3.UP)
-	var most := 0.002 + dist * 0.24
-	if absf(jump) > most and absf(jump) < 0.5 and dist > 0.0:
+	# The further it has fallen behind, the faster it catches up, but never in one step, unless it was put somewhere else.
+	var most := (0.002 + dist * 0.24) * (1.0 + maxf(absf(jump) - 0.15, 0.0) * 5.0)
+	if absf(jump) > most and dist > 0.0 and p.distance_squared_to(global_position) < (dist + 2.0) * (dist + 2.0):
 		fwd = fwd.rotated(Vector3.UP, signf(jump) * most - jump)
 		flat = Vector3(fwd.x, 0.0, fwd.z).normalized()
 	var swing := 0.0

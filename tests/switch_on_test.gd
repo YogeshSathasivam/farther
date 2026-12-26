@@ -49,8 +49,130 @@ func _run() -> void:
 	number += 1
 	if not Args.has("only") or Args.text("only").split("+").has(str(number)):
 		await _yards(number)
+	number += 1
+	if not Args.has("only") or Args.text("only").split("+").has(str(number)):
+		await _blocked(number, start, -home.basis.z)
+	number += 1
+	if not Args.has("only") or Args.text("only").split("+").has(str(number)):
+		await _behind(number, start, -home.basis.z)
+	number += 1
+	if not Args.has("only") or Args.text("only").split("+").has(str(number)):
+		await _blocked(number, start, -home.basis.z, 3.0)
 	print("SWITCH ON TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+## A wall right across the road: it tries a few times, then says so, hands over and stands still until somebody drives.
+## between: metres from its tail to a second wall, put there when it has come to the first; it must not back into it.
+func _blocked(number: int, start: Vector2, facing: Vector3, between: float = 0.0) -> void:
+	var v := session.vehicle
+	session.driver.set_autodrive(false)
+	v.place(world.teleport(start.x, start.y, facing))
+	for i in 20:
+		await get_tree().physics_frame
+	var wall := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	(shape.shape as BoxShape3D).size = Vector3(60.0, 6.0, 1.0)
+	wall.add_child(shape)
+	var ahead := RoadCursor.new()
+	ahead.roads = world.roads
+	ahead.seat(v.global_position, -v.global_transform.basis.z)
+	ahead.advance(35.0)
+	world.add_child(wall)
+	wall.global_transform = Transform3D(Basis.looking_at(ahead.tangent(), Vector3.UP), ahead.point())
+	var said: Array[String] = []
+	var hear := func(text: String) -> void: said.append(text)
+	session.driver.message.connect(hear)
+	session.driver.set_autodrive(true)
+	var backed := 0
+	var second: StaticBody3D = null
+	hits.clear()
+	var was_back := false
+	var t := 0.0
+	while t < 120.0 and session.driver.autodrive_on:
+		await get_tree().physics_frame
+		t += 1.0 / 120.0
+		if between > 0.0 and second == null and t > 5.0 and absf(v.speed) < 0.2:
+			second = wall.duplicate()
+			second.name = "Behind"
+			world.add_child(second)
+			second.global_transform = Transform3D(v.global_transform.basis, v.global_transform * Vector3(0.0, 0.0, float(v.spec["length"]) * 0.5 + between + 0.5))
+		# Backing out is over when it goes forward again, not when it slows down.
+		if (v.speed < -0.5 and session.driver.autodrive._tries > 0) if not was_back else (v.speed > 0.3): # not when it bounces off
+			was_back = not was_back
+			backed += 1 if was_back else 0
+			if Args.has("trace"):
+				print("    %.1f s: %.1f km/h, tries %d, backing %.1f, turn %s, stuck for %.1f s, steer %.2f" % [t, v.speed_kmh(), session.driver.autodrive._tries, session.driver.autodrive._backing, session.driver.autodrive.turn != null, session.driver.autodrive._stuck_for, v.in_steer])
+	check(not session.driver.autodrive_on and backed >= 1 and backed <= 3, "%d a wall across the road%s: it gives up after %.0f s and backing out %d times" % [number, "" if between == 0.0 else " and one behind", t, backed])
+	if between > 0.0:
+		check(second != null and not hits.keys().any(func(what: String) -> bool: return what.begins_with("Behind")), "and does not back into the one behind (touched %s)" % ", ".join(hits.keys()))
+	check(said.any(func(text: String) -> bool: return text.contains("blocked")), "and says why: %s" % ", ".join(said))
+	var stood := v.global_position
+	var shifts := world.shifts
+	for i in 5 * 120:
+		await get_tree().physics_frame
+	check(world.shifts != shifts or v.global_position.distance_to(stood) < 1.0, "and stands still until somebody drives (%.1f m)" % v.global_position.distance_to(stood))
+	session.driver.message.disconnect(hear)
+	wall.queue_free()
+	if second != null:
+		second.queue_free()
+
+
+## A route to the same place, set off once facing each way along the road: when it begins by turning round the driver is
+## told so at once, and otherwise nothing is said about it.
+func _behind(number: int, start: Vector2, facing: Vector3) -> void:
+	var v := session.vehicle
+	var nav := session.nav
+	session.driver.set_autodrive(false)
+	var said: Array[String] = []
+	var hear := func(text: String) -> void: said.append(text)
+	session.driver.message.connect(hear)
+	var target := {}
+	var told := 0
+	var quiet := 0
+	for way: float in [1.0, -1.0]:
+		nav.clear_route()
+		v.place(world.teleport(start.x, start.y, facing * way))
+		for i in 120:
+			await get_tree().physics_frame
+		if target.is_empty():
+			var places: Array = []
+			var take := func(list: Array) -> void: places.assign(list)
+			nav.places_found.connect(take)
+			nav.find_places(7)
+			for i in 600:
+				await get_tree().process_frame
+				if not places.is_empty():
+					break
+			nav.places_found.disconnect(take)
+			for p: Dictionary in places:
+				if float(p["dist"]) > 2000.0 and target.is_empty():
+					target = p
+			if target.is_empty():
+				break
+		said.clear()
+		nav.go_to(target["cell"], target["name"], target["type"])
+		for i in 600:
+			await get_tree().process_frame
+			if not nav.planning:
+				break
+		for i in 60:
+			await get_tree().physics_frame
+		if not nav.has_route:
+			continue
+		# Does the first piece of the route lead against the way the car faces?
+		var back: bool = bool(nav.route[0]["forward"]) != nav.cursor.forward and nav.route[0]["key"] == nav.cursor.key
+		var ends: bool = nav.route.size() > 1 and nav.route[0]["key"] == nav.route[1]["key"]
+		var spoke := said.any(func(text: String) -> bool: return text.contains("behind you") or text.contains("turns round"))
+		print("        to %s, %.1f km: begins backwards %s, turns at the end of the road %s, says: %s" % [target["name"], nav.route_length() / 1000.0, back, ends, ", ".join(said)])
+		if back or ends:
+			told += 1 if spoke else -9
+		else:
+			quiet += 1 if not spoke else -9
+	nav.clear_route()
+	session.driver.message.disconnect(hear)
+	check(told == 1 and quiet == 1, "%d a route that begins by turning round says so, and the other way along the road it does not (%d and %d)" % [number, told, quiet])
 
 
 func _try(number: int, what: String, how: Array, start: Vector2, facing: Vector3) -> void:
@@ -98,20 +220,31 @@ func _yards(number: int) -> void:
 				session.driver.set_autodrive(false)
 				var at := Vector2(float(f["x"]), float(f["z"])) + face * (float(f["d"]) * 0.5 - (12.0 if turned == 0.0 else 17.0)) + right * (u if turned != 180.0 else u * 0.4)
 				var way := face.rotated(deg_to_rad(turned))
-				var spot := world.teleport(at.x, at.y, Vector3(way.x, 0.0, way.y), 0.0)
-				spot.origin.y = maxf(spot.origin.y, float(f["y"]) + 0.8) # its paving may lie above the ground
-				v.place(spot)
-				for i in 90:
-					await get_tree().physics_frame
-				var what := "in a yard (%s, %.0f degrees to its way out) at (%.0f, %.0f)" % [kind, turned, at.x, at.y]
-				var known := YardWay.new(world, TurnWay.body_of(v.spec))
-				known.needed(v)
-				known._ready_to_look(v)
-				if absf(v.global_position.x + world.origin_x - at.x) + absf(v.global_position.z + world.origin_z - at.y) > 1.5:
-					print("  skip  %d %s: pushed aside by what stands there" % [number, what])
-					continue
-				if known._touches(known._own, Vector2(v.global_position.x, v.global_position.z), way, v.global_position.y + 0.55):
-					print("  skip  %d %s: something stands there" % [number, what])
+				var what := ""
+				# The nearest free place: where it stands at first, or a few metres off.
+				var why := ""
+				for off: Vector2 in [Vector2.ZERO, Vector2(0.0, -4.0), Vector2(0.0, 4.0), Vector2(-5.0, 0.0), Vector2(-5.0, -5.0), Vector2(-5.0, 5.0), Vector2(-10.0, 0.0), Vector2(0.0, -9.0), Vector2(0.0, 9.0), Vector2(-10.0, -9.0), Vector2(-10.0, 9.0)]:
+					var by := at + face * off.x + right * off.y
+					var spot := world.teleport(by.x, by.y, Vector3(way.x, 0.0, way.y), 0.0)
+					spot.origin.y = maxf(spot.origin.y, float(f["y"]) + 0.8) # its paving may lie above the ground
+					v.place(spot)
+					for i in 90:
+						await get_tree().physics_frame
+					what = "in a yard (%s, %.0f degrees to its way out) at (%.0f, %.0f)" % [kind, turned, by.x, by.y]
+					var known := YardWay.new(world, TurnWay.body_of(v.spec))
+					known.needed(v)
+					known._ready_to_look(v)
+					why = ""
+					if absf(v.global_position.x + world.origin_x - by.x) + absf(v.global_position.z + world.origin_z - by.y) > 1.5:
+						why = "pushed aside by what stands there"
+					elif known._touches(known._own, Vector2(v.global_position.x, v.global_position.z), way, v.global_position.y + 0.55):
+						why = "something stands there"
+					else:
+						break
+				if why != "":
+					print("  skip  %d %s: %s" % [number, what, why])
+					if Args.has("trace"):
+						print("        the yard is %.0f by %.0f m, its way in %.1f to the side" % [f["w"], f["d"], u])
 					continue
 				var begun := Time.get_ticks_usec()
 				hits.clear()
@@ -119,9 +252,12 @@ func _yards(number: int) -> void:
 				var took := (Time.get_ticks_usec() - begun) / 1000.0
 				if not session.driver.autodrive_on:
 					stayed += 1
-					print("  stay  %d %s: says that it cannot (%.0f ms): %s" % [number, what, took, "" if known.find(v) else known.why])
+					print("  stay  %d %s: says that it cannot (%.0f ms): %s" % [number, what, took, session.driver.autodrive.begin(v)])
 					if Args.has("trace"):
-						print("        ", known.tried)
+						var again := YardWay.new(world, TurnWay.body_of(v.spec))
+						again.needed(v)
+						again.find(v)
+						print("        ", again.tried)
 					continue
 				out += 1
 				print("        a way of %.0f m, worked out in %.0f ms" % [session.driver.autodrive._yard.path.size() * YardWay.STEP if session.driver.autodrive._yard != null else 0.0, took])

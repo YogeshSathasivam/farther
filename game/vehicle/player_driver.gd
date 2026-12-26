@@ -37,6 +37,7 @@ var _no_abs := false # nothing in the vehicle keeps its wheels from locking
 var _no_tc := false # or from spinning
 var _turned := 0.0 # how fast the vehicle turned a tick ago, and how quickly that changes
 var _swing := 0.0
+var _waits := false # autodrive has given up, and nobody has touched the pedals yet
 var _rim_rest := NAN # where a real wheel was when autodrive began to steer
 var _led_for := 0.0 # seconds since then
 var _against := 0.0 # seconds that it has stood away from where autodrive wants it
@@ -452,6 +453,18 @@ func _physics_process(dt: float) -> void:
 	if autodrive != null:
 		autodrive.steer_only = auto == "lane"
 	var cmd: Dictionary = autodrive.drive(vehicle, dt) if auto != "" else {}
+	if auto == "full":
+		autodrive.watch_progress(vehicle, cmd, dt)
+	if auto == "full" and autodrive.gives_up:
+		autodrive.fresh()
+		set_autodrive(false, "the way is blocked")
+		auto = ""
+		_waits = true
+	if _waits:
+		# Stands still until the driver does something.
+		_waits = auto == "" and t < 0.05 and b < 0.05 and hb < 0.05
+		if _waits:
+			hb = 1.0
 
 	# --- Steering ---
 	if auto == "full" or auto == "lane":

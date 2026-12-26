@@ -55,6 +55,7 @@ var _line := PackedVector2Array()
 var _line_base := Vector2i.ZERO
 var _past := 0.0 # metres of the last road that lie beyond the destination
 var _plan_for_autodrive: Dictionary = {}
+var _told_back := "" # the place whose way was said to begin by turning round
 var _leads_on := false # the route was asked for with autodrive on, so it does not begin by turning round
 var yard: Dictionary = {} # {road, along} of the gate, when the next route begins inside a depot; used once
 var _came_from: Dictionary = {} # the same for the route being followed, until it is on the road
@@ -257,6 +258,7 @@ func clear_route() -> void:
 	_plan_for_autodrive = {}
 	if driver != null and driver.autodrive != null:
 		driver.autodrive.cursor.plan = _plan_for_autodrive
+	_told_back = ""
 	has_route = false
 	route = []
 	steps = []
@@ -572,6 +574,19 @@ func _accept(result: Dictionary) -> void:
 		_plan_for_autodrive[route[i]["to"]] = [route[i + 1]["key"], route[i + 1]["forward"]]
 	_guide(0.0)
 	route_changed.emit()
+	_tell_if_back()
+
+
+## Says so at once if the way there begins by turning round, before the driver sets off the wrong way.
+func _tell_if_back() -> void:
+	if driver == null or not _came_from.is_empty() or route.is_empty() or _told_back == dest_name:
+		return
+	if route[0]["key"] == cursor.key and bool(route[0]["forward"]) != cursor.forward:
+		_told_back = dest_name
+		driver.message.emit("The way to %s is behind you: turn round when you can" % dest_name)
+	elif route.size() > 1 and route[0]["key"] == route[1]["key"]:
+		_told_back = dest_name
+		driver.message.emit("The way to %s turns round at the end of this road" % dest_name)
 
 
 ## Total length of the route from where it was planned, in metres.

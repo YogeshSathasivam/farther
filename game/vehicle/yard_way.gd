@@ -285,3 +285,29 @@ func someone_comes() -> bool:
 		if car.speed > 1.5 and far < 12.0 + car.speed * 5.0 and to.dot(Vector2(car.heading.x, car.heading.z)) > far * 0.7:
 			return true
 	return false
+
+
+## Whether a car stands or drives on the way out in front of the nose, or will be there within a second. at: where the
+## vehicle is on that way. Only cars that go at least so fast count.
+func taken(at: int, least: float) -> bool:
+	if world.traffic == null:
+		return false
+	var half := float(body["width"]) * 0.5 + 0.4
+	var end := path[path.size() - 1]
+	# Where the rear axle will go, and on from there as far as the nose reaches.
+	var reach := int(float(body["front"]) / STEP)
+	var way: Array[Vector2] = []
+	var on := (end - path[path.size() - 2]).normalized()
+	for i in range(maxi(at, edge) + reach + 1, path.size() + reach + 5, 2):
+		way.append(path[i] if i < path.size() else end + on * STEP * (i - path.size() + 1))
+	for car: TrafficCar in world.traffic.cars:
+		var p := Vector2(car.global_position.x + world.origin_x, car.global_position.z + world.origin_z)
+		if car.speed < least or p.distance_squared_to(end) > 3600.0:
+			continue
+		var ahead := Vector2(car.heading.x, car.heading.z).normalized()
+		var a := p - ahead * (car.length * 0.5)
+		var b := p + ahead * (car.length * 0.5 + car.speed)
+		for q in way:
+			if Geometry2D.get_closest_point_to_segment(q, a, b).distance_to(q) < half + car.half_w:
+				return true
+	return false
