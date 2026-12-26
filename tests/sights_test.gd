@@ -119,6 +119,29 @@ func _visit() -> void:
 	var page: Dictionary = acts.album.pages()[0]
 	print("  the page: ", page)
 	check(String(page["name"]) != "" and int(page["kind"]) == int(s["kind"]), "it has a name and says what it is")
+	if DisplayServer.get_name() != "headless":
+		# A picture of an earlier way of taking them is taken again, once; the player's own is left alone.
+		var id := String(page["id"])
+		var old := acts.album_page(id)
+		for own: bool in [false, true]:
+			old["take"] = 1
+			old["own"] = own
+			old["photo"] = "before"
+			acts.album_write(id, old)
+			acts.album._again.clear()
+			acts.album.look(float(s["x"]), float(s["z"]))
+			for i in 900:
+				await get_tree().process_frame
+				if String(acts.album_page(id)["photo"]) != "before":
+					break
+			var now := acts.album_page(id)
+			if own:
+				check(String(now["photo"]) == "before", "the player's own picture is left alone")
+			else:
+				check(String(now["photo"]) != "before" and int(now["take"]) == Album.TAKE, "an old picture is taken again at the next visit")
+				check(acts.album.picture(now) != null, "and it can be shown")
+		old["own"] = false
+		acts.album_write(id, old)
 	var img := Image.create(64, 36, false, Image.FORMAT_RGB8)
 	check(acts.album.offer(img, float(s["x"]) + 50.0, float(s["z"])) == String(page["name"]), "a picture taken there goes on the page")
 	check(acts.album.offer(img, float(s["x"]) + 5000.0, float(s["z"])) == "", "one taken far away does not")

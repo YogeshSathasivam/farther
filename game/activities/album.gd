@@ -9,12 +9,15 @@ const NEAR := 75.0 # metres from the middle or the gate that count as a visit
 const OWN_PICTURE := 320.0 # how far off a picture may still be of the place
 const KINDS := {1: "Airfield", 2: "Quarry", 3: "Race circuit"}
 
+const TAKE := 2 # pictures of an earlier way of taking them are taken again at the next visit
+
 static var current: Album
 
 var world: World
 var acts: Activities
 var _card: AlbumCard
 var _pictures: Dictionary = {} # path -> texture
+var _again: Dictionary = {} # pages whose picture is being renewed
 
 
 func _enter_tree() -> void:
@@ -57,15 +60,19 @@ func look(wx: float, wz: float) -> void:
 func visit(number: int, kind: int, title: String, s: Dictionary) -> bool:
 	var id := "%d_%d" % [acts.world_seed(), number]
 	if acts.album_ids().has(id):
+		var old: Dictionary = acts.album_page(id)
+		if not bool(old.get("own", false)) and int(old.get("take", 1)) < TAKE and not _again.has(id):
+			_again[id] = true
+			_arrive(id, old, s, false)
 		return false
-	var page := {"seed": acts.world_seed(), "name": title, "kind": kind, "at": Time.get_unix_time_from_system(), "day": Time.get_date_string_from_system(), "x": s["x"], "z": s["z"], "photo": "", "own": false}
+	var page := {"seed": acts.world_seed(), "name": title, "kind": kind, "at": Time.get_unix_time_from_system(), "day": Time.get_date_string_from_system(), "x": s["x"], "z": s["z"], "photo": "", "own": false, "take": TAKE}
 	acts.album_write(id, page, true)
 	acts.found_place(title)
 	_arrive(id, page, s)
 	return true
 
 
-func _arrive(id: String, page: Dictionary, s: Dictionary) -> void:
+func _arrive(id: String, page: Dictionary, s: Dictionary, show_it: bool = true) -> void:
 	# It may still be on its way when a drive begins beside it.
 	for i in 40:
 		if world.sights == null or (world.sights as Sights).stands(int(s.get("id", 0))):
@@ -80,7 +87,13 @@ func _arrive(id: String, page: Dictionary, s: Dictionary) -> void:
 		page["photo"] = await _keep_aside(id, img)
 		if not is_inside_tree():
 			return
+		# The player may have put a picture of their own there meanwhile.
+		if bool(acts.album_page(id).get("own", false)):
+			return
+		page["take"] = TAKE
 		acts.album_write(id, page)
+	if not show_it:
+		return
 	if _card != null and is_instance_valid(_card):
 		_card.queue_free()
 	_card = AlbumCard.new()
@@ -89,18 +102,39 @@ func _arrive(id: String, page: Dictionary, s: Dictionary) -> void:
 	add_child(_card)
 
 
-## One look at the place from beside the road, drawn once at a small size without the car's instruments.
+## Where to take it from: [from, look at], in the world's own metres.
+func _spot_for(s: Dictionary) -> Array:
+	var gen := world.gen
+	var hubs := (world.sights as Sights).hubs(int(s.get("id", 0)))
+	var sun: Vector3 = world.atmosphere.sun_dir if world.atmosphere != null else Vector3.UP
+	var from_ms := Time.get_ticks_msec()
+	var best: Array = await Slices.on_thread(get_tree(), AlbumView.find.bind(gen, s, hubs, sun))
+	if Args.has("warm-log"):
+		print("the spot for the album took %d ms on a thread" % (Time.get_ticks_msec() - from_ms))
+	if not is_inside_tree() or best.is_empty():
+		return AlbumView.by_gate(gen, s, hubs)
+	# Trees and hills are out of the way; a house or a sign may still stand there.
+	var here := Vector3(world.origin_x, 0.0, world.origin_z)
+	for one: Array in best:
+		var way: Vector3 = (one[1] as Vector3) - (one[0] as Vector3)
+		var room := minf(way.length() - 16.0, 60.0)
+		if room <= 1.0 or float(one[2]) < float(best[0][2]) - 0.15:
+			continue
+		var from := (one[0] as Vector3) - here
+		if world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + way.normalized() * room)).is_empty():
+			return one
+	return best[0]
+
+
+## One look at the place from the best spot round it, drawn once at a small size without the car's instruments.
 func _picture_of(s: Dictionary) -> Image:
 	if DisplayServer.get_name() == "headless":
 		return null
-	var kind := int(s["kind"])
-	var middle := Vector2(float(s["x"]) - world.origin_x, float(s["z"]) - world.origin_z)
-	var gate := Vector2(float(s["gate_x"]) - world.origin_x, float(s["gate_z"]) - world.origin_z)
-	var out := (gate - middle).normalized()
-	var tall := kind in Sights.TALL
-	var stand := gate + out * (26.0 if tall else 9.0) + out.orthogonal() * 13.0
-	var ground := world.gen.surface_at(stand.x + world.origin_x, stand.y + world.origin_z)[6]
-	var from := Vector3(stand.x, maxf(ground, 0.0) + (3.0 if tall else 5.5), stand.y)
+	var spot := await _spot_for(s)
+	if not is_inside_tree():
+		return null
+	# The world may have moved under the camera while that was worked out.
+	var here := Vector3(world.origin_x, 0.0, world.origin_z)
 	var vp := SubViewport.new()
 	vp.size = Vector2i(1280, 720)
 	# Drawn exactly as the drive is: any other way of smoothing edges needs everything in sight prepared anew, which
@@ -118,9 +152,8 @@ func _picture_of(s: Dictionary) -> Image:
 	vp.add_child(cam)
 	add_child(vp)
 	vp.world_3d = world.get_world_3d()
-	var up := {Sights.LIGHTHOUSE: 13.0, Sights.WIND: 30.0, Sights.MAST: 26.0, Sights.VIEW: -7.0, Sights.CASTLE: 4.0}
-	cam.global_position = from
-	cam.look_at(Vector3(middle.x, float(s.get("y", ground)) + float(up.get(kind, 2.5)), middle.y))
+	cam.global_position = (spot[0] as Vector3) - here
+	cam.look_at((spot[1] as Vector3) - here)
 	cam.make_current()
 	var from_ms := Time.get_ticks_msec()
 	await RenderingServer.frame_post_draw

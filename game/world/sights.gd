@@ -70,6 +70,16 @@ func stands(id: int) -> bool:
 	return _built.get(id) != null
 
 
+## The middles of the rotors of a wind farm, in the world's own metres.
+func hubs(id: int) -> Array:
+	var out: Array = []
+	if stands(id):
+		for child in (_built[id] as Node).get_children():
+			if child is MeshInstance3D and (child as MeshInstance3D).mesh == _rotor:
+				out.append((child as Node3D).global_position + Vector3(world.origin_x, 0.0, world.origin_z))
+	return out
+
+
 func inside(_wx: float, _wz: float) -> Dictionary:
 	return {}
 

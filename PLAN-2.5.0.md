@@ -14,7 +14,7 @@ The owner found two freezes on 26 December: the garage took minutes to open, and
 - Drive up to everything there is for the first time: each kind of town, junction, bridge, tunnel, yard, station, animal, weather and hour.
 - Change vehicle, view, quality level and window size while driving. Known already: choosing another way to smooth edges in the settings can stop the picture for a minute, for the reason found in the garage.
 - Known already: the first time a new kind of vehicle or house comes into sight on a fresh installation, the picture stops for a quarter to half a second, once for each. Its material has been prepared at the start, but not for the way its shape is made up. Prepare the pairs of both, several at the same time, so that the first start does not get longer.
-- Seen while mending the two freezes: tiny dots along the bright highlights of the vehicle in the garage, which the slow way of smoothing used to hide; and album photographs in which trees stand before the place (a wind farm in a forest). Choose a spot with a free view.
+- Seen while mending the two freezes: tiny dots along the bright highlights of the vehicle in the garage, which the slow way of smoothing used to hide.
 - **Done when** none of it stops the picture for longer than 50 ms, and whatever needs more than half a second shows that it is working.
 
 Anything the owner notes while playing 2.0.0 is added here.

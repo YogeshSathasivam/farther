@@ -162,6 +162,7 @@ run "where people walk" godot res://tests/walkways_test.tscn
 run "animals" godot --fixed-fps 60 res://tests/animals_test.tscn
 run "airfield, quarry and circuit" godot --fixed-fps 30 res://tests/landmark_test.tscn
 run "small places beside the road and the album" godot res://tests/sights_test.tscn
+run "a clear view for the album's pictures" godot --headless res://tests/album_view_test.tscn
 wait
 FAILED=0
 for F in "$T"/*.name; do
