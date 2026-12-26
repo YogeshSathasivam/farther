@@ -159,6 +159,8 @@ func _connect_up() -> void:
 		world.shifted.append(func(by: Vector3) -> void: Trailer.shift_all(get_tree(), by))
 	driver.message.connect(hud.say)
 	driver.recover_point = world.recover
+	if world is World:
+		driver.recovered = func() -> void: (world as World).make_room(vehicle)
 	fader = Fader.new()
 	add_child(fader)
 	if world is World and smooth():
@@ -365,6 +367,8 @@ func _on_action(name: String) -> void:
 				take(world.find_spot.bind("recover", xf), next)
 			else:
 				spawn_vehicle(next, world.recover(xf))
+				if world is World:
+					(world as World).make_room(vehicle)
 				hud.say(vehicle.spec["name"])
 		"lights":
 			auto_lights = false

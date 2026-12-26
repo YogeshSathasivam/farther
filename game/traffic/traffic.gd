@@ -628,12 +628,12 @@ func about_to_hit(car: TrafficCar, dist: float, margin: float) -> Object:
 		var reach := 12.0 + maxf(float(b.spec["length"]) * 0.5 - 4.0, 0.0)
 		if absf(b.global_position.y - car.global_position.y) < 3.0 and b.global_position.distance_squared_to(car.global_position) < reach * reach:
 			var pb := b.global_transform.basis
-			if _boxes_touch(Vector2(c.x, c.z), f, half, Vector2(b.global_position.x, b.global_position.z), Vector2(-pb.z.x, -pb.z.z).normalized(), Vector2(_player_half_w, float(b.spec["length"]) * 0.5)):
+			if boxes_touch(Vector2(c.x, c.z), f, half, Vector2(b.global_position.x, b.global_position.z), Vector2(-pb.z.x, -pb.z.z).normalized(), Vector2(_player_half_w, float(b.spec["length"]) * 0.5)):
 				return player
 	for w in wrecks:
 		if w != car and w.global_position.distance_squared_to(car.global_position) < 144.0 and absf(w.global_position.y - car.global_position.y) < 3.0:
 			var wb := w.global_transform.basis
-			if _boxes_touch(Vector2(c.x, c.z), f, half, Vector2(w.global_position.x, w.global_position.z), Vector2(-wb.z.x, -wb.z.z).normalized(), Vector2(w.half_w, w.length * 0.5)):
+			if boxes_touch(Vector2(c.x, c.z), f, half, Vector2(w.global_position.x, w.global_position.z), Vector2(-wb.z.x, -wb.z.z).normalized(), Vector2(w.half_w, w.length * 0.5)):
 				return w
 	return null
 
@@ -648,11 +648,11 @@ func _brushes(who: Vector2, from: Vector3, to: Vector3, t: Vector3, other: Vecto
 	var a := Vector2(from.x, from.z)
 	var b := Vector2(to.x, to.z)
 	var way := (b - a).normalized() if a.distance_to(b) > 0.1 else Vector2(t.x, t.z)
-	return _boxes_touch(a.lerp(b, 0.5), way, mine, at, facing, size) or _boxes_touch(b, Vector2(t.x, t.z).normalized(), mine, at, facing, size)
+	return boxes_touch(a.lerp(b, 0.5), way, mine, at, facing, size) or boxes_touch(b, Vector2(t.x, t.z).normalized(), mine, at, facing, size)
 
 
 ## Whether two boxes on the ground overlap. Each is a centre, the way it faces, and half its width and length.
-func _boxes_touch(ca: Vector2, fa: Vector2, ha: Vector2, cb: Vector2, fb: Vector2, hb: Vector2) -> bool:
+static func boxes_touch(ca: Vector2, fa: Vector2, ha: Vector2, cb: Vector2, fb: Vector2, hb: Vector2) -> bool:
 	var ra := Vector2(-fa.y, fa.x)
 	var rb := Vector2(-fb.y, fb.x)
 	var d := cb - ca
@@ -1265,7 +1265,7 @@ func _in_sweep(boxes: Array[Vector2], half_w: float, body: Dictionary, at: Vecto
 	var mine := Vector2(half_w + spare, (float(body["front"]) + float(body["back"])) * 0.5 + 0.3)
 	var other := Vector2(stands.half_w, stands.length * 0.5)
 	for k in range(0, boxes.size(), 2):
-		if boxes[k].distance_squared_to(at) < 900.0 and _boxes_touch(boxes[k], boxes[k + 1], mine, at, facing, other):
+		if boxes[k].distance_squared_to(at) < 900.0 and boxes_touch(boxes[k], boxes[k + 1], mine, at, facing, other):
 			return true
 	return false
 

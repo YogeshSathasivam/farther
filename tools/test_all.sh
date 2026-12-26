@@ -150,6 +150,7 @@ for t in taxi delivery truck bus; do
 	run "a whole job, $t" godot --fixed-fps 30 res://tests/jobs_test.tscn -- --only=$t
 done
 run "knock-over signs, fences and skid marks" godot --fixed-fps 30 res://tests/knock_test.tscn
+run "put back on the road, never on top of others" godot --fixed-fps 30 res://tests/put_back_test.tscn
 run "through a tunnel both ways" godot --fixed-fps 30 res://tests/tunnel_test.tscn
 run "steering wheel and hands, every vehicle" godot --fixed-fps 60 res://tests/hands_test.tscn
 run "people in the streets" godot --fixed-fps 60 res://tests/people_test.tscn

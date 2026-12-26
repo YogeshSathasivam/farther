@@ -19,6 +19,7 @@ var high_range := false
 var range_wanted := false
 var mode := "auto" # gearbox mode in effect
 var recover_point: Callable # world can supply a safe transform near a position
+var recovered: Callable # clears the place where it was put
 var reset_by: Callable # does a reset with the jump hidden; without it the jump is seen
 
 var _reverse_hold := 0.0
@@ -384,6 +385,8 @@ func recover() -> void:
 		fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3.FORWARD
 		xf = Transform3D(Basis.looking_at(fwd, Vector3.UP), xf.origin + Vector3.UP * 1.0)
 	put(xf)
+	if recovered.is_valid():
+		recovered.call()
 
 
 ## Stands the vehicle somewhere, stopped and in first gear.

@@ -231,14 +231,14 @@ func to_local_pos(wx: float, wy: float, wz: float) -> Vector3:
 
 
 ## Takes away the cars and the people that are where a vehicle has just been set down, and the cars that would run into
-## it from behind. Only for behind a black picture.
+## it from behind. For right after a jump.
 func make_room(v: Vehicle) -> void:
 	var half := float(v.spec["length"]) * 0.5
 	if traffic != null:
 		for car: TrafficCar in (traffic.get("cars") as Array).duplicate():
 			var at := v.to_local(car.global_position)
 			var close := absf(at.x) < 2.4 and absf(at.z) < half + car.length * 0.5 + 3.0
-			if car.temporary and absf(at.x) < 2.4 and at.z > 0.0 and at.z < 60.0 and car.is_moving_traffic() or close:
+			if car.temporary and absf(at.x) < 2.4 and at.z > 0.0 and at.z < 60.0 and car.is_moving_traffic() or close or _overlaps(v, car):
 				traffic.call("remove", car)
 	if people != null:
 		for who: Person in (people.get("folk") as Dictionary).values():
@@ -248,6 +248,25 @@ func make_room(v: Vehicle) -> void:
 			var here := v.to_local(to_local_pos(at[0], at[1], at[2]))
 			if absf(here.x) < 2.0 and absf(here.z) < half + 5.0:
 				people.call("_drop", who)
+
+
+## Whether any part of a vehicle, or of the trailer behind it, is where a car of the traffic or its trailer stands.
+func _overlaps(v: Vehicle, car: TrafficCar) -> bool:
+	var theirs: Array = [[car.global_position, car.heading, Vector2(car.half_w, car.length * 0.5)]]
+	if car.trailer != null:
+		theirs.append([car.trailer.global_position, car.trailer.way(), Vector2(float(car.trailer.spec["width"]), car.trailer.length) * 0.5])
+	for b: WheeledBody in [v, v.trailer]:
+		if b == null:
+			continue
+		var at := b.global_position
+		var way := -b.global_transform.basis.z
+		var size := Vector2(float(b.spec["width"]), float(b.spec["length"])) * 0.5 + Vector2(0.25, 1.0)
+		for t: Array in theirs:
+			var there: Vector3 = t[0]
+			var its: Vector3 = t[1]
+			if absf(there.y - at.y) < 4.0 and Traffic.boxes_touch(Vector2(at.x, at.z), Vector2(way.x, way.z).normalized(), size, Vector2(there.x, there.z), Vector2(its.x, its.z).normalized(), t[2]):
+				return true
+	return false
 
 
 func set_player(v: Vehicle, d: PlayerDriver) -> void:
@@ -606,6 +625,7 @@ func update_focus(pos: Vector3, vel: Vector3, dt: float) -> void:
 				var info := gen.surface_at(wx, wz)
 				print("fell through at (%.0f, %.0f): y %.1f, ground %.1f, road class %.0f, lateral %.1f, bridge %.0f, speed %.0f km/h" % [wx, wz, pos.y, ground, info[1], info[2], info[7], player.speed_kmh()])
 			player.place(recover(player.global_transform))
+			make_room(player)
 	if sync_loading:
 		jobs.drain()
 
