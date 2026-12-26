@@ -11,7 +11,7 @@ const LORRY := Vector2(3.4, 1.27) # half its length and width
 const TRAILER := Vector2(6.8, 1.29)
 const TO_PIN := 5.2 # from the trailer's middle
 const REACH := 7.91 # from the pin to its wheels
-const ENOUGH := 0.5 # metres of air
+const ENOUGH := 0.3 # metres of air
 const KERB := 1.0 # metres beyond the edge of the road that a corner may hang over
 
 var gen: WorldGen

@@ -134,6 +134,7 @@ for t in taxi delivery truck lorry bus rest; do
 	run "a job in hand over a break: $t" godot --fixed-fps 30 res://tests/held_job_test.tscn -- --only=$t
 done
 run "into the bays of real yards by hand" godot --fixed-fps 30 res://tests/docks_test.tscn -- --drive=1 --yards=3
+run "room for a lorry with a trailer in every yard" godot res://tests/lorry_yards_test.tscn
 run "service, breaks and questions on the way" godot --fixed-fps 30 res://tests/career_life_test.tscn
 for t in delivery taxi truck lorry bus; do
 	run "menu, job, pay, quit and again: $t" tools/journey.sh $t whole
