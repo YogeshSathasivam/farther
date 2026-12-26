@@ -1205,8 +1205,10 @@ func _take_another(car: TrafficCar, node_id: Vector3i) -> void:
 	for o: Array in world.roads.roads_at(node_id):
 		if o[0] == car.cursor.key or o == wanted or not _may_enter(o) or (car.cursor.long and not RoadCursor.fits_long(world.roads.roads[o[0]]["data"])) or not _way_out_free(o, node_id, car.length + car.tail, car):
 			continue
-		pick = o
-		if not cars.any(func(c: TrafficCar) -> bool: return c.waiting and c.cursor != null and c.cursor.key == o[0] and c.cursor.junction_ahead() == node_id):
+		var free := not cars.any(func(c: TrafficCar) -> bool: return c.waiting and c.cursor != null and c.cursor.key == o[0] and c.cursor.junction_ahead() == node_id)
+		if free or car.length + car.tail <= LONG:
+			pick = o # something long would only stand nose to nose with whoever waits there
+		if free:
 			break
 	if not pick.is_empty():
 		car.cursor.choices[node_id] = [pick[0], pick[1]]
@@ -1309,9 +1311,9 @@ func _room_for_long(car: TrafficCar, node_id: Vector3i, line: float) -> float:
 		while _in_sweep(boxes, h, at, facing, car):
 			back += 2.0
 			at -= facing * 2.0
-			if back > minf(line, 20.0):
+			if back > 20.0:
 				return 0.0 # no better further back
-	return back
+	return minf(back, line) # too near already: it stops at once
 
 
 ## Whether anybody on another road, whose way this one would cross, has stood before a junction for longer and could go.
