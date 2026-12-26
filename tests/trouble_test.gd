@@ -116,6 +116,9 @@ func _trade(trade: String) -> void:
 	if duty.job == null:
 		return
 
+	if v.trailer != null:
+		await _out_of_the_yard(duty, v)
+
 	# Two hard knocks and a roll-over.
 	var before := job.score.knocks
 	v.impact.emit(5.0)
@@ -218,6 +221,22 @@ func _broke(duty: Duty, c: Career) -> void:
 	c.owed = 0
 	c.money = had
 	said.clear()
+
+
+## With a trailer just hitched by hand, autodrive can be switched on in the yard, and finds its way out by the gate.
+func _out_of_the_yard(duty: Duty, v: Vehicle) -> void:
+	var yard := duty.link.yard_at(duty.where().x, duty.where().y, 0.0)
+	check(not yard.is_empty(), "the lorry stands in a yard with its trailer")
+	await _wait(1.5)
+	session.driver.set_autodrive(true)
+	check(session.driver.autodrive_on, "autodrive can be switched on there")
+	var hits := [0]
+	var count := func(_strength: float) -> void: hits[0] += 1
+	v.impact.connect(count)
+	var out := await _until(func() -> bool: return duty.link.yard_at(duty.where().x, duty.where().y, 12.0).is_empty(), 150.0)
+	check(out and hits[0] == 0, "and it drives out of %s, with %d knocks" % [yard.get("name", ""), hits[0]])
+	v.impact.disconnect(count)
+	session.driver.set_autodrive(false)
 
 
 func _dry(duty: Duty, c: Career, where: String) -> void:

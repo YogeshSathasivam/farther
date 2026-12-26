@@ -318,6 +318,11 @@ func _drive(offer: Dictionary, half: bool) -> void:
 				var r := v.to_local(o.global_position)
 				if r.length() < 60.0:
 					print("    near it: a car %.1f m ahead and %.1f m to the right, state %s, %.1f km/h, %.1f m long, turned %.0f, on %s, %.0f m to the junction, waits for: %s" % [-r.z, r.x, TrafficCar.State.keys()[o.state], o.speed * 3.6, o.length, rad_to_deg((-v.global_transform.basis.z).signed_angle_to(o.heading, Vector3.UP)), o.cursor.key if o.cursor != null else null, o.cursor.to_junction() if o.cursor != null and o.cursor.valid() else 0.0, o.refused])
+			print("    autodrive: about '%s', wants %.1f m/s, halt %s, steer only %s" % [a.told, a.target_speed, a.halt, a.steer_only])
+			print("        way out %s at %d; yard way %s at %d, clear %.1f" % [a.way_out, a._way_at, a._yard != null, a._yard_at, a._yard_clear])
+			print("        blocked %.1f, backing %.1f, turn %s, road %s, valid %s, turning back at %d of %d" % [a._blocked, a._backing, a.turn != null, a.cursor.key, a.cursor.valid(), a._move, a._moves.size()])
+			print("        on %s, trailer %s, step %s, the way known %s" % [session.driver.autodrive_on, v.trailer != null, duty.job.step().get("do", "") if duty.job != null else "", session.nav.has_route])
+			print("        yard here: ", duty.link.yard_at(duty.where().x, duty.where().y).get("name", "none"))
 			print("    keys %s, level %d, enabled %s, driver on %s; throttle %.2f brake %.2f handbrake %.2f, gear %d, %.0f rpm, stalled %s, fuel %.2f, held %s, %s; ahead %s; touches %s" % [Controls.script_input, Controls.level, Controls.enabled, session.driver.active, v.in_throttle, v.in_brake, v.in_handbrake, v.gear, v.rpm, v.out[Vehicle.O_STALLED], v.fuel, v.frozen_input, "paused" if get_tree().paused else "running", a.obstacle_ahead.call(v) if a.obstacle_ahead.is_valid() else [], v.get_colliding_bodies()])
 			break
 	hand.let_go()

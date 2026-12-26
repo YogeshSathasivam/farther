@@ -127,8 +127,10 @@ func yard_at(x: float, z: float, past: float = 1.0) -> Dictionary:
 
 ## The way out of the yard that a point is in, for autodrive; empty if it is in none. With a trailer it is a line that
 ## swings wide round the gate post, of which only the piece just ahead is given: [the nearest point, one to steer for].
-func way_out(x: float, z: float, v: Vehicle = null) -> PackedVector2Array:
+func way_out(x: float, z: float, v: Vehicle = null, anew: bool = false) -> PackedVector2Array:
 	var here := Vector2(x, z)
+	if anew: # as long as somebody drives by hand
+		_way = PackedVector2Array()
 	if v == null or v.trailer == null:
 		_way = PackedVector2Array()
 		var f := yard_at(x, z)

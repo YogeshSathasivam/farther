@@ -278,6 +278,9 @@ func _find_circuit() -> void:
 			if auto.way_out.is_empty() and _in_yard:
 				duty.link.face_route(auto.cursor)
 			_in_yard = not auto.way_out.is_empty()
+		elif site.is_empty() and duty != null and vehicle.trailer != null:
+			# Ready for when it is switched on: it looks whether it can start at that moment, and a trailer needs this way.
+			auto.way_out = duty.link.way_out(wx, wz, vehicle, true)
 	if not site.is_empty() and int(site["kind"]) == Landmarks.CIRCUIT:
 		if lap.get("key") == site["key"] and lap.get("vehicle") == vehicle.spec_id:
 			if auto != null and auto.circuit.is_empty():
