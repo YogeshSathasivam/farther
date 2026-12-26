@@ -738,8 +738,10 @@ static var wind := [[900.0, 860.0, 720.0, 560.0, 380.0, 300.0], [700.0, 680.0, 5
 ## Seconds to get going and to settle, with a key down and after letting go.
 static var settle := [[0.08, 0.08, 0.08, 0.09, 0.11, 0.13], [0.13, 0.13, 0.13, 0.15, 0.20, 0.23]]
 static var settle_back := [[0.07, 0.07, 0.06, 0.06, 0.07, 0.08], [0.11, 0.11, 0.10, 0.10, 0.14, 0.15]]
+## How much of its extra speed a slow rack keeps on its way back in a town.
+static var SLOW_BACK := 0.25
 ## Share of the lock a key asks for the moment it goes down, and the seconds until it asks for all of it.
-static var TAP := [1.0, 1.0, 0.75, 0.45, 0.35, 0.30]
+static var TAP := [1.0, 1.0, 0.70, 0.35, 0.28, 0.30]
 static var GROW := [[0.10, 0.15, 0.30, 0.60, 0.54, 0.68], [0.10, 0.15, 0.30, 0.60, 0.34, 0.42]]
 
 
@@ -764,14 +766,16 @@ func _wind_wheel(dt: float, target: float, v: float, quick: float, hurry: float,
 	var soft: Array = settle_back if let_go else settle
 	# A slow rack is work for arms, not for a key: every car's wheel gets to the same place in about the same time.
 	var rack := clampf(half * 2.0 / RACK, 0.8, 2.0)
-	var share := lerpf(0.5, 1.0, smoothstep(6.0, 9.0, v)) if let_go and rack > 1.0 else 1.0 # a bus swung back past straight
+	# At walking pace only the heaviest run back slowly, for a bus swung past straight; a camper must not lose its line.
+	var big := lerpf(smoothstep(0.6, 1.0, weight), weight, smoothstep(8.0, 14.0, v)) if let_go else weight
+	var share := lerpf(1.0, lerpf(SLOW_BACK, 1.0, smoothstep(6.0, 9.0, v)), big) if let_go and rack > 1.0 else 1.0
 	top *= lerpf(1.0, rack, RACK_SHARE * share)
 	if not let_go and target * steer < 0.0:
 		top *= ACROSS # the other way is asked for: no time to lose getting out of this one
 	top = minf(top, lerpf(1400.0, 445.0, smoothstep(8.0, 16.0, v)) * maxf(quick, 1.0) * (1.0 + hurry)) # on the open road no faster than hands
 	if let_go:
 		top *= lerpf(1.25, 1.0, smoothstep(8.0, 20.0, v)) # by itself it runs back faster than arms wind it
-	var gather := lerpf(_along(soft[0], v), _along(soft[1], v), weight) / clampf(quick, 0.6, 1.6) * (1.0 - 0.6 * hurry)
+	var gather := lerpf(_along(soft[0], v), _along(soft[1], v), big) / clampf(quick, 0.6, 1.6) * (1.0 - 0.6 * hurry)
 	if _holding:
 		gather = minf(gather, 0.10)
 	var want := clampf((target - steer) * half / gather, -top, top)

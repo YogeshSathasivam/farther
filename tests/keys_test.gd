@@ -220,17 +220,23 @@ func _line(kind: String) -> Line:
 	return null
 
 
-## In a slalom one unlucky press can cost metres. Three drivers go, a little quicker and slower than each other, and
-## the middle one counts.
+## Whoever steers with taps between posts meets them by chance a little early or late, and one hundredth of a second then
+## changes the whole drive. So it is driven with several reaction times, and the middle one of every figure counts.
 func _middle(kind: String) -> Dictionary:
 	var usual := late
 	var all: Array[Dictionary] = []
-	for more: float in [-0.02, 0.0, 0.02]:
+	for more: float in ([-0.02, -0.01, 0.0, 0.01, 0.02] if kind == "slalom" else [-0.02, 0.0, 0.02]):
 		late = usual + more
 		all.append(await _follow(kind))
 	late = usual
+	var half := all.size() / 2
 	all.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["far"] < b["far"])
-	return all[1]
+	var r := all[half]
+	for what: String in ["mean", "esc"]:
+		var list := all.map(func(one: Dictionary) -> float: return one[what])
+		list.sort()
+		r[what] = list[half]
+	return r
 
 
 ## Speed to begin with, km/h; 0 is from a standstill.
@@ -502,6 +508,7 @@ func _tune(what: String) -> void:
 			"rear": PlayerDriver.EASE_REAR = list[0]
 			"from": PlayerDriver.REAR_FROM = list[0]
 			"rack": PlayerDriver.RACK_SHARE = list[0]
+			"slow": PlayerDriver.SLOW_BACK = list[0]
 			"across": PlayerDriver.ACROSS = list[0]
 
 
@@ -529,7 +536,7 @@ func _vehicle(id: String) -> void:
 			_judge_answer(id, r)
 	for kind: String in KEYS:
 		if only == "" or kind in only.split(","):
-			var r := (await _middle(kind)) if kind == "slalom" else (await _follow(kind))
+			var r := await _middle(kind)
 			print("    %-11s %5.1f s, off the line by %.2f m at most, %.2f on average, %d presses, stability control %.1f s%s" % [kind, r["time"], r["far"], r["mean"], r["presses"], r["esc"], ", stands %.2f m aside, %.1f deg askew" % [r["aside"], r["askew"]] if kind == "bay" else ""])
 			_judge(id, kind, r)
 	if only == "" or only == "round":
