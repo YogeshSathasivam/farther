@@ -358,7 +358,7 @@ func _look_ahead(car: TrafficCar) -> void:
 			var seg_len := sqrt(seg2)
 			for o: TrafficCar in near:
 				var g := _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, car.half_w + 0.25)
-				if g >= 0.0 and car.stopped_for > 2.0 and o.stopped_for > 2.0 and car.lead == o and o.is_moving_traffic() and not o.passing and not car.passing and o.heading.dot(car.heading) < -0.2 and o.trailer == null:
+				if g >= 0.0 and car.stopped_for > 2.0 and o.stopped_for > 2.0 and car.lead == o and o.is_moving_traffic() and not o.passing and not car.passing and (car.turn != null or o.heading.dot(car.heading) < -0.2) and o.trailer == null:
 					car.squeezing = o
 					# Nose to nose for long, each in its own lane: then a hand's breadth has to do.
 					car.squeezing_hard = car.squeezing_hard or (car.stopped_for > 8.0 and (o.lead == car or o.waiting))
