@@ -15,6 +15,9 @@ var session: DriveSession
 var chase: CameraRig
 var fps := 60.0
 var _things: Array[Node] = []
+var _names := {} # which part of the vehicle a point belongs to
+var _low_part := ""
+var _part := "" # the one that went into a tyre last
 
 
 func _ready() -> void:
@@ -134,6 +137,82 @@ func _wall(id: String) -> void:
 	check(ahead < home.z - float(v.spec["length"]) * 0.5 and absf(tilt) < 0.6, "%s: looking back, the camera stands in front of it" % id)
 
 
+## Points of the drawn body that could meet the road (first) or each tyre (the others), in the visual's own axes.
+func _points() -> Array[PackedVector3Array]:
+	var v := session.vehicle
+	var visual := session.visual
+	var out: Array[PackedVector3Array] = []
+	_names.clear()
+	for i in v.wheel_count + 1:
+		out.append(PackedVector3Array())
+	for m: MeshInstance3D in visual.find_children("*", "MeshInstance3D", true, false):
+		if not m.is_visible_in_tree() or m == visual.shadow or m.skin != null or (visual.driver != null and visual.driver.is_ancestor_of(m)) or visual.wheel_nodes.any(func(w: Node3D) -> bool: return w.is_ancestor_of(m)):
+			continue
+		if m.mesh == null or m.mesh.get_faces().is_empty():
+			continue
+		var faces := (visual.global_transform.affine_inverse() * m.global_transform) * m.mesh.get_faces()
+		for t in range(0, faces.size(), 3):
+			for p: Vector3 in [faces[t], (faces[t] + faces[t + 1]) * 0.5, (faces[t + 1] + faces[t + 2]) * 0.5, (faces[t] + faces[t + 2]) * 0.5]:
+				if p.y < 0.45:
+					out[0].append(p)
+					_names[p] = m.name
+				for i in v.wheel_count:
+					var at := v.wheel_local_position(i)
+					if absf(p.x - at.x) < 0.3 and Vector2(p.y - at.y, p.z - at.z).length() < float(v.spec["wheel_radius"]) + 0.25:
+						out[i + 1].append(p)
+						_names[p] = m.name
+	return out
+
+
+## How low the body comes, and how deep it goes into a tyre; metres.
+func _meet(points: Array[PackedVector3Array], at: Transform3D) -> Vector2:
+	var v := session.vehicle
+	var low := 9.0
+	var world := v.global_transform * at
+	for p in points[0]:
+		if (world * p).y < low:
+			low = (world * p).y
+			_low_part = _names[p]
+	var deep := 0.0
+	var size: float = v.spec["wheel_radius"]
+	for i in v.wheel_count:
+		var into := Transform3D(Basis(Vector3.UP, -v.wheel_steer_angle(i)), v.wheel_drawn_position(i)).affine_inverse() * at
+		for p in points[i + 1]:
+			var q := into * p
+			var away := Vector2(q.y, q.z).length()
+			if absf(q.x) < float(v.spec["wheel_width"]) * 0.5 - 0.01 and q.y > 0.0 and away > size * 0.75: # further in are the axle and the brake
+				if size - away > deep:
+					deep = size - away
+					_part = "%s, wheel %d, %.2f m out, %.0f degrees before the top" % [_names[p], i, absf(q.x), rad_to_deg(atan2(-q.z, q.y))]
+	return Vector2(low, deep)
+
+
+## Full brakes over boards 25 mm high: the drawn body stays off the road and out of the tyres.
+func _touch(id: String) -> void:
+	var v := session.vehicle
+	var home := Vector3(1100.0, 0.05, 1300.0)
+	_build("boards", Vector3(home.x, 0.0, home.z))
+	Controls.script_input = {"throttle": 0.0, "brake": 0.0, "steer": 0.0}
+	v.place(Transform3D(Basis.IDENTITY, home))
+	for i in int(fps * 1.5):
+		await get_tree().process_frame
+	var points := _points()
+	_part = ""
+	var rest := _meet(points, Transform3D.IDENTITY)
+	v.linear_velocity = Vector3(0.0, 0.0, -20.0)
+	chase.snap()
+	var drawn := Vector2(9.0, 0.0)
+	var plain := Vector2(9.0, 0.0)
+	for i in int(fps * 4.0):
+		Controls.script_input = {"throttle": 0.0, "brake": 1.0 if i > fps * 0.3 and v.speed_kmh() > 1.0 else 0.0, "steer": 0.0}
+		await get_tree().physics_frame
+		var a := _meet(points, session.visual.transform)
+		var b := _meet(points, Transform3D.IDENTITY)
+		drawn = Vector2(minf(drawn.x, a.x), maxf(drawn.y, a.y))
+		plain = Vector2(minf(plain.x, b.x), maxf(plain.y, b.y))
+	check(drawn.x > 0.03 and drawn.y < maxf(rest.y, plain.y) + 0.004, "%s, full brakes over boards: lowest point %.0f mm above the road, %s (standing %.0f, without the drawn tip %.0f); into a tyre %.0f mm (standing %.0f, without %.0f) %s" % [id, drawn.x * 1000.0, _low_part, rest.x * 1000.0, plain.x * 1000.0, drawn.y * 1000.0, rest.y * 1000.0, plain.y * 1000.0, _part if drawn.y > 0.0 else ""])
+
+
 func _run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
@@ -153,6 +232,8 @@ func _run() -> void:
 		session.rig.set_mode(0)
 		chase = session.rig
 		for kind: String in RUNS:
+			if Args.has("touch"):
+				break
 			var r := await _drive(kind)
 			print("%-10s %-7s | %5.2f | %6.0f | %4.2f | %6.1f | %5.2f" % [id, kind, r["nod"], r["jolt"], r["tilt"], r["bob"], r["dive"]])
 			if Args.has("when"):
@@ -164,6 +245,7 @@ func _run() -> void:
 					check(r["dive"] > (0.7 if float(session.vehicle.spec["height"]) > 2.9 else 1.3) and r["dive"] < 3.4, "%s: one can see the nose go down, and no more than that (%.1f degrees)" % [id, r["dive"]])
 		if not Args.has("table"):
 			await _wall(id)
+			await _touch(id)
 	if Args.has("table"):
 		print("TABLE ONLY, NOTHING CHECKED")
 		get_tree().quit(2)

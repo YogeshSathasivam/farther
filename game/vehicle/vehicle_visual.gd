@@ -530,7 +530,12 @@ func _tip(dt: float) -> void:
 	_tipped = _tipped.lerp(aim, minf(dt * 7.0, 1.0))
 	if aim == Vector2.ZERO and _tipped.length() < 0.0001:
 		_tipped = Vector2.ZERO
-	transform = Transform3D(Basis.from_euler(Vector3(_tipped.x, 0.0, _tipped.y)), Vector3.ZERO)
+	var over := Basis.from_euler(Vector3(_tipped.x, 0.0, _tipped.y))
+	# The arches have little room left over loaded wheels: rather than sink on to them, the body rises at the other end.
+	var sinks := 0.0
+	for p: Vector3 in [a, b, c, d]:
+		sinks = maxf(sinks, p.y - (over * p).y)
+	transform = Transform3D(over, Vector3.UP * sinks)
 
 
 ## Is the picture taken from inside this vehicle? The game's own camera is asked for its view: after a long frame it is
