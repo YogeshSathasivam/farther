@@ -89,7 +89,7 @@ func _run() -> void:
 				if Args.has("steps"): # the middle of the picture, enlarged: what is drawn there is what one sees at that distance
 					cam.fov = 60.0
 					for d: float in STEPS:
-						var from := mid + (b.x * 0.75 - b.z * 0.66) * (d + half * 0.7) + Vector3.UP * 0.7
+						var from := mid - b.x * minf(d * 0.6, 4.0) - b.z * (d + half * 0.7) + Vector3.UP * 0.7 # over the other lane: beside the road the grass hides it
 						await _take(cam, from, mid, "%s_%s_%s_%s_step%d.png" % [out, id, paint, kind, int(d)], (d + half * 0.7) / (half * 1.45))
 				car.visible = false
 				v.visible = true
