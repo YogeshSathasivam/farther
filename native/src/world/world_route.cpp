@@ -182,7 +182,7 @@ Dictionary WorldGen::plan_route(Vector3i from, double at, bool forward, Vector3i
 			v = std::min(v, heavy ? 23.0 : 25.0);
 		}
 		double t = metres / std::max(v, 3.0);
-		if (profile > 0 && (e.cls == 2 || e.tight || (e.in_town && e.rank == 4))) {
+		if (profile > 0 && (e.cls == 2 || e.tight || e.bend < 14.0f || (e.in_town && e.rank == 4))) {
 			t = t * (heavy ? 5.0 : 3.0) + 20.0; // only where there is no other way
 		}
 		if (heavy && std::max(e.climb, e.drop) > LORRY_CLIMB) {

@@ -271,8 +271,11 @@ func wanted_lane() -> int:
 	return lanes() - 1 if not next.is_empty() and int(roads.roads[next[0]]["data"]["kind"]) != 2 else -1
 
 
-## Whether a road is wide enough for lorries and buses: not the lanes of a village, nor its narrow streets.
+## Whether a road is wide enough for lorries and buses: not the lanes of a village, nor its narrow streets, nor
+## a bend that none of them gets round.
 static func fits_long(d: Dictionary) -> bool:
+	if float(d.get("tightest", 1000.0)) < 14.0:
+		return false
 	match int(d["kind"]):
 		0:
 			return int(d["cls"]) < 2
