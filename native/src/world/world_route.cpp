@@ -46,7 +46,7 @@ struct WorldGen::RouteCell {
 
 std::shared_ptr<const WorldGen::RouteCell> WorldGen::route_cell(int64_t ci, int64_t cj) const {
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = route_cache.find(key(ci, cj));
 		if (it != route_cache.end()) {
 			return it->second;
@@ -129,7 +129,7 @@ std::shared_ptr<const WorldGen::RouteCell> WorldGen::route_cell(int64_t ci, int6
 	};
 	bool have = false;
 	{
-		std::shared_lock<std::shared_mutex> lock(mtx);
+		std::shared_lock<QuickLock> lock(mtx);
 		auto it = cells.find(key(ci, cj));
 		if (it != cells.end()) {
 			take(it->second);
@@ -141,7 +141,7 @@ std::shared_ptr<const WorldGen::RouteCell> WorldGen::route_cell(int64_t ci, int6
 		make_cell(ci, cj, made);
 		take(made);
 	}
-	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	std::unique_lock<QuickLock> lock(steps_mtx);
 	return route_cache.emplace(key(ci, cj), out).first->second;
 }
 

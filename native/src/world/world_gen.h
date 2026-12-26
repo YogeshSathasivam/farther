@@ -3,6 +3,7 @@
 // function of the seed, so the same seed gives the same world everywhere.
 #pragma once
 
+#include "../util/quick_lock.h"
 #include "land.h"
 
 #include <godot_cpp/classes/ref_counted.hpp>
@@ -20,7 +21,6 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -357,7 +357,7 @@ private:
 	std::unique_ptr<Land> old_land; // the one before, in case a worker is still reading it
 	void new_land();
 
-	mutable std::shared_mutex mtx;
+	mutable QuickLock mtx;
 	std::unordered_map<uint64_t, Cell> cells; // what each cell owns
 	std::unordered_map<uint64_t, std::vector<SegRef>> buckets;
 	std::unordered_map<uint64_t, std::vector<const NodeInfo *>> node_buckets;
@@ -368,8 +368,8 @@ private:
 	std::unordered_set<uint64_t> settled; // cells whose sites have been checked against every road that could reach them
 
 	// Steps on the way to a cell, each a pure function kept for the next time.
-	mutable std::shared_mutex steps_mtx;
-	mutable Land::Once motorways_made, motorway_plans_made;
+	mutable QuickLock steps_mtx;
+	mutable Land::Once motorways_made, motorway_plans_made, hub_plans_made; // a motorway asks for the plans of its hubs, never the other way round
 	mutable Land::Once raw_made[4], places_made; // so that no two threads lay out the same roads or streets
 	mutable std::unordered_map<uint64_t, NodeInfo> node_cache;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Road>> raw_cache[4]; // by direction
@@ -459,7 +459,7 @@ private:
 	void site_query(double x, double z, double base, double widen, bool road_owns, RoadHit &hit) const;
 	void ensure_cell_locked_free(int64_t ci, int64_t cj);
 	void index_cell(const Cell &made);
-	void unindex_cell(const Cell &made, std::unique_lock<std::shared_mutex> &lock);
+	void unindex_cell(const Cell &made, std::unique_lock<QuickLock> &lock);
 	template <typename Each>
 	void each_entry(const Cell &made, Each &&each);
 	template <typename Each>

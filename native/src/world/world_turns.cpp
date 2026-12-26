@@ -132,7 +132,7 @@ Dictionary WorldGen::plan_turn(Vector3i from, bool from_forward, Vector3i to, bo
 	ensure_cell_locked_free(to.x, to.y);
 	std::vector<std::pair<int64_t, int64_t>> around; // the cells of every road at the junction
 	{
-		std::shared_lock<std::shared_mutex> first(mtx);
+		std::shared_lock<QuickLock> first(mtx);
 		const Road *r = find_road(from.x, from.y, from.z);
 		if (!r) {
 			return out;
@@ -153,7 +153,7 @@ Dictionary WorldGen::plan_turn(Vector3i from, bool from_forward, Vector3i to, bo
 	{
 		int64_t ci = 0, cj = 0, tx = 0, tz = 0;
 		{
-			std::shared_lock<std::shared_mutex> first(mtx);
+			std::shared_lock<QuickLock> first(mtx);
 			const Road *r = find_road(from.x, from.y, from.z);
 			if (!r) {
 				return out;
@@ -173,7 +173,7 @@ Dictionary WorldGen::plan_turn(Vector3i from, bool from_forward, Vector3i to, bo
 			drawn = build_street_tile(ci, cj, tx, tz, 0, drive_side);
 		}
 	}
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	const Road *ra = find_road(from.x, from.y, from.z), *rb = find_road(to.x, to.y, to.z);
 	if (!ra || !rb) {
 		return out;

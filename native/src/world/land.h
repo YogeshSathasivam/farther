@@ -11,13 +11,13 @@
 // Two things are worked out in blocks and kept: the drainage net, and squares of
 // finished ground ("tiles") which height() only has to look up and roughen.
 #pragma once
+#include "../util/quick_lock.h"
 
 #include <array>
 #include <condition_variable>
 #include <cstdint>
 #include <memory>
 #include <mutex>
-#include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -158,9 +158,9 @@ private:
 	double hilliness;
 	uint64_t token; // tells copies of the cache apart
 
-	mutable std::shared_mutex mtx;
+	mutable QuickLock mtx;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Tile>> tiles[3]; // samples 32, 128 and 512 m apart
-	mutable std::shared_mutex net_mtx;
+	mutable QuickLock net_mtx;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Block>> blocks;
 	mutable std::unordered_map<uint64_t, std::shared_ptr<const Patch>> patches;
 	mutable Once tiles_made[3], blocks_made;

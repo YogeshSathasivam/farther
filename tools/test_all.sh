@@ -25,6 +25,7 @@ apart() { SAVES="$(mktemp -d)"; godot --fixed-fps 30 res://tests/apart_test.tscn
 physics_table() { OUT="$(physics)"; echo "$OUT"; echo "$OUT" | grep -q "did not pass" || echo "PASSED"; }
 run "vehicle physics, every vehicle, dry wet snow" physics_table
 wait
+run "the lock of the land, many threads at once" tools/quick_lock_test.sh
 run "same world from the same number" godot -s tests/determinism_test.gd
 run "forgetting far roads is never felt" godot -s tests/forget_test.gd
 run "streets, lots and junctions fit together" godot res://tests/network_test.tscn

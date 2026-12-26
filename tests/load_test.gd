@@ -1,17 +1,23 @@
 extends Node
 ## Begins a drive the way a player does, with the loading screen, and checks that it is never stuck, that
 ## no frame on the way is long, that everything is there when the screen lifts, and that jumps are hidden.
+## On a busy computer the wall clock says little: other programs take the processor away for whole frames. So the test
+## first and last asks how much of it they take. If hardly any, every long frame counts; else only those in which the
+## game itself worked, or waited for its own threads, for so long, and the others are printed.
 ##   godot --headless --path . res://tests/load_test.tscn -- --slowly
 
 const LONG := 50.0 # ms
 const FEW := 4 # frames that may be longer: other programs share the computer
 const NEVER := 160.0
+const CALM := 0.08 # share of the time that other programs may take before the wall clock is no use
 
 var failures := 0
 var main: Node
 var _last := 0
 var _probe := FrameProbe.new() # says what a long frame was busy with
-var _gaps: Array = [] # [ms, what was being done]
+var _gaps: Array = [] # [ms, what was being done, ms at work]
+var _last_own := 0
+var _taken := 0.0 # share of the time that other programs took
 
 
 func _ready() -> void:
@@ -34,8 +40,24 @@ func _process(_dt: float) -> void:
 	var now := Time.get_ticks_usec()
 	var ms := (now - _last) / 1000.0
 	_last = now
+	var own := _own_work()
 	if ms > LONG:
-		_gaps.append([snappedf(ms, 1.0), _doing()])
+		_gaps.append([snappedf(ms, 1.0), _doing(), snappedf((own - _last_own) / 1000.0, 1.0)])
+	_last_own = own
+
+
+## Time in which the main thread worked, or waited for the threads that make the land: both are the game's own fault.
+static func _own_work() -> int:
+	return OwnTime.usec() + OwnTime.waited()
+
+
+## Works for a third of a second and tells how much longer that took.
+func _share_taken() -> float:
+	var from := Time.get_ticks_usec()
+	var own := _own_work()
+	while Time.get_ticks_usec() - from < 330000:
+		pass
+	return 1.0 - float(_own_work() - own) / (Time.get_ticks_usec() - from)
 
 
 ## What the player sees at the moment.
@@ -49,7 +71,10 @@ func _doing() -> String:
 
 
 func _watch(on: bool) -> void:
+	if on:
+		_taken = _share_taken()
 	_last = Time.get_ticks_usec()
+	_last_own = _own_work()
 	set_process(on)
 	if on:
 		_probe.reset()
@@ -57,6 +82,12 @@ func _watch(on: bool) -> void:
 
 func _even(what: String) -> void:
 	_watch(false)
+	_taken = maxf(_taken, _share_taken())
+	if _taken > CALM:
+		print("        other programs take %d %% of the time; by the clock on the wall: %s" % [_taken * 100.0, _gaps])
+		_gaps = _gaps.filter(func(g: Array) -> bool: return g[2] > LONG)
+		for g: Array in _gaps:
+			g[0] = g[2]
 	var worst := 0.0
 	for g: Array in _gaps:
 		worst = maxf(worst, g[0])

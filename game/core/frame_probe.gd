@@ -101,6 +101,7 @@ func _process(dt: float) -> void:
 	if _answers_from > 0 and _physics_ticks > 0:
 		note("waiting for the frame", _answers_from)
 	_time += dt
+	var own := OwnTime.usec()
 	if _start > 0:
 		# The physics that just ran belongs to the frame that is starting, so take it off this one.
 		var physics_now := (now - _physics_from) / 1000.0 if _physics_ticks > 0 else 0.0
@@ -125,7 +126,7 @@ func _process(dt: float) -> void:
 				text += ", first turn of %s" % _turn
 			if where.is_valid():
 				text += ", " + String(where.call())
-			slow.append("%6.1f s  %5.1f ms: physics %.1f (%d ticks, %.1f of it scripts), scripts %.1f, drawing and waiting %.1f, new pipelines %d%s" % [_time, frame, _physics_ms, _last_ticks, _ticks_ms, _process_ms, frame - _physics_ms - _process_ms, made - _compiled, text])
+			slow.append("%6.1f s  %5.1f ms, %.1f of it at work: physics %.1f (%d ticks, %.1f of it scripts), scripts %.1f, drawing and waiting %.1f, new pipelines %d%s" % [_time, frame, (own - _own_from) / 1000.0, _physics_ms, _last_ticks, _ticks_ms, _process_ms, frame - _physics_ms - _process_ms, made - _compiled, text])
 			_compiled = made
 		else:
 			_compiled = _compilations()
@@ -138,11 +139,13 @@ func _process(dt: float) -> void:
 	_physics_ticks = 0
 	_ticks_now = 0.0
 	_start = now
+	_own_from = own
 	_process_from = now
 	_turn = waking
 
 
 var _last_ticks := 0
+var _own_from := 0
 
 
 ## After the scripts of a tick come deferred calls, then nodes are deleted, and then the engine moves things.

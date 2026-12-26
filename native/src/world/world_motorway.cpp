@@ -209,7 +209,7 @@ int WorldGen::motorway_base(int64_t oi, int64_t oj, int64_t si, int64_t sj, int 
 WorldGen::Hub WorldGen::hub_first(int64_t si, int64_t sj) const {
 	const uint64_t key_here = key(si, sj);
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = first_hubs.find(key_here);
 		if (it != first_hubs.end()) {
 			return it->second;
@@ -263,7 +263,7 @@ WorldGen::Hub WorldGen::hub_first(int64_t si, int64_t sj) const {
 		}
 	}
 	h.turn = (hash01(seed, si, sj, 1290) - 0.5) * 0.7;
-	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	std::unique_lock<QuickLock> lock(steps_mtx);
 	return first_hubs.emplace(key_here, h).first->second;
 }
 
@@ -305,7 +305,7 @@ bool WorldGen::motorway_wanted(int64_t si, int64_t sj, int dir, Hub &a, Hub &b) 
 WorldGen::Hub WorldGen::hub_at(int64_t si, int64_t sj) const {
 	const uint64_t k = key(si, sj);
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = hub_cache.find(k);
 		if (it != hub_cache.end()) {
 			return it->second;
@@ -347,7 +347,7 @@ WorldGen::Hub WorldGen::hub_at(int64_t si, int64_t sj) const {
 		}
 	}
 	h.junction = count >= 3;
-	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	std::unique_lock<QuickLock> lock(steps_mtx);
 	return hub_cache.emplace(k, h).first->second;
 }
 
@@ -383,7 +383,7 @@ WorldGen::CurvePoint WorldGen::Motorway::at(double d) const {
 std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t sj, int dir) const {
 	const uint64_t k = key(si * 2 + dir, sj);
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = motorway_cache.find(k);
 		if (it != motorway_cache.end()) {
 			return it->second;
@@ -394,7 +394,7 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::motorway(int64_t si, int64_t
 	}
 	auto keep = [&](std::shared_ptr<const Motorway> made) {
 		{
-			std::unique_lock<std::shared_mutex> lock(steps_mtx);
+			std::unique_lock<QuickLock> lock(steps_mtx);
 			made = motorway_cache.emplace(k, made).first->second;
 		}
 		motorways_made.done(k);
@@ -836,7 +836,7 @@ std::vector<std::shared_ptr<const WorldGen::Motorway>> WorldGen::motorways_in(do
 	}
 	std::vector<std::array<int64_t, 3>> fresh;
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		for (const auto &q : near) {
 			if (motorway_cache.find(key(q[0] * 2 + q[2], q[1])) == motorway_cache.end()) {
 				fresh.push_back(q);
@@ -872,13 +872,14 @@ void WorldGen::motorways_ahead(double x, double z, double reach) const {
 std::shared_ptr<const WorldGen::MotorwayPlan> WorldGen::motorway_plan(int64_t si, int64_t sj, int dir) const {
 	const uint64_t k = key(si * 3 + dir, sj);
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = motorway_plans.find(k);
 		if (it != motorway_plans.end()) {
 			return it->second;
 		}
 	}
-	if (!motorway_plans_made.claim(k)) {
+	Land::Once &once = dir < 2 ? motorway_plans_made : hub_plans_made;
+	if (!once.claim(k)) {
 		return motorway_plan(si, sj, dir);
 	}
 	std::shared_ptr<const MotorwayPlan> kept;
@@ -889,10 +890,10 @@ std::shared_ptr<const WorldGen::MotorwayPlan> WorldGen::motorway_plan(int64_t si
 		plan_hub(si, sj, *made);
 	}
 	{
-		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		std::unique_lock<QuickLock> lock(steps_mtx);
 		kept = motorway_plans.emplace(k, made).first->second;
 	}
-	motorway_plans_made.done(k);
+	once.done(k);
 	return kept;
 }
 

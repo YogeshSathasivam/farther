@@ -190,7 +190,7 @@ void WorldGen::plants_in(int lod, int64_t ix, int64_t iz, std::vector<Plant> &ou
 	const double size = CHUNK_BASE * (double)(1LL << lod);
 	const double ox = (double)ix * size, oz = (double)iz * size;
 	ensure_region(ox, oz, ox + size, oz + size);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	// Further away a share of the same trees stands for all of them, so that none
 	// changes its place when the ground changes to a coarser piece.
 	const double keep = lod <= 1 ? 1.0 : (lod == 2 ? 0.5 : 0.25);

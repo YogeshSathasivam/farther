@@ -139,15 +139,18 @@ void Land::neighbour(int64_t i, int64_t j, int k, int64_t &oi, int64_t &oj) {
 }
 
 bool Land::Once::claim(uint64_t k) {
+	LockWatch::taken(this);
 	std::unique_lock<std::mutex> lock(m);
 	if (keys.insert(k).second) {
 		return true;
 	}
-	cv.wait(lock, [&] { return keys.count(k) == 0; });
+	QuickLock::wait(cv, lock, [&] { return keys.count(k) == 0; });
+	LockWatch::given(this);
 	return false;
 }
 
 void Land::Once::done(uint64_t k) {
+	LockWatch::given(this);
 	{
 		std::lock_guard<std::mutex> lock(m);
 		keys.erase(k);
@@ -184,7 +187,7 @@ void Land::patches_for(int64_t i0, int64_t j0, int64_t i1, int64_t j1, std::vect
 	out.assign((size_t)(w * (j1 - j0 + 1)), nullptr);
 	std::vector<size_t> missing;
 	{
-		std::shared_lock<std::shared_mutex> lock(net_mtx);
+		std::shared_lock<QuickLock> lock(net_mtx);
 		for (size_t n = 0; n < out.size(); n++) {
 			auto it = patches.find(key(i0 + (int64_t)n % w, j0 + (int64_t)n / w));
 			if (it != patches.end()) {
@@ -213,7 +216,7 @@ void Land::patches_for(int64_t i0, int64_t j0, int64_t i1, int64_t j1, std::vect
 	for (std::thread &t : help) {
 		t.join();
 	}
-	std::unique_lock<std::shared_mutex> lock(net_mtx);
+	std::unique_lock<QuickLock> lock(net_mtx);
 	for (size_t n : missing) {
 		out[n] = patches.emplace(key(i0 + (int64_t)n % w, j0 + (int64_t)n / w), out[n]).first->second;
 	}
@@ -223,7 +226,7 @@ std::shared_ptr<const Land::Block> Land::block(int64_t bi, int64_t bj) const {
 	const uint64_t k = key(bi, bj);
 	while (true) {
 		{
-			std::shared_lock<std::shared_mutex> lock(net_mtx);
+			std::shared_lock<QuickLock> lock(net_mtx);
 			auto it = blocks.find(k);
 			if (it != blocks.end()) {
 				return it->second;
@@ -234,7 +237,7 @@ std::shared_ptr<const Land::Block> Land::block(int64_t bi, int64_t bj) const {
 		}
 		std::shared_ptr<const Block> made;
 		{
-			std::shared_lock<std::shared_mutex> lock(net_mtx); // done between the look and the claim?
+			std::shared_lock<QuickLock> lock(net_mtx); // done between the look and the claim?
 			auto it = blocks.find(k);
 			if (it != blocks.end()) {
 				made = it->second;
@@ -242,7 +245,7 @@ std::shared_ptr<const Land::Block> Land::block(int64_t bi, int64_t bj) const {
 		}
 		if (!made) {
 			made = make_block(bi, bj);
-			std::unique_lock<std::shared_mutex> lock(net_mtx);
+			std::unique_lock<QuickLock> lock(net_mtx);
 			blocks.emplace(k, made);
 		}
 		blocks_made.done(k);
@@ -1092,7 +1095,7 @@ const Land::Tile &Land::tile(int level, int64_t ix, int64_t iz) const {
 	const uint64_t k = key(ix, iz);
 	std::shared_ptr<const Tile> found;
 	auto look = [&]() {
-		std::shared_lock<std::shared_mutex> lock(mtx);
+		std::shared_lock<QuickLock> lock(mtx);
 		auto it = tiles[level].find(k);
 		if (it != tiles[level].end()) {
 			found = it->second;
@@ -1105,7 +1108,7 @@ const Land::Tile &Land::tile(int level, int64_t ix, int64_t iz) const {
 		}
 		if (!look()) {
 			found = make_tile(level, ix, iz);
-			std::unique_lock<std::shared_mutex> lock(mtx);
+			std::unique_lock<QuickLock> lock(mtx);
 			tiles[level].emplace(k, found);
 		}
 		tiles_made[level].done(k);
@@ -1409,7 +1412,7 @@ void Land::reaches(double minx, double minz, double maxx, double maxz, std::vect
 }
 
 size_t Land::tile_count() const {
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	return tiles[0].size() + tiles[1].size() + tiles[2].size();
 }
 
@@ -1464,7 +1467,7 @@ void Land::prepare(double minx, double minz, double maxx, double maxz) const {
 	};
 	auto work = std::make_shared<Work>();
 	{
-		std::shared_lock<std::shared_mutex> lock(mtx);
+		std::shared_lock<QuickLock> lock(mtx);
 		for (int64_t iz = ifloor(minz / TILE); iz <= ifloor(maxz / TILE); iz++) {
 			for (int64_t ix = ifloor(minx / TILE); ix <= ifloor(maxx / TILE); ix++) {
 				if (tiles[0].find(key(ix, iz)) == tiles[0].end()) {
@@ -1501,10 +1504,10 @@ void Land::prepare(double minx, double minz, double maxx, double maxz) const {
 // piece at a time, and the memory is given back without the lock: the wheels feel for the
 // ground all the while and must never wait.
 void Land::evict_far(double x, double z, double radius) const {
-	auto drop = [&](auto &map, std::shared_mutex &m, double w, double d, double far) {
+	auto drop = [&](auto &map, QuickLock &m, double w, double d, double far) {
 		std::vector<uint64_t> keys;
 		{
-			std::shared_lock<std::shared_mutex> lock(m);
+			std::shared_lock<QuickLock> lock(m);
 			for (const auto &kv : map) {
 				const double cx = ((double)(int32_t)(uint32_t)(kv.first >> 32) + 0.5) * w - x, cz = ((double)(int32_t)(uint32_t)kv.first + 0.5) * d - z;
 				if (cx * cx + cz * cz > far * far) {
@@ -1515,7 +1518,7 @@ void Land::evict_far(double x, double z, double radius) const {
 		for (uint64_t k : keys) {
 			typename std::decay_t<decltype(map)>::node_type gone; // let go of after the lock
 			{
-				std::unique_lock<std::shared_mutex> lock(m);
+				std::unique_lock<QuickLock> lock(m);
 				gone = map.extract(k);
 			}
 			std::this_thread::yield();

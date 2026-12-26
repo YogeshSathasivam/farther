@@ -3,6 +3,8 @@
 #include "people/people_sim.h"
 #include "ui/map_mesher.h"
 #include "ui/sharp_cursor.h"
+#include "util/own_time.h"
+#include "util/quick_lock.h"
 #include "util/app_swap.h"
 #include "vehicle/vehicle_sim.h"
 #include "wheel/wheel_device.h"
@@ -19,6 +21,8 @@ static void initialize_farther(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	QuickLock::main_thread = std::this_thread::get_id();
+	GDREGISTER_ABSTRACT_CLASS(OwnTime);
 	GDREGISTER_CLASS(WorldGen);
 	GDREGISTER_CLASS(BuildingKit);
 	GDREGISTER_CLASS(VehicleSim);

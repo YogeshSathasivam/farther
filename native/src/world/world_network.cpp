@@ -42,14 +42,14 @@ bool WorldGen::is_wet(double x, double z, double h) const {
 WorldGen::NodeInfo WorldGen::node_first(int64_t ci, int64_t cj) const {
 	const uint64_t k = key(ci, cj);
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = node_cache.find(k);
 		if (it != node_cache.end()) {
 			return it->second;
 		}
 	}
 	NodeInfo n = node_at(ci, cj);
-	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	std::unique_lock<QuickLock> lock(steps_mtx);
 	return node_cache.emplace(k, n).first->second;
 }
 
@@ -134,7 +134,7 @@ std::shared_ptr<const WorldGen::Road> WorldGen::raw_road(int64_t ci, int64_t cj,
 	const uint64_t k = key(ci, cj);
 	auto &cache = raw_cache[dir];
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = cache.find(k);
 		if (it != cache.end()) {
 			return it->second;
@@ -151,7 +151,7 @@ std::shared_ptr<const WorldGen::Road> WorldGen::raw_road(int64_t ci, int64_t cj,
 		made = generate_road(ci, cj, dir, a, b);
 	}
 	{
-		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		std::unique_lock<QuickLock> lock(steps_mtx);
 		made = cache.emplace(k, made).first->second;
 	}
 	raw_made[dir].done(k);
@@ -180,7 +180,7 @@ void WorldGen::together(size_t count, const std::function<void(size_t)> &work) {
 // Lays out several roads that are about to be needed, with other threads helping where there are cores to spare.
 void WorldGen::raw_ahead(std::vector<std::array<int64_t, 3>> want) const {
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		want.erase(std::remove_if(want.begin(), want.end(), [&](const std::array<int64_t, 3> &w) {
 			const auto &cache = raw_cache[w[2]];
 			return cache.find(key(w[0], w[1])) != cache.end();
@@ -271,7 +271,7 @@ std::shared_ptr<const WorldGen::Eased> WorldGen::eased_road(int64_t ci, int64_t 
 	const uint64_t k = key(ci, cj);
 	auto &cache = eased_cache[dir];
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = cache.find(k);
 		if (it != cache.end()) {
 			return it->second;
@@ -322,7 +322,7 @@ std::shared_ptr<const WorldGen::Eased> WorldGen::eased_road(int64_t ci, int64_t 
 			}
 		}
 	}
-	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	std::unique_lock<QuickLock> lock(steps_mtx);
 	return cache.emplace(k, made).first->second;
 }
 
@@ -432,7 +432,7 @@ std::shared_ptr<const WorldGen::Settlement> WorldGen::plan_place(const NodeInfo 
 std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, int64_t cj) const {
 	const uint64_t k = key(ci, cj);
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = place_cache.find(k);
 		if (it != place_cache.end()) {
 			return it->second;
@@ -552,7 +552,7 @@ std::shared_ptr<const WorldGen::Settlements> WorldGen::settlements(int64_t ci, i
 	}
 	std::shared_ptr<const Settlements> kept;
 	{
-		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		std::unique_lock<QuickLock> lock(steps_mtx);
 		kept = place_cache.emplace(k, made).first->second;
 	}
 	places_made.done(k);
@@ -1082,14 +1082,14 @@ void WorldGen::make_cell(int64_t ci, int64_t cj, Cell &out) const {
 void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
 	const uint64_t k = key(ci, cj);
 	{
-		std::shared_lock<std::shared_mutex> lock(mtx);
+		std::shared_lock<QuickLock> lock(mtx);
 		if (cells.find(k) != cells.end()) {
 			return;
 		}
 	}
 	Cell made;
 	make_cell(ci, cj, made);
-	std::unique_lock<std::shared_mutex> lock(mtx);
+	std::unique_lock<QuickLock> lock(mtx);
 	if (cells.find(k) != cells.end()) {
 		return;
 	}
@@ -1194,7 +1194,7 @@ void WorldGen::index_cell(const Cell &made) {
 
 // Takes what a cell owns out of the spatial indexes, letting go of the write lock now and then: a city has
 // tens of thousands of entries. The cell must stay in memory until this is done.
-void WorldGen::unindex_cell(const Cell &made, std::unique_lock<std::shared_mutex> &lock) {
+void WorldGen::unindex_cell(const Cell &made, std::unique_lock<QuickLock> &lock) {
 	int done = 0;
 	auto breathe = [&]() {
 		if (++done % 256 == 0) {
@@ -1257,7 +1257,7 @@ int64_t WorldGen::evict_far(double x, double z, double radius) {
 	};
 	auto prune = [&](auto &map) {
 		std::vector<typename std::decay_t<decltype(map)>::node_type> gone; // let go of after the lock
-		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		std::unique_lock<QuickLock> lock(steps_mtx);
 		for (uint64_t k : far_keys(map)) {
 			gone.push_back(map.extract(k));
 		}
@@ -1276,7 +1276,7 @@ int64_t WorldGen::evict_far(double x, double z, double radius) {
 	prune(place_cache);
 	{
 		// These are few, or small, and soon made again.
-		std::unique_lock<std::shared_mutex> lock(steps_mtx);
+		std::unique_lock<QuickLock> lock(steps_mtx);
 		if (hub_cache.size() > 600) {
 			hub_cache.clear();
 			first_hubs.clear();
@@ -1291,14 +1291,14 @@ int64_t WorldGen::evict_far(double x, double z, double radius) {
 	}
 	std::vector<uint64_t> keys;
 	{
-		std::shared_lock<std::shared_mutex> lock(mtx);
+		std::shared_lock<QuickLock> lock(mtx);
 		keys = far_keys(cells);
 	}
 	int64_t count = 0;
 	for (uint64_t k : keys) {
 		decltype(cells)::node_type gone;
 		{
-			std::unique_lock<std::shared_mutex> lock(mtx);
+			std::unique_lock<QuickLock> lock(mtx);
 			auto it = cells.find(k);
 			if (it == cells.end()) {
 				continue;
@@ -1569,7 +1569,7 @@ PackedByteArray WorldGen::on_tarmac(const PackedFloat64Array &places, double mar
 		z1 = std::max(z1, p[i * 2 + 1]);
 	}
 	ensure_region(x0, z0, x1, z1);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	uint8_t *w = out.ptrw();
 	for (int64_t i = 0; i < n; i++) {
 		w[i] = tarmac_here(p[i * 2], p[i * 2 + 1], margin, own, nullptr) ? 1 : 0;
@@ -1606,7 +1606,7 @@ Dictionary WorldGen::node_dict(const NodeInfo &n) {
 
 Dictionary WorldGen::get_node(int64_t ci, int64_t cj, int64_t k) {
 	ensure_cell_locked_free(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	const NodeInfo *n = find_node(ci, cj, k);
 	if (n) {
 		return node_dict(*n);
@@ -1769,7 +1769,7 @@ PackedFloat32Array WorldGen::drawn_heights(const PackedVector3Array &at, double 
 		z1 = std::max(z1, oz + at[i].z);
 	}
 	ensure_region(x0, z0, x1, z1);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	float *w = out.ptrw();
 	std::unordered_map<uint64_t, double> corners;
 	for (int64_t i = 0; i < at.size(); i++) {
@@ -1786,7 +1786,7 @@ PackedFloat32Array WorldGen::drawn_heights(const PackedVector3Array &at, double 
 PackedFloat32Array WorldGen::lay_of_lot(double x, double z, double y, double yaw, double w, double d) {
 	const double reach = 7.0, c = std::cos(yaw), t = std::sin(yaw);
 	ensure_region(x - w - d - reach, z - w - d - reach, x + w + d + reach, z + w + d + reach);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	const int nu = std::clamp((int)std::ceil(w / 1.5), 2, 40) + 1;
 	const double u0 = -w * 0.5, du = w / (nu - 1), dn = 1.0, n0 = d * 0.5 - std::min(std::ceil(d), 17.0), n1 = d * 0.5 + reach;
 	const int nn = (int)std::lround((n1 - n0) / dn) + 1;
@@ -1964,7 +1964,7 @@ Dictionary WorldGen::lot_dict(const Settlement &s, const town::Lot &l, const Cel
 // Everything one cell owns.
 Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
 	ensure_cell_locked_free(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	Dictionary d, place;
 	Array nodes, roads, places, lots, facilities, blocks;
 	auto it = cells.find(key(ci, cj));

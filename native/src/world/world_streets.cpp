@@ -404,7 +404,7 @@ double WorldGen::mouth_at(const Road &r, bool start) {
 // The squares of ground, TILE metres wide, in which a cell has streets or junctions.
 PackedInt32Array WorldGen::get_street_tiles(int64_t ci, int64_t cj) {
 	ensure_cell_locked_free(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	PackedInt32Array out;
 	auto it = cells.find(key(ci, cj));
 	if (it == cells.end()) {
@@ -436,7 +436,7 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 	// The roads that come in from other cells.
 	std::vector<std::pair<int64_t, int64_t>> need;
 	{
-		std::shared_lock<std::shared_mutex> lock(mtx);
+		std::shared_lock<QuickLock> lock(mtx);
 		auto it = cells.find(key(ci, cj));
 		if (it == cells.end()) {
 			return out;
@@ -452,7 +452,7 @@ Dictionary WorldGen::build_street_tile(int64_t ci, int64_t cj, int64_t tx, int64
 	for (auto &c : need) {
 		ensure_cell_locked_free(c.first, c.second);
 	}
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	auto it = cells.find(key(ci, cj));
 	if (it == cells.end()) {
 		return out;

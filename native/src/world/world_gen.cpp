@@ -59,7 +59,7 @@ void WorldGen::set_road_twist(double v) {
 }
 
 void WorldGen::clear_cache() {
-	std::unique_lock<std::shared_mutex> lock(mtx);
+	std::unique_lock<QuickLock> lock(mtx);
 	cells.clear();
 	buckets.clear();
 	node_buckets.clear();
@@ -67,7 +67,7 @@ void WorldGen::clear_cache() {
 	settled.clear();
 	place_buckets.clear();
 	lot_buckets.clear();
-	std::unique_lock<std::shared_mutex> steps(steps_mtx);
+	std::unique_lock<QuickLock> steps(steps_mtx);
 	node_cache.clear();
 	for (auto &one : raw_cache) {
 		one.clear();
@@ -88,7 +88,7 @@ void WorldGen::clear_cache() {
 }
 
 int64_t WorldGen::get_cached_cell_count() const {
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	return (int64_t)cells.size();
 }
 
@@ -229,7 +229,7 @@ void WorldGen::seat_node(NodeInfo &n) const {
 double WorldGen::edge_toil(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const {
 	const uint64_t k = hash_combine(seed, ci, cj, 260 + dir);
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = toil_cache.find(k);
 		if (it != toil_cache.end()) {
 			return it->second;
@@ -253,7 +253,7 @@ double WorldGen::edge_toil(int64_t ci, int64_t cj, int dir, const NodeInfo &a, c
 		}
 		best = std::min(best, sum / (n + 1));
 	}
-	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	std::unique_lock<QuickLock> lock(steps_mtx);
 	toil_cache.emplace(k, best);
 	return best;
 }
@@ -267,7 +267,7 @@ bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInf
 	}
 	const uint64_t k = key(ci, cj);
 	{
-		std::shared_lock<std::shared_mutex> lock(steps_mtx);
+		std::shared_lock<QuickLock> lock(steps_mtx);
 		auto it = built_cache[dir].find(k);
 		if (it != built_cache[dir].end()) {
 			return it->second;
@@ -312,7 +312,7 @@ bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInf
 			built = !ring(both);
 		}
 	}
-	std::unique_lock<std::shared_mutex> lock(steps_mtx);
+	std::unique_lock<QuickLock> lock(steps_mtx);
 	return built_cache[dir].emplace(k, built).first->second;
 }
 
@@ -1506,14 +1506,14 @@ void WorldGen::ensure_roads(double minx, double minz, double maxx, double maxz, 
 
 // Whether the roads of a cell are known, so that asking for them costs nothing.
 bool WorldGen::has_cell(int64_t ci, int64_t cj) const {
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	return cells.count(key(ci, cj)) != 0;
 }
 
 // The same for everything that ensure_region would see to round a place. For the main thread, which must not wait.
 bool WorldGen::ready_around(double x, double z, double r) const {
 	const double reach = r + ROAD_MARGIN + 420.0;
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	for (int64_t cj = ifloor((z - reach) / CELL) - 1; cj <= ifloor((z + reach) / CELL) + 1; cj++) {
 		for (int64_t ci = ifloor((x - reach) / CELL) - 1; ci <= ifloor((x + reach) / CELL); ci++) {
 			if (settled.count(key(ci, cj)) == 0) {
@@ -1530,7 +1530,7 @@ void WorldGen::ensure_region(double minx, double minz, double maxx, double maxz)
 	int64_t i0 = ifloor((minx - reach) / CELL) - 1, i1 = ifloor((maxx + reach) / CELL);
 	int64_t j0 = ifloor((minz - reach) / CELL) - 1, j1 = ifloor((maxz + reach) / CELL) + 1;
 	{
-		std::shared_lock<std::shared_mutex> lock(mtx);
+		std::shared_lock<QuickLock> lock(mtx);
 		bool ready = true;
 		for (int64_t cj = j0; cj <= j1 && ready; cj++) {
 			for (int64_t ci = i0; ci <= i1 && ready; ci++) {
@@ -1815,7 +1815,7 @@ double WorldGen::height_nolock(double x, double z, double widen, RoadHit *out_hi
 
 double WorldGen::height(double x, double z) {
 	ensure_region(x, z, x, z);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	RoadHit hit;
 	double h = height_nolock(x, z, 0.0, &hit);
 	return hit.inside >= 0.0 && hit.dist < hit.road->half_width + TUNNEL_SIDE ? hit.tunnel_y : h;
@@ -1823,7 +1823,7 @@ double WorldGen::height(double x, double z) {
 
 PackedFloat32Array WorldGen::surface_at(double x, double z) {
 	ensure_region(x, z, x, z);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	Fields f;
 	fields(x, z, f);
 	double base = height_from_fields(x, z, f);
@@ -1902,7 +1902,7 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 	Dictionary d;
 	ensure_cell_locked_free(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	const Road *r = find_road(ci, cj, dir);
 	if (!r) {
 		d["exists"] = false;
@@ -2025,7 +2025,7 @@ WorldGen::CurvePoint WorldGen::road_curve(const Road &r, double f) {
 Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int64_t i0, int64_t i1, int64_t stride) {
 	Dictionary out;
 	ensure_cell_locked_free(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	const Road *r = find_road(ci, cj, dir);
 	if (!r) {
 		return out;
@@ -2247,7 +2247,7 @@ Dictionary WorldGen::motorway_spawn(double near_x, double near_z) {
 					continue;
 				}
 				ensure_cell_locked_free(ci, cj);
-				std::shared_lock<std::shared_mutex> lock(mtx);
+				std::shared_lock<QuickLock> lock(mtx);
 				auto it = cells.find(key(ci, cj));
 				if (it == cells.end()) {
 					continue;
@@ -2373,7 +2373,7 @@ Dictionary WorldGen::pick_road(double x, double z, double max_dist, const Wish *
 	d["found"] = false;
 	max_dist = std::min(std::max(max_dist, 1.0), 4000.0);
 	ensure_region(x - max_dist, z - max_dist, x + max_dist, z + max_dist);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	const double WIDEST = 17.0; // half of the widest road
 	double best = max_dist, best_d = max_dist;
 	const Road *br = nullptr;

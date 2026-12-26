@@ -130,7 +130,7 @@ Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_
 	if (with_roads) {
 		ensure_region(ox - step, oz - step, ox + size + step, oz + size + step);
 	}
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 
 	std::vector<float> hg((size_t)R * R);
 	std::vector<float> hg_base((size_t)R * R); // the same before roads shaped it
@@ -586,7 +586,7 @@ double WorldGen::DrawnGround::at(double x, double z, double &ny) {
 PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_size, double spacing) {
 	double ox = (double)gx * cell_size, oz = (double)gz * cell_size;
 	ensure_region(ox, oz, ox + cell_size, oz + cell_size);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	int n = std::max(1, (int)std::round(cell_size / spacing));
 	std::vector<float> acc;
 	acc.reserve((size_t)n * n * 16);

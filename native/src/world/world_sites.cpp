@@ -486,7 +486,7 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 		ensure_cell_locked_free(ci, cj);
 		std::vector<Site> plans;
 		{
-			std::shared_lock<std::shared_mutex> lock(mtx);
+			std::shared_lock<QuickLock> lock(mtx);
 			if (settled.count(k) != 0) {
 				return;
 			}
@@ -505,7 +505,7 @@ void WorldGen::settle_cell(int64_t ci, int64_t cj) {
 		for (const Site &s : plans) {
 			ensure_roads(s.x, s.z, s.x, s.z, ROAD_MARGIN + 1300.0);
 		}
-		std::unique_lock<std::shared_mutex> lock(mtx);
+		std::unique_lock<QuickLock> lock(mtx);
 		if (settled.count(k) != 0) {
 			return;
 		}
@@ -618,7 +618,7 @@ static Dictionary tell_site(const WorldGen::Site &s) {
 Dictionary WorldGen::get_site(int64_t ci, int64_t cj, int64_t dir) {
 	Dictionary d;
 	settle_cell(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	const Road *r = find_road(ci, cj, dir);
 	if (!r || r->site.kind == 0) {
 		return d;
@@ -630,7 +630,7 @@ Dictionary WorldGen::get_site(int64_t ci, int64_t cj, int64_t dir) {
 Array WorldGen::get_spots(int64_t ci, int64_t cj, int64_t dir) {
 	Array out;
 	settle_cell(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	const Road *r = find_road(ci, cj, dir);
 	if (r) {
 		for (const Site &s : r->spots) {
