@@ -18,6 +18,8 @@ const SIZE := 128
 const COPIES := 6 # sizes from sharp to soft
 const SIDES: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]
 
+static var live: CarProbe
+
 var target: Node3D
 var enabled := true:
 	set(value):
@@ -47,6 +49,7 @@ var _view_tex := RID()
 
 
 func _ready() -> void:
+	live = self
 	_rd = RenderingServer.get_rendering_device()
 	if _rd == null:
 		set_process(false)
@@ -127,6 +130,8 @@ func _make_cube() -> void:
 
 
 func _exit_tree() -> void:
+	if live == self:
+		live = null
 	RenderingServer.global_shader_parameter_set("car_env_on", 0.0)
 	if _rd == null:
 		return

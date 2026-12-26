@@ -15,11 +15,14 @@ var _size := 1536
 var _writer := 0
 var _tile := 0
 var _whole := 3 # pictures still to be drawn in one go, after a jump in time or weather
-var _made := {} # sun and cover when the current picture was begun
+var _made := {} # sun, cover and darkness when the current picture was begun
+var _asked := false # something is to be drawn that no picture on the screen has drawn yet
 
 
 func setup(sky_material: ShaderMaterial, textures: Dictionary) -> void:
 	sky = sky_material
+	process_mode = Node.PROCESS_MODE_ALWAYS # in photo mode the hour can change while the world stands still
+	RenderingServer.frame_post_draw.connect(func() -> void: _asked = false)
 	for i in 3:
 		var view := SubViewport.new()
 		view.disable_3d = true
@@ -64,19 +67,32 @@ func _show(new: int, old: int) -> void:
 	sky.set_shader_parameter("dome_old_shift", _shifts[old])
 
 
+## Whether the light or the weather is another than the clouds were last drawn for, by more than time alone makes it.
+func _jumped(turn: float, change: float) -> bool:
+	if _made.is_empty():
+		return false
+	return (_made["sun"] as Vector3).angle_to(_values["sun_dir"]) > turn or absf(float(_made["cover"]) - float(_values["cloud_cover"])) > change or absf(float(_made["dark"]) - float(_values["cloud_dark"])) > change
+
+
 func _process(_dt: float) -> void:
 	if _values.is_empty():
 		return
-	if _whole == 0 and not _made.is_empty() and ((_made["sun"] as Vector3).angle_to(_values["sun_dir"]) > 0.05 or absf(float(_made["cover"]) - float(_values["cloud_cover"])) > 0.08):
+	var still := get_tree().paused
+	if _whole == 0 and _jumped(0.002 if still else 0.05, 0.08):
 		_whole = 1
 		_tile = 0
+	elif _asked:
+		return # a covered or hidden window draws nothing: going on would leave a hole that shows clouds of an earlier hour
+	elif still and _whole == 0:
+		return
+	_asked = true
 	var rect := _rects[_writer]
 	if _tile == 0:
 		var m: ShaderMaterial = rect.material
 		for key: String in _values:
 			m.set_shader_parameter(key, _values[key])
 		_shifts[_writer] = _values["cloud_shift"]
-		_made = {"sun": _values["sun_dir"], "cover": _values["cloud_cover"]}
+		_made = {"sun": _values["sun_dir"], "cover": _values["cloud_cover"], "dark": _values["cloud_dark"]}
 	var count := TILES * TILES
 	if _whole > 0:
 		# All at once, and shown without a fade.

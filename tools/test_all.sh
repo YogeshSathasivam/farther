@@ -63,6 +63,7 @@ run "every menu screen" godot --fixed-fps 60 res://tests/ui_test.tscn
 run "picture suited to the computer" godot --fixed-fps 60 res://tests/graphics_test.tscn
 # This one looks at pictures, so it needs a screen.
 [ -n "$CI" ] || run "no grass inside the car" tools/godot_run.sh 500 --windowed --resolution 960x540 res://tests/meadow_test.tscn -- --quit=490
+[ -n "$CI" ] || run "the night sky after a jump in time" tools/godot_run.sh 300 --windowed --resolution 960x540 res://tests/sky_jump_test.tscn -- --quit=290
 run "pictures behind the menu" godot res://tests/slides_test.tscn
 run "loading a drive without a hitch" godot res://tests/load_test.tscn -- --slowly
 run "jumps end in a lane, clear of junctions" godot res://tests/lane_test.tscn

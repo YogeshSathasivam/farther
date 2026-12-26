@@ -73,6 +73,9 @@ var _damp := 0.0
 var _country_known := false
 var _valley := 0.0 # height of the lowest ground around
 var _thunder: Callable
+var _sun_before := Vector3.ZERO
+var _sky_mode := Sky.PROCESS_MODE_REALTIME # as the graphics options have it
+var _eye_speed := 0.0 # how fast the eye gets used to light, kept while it hurries
 
 
 func _ready() -> void:
@@ -314,6 +317,7 @@ func apply_quality() -> void:
 		light.directional_shadow_max_distance = Args.number("shadow-dist", 320.0)
 	if Args.has("sky-inc"):
 		sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
+	_sky_mode = sky.process_mode
 
 
 func _on_setting(key: String) -> void:
@@ -448,6 +452,9 @@ func _update(dt: float) -> void:
 		temperature = minf(temperature, -1.0)
 
 	sun_dir = sun_direction(time_hours, float(season_info["declination"]))
+	if _sun_before != Vector3.ZERO and _sun_before.angle_to(sun_dir) > 0.05:
+		_hurry_eye()
+	_sun_before = sun_dir
 	# The moon runs behind the sun by its age, and where the sun will stand at that time of year.
 	var behind := moon_age / MONTH
 	var sun_at := asin(clampf(float(season_info["declination"]) / 23.44, -1.0, 1.0))
@@ -643,6 +650,23 @@ func _update_wonders(dt: float, cover: float, through: float) -> void:
 	var early := smoothstep(2.5, 5.0, time_hours) * (1.0 - smoothstep(7.5, 10.0, time_hours))
 	var calm := 1.0 - smoothstep(4.5, 7.0, float(state[6]))
 	mist = Args.number("mist", early * calm * _damp * (1.0 if season != "summer" else 0.6) * (0.4 + 0.6 * fposmod(luck * 7.0, 1.0)))
+
+
+## After a jump in time the light on the land, what cars mirror and the eye follow at once, not little by little.
+func _hurry_eye() -> void:
+	if _eye_speed > 0.0 or not is_inside_tree():
+		return
+	_eye_speed = attributes.auto_exposure_speed
+	attributes.auto_exposure_speed = 40.0
+	env.sky.process_mode = Sky.PROCESS_MODE_REALTIME
+	if CarProbe.live != null:
+		CarProbe.live.process_mode = Node.PROCESS_MODE_ALWAYS # also while the world stands still for a photo
+	get_tree().create_timer(0.5, true, false, true).timeout.connect(func() -> void:
+		attributes.auto_exposure_speed = _eye_speed
+		_eye_speed = 0.0
+		env.sky.process_mode = _sky_mode
+		if CarProbe.live != null:
+			CarProbe.live.process_mode = Node.PROCESS_MODE_INHERIT)
 
 
 func _look_around(w: World, eye: Vector3) -> void:
