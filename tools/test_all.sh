@@ -136,6 +136,11 @@ for t in taxi delivery truck lorry bus rest; do
 done
 run "into the bays of real yards by hand" godot --fixed-fps 30 res://tests/docks_test.tscn -- --drive=1 --yards=3
 run "room for a lorry with a trailer in every yard" godot res://tests/lorry_yards_test.tscn
+run "in at the gate of every yard without a step" godot --fixed-fps 30 res://tests/gates_test.tscn
+for v in hatchback muscle classic truck bus lorry; do
+	run "off the road and back by oneself: $v" godot --fixed-fps 30 res://tests/offroad_test.tscn -- --vehicle=$v --places=10
+	run "off the road and back by oneself in rain: $v" godot --fixed-fps 30 res://tests/offroad_test.tscn -- --vehicle=$v --places=10 --weather=rain
+done
 run "service, breaks and questions on the way" godot --fixed-fps 30 res://tests/career_life_test.tscn
 for t in delivery taxi truck lorry bus; do
 	run "menu, job, pay, quit and again: $t" tools/journey.sh $t whole

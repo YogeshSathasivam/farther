@@ -25,6 +25,8 @@ var reset_by: Callable # does a reset with the jump hidden; without it the jump 
 var _reverse_hold := 0.0
 var _auto_reverse := false
 var _flipped_time := 0.0
+var _digs_time := 0.0 # seconds of gas without getting away
+var _stands_time := 0.0 # seconds of gas without moving
 var _last_shifter := UNKNOWN
 var _clutch_for := 0.0 # seconds the clutch has been down
 var _lever_off := 0.0 # seconds the gearbox has not been in the gear the lever is in
@@ -592,6 +594,13 @@ func _physics_process(dt: float) -> void:
 			message.emit("Press R to get back on your wheels")
 	else:
 		_flipped_time = 0.0
+	# Gas, and it does not move: something solid is in the way.
+	if auto == "" and vehicle.gear != 0 and t > 0.5 and b < 0.1 and hb < 0.1 and vehicle.linear_velocity.length() < 0.5 and _flipped_time == 0.0:
+		_stands_time += dt
+		if _stands_time > 5.0 and _stands_time - dt <= 5.0:
+			message.emit("Something is in the way. Try the other direction, or press R")
+	elif vehicle.linear_velocity.length() > 1.5:
+		_stands_time = 0.0
 
 	if on_wheel:
 		var led := (auto == "full" or auto == "lane") and _leads_wheel()
@@ -633,6 +642,14 @@ func _ease_off(dt: float, gas: float, braking: float) -> Vector2:
 		_eased.x = clampf(_eased.x + dt * _feel_for_spin(), want.x, 0.95)
 	else:
 		_eased.x = move_toward(_eased.x, want.x, dt * (8.0 if want.x > _eased.x else 2.0))
+	# Whoever does not get away keeps the foot down: the wheels have to dig their way out.
+	var away := vehicle.speed * (-1.0 if vehicle.gear < 0 else 1.0)
+	if gas < 0.5 or away > 3.0:
+		_digs_time = 0.0
+	elif away < 1.5:
+		_digs_time += dt
+	if _digs_time > 0.6:
+		_eased.x = minf(_eased.x, 0.5)
 	if _no_abs and braking > 0.05 and absf(vehicle.speed) > 1.5:
 		_eased.y = clampf(_eased.y + dt * _feel_for_lock(), 0.0, 0.95)
 	else:

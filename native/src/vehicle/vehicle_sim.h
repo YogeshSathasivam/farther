@@ -183,6 +183,7 @@ private:
 	bool stalled = false;
 	double limiter_timer = 0.0;
 	double tc_mod = 1.0;
+	double bog_time = 0.0, bog = 0.0; // seconds of gas without getting away on soft ground, and the help given for it, 0 to 1
 	double clutch_lock = 0.0;
 	bool grind = false;
 	double shift_cooldown = 0.0;

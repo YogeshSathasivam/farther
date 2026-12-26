@@ -226,6 +226,7 @@ void VehicleSim::reset_state() {
 	drive_mode = 1;
 	stalled = false;
 	tc_mod = 1.0;
+	bog_time = bog = 0.0;
 	clutch_lock = 0.0;
 	grind = false;
 	ref_yaw = ref_side = 0.0;
@@ -803,6 +804,22 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		}
 	}
 
+	// Gas on soft ground and it does not get away: the tyres dig in and the driven axles lock, until it rolls again.
+	// Nobody has to be put back on the road for having left it. Whoever keeps moving never meets this.
+	bool soft = false;
+	for (int i = 0; i < count; i++) {
+		int what = std::clamp((int)c[i * CONTACT_STRIDE + 8], 0, 8);
+		soft = soft || (ws[i].contact && (SURFACES[what].loose || what == 6));
+	}
+	bool pulling = soft && gear != 0 && throttle > 0.3 && brake_now < 0.1 && handbrake < 0.1;
+	double pace = lin_vel.dot(fwd) * (gear < 0 ? -1.0 : 1.0); // rolling back down a slope is not getting away either
+	if (pulling && pace < 1.5) {
+		bog_time = std::min(3.0, bog_time + dt);
+	} else if (!pulling || pace > 3.0) {
+		bog_time = std::max(0.0, bog_time - dt * 2.0);
+	}
+	bog = smooth(0.6, 1.8, bog_time) * (1.0 - smooth(3.0, 6.0, pace));
+
 	double ws_mu[2] = { 0.0, 0.0 }; // average grip under the front and rear tyres
 	int ws_mu_n[2] = { 0, 0 };
 	for (int i = 0; i < count; i++) {
@@ -854,6 +871,10 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 			mu *= 1.0 - 0.12 * tyre_offroad;
 		}
 		mu *= mu_base * w.grip;
+		if ((sp.loose || surf == 6) && bog > 0.0) {
+			mu = lerpd(mu, std::max(mu, 1.1), bog);
+			rolling *= 1.0 - 0.6 * bog;
+		}
 		mu *= clampd(1.0 - load_sens * (s.fz / std::max(w.static_load, 1.0) - 1.0), 0.6, 1.2);
 		if (puddle > 0.0) {
 			// Aquaplaning: above a critical speed the tyre rides on the water.
@@ -1118,8 +1139,8 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		}
 		for (int k = 0; k < axle_count; k++) {
 			int l = k * 2, r = l + 1;
-			if (axles[k].lsd > 0.0 && axles[k].drive > 0.0) {
-				double cap = lsd_preload + axles[k].lsd * (std::fabs(td[l]) + std::fabs(td[r]));
+			if ((axles[k].lsd > 0.0 || bog > 0.0) && axles[k].drive > 0.0) {
+				double cap = (axles[k].lsd > 0.0 ? lsd_preload : 0.0) + std::max(axles[k].lsd, bog) * (std::fabs(td[l]) + std::fabs(td[r]));
 				double t = clampd(280.0 * (wheels[l].omega - wheels[r].omega), -cap, cap);
 				td[l] -= t;
 				td[r] += t;
@@ -1234,6 +1255,14 @@ PackedFloat32Array VehicleSim::step(double dt, const Transform3D &xf, const Vect
 		if (wear_enabled) {
 			w.wear = std::min(1.0, w.wear + dt * heat * 1.2e-9);
 		}
+	}
+
+	if (bog > 0.0) {
+		// Up a bank the driven wheels may lose the weight they pull with: the help also carries the vehicle up the slope,
+		// by no more than what pulls it down. On level ground it does nothing.
+		double dir = gear < 0 ? -1.0 : 1.0;
+		double steep = clampd(fwd.y * dir, 0.0, 0.55);
+		force += fwd * (float)(dir * bog * std::min(1.0, throttle * 1.5) * steep * mass * GRAVITY);
 	}
 
 	front_slide = slide_load[0] > 1.0 ? slide_sum[0] / slide_load[0] : 0.0;
@@ -1357,6 +1386,7 @@ Dictionary VehicleSim::get_telemetry() const {
 	d["steer_torque"] = out_steer_torque;
 	d["abs"] = abs_active;
 	d["tc"] = tc_active;
+	d["bog"] = bog;
 	d["esc"] = esc_active;
 	d["low_range"] = low_range;
 	d["redline"] = redline_rpm;

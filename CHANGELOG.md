@@ -9,7 +9,7 @@ Changes that matter to someone playing or building the game. The layout follows
 
 ### Added
 
-- A career: deliveries, taxi, box truck and bus, with money, licences, a home, and vehicles of your own. Free drive stays apart from it, with nothing locked.
+- A career: deliveries, taxi, box truck, lorry and bus, with money, licences, a home, and vehicles of your own. Free drive stays apart from it, with nothing locked.
 - Five vehicles, making thirteen: a small classic, a camper van, a taxi, a city bus and a lorry with trailers.
 - Towns with people in them, new buildings and streets, motorways, bridges and roundabouts.
 - Farm animals and deer, northern lights and rainbows, sights to photograph, and an album.
@@ -27,6 +27,9 @@ Changes that matter to someone playing or building the game. The layout follows
 
 ### Fixed
 
+- A vehicle that has left the road gets back by itself from grass, mud, snow and slopes, instead of standing there with spinning wheels.
+- A trailer stands properly behind its lorry after a jump, a tow or the parking help.
+- No more steps in the gates of yards, and no street lamp where a lorry swings in.
 - The mouse arrow no longer shows while driving, and the view no longer stops part of the way round.
 - Grass no longer grows through the floor of the car.
 - Vehicles get back onto the road over a kerb.

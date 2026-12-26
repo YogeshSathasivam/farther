@@ -346,7 +346,7 @@ mode, in-car radio, and online multiplayer. Taxi, truck and bus jobs still score
 | [ ] | New vehicles: bus, camper van, classic car (6) | 5 |
 | [ ] | Career mode (2) | 6.1 |
 | [ ] | Taxi with jobs, pickup, drop-off and route in widget and map | 6.2 |
-| [ ] | Truck simulator with its jobs | 6.3 |
+| [x] | Truck simulator with its jobs (26 December: box truck and lorry; whole lorry careers driven by day, at night and with a break in the middle) | 6.3 |
 | [x] | Bus with its jobs (26 December: three whole careers driven, by day, at night and with a break; nobody parks in its way, stops keep clear of corners, autodrive takes the right lane before a crossing) | 6.4 |
 | [ ] | Fuel and charging stops (3) | 6.5 |
 | [ ] | Parking challenges (13) | 6.6 |
@@ -431,6 +431,19 @@ Seen in the version of that day. The owner decided that both are put right befor
 **Cause:** when a place is reached for the first time, a photograph of it is taken for the album. It was taken with other settings than the drive is drawn with, so that everything in sight had to be prepared anew. Measured on a fresh installation: 4.1 seconds. It happens once for each place, which is why the second visit was fine.
 
 **Put right:** the photograph is taken exactly as the drive is drawn, in 0.03 seconds, and written to the disk in the background. Airfields, quarries and circuits are no longer built in one go on the way to them.
+
+### 14.3 Stuck beside the road
+
+Found by the owner on 26 December in free drive: off the road by accident, the engine is heard, the speed stays at 0, and only R helps.
+It goes into 2.0.0, not 2.5.0: it can happen to anybody in the first minutes, with every vehicle.
+
+- **Cause:** grass, mud and snow give little grip. On wet grass a truck could not pull away on a slope of 5 degrees: one wheel spins, and
+  traction control takes the power away.
+- **Done:** whoever gives gas on soft ground and does not get away is helped after about a second. The tyres dig in and the driven axles
+  lock, forwards and backwards, up steep banks too, and the help fades once the vehicle rolls. Driving that does not get stuck is unchanged.
+- **Done:** if something solid is in the way, the display says to try the other direction, or to press R. R works as before.
+- **Checked by:** `tests/offroad_test.tscn`. It leaves the road, or stands beside it, at many places, and drives back with nothing but the keys.
+  All 13 vehicles, dry, in rain and in snow: 202 of 206 got back by themselves; the other four stood among trees, by buildings or on a steep bank.
 
 ## 15. After 2.0.0
 
