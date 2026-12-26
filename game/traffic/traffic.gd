@@ -2130,7 +2130,7 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	cars.append(car)
 	stats["spawned"] += 1
 	# Now and then one has broken down at the side of the road.
-	if _rng.randf() < float(Settings.v("traffic/breakdowns")) * 0.12 and not c.built_up():
+	if _rng.randf() < float(Settings.v("traffic/breakdowns")) * 0.12 and not c.built_up() and may_break_down(c, car):
 		var edge := RoadCursor.side * (c.half_width() + 0.7)
 		var q := c.lane_point(edge)
 		q.y = float(world.gen.surface_at(q.x + world.origin_x, q.z + world.origin_z)[6])
@@ -2145,6 +2145,23 @@ func _spawn_one(ppos: Vector3, heading: Vector3) -> bool:
 	if not is_inf(car.stop_gap):
 		car.speed = minf(car.speed, sqrt(car.ease * maxf(car.stop_gap - 2.0, 0.0)))
 	car.snap()
+	return true
+
+
+## Whether the others can get past a vehicle that stands broken down here. They need the other lane for it: away from
+## junctions, where nobody goes over to it, and with nothing else that stands in the road near by. One on each side
+## would leave two queues waiting for each other for ever.
+func may_break_down(c: RoadCursor, car: TrafficCar = null) -> bool:
+	var before := c.along() if c.forward else c.length() - c.along()
+	if c.to_junction() < 140.0 or before < 140.0 or c.on_bridge() or c.road_class() == 2 or bool(c.data()["one_way"]):
+		return false
+	var p := c.point()
+	for o in cars:
+		if o != car and not o.is_moving_traffic() and o.global_position.distance_to(p) < 420.0:
+			return false
+	for key: Vector3i in _works:
+		if _works[key] != null and Vector2(float(_works[key]["x"]) - world.origin_x - p.x, float(_works[key]["z"]) - world.origin_z - p.z).length() < 420.0:
+			return false
 	return true
 
 

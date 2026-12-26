@@ -9,7 +9,7 @@ const CREDIT_MOST := 1500 # for fuel and help; beyond it they are on the house, 
 const CREDIT_FUEL := 0.4 # of a tank that is filled for somebody without money
 
 ## Trades whose whole journey has not been proven yet: a player is offered no work for them. Tests have them all.
-const CLOSED := ["truck", "lorry", "bus"]
+const CLOSED := ["lorry", "bus"]
 
 
 static func closed(id: String) -> bool:

@@ -147,9 +147,11 @@ run "free drive leaves the career alone" apart
 run "the career's screens" godot --fixed-fps 60 res://tests/career_ui_test.tscn
 run "fuel and charge used" godot --fixed-fps 30 res://tests/fuel_test.tscn
 for t in taxi delivery truck bus; do
-	run "a whole job, $t" godot --fixed-fps 30 res://tests/jobs_test.tscn -- --only=$t
+	# The truck's first work is 9 km away, and it has 4 more to go with the load.
+	run "a whole job, $t" godot --fixed-fps 30 res://tests/jobs_test.tscn -- --only=$t --minutes=$([ $t = truck ] && echo 20 || echo 9)
 done
 run "knock-over signs, fences and skid marks" godot --fixed-fps 30 res://tests/knock_test.tscn
+run "past whatever has broken down" godot --fixed-fps 30 res://tests/breakdown_test.tscn
 run "put back on the road, never on top of others" godot --fixed-fps 30 res://tests/put_back_test.tscn
 run "through a tunnel both ways" godot --fixed-fps 30 res://tests/tunnel_test.tscn
 run "steering wheel and hands, every vehicle" godot --fixed-fps 60 res://tests/hands_test.tscn

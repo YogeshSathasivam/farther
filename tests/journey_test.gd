@@ -323,8 +323,10 @@ func _drive(offer: Dictionary, half: bool) -> void:
 			print("    it stands at %.0f, %.0f: %s" % [duty.where().x, duty.where().y, hand.where()])
 			for o: TrafficCar in (session.world as World).traffic.cars:
 				var r := v.to_local(o.global_position)
-				if r.length() < 60.0:
+				if r.length() < (250.0 if absf(r.x) < 30.0 else 60.0):
 					print("    near it: a car %.1f m ahead and %.1f m to the right, state %s, %.1f km/h, %.1f m long, turned %.0f, on %s, %.0f m to the junction, waits for: %s" % [-r.z, r.x, TrafficCar.State.keys()[o.state], o.speed * 3.6, o.length, rad_to_deg((-v.global_transform.basis.z).signed_angle_to(o.heading, Vector3.UP)), o.cursor.key if o.cursor != null else null, o.cursor.to_junction() if o.cursor != null and o.cursor.valid() else 0.0, o.refused])
+					if o.is_moving_traffic() and o.cursor != null and o.cursor.valid():
+						print("        allowed %.1f, lead %s at %.1f, stop %.1f, stood %.0f s, waiting %s, passing %s, works %s, hold %s, turn %s, lane %.1f to %.1f, other side clear %s, person %.1f" % [o.allowed, o.lead, o.lead_gap, o.stop_gap, o.stopped_for, o.waiting, o.passing, o.works_wait, o.hold_lane, o.turn != null, o.lane, o.lane_target, session.world.traffic._lane_clear(o, -o.lane_home, 210.0), (session.world as World).people.on_road_ahead(o.global_position, o.heading, 60.0, o.half_w + 0.6, o.length * 0.5 - 0.2)])
 			print("    autodrive: about '%s', wants %.1f m/s, halt %s, steer only %s" % [a.told, a.target_speed, a.halt, a.steer_only])
 			print("        way out %s at %d; yard way %s at %d, clear %.1f" % [a.way_out, a._way_at, a._yard != null, a._yard_at, a._yard_clear])
 			print("        blocked %.1f, backing %.1f, turn %s, road %s, valid %s, turning back at %d of %d" % [a._blocked, a._backing, a.turn != null, a.cursor.key, a.cursor.valid(), a._move, a._moves.size()])

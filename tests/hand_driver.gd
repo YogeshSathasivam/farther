@@ -589,7 +589,15 @@ func _build(s: Dictionary) -> void:
 				if far < near:
 					near = far
 					first = j
-			first = maxi(mini(first + (1 if yard.is_empty() else 3), p.size() - 2), 0) # two at least, to know which way it comes to the junction
+			if yard.is_empty():
+				first += 1
+			else:
+				# Out of the gate the lane is met far enough on to get round the corner, not beside the bay it stood in.
+				var from := WorldLink.gate(yard)[2]
+				first = 0
+				while first < p.size() - 2 and (p[first] - from).dot(p[first + 1] - p[first]) < 9.0 * p[first].distance_to(p[first + 1]):
+					first += 1
+			first = maxi(mini(first, p.size() - 2), 0) # two at least, to know which way it comes to the junction
 		else:
 			_join(pts, gen.get_node(_route[i - 1]["to"].x, _route[i - 1]["to"].y, _route[i - 1]["to"].z), p[0], p[mini(1, p.size() - 1)] - p[0])
 		if i == 0 and not yard.is_empty():
