@@ -2,7 +2,7 @@ extends Node
 ## Off the road by accident, and back by oneself: at place after place the vehicle drives along, runs off to one side
 ## and stops there, or stands beside the road from the start, and somebody with nothing but the keys tries to get back: gas and steering towards the road, backwards
 ## for a moment when it does not move. It must never be stuck for good.
-##   godot --headless --fixed-fps 30 --path . res://tests/offroad_test.tscn -- [--vehicle=hatchback,truck] [--places=12] [--start=7] [--from=0] [--verbose]
+##   godot --headless --fixed-fps 30 --path . res://tests/offroad_test.tscn -- [--vehicle=hatchback,truck] [--places=12] [--start=7] [--from=0] [--at=1621,1570: stands there, facing all ways in turn] [--verbose]
 
 const GIVE_UP := 60.0
 const STARTS := [Vector2(0, 0), Vector2(6000, 3000), Vector2(-7000, 5000), Vector2(12000, -9000), Vector2(-15000, -4000), Vector2(27000, 19000), Vector2(3000, -17000), Vector2(-3000, 15000)]
@@ -56,7 +56,7 @@ func _run() -> void:
 			var way := Vector2(float(hit["tx"]), float(hit["tz"])).normalized()
 			var lane := Vector2(-way.y, way.x) * RoadCursor.side * 1.8
 			var spot := {"x": float(hit["x"]) + lane.x, "z": float(hit["z"]) + lane.y, "facing": Vector3(way.x, 0.0, way.y), "lift": 0.4, "road": true}
-			var beside := n % 2 == 1 # stands beside the road from the start, facing anywhere
+			var beside := n % 2 == 1 or Args.has("at") # stands beside the road from the start, facing anywhere
 			if beside:
 				var out := Vector2(-way.y, way.x) * side * (float(hit["half_width"]) + lerpf(4.0, 14.0, (pace - 8.0) / 11.0))
 				var a := (turn - 0.35) / 0.65 * TAU
@@ -64,6 +64,12 @@ func _run() -> void:
 				spot["z"] = float(hit["z"]) + out.y
 				spot["facing"] = Vector3(cos(a), 0.0, sin(a))
 				spot["road"] = false
+				if Args.has("at"):
+					var at := Args.text("at").split(",")
+					spot["x"] = float(at[0])
+					spot["z"] = float(at[1])
+					a = n * TAU / 8.0
+					spot["facing"] = Vector3(cos(a), 0.0, sin(a))
 			await session.take(func() -> Dictionary: return spot)
 			var v := session.vehicle
 			Controls.script_input = {"throttle": 0.0, "brake": 0.0, "steer": 0.0, "handbrake": 0.0}
