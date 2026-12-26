@@ -29,6 +29,10 @@ var _yard: YardWay # out of a yard or off open ground, while it is on the way to
 var _yard_at := 0
 var _yard_wait := 0.0
 var _yard_look := 0.0
+var blind_to_people := false # for a test
+var _people_look := 0.0
+var _people_gap := INF # to whoever is on the road ahead
+var _for_people := 0.0 # seconds stood for them
 var _yard_clear := INF
 var _lap_at := -1
 var _lap_way := 1
@@ -214,9 +218,38 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 				return {"steer": steer, "throttle": 0.0, "brake": 0.45}
 		else:
 			_queued = false
+	if not steer_only:
+		allowed = minf(allowed, _speed_for_people(v, speed, fwd, dt))
+		if allowed < 0.3 and _for_people > 0.0:
+			_blocked = 0.0
+			target_speed = 0.0
+			return {"steer": steer, "throttle": 0.0, "brake": clampf(0.45 + speed * 0.05, 0.45, 1.0)}
 	if pass_shift != 0.0 or absf(_shift) > 0.1:
 		allowed = minf(allowed, 4.0 if absf(_shift - pass_shift) > 0.8 else 9.0) # carefully round whatever it is
 	return _pedals(v, allowed, steer, dt)
+
+
+## Somebody on the road ahead is given time to cross, as the traffic does. After half a minute it goes on at a
+## crawl, so that one who never moves cannot hold it for ever.
+func _speed_for_people(v: Vehicle, speed: float, fwd: Vector3, dt: float) -> float:
+	if world.people == null or blind_to_people:
+		return INF
+	var grip := _grip(v)
+	_people_look -= dt
+	if _people_look <= 0.0:
+		_people_look = 0.1
+		var nose := float(v.spec["length"]) * 0.5
+		var reach := nose + clampf(speed * 1.0 + speed * speed / (5.5 * grip) + 6.0, 10.0, 90.0)
+		_people_gap = float(world.people.on_road_ahead(v.global_position, fwd, reach, float(_body["width"]) * 0.5 + 0.6, nose - 0.2)) - nose - 2.5
+	if is_inf(_people_gap):
+		_for_people = maxf(_for_people - dt * 5.0, 0.0)
+		return INF
+	if speed < 0.5:
+		_for_people += dt
+	else:
+		_for_people = maxf(_for_people, 0.01)
+	var way := maxf(_people_gap - speed * 0.3, 0.0)
+	return maxf(sqrt(2.0 * 3.5 * grip * way) if way > 0.3 else 0.0, 1.0 if _for_people > 30.0 else 0.0)
 
 
 # --- Junctions ---------------------------------------------------------------
