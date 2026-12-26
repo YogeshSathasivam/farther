@@ -56,10 +56,14 @@ var _lamp_materials := {}
 var _debug_near := false
 var chatty := false
 var _player_pass: Object
+var _player_squeeze: Object # who it goes past by a hand's breadth, both having stood for a while
 var _player_wait := 0.0
 var _player_pass_time := 0.0
 var _player_blocking := false # the player has stopped in the road for no reason traffic can see
 var _player_still := 0.0
+var hooter: TrafficCar # who sounds the horn at the player
+var hoot_left := 0.0 # for how many more seconds
+var _hoot_wait := 0.0
 const WORKS_LINE := 42.0 # the closed side waits this far before the works truck, ahead of the cones
 const WORKS_FAR := 40.0 # the open side waits this far beyond it
 var _works := {} # road key -> roadworks site, or null where a road has none
@@ -271,9 +275,29 @@ func _physics_process(dt: float) -> void:
 	if _signal_timer <= 0.0:
 		_signal_timer = 0.2
 		_update_signals()
+	_hoot(dt)
 	_react_wait -= dt
 	if Controls.horn and _react_wait <= 0.0:
 		_ask_to_move_over()
+
+
+## Whoever is stuck behind a player that stands for no reason sounds the horn now and then, one at a time.
+func _hoot(dt: float) -> void:
+	hoot_left -= dt
+	if hoot_left > 0.0 or not _player_blocking or _player_still < 20.0 or String(player.spec.get("category", "")) == "bus":
+		return
+	hoot_left = 0.0
+	_hoot_wait -= dt
+	if _hoot_wait > 0.0:
+		return
+	_hoot_wait = 1.0
+	for o in cars:
+		if o.lead == player and o.lead_gap < 9.0 and o.stopped_for > 6.0 and o.is_moving_traffic():
+			hooter = o
+			hoot_left = randf_range(0.25, 0.9)
+			_hoot_wait = randf_range(7.0, 16.0)
+			stats["hoots"] = int(stats.get("hoots", 0)) + 1
+			return
 
 
 # --- What each driver sees ahead ---
@@ -315,6 +339,8 @@ func _look_ahead(car: TrafficCar) -> void:
 	if car.squeezing != null and (not is_instance_valid(car.squeezing) or here.distance_to(car.squeezing.global_position) > 18.0):
 		car.squeezing = null
 		car.squeezing_hard = false
+	_mind_the_player(car)
+	var round_it: Array[Vector2] = []
 	while travelled < reach:
 		if not scan.step(step):
 			break
@@ -336,8 +362,14 @@ func _look_ahead(car: TrafficCar) -> void:
 					car.squeezing = o
 					# Nose to nose for long, each in its own lane: then a hand's breadth has to do.
 					car.squeezing_hard = car.squeezing_hard or (car.stopped_for > 8.0 and (o.lead == car or o.waiting))
-				if o == car.squeezing and o.speed < 1.0:
-					if not _brushes(car, prev_p, p, t, o):
+				if o == car.squeezing and o.speed < 1.0 and car.turn != null:
+					# In a turn only the true way of its body tells.
+					if round_it.is_empty():
+						round_it = _sweep(car, car.turn, car.turn_s)
+					if not _in_sweep(round_it, car, Vector2(o.global_position.x, o.global_position.z), Vector2(o.heading.x, o.heading.z).normalized(), o, 0.05):
+						g = -1.0
+				elif o == car.squeezing and o.speed < 1.0:
+					if not _brushes(Vector2(car.half_w, car.length), prev_p, p, t, o.global_position, o.heading, Vector2(o.half_w, o.length)):
 						g = -1.0
 					elif car.squeezing_hard:
 						g = _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, 0.0, o.half_w, 0.0, car.half_w - 0.1)
@@ -359,12 +391,17 @@ func _look_ahead(car: TrafficCar) -> void:
 							gap_speed = maxf(0.0, way.dot(t) * o.speed)
 							lead = o
 			if player_near:
+				if car.squeezes_player and absf(player.speed) < 1.0 and not _player_bodies.any(func(b: WheeledBody) -> bool: return _brushes(Vector2(car.half_w, car.length), prev_p, p, t, b.global_position, -b.global_transform.basis.z, Vector2(_player_half_w, float(b.spec["length"])))):
+					travelled += step
+					prev_p = p
+					continue
 				for b in _player_bodies:
 					var pf := -b.global_transform.basis.z
 					var long := float(b.spec["length"])
 					# Half a metre between them where the lanes leave that much: whoever is over the middle line is in the way.
 					var side := clampf(absf(car.lane) * 2.0 - car.half_w - _player_half_w - 0.1, 0.1, 0.6)
-					var meets := pf.dot(t) < -0.7 and absf(player.speed) > 1.0
+					# Coming towards us in line with the road: its length does not count. Turned across it, its tail does.
+					var meets := pf.dot(t) < -0.97 and absf(player.speed) > 1.0
 					var g := _on_path(prev_p, seg, seg2, seg_len, t, b.global_position, pf, 0.0, _player_half_w, 0.0 if meets else long * 0.5, car.half_w + side)
 					if g >= 0.0:
 						g = travelled + g * seg_len - (long + car.length) * 0.5
@@ -477,11 +514,34 @@ func _look_ahead(car: TrafficCar) -> void:
 				(site["holders"] as Array).append(car)
 		elif at_works:
 			car.works_wait = true
+	elif lead == player and _player_blocking and gap < 14.0 and car.stopped_for > 3.5 and tracks.is_empty() and jd <= 70.0 and car.turn == null:
+		_round_at_the_mouth(car, node_id, jd)
 	car.allowed = allowed
 	car.lead = lead
 	car.lead_gap = gap
 	car.lead_speed = gap_speed
 	car.stop_gap = stop_gap
+
+
+## The player stands for no reason where a road meets a junction: past them on the other side, once that is clear and
+## the junction is free.
+func _round_at_the_mouth(car: TrafficCar, node_id: Vector3i, jd: float) -> void:
+	var c := car.cursor
+	var d := c.data()
+	if car.length > 6.5 or car.trailer != null or c.lanes() != 1 or bool(d["one_way"]) or float(d["median"]) > 1.0 or not bool(Settings.v("traffic/overtaking")) or car.has_lock:
+		return
+	if junctions.has(node_id) and not (junctions[node_id]["holders"] as Array).is_empty():
+		return
+	if cars.any(func(o: TrafficCar) -> bool: return o.passing and o.pass_obj == player) or not _lane_clear(car, -car.lane_home, jd + 8.0, true):
+		return
+	car.passing = true
+	car.pass_obj = player
+	if _request(car, node_id, jd - float((world.roads.nodes.get(node_id, {}) as Dictionary).get("radius", 12.0)) - 3.5 - car.length * 0.5):
+		_grant(car, node_id)
+		car.lane_target = -car.lane_home * 0.95
+	else:
+		car.passing = false
+		car.pass_obj = null
 
 
 ## The next level crossing on a vehicle's way, as Rails.crossing_ahead tells it. Empty when there is none near.
@@ -501,6 +561,29 @@ func _wait_at_tracks(car: TrafficCar, tracks: Array, gap: float, gap_speed: floa
 		var whole := float(tracks[1]) - car.length * 0.5 + car.length + car.tail + 2.0
 		return gap_speed < 1.5 and gap < whole and room > calm * 0.7
 	return int(tracks[2]) == 2 or room > calm * 0.9
+
+
+## Nose to nose with the player in a narrow street, and both have stood for a while: it keeps to its own edge, and a
+## hand's breadth between them has to do.
+func _mind_the_player(car: TrafficCar) -> void:
+	var rel := player.global_position - car.global_position
+	if car.squeezes_player:
+		if rel.length_squared() > 400.0 or rel.dot(car.heading) < -(_player_length + car.length) * 0.5:
+			car.squeezes_player = false
+		else:
+			car.aside = maxf(car.aside, 2.0)
+		return
+	if car.lead != player or car.lead_gap > 12.0 or car.stopped_for < 3.0 or _player_still < 3.0 or car.passing or car.turn != null or not car.cursor.valid() or (-player.global_transform.basis.z).dot(car.heading) > -0.2:
+		return
+	car.squeezes_player = true
+	car.aside_by = _edge_room(car.cursor, car.lane_home, car.half_w)
+	car.aside = 15.0
+	car.lane_target = car.lane_home + RoadCursor.side * car.aside_by
+
+
+## How far something can keep further to its own edge than its lane does, with its wheels just off the tarmac at most.
+func _edge_room(c: RoadCursor, lane: float, half_w: float) -> float:
+	return clampf(float(c.data()["half_width"]) + 0.4 - absf(lane) - half_w, 0.0, 0.7)
 
 
 ## Whether nothing stands within reach of a spot on the road (other than the vehicle asking).
@@ -536,6 +619,8 @@ func _on_path(from: Vector3, seg: Vector2, seg2: float, seg_len: float, dir: Vec
 func about_to_hit(car: TrafficCar, dist: float, margin: float) -> Object:
 	# Only the front half counts: something brushing the flank or the tail is no reason to stop.
 	var grow := margin + (0.2 if absf(car.lane - car.lane_target) > 0.05 else 0.0)
+	if car.squeezes_player and car.speed < 3.0:
+		grow = minf(grow, 0.04)
 	var c := car.global_position + car.heading * (car.length * 0.25 + dist * 0.5)
 	var f := Vector2(car.heading.x, car.heading.z).normalized()
 	var half := Vector2(car.half_w + grow, car.length * 0.25 + margin + dist * 0.5)
@@ -554,11 +639,12 @@ func about_to_hit(car: TrafficCar, dist: float, margin: float) -> Object:
 
 
 ## Whether a vehicle on its way from one point to the next, where it goes in direction t, would touch another that stands there.
-func _brushes(car: TrafficCar, from: Vector3, to: Vector3, t: Vector3, o: TrafficCar) -> bool:
-	var at := Vector2(o.global_position.x, o.global_position.z)
-	var facing := Vector2(o.heading.x, o.heading.z).normalized()
-	var size := Vector2(o.half_w, o.length * 0.5)
-	var mine := Vector2(car.half_w + 0.08, car.length * 0.5 + 0.4)
+## Both sizes are half a width and a whole length.
+func _brushes(who: Vector2, from: Vector3, to: Vector3, t: Vector3, other: Vector3, its_way: Vector3, its: Vector2) -> bool:
+	var at := Vector2(other.x, other.z)
+	var facing := Vector2(its_way.x, its_way.z).normalized()
+	var size := Vector2(its.x, its.y * 0.5)
+	var mine := Vector2(who.x + 0.08, who.y * 0.5 + 0.4)
 	var a := Vector2(from.x, from.z)
 	var b := Vector2(to.x, to.z)
 	var way := (b - a).normalized() if a.distance_to(b) > 0.1 else Vector2(t.x, t.z)
@@ -656,7 +742,10 @@ func _judge_player(ppos: Vector3, heading: Vector3) -> void:
 		return
 	if _player_cursor.valid():
 		if _player_cursor.to_junction() < 45.0:
-			return
+			# Anyone may wait at a junction for a while, and at a red light for as long as it takes.
+			var light := signal_state(_player_cursor.junction_ahead(), _player_cursor.key)
+			if _player_still < 20.0 or light == SIG_RED or light == SIG_AMBER or (driver != null and driver.autodrive_on):
+				return
 		var site: Variant = _works.get(_player_cursor.key)
 		if site != null and site["node"] != null and _player_cursor.forward == bool(site["forward"]):
 			var s := _works_s(site, _player_cursor.along())
@@ -861,7 +950,7 @@ func _build_works(key: Vector3i, site: Dictionary) -> void:
 	site["truck"] = truck
 
 
-func _lane_clear(car: TrafficCar, offset: float, reach: float) -> bool:
+func _lane_clear(car: TrafficCar, offset: float, reach: float, to_mouth: bool = false) -> bool:
 	var scan := car.cursor.copy()
 	var here := car.global_position
 	var prev := scan.lane_point(offset)
@@ -870,7 +959,7 @@ func _lane_clear(car: TrafficCar, offset: float, reach: float) -> bool:
 		if not scan.advance(8.0):
 			return false
 		if scan.key != car.cursor.key:
-			return travelled >= 70.0 # never across a junction; beyond one, nothing is coming yet
+			return to_mouth or travelled >= 70.0 # never across a junction; beyond one, nothing is coming yet
 		var p := scan.lane_point(offset)
 		var seg := Vector2(p.x - prev.x, p.z - prev.z)
 		var seg2 := maxf(seg.length_squared(), 0.01)
@@ -1129,17 +1218,17 @@ func _held_up(car: TrafficCar) -> bool:
 	if not is_instance_valid(car.lead) or car.lead_gap > 12.0:
 		return false
 	if car.lead == player:
-		return absf(player.speed) < 0.5 and _player_cursor.valid() and _player_cursor.key == car.cursor.key
+		return not car.passing and absf(player.speed) < 0.5 and _player_cursor.valid() and _player_cursor.key == car.cursor.key
 	var o := car.lead as TrafficCar
 	return o != null and o.waiting and o.cursor != null and o.cursor.key == car.cursor.key and o.cursor.forward == car.cursor.forward
 
 
 ## Where the body of a vehicle is, step by step, on its way through a junction and on along the next road: a place and
 ## the way it faces, one after the other. Its rear wheels keep to the line, so its nose swings out by itself.
-func _sweep(car: TrafficCar, way: TurnWay) -> Array[Vector2]:
+func _sweep(car: TrafficCar, way: TurnWay, from: float = -1.0) -> Array[Vector2]:
 	var out: Array[Vector2] = []
 	var ahead := (float(car.body["front"]) - float(car.body["back"])) * 0.5
-	var s := way.length * 0.4
+	var s := way.length * 0.4 if from < 0.0 else from
 	while s < way.length:
 		var p := way.scene_point(s, world.origin_x, world.origin_z)
 		var d := way.direction(s)
@@ -1170,8 +1259,8 @@ func _sweep(car: TrafficCar, way: TurnWay) -> Array[Vector2]:
 
 
 ## Whether a vehicle that stands at a place would be touched by one that takes such a way.
-func _in_sweep(boxes: Array[Vector2], car: TrafficCar, at: Vector2, facing: Vector2, stands: TrafficCar) -> bool:
-	var mine := Vector2(car.half_w + 0.15, (float(car.body["front"]) + float(car.body["back"])) * 0.5 + 0.3)
+func _in_sweep(boxes: Array[Vector2], car: TrafficCar, at: Vector2, facing: Vector2, stands: TrafficCar, spare: float = 0.15) -> bool:
+	var mine := Vector2(car.half_w + spare, (float(car.body["front"]) + float(car.body["back"])) * 0.5 + 0.3)
 	var other := Vector2(stands.half_w, stands.length * 0.5)
 	for k in range(0, boxes.size(), 2):
 		if boxes[k].distance_squared_to(at) < 900.0 and _boxes_touch(boxes[k], boxes[k + 1], mine, at, facing, other):
@@ -1625,8 +1714,25 @@ func obstacle_for(v: Vehicle) -> Array:
 			_player_pass = null
 			_player_pass_time = 0.0
 			auto.pass_shift = 0.0
+	if _player_squeeze != null:
+		var by := not is_instance_valid(_player_squeeze) or not c.valid()
+		if not by:
+			var rel: Vector3 = (_player_squeeze as TrafficCar).global_position - v.global_position
+			by = rel.dot(fwd) < -((_player_squeeze as TrafficCar).length + _player_length) * 0.5 - _player_tail or rel.length() > 20.0 + _player_tail
+		if by:
+			_player_squeeze = null
+			if _player_pass == null:
+				auto.pass_shift = 0.0
 	var shift := auto.pass_shift
 	var found := _scan_for_player(v, c, shift)
+	var facing := found[2] as TrafficCar
+	if facing != null and _player_pass == null and _player_squeeze == null and float(found[0]) < 14.0 and _player_still > 3.0 and facing.stopped_for > 3.0 and facing.trailer == null and facing.is_moving_traffic() and facing.heading.dot(fwd) < -0.2:
+		# Nose to nose in a narrow street: keep to the edge, and look whether that will do.
+		_player_squeeze = facing
+		if auto.turn == null:
+			auto.pass_shift = RoadCursor.side * _edge_room(c, c.lane_offset(), _player_half_w)
+			shift = auto.pass_shift
+		found = _scan_for_player(v, c, shift)
 	var best: float = found[0]
 	var best_speed: float = found[1]
 	var blocker: Object = found[2]
@@ -1737,6 +1843,8 @@ func _scan_for_player(v: Vehicle, c: RoadCursor, shift: float) -> Array:
 			if here.distance_squared_to(o.global_position) > (reach + 20.0) * (reach + 20.0):
 				continue
 			var g := _on_path(prev, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, _player_half_w + 0.3)
+			if g >= 0.0 and o == _player_squeeze and o.speed < 1.0 and not _brushes(Vector2(_player_half_w, _player_length), prev, p, t, o.global_position, o.heading, Vector2(o.half_w, o.length)):
+				g = -1.0
 			if g >= 0.0:
 				g = travelled + g * seg_len - (o.length + _player_length) * 0.5
 				if g < best:
@@ -1786,6 +1894,7 @@ func _ask_to_move_over() -> void:
 			best_d = ahead
 	if best != null and not best.passing:
 		best.aside = 8.0
+		best.aside_by = 1.1
 		best.lane_target = best.lane_home + RoadCursor.side * 1.1
 
 

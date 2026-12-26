@@ -30,6 +30,7 @@ var _wanted: Dictionary = {} # loops other parts of the game asked for: name -> 
 var _shots: Array[AudioStreamPlayer] = []
 var _traffic: Array[Dictionary] = []
 var _traffic_timer := 0.0
+var _hoot: AudioStreamPlayer3D # of whoever is stuck behind the player
 var _thunder_wait := -1.0
 var _thunder_loud := 0.0
 var _awake := 0.0 # 0 while the game is paused .. 1 driving
@@ -147,6 +148,7 @@ func _ready() -> void:
 		_shots.append(s)
 	for i in TRAFFIC_VOICES:
 		_traffic.append({"car": null, "tyres": _voice("traffic_tyres", 6.0), "engine": _voice("traffic_petrol", 4.5), "level": 0.0, "kind": "", "leaving": false})
+	_hoot = _voice("horn", 9.0)
 	if Args.has("record-sound"):
 		_recorder = AudioEffectRecord.new()
 		AudioServer.add_bus_effect(0, _recorder)
@@ -531,6 +533,10 @@ func _update_traffic(dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	(AudioServer.get_bus_effect(AudioServer.get_bus_index("Traffic"), 0) as AudioEffectLowPassFilter).cutoff_hz = lerpf(20000.0, 900.0, _inside)
 	var ear: Vector3 = cam.global_position if cam != null else vehicle.global_position
+	if world.traffic.hoot_left > 0.0 and is_instance_valid(world.traffic.hooter):
+		_place(_hoot, world.traffic.hooter, 1.1 * (1.0 - 0.5 * _inside) * _awake, 1.0 if float(world.traffic.hooter.spec["mass"]) < 3500.0 else 0.72)
+	elif _hoot.playing:
+		_hoot.stop()
 	for t in _traffic:
 		var c: TrafficCar = t["car"] if is_instance_valid(t["car"]) else null
 		var want := _awake if c != null and not t["leaving"] else 0.0

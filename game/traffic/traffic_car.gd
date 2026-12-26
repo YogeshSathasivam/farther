@@ -43,6 +43,7 @@ var stopped_for := 0.0
 var passing := false
 var pass_obj: Object
 var aside := 0.0
+var aside_by := 1.1 # metres to its own edge meanwhile
 var has_lock := false
 var lock_node := Vector3i.ZERO
 var lock_from: Vector3i # the road it came to that junction by, and its way through
@@ -50,12 +51,14 @@ var lock_way: TurnWay
 var turn: TurnWay # the way through a junction that it is on
 var turn_s := 0.0 # and how far along it the rear axle is
 var _aside := 0.0 # metres beside that way where it came onto it, taken back over the next few
+var _aside_s := 0.0 # from where on in its turn it comes back to its side
 var _next: TurnWay
 var _next_from := Vector3i(1 << 30, 0, 0)
 var _next_asked := 0.0
 var _next_forward := false
 var squeezing: TrafficCar # the one it creeps past, see Traffic._look_ahead
 var squeezing_hard := false
+var squeezes_player := false
 var _next_wait := 0.0
 var body := {} # its size, for finding ways
 var conn := {}
@@ -201,7 +204,7 @@ func _drive(dt: float, near: bool) -> void:
 		_key = cursor.key
 		lane_home = _lane()
 		if not passing:
-			lane_target = lane_home + (RoadCursor.side * 1.1 if aside > 0.0 else 0.0)
+			lane_target = lane_home + (RoadCursor.side * aside_by if aside > 0.0 else 0.0)
 	if not is_inf(lead_gap):
 		lead_gap -= (speed - lead_speed) * dt
 	if not is_inf(stop_gap):
@@ -318,6 +321,7 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 			if begun >= 0.0 and begun < 12.0:
 				turn = next
 				turn_s = begun
+				_aside_s = 0.0
 				_aside = lane - cursor.lane_offset()
 				_turn_way = turn.way
 				conn_node = turn.node
@@ -330,7 +334,9 @@ func _pose(dist: float, dt: float, near: bool) -> void:
 		var world: World = traffic.world
 		var way := turn.direction(turn_s)
 		fwd = Vector3(way.x, 0.0, way.y)
-		var axle := turn.scene_point(turn_s, world.origin_x, world.origin_z) + Vector3(-fwd.z, 0.0, fwd.x) * _aside * (1.0 - smoothstep(0.0, 14.0, turn_s))
+		if passing and is_instance_valid(pass_obj) and ((pass_obj as Node3D).global_position - global_position).dot(heading) > -(length * 0.5 + 2.5):
+			_aside_s = turn_s # not back to its side before it is past
+		var axle := turn.scene_point(turn_s, world.origin_x, world.origin_z) + Vector3(-fwd.z, 0.0, fwd.x) * _aside * (1.0 - smoothstep(0.0, 14.0, turn_s - _aside_s))
 		var nose := axle + fwd * float(body["base"])
 		turn.place(cursor, minf(turn_s + float(body["rear"]), turn.length))
 		var about := cursor.point().y
