@@ -410,6 +410,44 @@ Seen in the version of that morning. Each is ticked off only after it has been t
 14. **Black title page.** The photograph behind the menu was missing (picture 10). The version shown must be 2.0.0.
 15. **"This vehicle has one range of gears"** came up while driving on; it must only come when the player asks for a range, and never by accident (picture 4).
 
-## 14. After 2.0.0
+## 14. Two freezes found by the owner (26 December), needed for 2.0.0
 
-Version 2.5.0 brings no new features: it puts faults right and makes the game smoother and faster. Its plan is in [PLAN-2.5.0.md](PLAN-2.5.0.md).
+Seen in the version of that day. The owner decided that both are put right before 2.0.0 is released.
+
+### 14.1 The garage takes minutes to open
+
+**Seen:** choosing Garage gave a black screen and the Mac's busy pointer. The game did not answer, and the page opened only after a few minutes.
+
+**Known so far:** the screen goes dark first, and then the whole studio and the first vehicle are built in one go, with nothing on the screen and no answer to the player.
+
+**To check:**
+- How much of the time goes into preparing the graphics card's programs the first time, on a new installation. That can be the longest part, and would explain why it happens only once.
+- How much goes into loading the vehicle, the lights and the floor.
+- Whether other work on the Mac made it worse. Automatic tests were running at the time, so measure on a quiet Mac first.
+
+**To do:** prepare the studio and its programs ahead of time, behind the loading screen or in small steps from the menu. Load the vehicle in the background.
+
+**Done when**, on a fresh installation with nothing prepared:
+- the garage answers at once, and shows a loading picture that moves if it needs more than half a second
+- it is open within 3 seconds the first time, and within 1 second after that
+- the busy pointer never appears
+- the same holds for the career, the dealer and the drive set-up
+
+### 14.2 The picture freezes on the way to a special place
+
+**Seen:** on the way to a place marked with a purple star, such as the wind farm, the picture stood still while the vehicle went on. It was normal again after the place was passed. After a U-turn the place could be seen without trouble.
+
+**Known so far:** a special place is prepared in the background only when the game learns of it from more than 500 m away. Closer than that, it is built all at once in the middle of the drive. That it worked the second time fits: by then it was already built.
+
+**To check:**
+- Whether that is the cause, or the first showing of its materials, or both.
+- Every kind of special place, not only the wind farm.
+- Coming at full speed, by day, by night and in rain.
+
+**To do:** never build a place in one go while driving. Learn of places earlier, build them in small steps, and prepare their materials during loading.
+
+**Done when:** driving up to each kind of place for the first time, at 130 km/h, on a fresh installation, no picture takes longer than 50 ms, and the place is complete before it can be made out.
+
+## 15. After 2.0.0
+
+Version 2.5.0 brings no new features: faults put right, more speed, lower requirements. Its plan is in [PLAN-2.5.0.md](PLAN-2.5.0.md).
