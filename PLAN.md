@@ -347,7 +347,7 @@ mode, in-car radio, and online multiplayer. Taxi, truck and bus jobs still score
 | [ ] | Career mode (2) | 6.1 |
 | [ ] | Taxi with jobs, pickup, drop-off and route in widget and map | 6.2 |
 | [ ] | Truck simulator with its jobs | 6.3 |
-| [ ] | Bus with its jobs | 6.4 |
+| [x] | Bus with its jobs (26 December: three whole careers driven, by day, at night and with a break; nobody parks in its way, stops keep clear of corners, autodrive takes the right lane before a crossing) | 6.4 |
 | [ ] | Fuel and charging stops (3) | 6.5 |
 | [ ] | Parking challenges (13) | 6.6 |
 | [ ] | Released as 2.0.0, kept apart from the 1.0.0 fixes | 1 |

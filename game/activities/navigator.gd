@@ -10,6 +10,7 @@ signal places_found(list: Array)
 signal places_so_far(list: Array) # the nearest ones, while find_places is still looking further out
 signal landmarks_found(list: Array)
 
+const SHARP := 112.0 # degrees, the most that something long is asked to turn at a junction if it can be helped
 const SNUG := 0.05 # least room to a kerb that will do for something long, metres
 const PROFILES := {"car": 0, "bus": 1, "truck": 2}
 
@@ -440,6 +441,8 @@ static func _plan(gen: WorldGen, places: Places, key: Vector3i, at: float, forwa
 			var q := j if leg["forward"] else n - 1 - j
 			line.append(Vector2(pts[q * 2] - base.x, pts[q * 2 + 1] - base.y))
 	way["line"] = line
+	if not body.is_empty():
+		way["free"] = keep_free(way)
 	return way
 
 
@@ -459,10 +462,59 @@ static func _tight_turns(gen: WorldGen, legs: Array, body: Dictionary, side: flo
 		var ka: Vector3i = a["key"]
 		var kb: Vector3i = b["key"]
 		var plan := gen.plan_turn(ka, a["forward"], kb, b["forward"], RoadCursor.lane_of(gen.get_road(ka.x, ka.y, ka.z)), RoadCursor.lane_of(gen.get_road(kb.x, kb.y, kb.z)), body, side)
-		if not plan.is_empty() and float(plan["clear"]) < SNUG:
+		# Nor round a corner sharper than a bus line has, where there is another way: it can be done, but it is no pleasure.
+		var sharp: bool = absf(float(a["angle"])) > SHARP and not plan.get("round", false)
+		if not plan.is_empty() and (float(plan["clear"]) < SNUG or sharp):
 			tight.append(turn)
 			found += 1
 	return found
+
+
+const FREE := 4.0 # the squares that a long vehicle's way is noted down in, metres
+
+
+## Where nobody may park along a route, for something long: beside a narrow street, and wider at every turn, where it
+## swings out, and where it stops. The squares are the keys. Runs on a worker thread.
+static func keep_free(way: Dictionary) -> Dictionary:
+	var out := {}
+	var pts: PackedVector2Array = way.get("line", PackedVector2Array())
+	var legs: Array = way.get("legs", [])
+	if pts.is_empty():
+		return out
+	var base := pts_base(way)
+	var goal := Vector2(float(way.get("x", INF)), float(way.get("z", INF))) - Vector2(base.x, base.y)
+	for l in legs.size():
+		var leg: Dictionary = legs[l]
+		var from := int(leg["line_from"])
+		var to := int(legs[l + 1]["line_from"]) if l + 1 < legs.size() else pts.size()
+		var bends_in := l > 0 and absf(float(legs[l - 1].get("angle", 0.0))) > 24.0
+		var bends_out := l + 1 < legs.size() and absf(float(leg.get("angle", 0.0))) > 24.0
+		for i in range(from, to):
+			var p := pts[i] + Vector2(base.x, base.y)
+			var near := bends_in and pts[i].distance_to(pts[from]) < 32.0 or bends_out and pts[i].distance_to(pts[to - 1]) < 32.0
+			near = near or pts[i].distance_to(goal) < 52.0 # it pulls in to the kerb there, and out again
+			var reach := 7.5 if near else 4.6
+			var till := pts[i + 1] + Vector2(base.x, base.y) if i + 1 < pts.size() else p
+			for s in ceili(maxf(p.distance_to(till), 1.0) / FREE):
+				var q := p.move_toward(till, s * FREE)
+				for x in range(floori((q.x - reach) / FREE), floori((q.x + reach) / FREE) + 1):
+					for z in range(floori((q.y - reach) / FREE), floori((q.y + reach) / FREE) + 1):
+						if ((Vector2(x, z) + Vector2(0.5, 0.5)) * FREE).distance_to(q) < reach:
+							out[Vector2i(x, z)] = true
+	return out
+
+
+## The same for a whole line of a bus, before it sets off: [{road, along, side, x, z}, ...]. Runs on a worker thread.
+static func free_for_line(gen: WorldGen, places: Places, points: Array, body: Dictionary) -> Dictionary:
+	var out := {}
+	for i in points.size() - 1:
+		var a: Dictionary = points[i]
+		var b: Dictionary = points[i + 1]
+		var dest := {"node": Vector3i(0, 0, -1), "road": b["road"], "along": float(b["along"]), "side": int(b["side"]) * int(RoadCursor.side), "x": b["x"], "z": b["z"], "name": "", "type": 0, "profile": "bus"}
+		var way := _plan(gen, places, a["road"], float(a["along"]), int(a["side"]) * RoadCursor.side > 0.0, dest, PROFILES["bus"], 600.0, RoadCursor.side, body)
+		if not way.has("error"):
+			out.merge(way.get("free", {}))
+	return out
 
 
 ## The ways there are out of the junction at the end of a leg: -1 left, 0 straight on, 1 right.
@@ -558,6 +610,8 @@ func _accept(result: Dictionary) -> void:
 	route = result["legs"]
 	steps = result["steps"]
 	_line = result["line"]
+	if world.towns != null:
+		(world.towns as Towns).free_route = result.get("free", {})
 	_line_base = pts_base(result)
 	dest_x = result["x"]
 	dest_z = result["z"]

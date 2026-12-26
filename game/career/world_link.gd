@@ -38,6 +38,9 @@ func _reachable(f: Dictionary) -> bool:
 const STEEP := 0.13 # rise for each metre that a loaded lorry is still sent up
 
 
+const STOP_AHEAD := 20.0 # metres from the middle of a bus at its stop to the mouth of the next junction, at least
+const STOP_BEHIND := 9.0 # and to the one behind it
+const STOP_MOVE := 14.0 # the most that a stop is moved from its shelter for that
 const CLEAR := 13.0 # metres that a place at the kerb is kept from a junction
 const CORNER := 26.0 # metres that a gate must be away from a junction to send lorries there
 
@@ -369,10 +372,42 @@ func facility_spots(x: float, z: float, reach: float, kinds: Array) -> Array[Dic
 				s["x"] = g[1].x
 				s["z"] = g[1].y
 				s["along"] = _gate_along(f)
+			if s["kind"] == "bus_stop" and not _off_the_corner(s):
+				continue
 			s["dist"] = f["dist"]
 			s["town"] = near_town(float(f["x"]), float(f["z"]))
 			out.append(s)
 	return out
+
+
+## Moves a bus stop back from the junctions of its street: from the kerb a bus needs room to swing out before it turns,
+## and lights stand at the corner. False where that is too far from its shelter, or the street too short.
+func _off_the_corner(s: Dictionary) -> bool:
+	var k: Vector3i = s["road"]
+	var d := gen.get_road(k.x, k.y, k.z)
+	var pts: PackedFloat64Array = d["points"]
+	var length := 0.0
+	for i in range(1, pts.size() / 2):
+		length += Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1]).length()
+	var forward := int(s["side"]) * RoadCursor.side > 0.0
+	var from := float(d["a_radius"]) + (STOP_BEHIND if forward else STOP_AHEAD)
+	var to := length - float(d["b_radius"]) - (STOP_AHEAD if forward else STOP_BEHIND)
+	if from > to:
+		return false
+	var by := clampf(float(s["along"]), from, to) - float(s["along"])
+	if absf(by) > STOP_MOVE:
+		return false
+	var left := float(s["along"])
+	for i in range(1, pts.size() / 2):
+		var step := Vector2(pts[i * 2] - pts[i * 2 - 2], pts[i * 2 + 1] - pts[i * 2 - 1])
+		left -= step.length()
+		if left <= 0.0 or i == pts.size() / 2 - 1:
+			var go := step.normalized() * by
+			s["x"] = float(s["x"]) + go.x
+			s["z"] = float(s["z"]) + go.y
+			break
+	s["along"] = float(s["along"]) + by
+	return true
 
 
 ## A building where somebody lives or works, between two distances from here, or {}. Always the same one for the same numbers.

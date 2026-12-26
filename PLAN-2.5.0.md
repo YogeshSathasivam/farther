@@ -70,7 +70,7 @@ Anything the owner notes while playing 2.0.0 is added here.
 
 ## 8. What is there, made better
 
-- **Traffic:** no jam that never clears, sensible behaviour at junctions and around things that stand in the road.
+- **Traffic:** no jam that never clears, sensible behaviour at junctions and around things that stand in the road. Seen once on 26 December: near roadworks, with traffic, two vehicles stood in each other for 4 seconds in the test "traffic, roadworks on most roads"; it did not come back in the six runs after it. Run it with `--verbose`, which names the two.
 - **Vehicles:** go over the handling of all 13 again, on keys, pad and wheel.
 - **Career:** every kind of job played through; unclear words, waits and dead ends put right.
 - **Directions:** right the first time, and quick to find a new way.

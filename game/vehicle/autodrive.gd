@@ -62,6 +62,8 @@ var _asked := {} # [key, forward] -> [pick, lane, question], so that a junction 
 var _tight := {} # junction -> what room its ways leave a trailer, where one was too tight
 var _who: Array = []
 var _body: Dictionary = {}
+const SOON := 170.0 # metres between a crossing and a turn after it, within which its lane is taken before the crossing
+var _later: Array = [] # [road, forward, the way on, the lane for the turn after it], see _lane_for_later
 var _lane_no := -1 # the lane it wants: 0 nearest the middle, -1 the outer one
 var _lane_at := INF # where it is on the way there
 var told := "" # for tests: what it is about
@@ -279,6 +281,7 @@ func _know(v: Vehicle) -> void:
 		return
 	_who = who
 	_asked.clear()
+	_later = []
 	_tight.clear()
 	turn = null
 	_lane_at = INF
@@ -288,6 +291,8 @@ func _know(v: Vehicle) -> void:
 
 ## The way through the junction ahead of c, or null if there is none or it is not ready yet.
 func _next_way(c: RoadCursor, urgent: bool = true) -> TurnWay:
+	if c == cursor and turn == null and c.valid():
+		_lane_for_later()
 	if not c.valid() or c.joins_ahead():
 		return null # where lanes only part or come together one just drives on: a slip road begins on the outer lane
 	var node := c.junction_ahead()
@@ -315,6 +320,41 @@ func _next_way(c: RoadCursor, urgent: bool = true) -> TurnWay:
 ## Its size, as TurnWay counts it.
 func body() -> Dictionary:
 	return _body
+
+
+## Straight over a crossing with a turn soon after it: into the lane for that turn before the crossing, as there is no
+## room for it between the two.
+func _lane_for_later() -> void:
+	if int(cursor.data()["lanes"]) < 2 or cursor.joins_ahead():
+		return
+	var node := cursor.junction_ahead()
+	if not cursor.plan.has(node) or cursor.to_junction() < 50.0 or cursor.to_junction() > 160.0:
+		return
+	if _later.is_empty() or _later[0] != cursor.key or _later[1] != cursor.forward or _later[2] != cursor.plan[node]:
+		_later = [cursor.key, cursor.forward, cursor.plan[node], _lane_after(cursor.copy())]
+	if _later[3] != null:
+		_lane_no = _later[3]
+
+
+## The lane for the first turn after one or two crossings, or null when there is none soon.
+static func _lane_after(c: RoadCursor) -> Variant:
+	var gone := 0.0
+	for i in 3:
+		var node := c.junction_ahead()
+		if not c.plan.has(node) or c.joins_ahead():
+			return null
+		var question := TurnWay.ask(c)
+		if question.is_empty() or c.plan[node][0] != question["to"]:
+			return null
+		if int(question["way"]) != 0:
+			return question["lane_in"] if i > 0 else null
+		c.set_along(c.length() if c.forward else 0.0)
+		if not c._take_junction() or not c.valid():
+			return null
+		gone += c.length()
+		if gone > SOON:
+			return null
+	return null
 
 
 ## The way it will take through the junction ahead, for the traffic to go by. Null while it is not known, or on it.

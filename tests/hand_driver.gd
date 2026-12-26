@@ -313,7 +313,7 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 	var reach := clampf(v.speed * 0.55 + 3.5, 4.5, 24.0) + maxf(float(v.spec["wheelbase"]) - 3.0, 0.0) * 0.7
 	var aim := mini(at + int(ceil(reach / 2.0)), path.size() - 1)
 	var over := shift * smoothstep(42.0, 14.0, (stop - aim) * 2.0) if gate_at < 0 else 0.0
-	over += _start_shift * (1.0 - smoothstep(4.0, 34.0, aim * 2.0))
+	over += _start_shift * (1.0 - smoothstep(0.0, 16.0, aim * 2.0))
 	over += _aside
 	var spot := path[aim] + _right(aim) * over + _way(aim) * maxf(reach - (aim - at) * 2.0, 0.0)
 	var target := v.global_transform.affine_inverse() * Vector3(spot.x - world.origin_x, v.global_position.y, spot.y - world.origin_z)
@@ -371,7 +371,22 @@ func _look_at_junction(auto: Autodrive) -> void:
 			return
 	var a := _nearest(fresh[0], at, at + 130)
 	var b := _nearest(fresh[n], a, a + n * 2 + 30)
-	if a < at + 2 or b <= a or b >= path.size() - 1:
+	if a < at + 2 and at + 1 < path.size() and b > a:
+		# It sets off, from a stop, where that way has begun already: over to it from where it stands.
+		var k := 0
+		for i in fresh.size():
+			if fresh[i].distance_to(path[at]) < fresh[k].distance_to(path[at]):
+				k = i
+		if k + 4 < fresh.size():
+			var aside := path[at] - fresh[k]
+			fresh = fresh.slice(k + 1)
+			quick = quick.slice(k + 1)
+			for i in mini(fresh.size(), 9):
+				fresh[i] += aside * (1.0 - smoothstep(0.0, 9.0, i + 1.0))
+			n = fresh.size() - 1
+			a = at + 1
+	if a < at + 1 or b <= a or b >= path.size() - 1:
+		print("        by hand: the way through %s does not fit: at %d, from %d (%.1f m off) to %d of %d" % [node, at, a, path[a].distance_to(fresh[0]), b, path.size()])
 		return
 	# Over to the lane it begins in, and back from the one it ends in.
 	var off_a := (fresh[0] - path[a]).dot(_right(a))
@@ -437,7 +452,7 @@ func _key_for(v: Vehicle, me: Vector2, stop: int, shift: float) -> float:
 	_line_way.clear()
 	for i in range(maxi(at - 2, 0), mini(at + 24, path.size())):
 		var over := shift * smoothstep(42.0, 14.0, (stop - i) * 2.0) if gate_at < 0 else 0.0
-		over += _start_shift * (1.0 - smoothstep(4.0, 34.0, i * 2.0))
+		over += _start_shift * (1.0 - smoothstep(0.0, 16.0, i * 2.0))
 		_line_p.append(path[i] + _right(i) * over)
 	for i in _line_p.size():
 		var w := _line_p[mini(i + 1, _line_p.size() - 1)] - _line_p[maxi(i - 1, 0)]

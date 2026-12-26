@@ -31,6 +31,8 @@ var cells := {} # cell -> [ids of its groups]
 var roof_material: ShaderMaterial # of the hangars
 var sign_meshes := {}
 var parked_count := 0
+var free_route := {} # squares of Navigator.FREE metres where nobody parks: the way of something long
+var free_line := {} # the same for the whole line of a bus
 var _streets_full := false # whether the parked cars of the start are all there
 var night := 0.0
 var _props: Array[ArrayMesh] = []
@@ -692,6 +694,18 @@ func _remove_parked(car: Variant) -> void:
 		parked_count -= 1
 
 
+func _kept_free(spot: Array) -> bool:
+	if free_route.is_empty() and free_line.is_empty():
+		return false
+	var at := Vector2i(floori(float(spot[0]) / Navigator.FREE), floori(float(spot[2]) / Navigator.FREE))
+	return free_route.has(at) or free_line.has(at)
+
+
+func _in_sight(car: Variant) -> bool:
+	var cam := get_viewport().get_camera_3d()
+	return cam != null and is_instance_valid(car) and cam.is_position_in_frustum((car as Node3D).global_position)
+
+
 ## Cars parked along the streets, on car parks and in drives near the player.
 func _update_parked() -> void:
 	if world.traffic == null:
@@ -721,9 +735,12 @@ func _update_parked() -> void:
 					if dist > PARK_FAR:
 						_remove_parked(cars[k])
 						cars.erase(k)
+					elif _kept_free(spot) and (dist > 130.0 or not _in_sight(cars[k])):
+						_remove_parked(cars[k])
+						cars.erase(k)
 					else:
 						there.append([dist, square, k])
-				elif dist < PARK_NEAR and dist > least and float(spot[4]) < share * 0.62:
+				elif dist < PARK_NEAR and not _kept_free(spot) and dist > least and float(spot[4]) < share * 0.62:
 					free.append([dist, square, k])
 	# The nearest places first, or a car park two streets away would have all the cars and the street here none.
 	var by_distance := func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0])

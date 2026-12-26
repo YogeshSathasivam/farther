@@ -36,6 +36,7 @@ func _plan() -> void:
 	bonus_name = "Tickets"
 	seats = int(duty.vehicle.spec.get("seats", 40)) + 20
 	score.soft = 0.9 * (1.0 + 0.09 * int(duty.vehicle.spec.get("comfort", 0)))
+	_free_the_line()
 	var t := 40.0
 	for i in stops.size():
 		var s: Dictionary = stops[i]
@@ -44,6 +45,17 @@ func _plan() -> void:
 		due.append(t)
 		steps.append({"do": "stop", "spot": s, "n": i, "line": _next_line(i), "room": 3.0})
 		steps.append({"do": "call", "n": i, "line": "Open the doors", "spot": s})
+
+
+## Nobody parks where the bus has to get through, on the whole line.
+func _free_the_line() -> void:
+	var world := duty.world
+	if world.towns == null:
+		return
+	var body := TurnWay.body_of(duty.vehicle.spec)
+	world.jobs.add(3000.0, Navigator.free_for_line.bind(world.gen, world.places, stops, body), func(free: Dictionary) -> void:
+		if world.towns != null and duty.job == self:
+			(world.towns as Towns).free_line = free)
 
 
 func _next_line(i: int) -> String:
@@ -309,6 +321,8 @@ func _clear_seen() -> void:
 
 func tidy() -> void:
 	super()
+	if duty.world != null and duty.world.towns != null:
+		(duty.world.towns as Towns).free_line = {}
 	_clear_seen()
 	duty.route_text("", "")
 	if open:
