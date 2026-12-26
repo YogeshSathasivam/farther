@@ -339,6 +339,7 @@ func _look_ahead(car: TrafficCar) -> void:
 	if car.squeezing != null and (not is_instance_valid(car.squeezing) or here.distance_to(car.squeezing.global_position) > 18.0):
 		car.squeezing = null
 		car.squeezing_hard = false
+		car.squeezing_free = false
 	_mind_the_player(car)
 	var round_it: Array[Vector2] = []
 	while travelled < reach:
@@ -358,11 +359,15 @@ func _look_ahead(car: TrafficCar) -> void:
 			var seg_len := sqrt(seg2)
 			for o: TrafficCar in near:
 				var g := _on_path(prev_p, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, car.half_w + 0.25)
-				if g >= 0.0 and car.stopped_for > 2.0 and o.stopped_for > 2.0 and car.lead == o and o.is_moving_traffic() and not o.passing and not car.passing and (car.turn != null or o.heading.dot(car.heading) < -0.2):
+				if g >= 0.0 and car.stopped_for > 2.0 and (o.stopped_for > 2.0 or o.speed < 0.5) and car.lead == o and o.is_moving_traffic() and not o.passing and not car.passing and (car.turn != null or o.heading.dot(car.heading) < -0.2):
 					car.squeezing = o
 					# Nose to nose for long, each in its own lane: then a hand's breadth has to do.
 					car.squeezing_hard = car.squeezing_hard or (car.stopped_for > 8.0 and (o.lead == car or o.waiting))
-				if o == car.squeezing and o.speed < 1.0 and car.turn != null:
+					# And if not even that helps, past it goes: the two would hold up the whole town until somebody drove away.
+					car.squeezing_free = car.squeezing_free or (car.stopped_for > 20.0 and o.heading.dot(car.heading) < -0.2)
+				if o == car.squeezing and car.squeezing_free and o.speed < 1.0:
+					g = -1.0
+				elif o == car.squeezing and o.speed < 1.0 and car.turn != null:
 					# In a turn only the true way of its body tells.
 					if round_it.is_empty():
 						round_it = _sweep(car.body, car.length, car.turn, car.turn_s)
@@ -1771,7 +1776,7 @@ func obstacle_for(v: Vehicle) -> Array:
 	if facing != null and _player_pass == null and _player_squeeze == null and float(found[0]) < 14.0 and _player_still > 3.0 and facing.stopped_for > 3.0 and facing.trailer == null and facing.is_moving_traffic() and facing.heading.dot(fwd) < -0.2:
 		# Nose to nose in a narrow street: keep to the edge, and look whether that will do.
 		_player_squeeze = facing
-		if auto.turn == null:
+		if auto.on_the_way_to_turn():
 			auto.pass_shift = RoadCursor.side * _edge_room(c, c.lane_offset(), _player_half_w)
 			shift = auto.pass_shift
 		found = _scan_for_player(v, c, shift)
@@ -1867,7 +1872,9 @@ func _way_round(c: RoadCursor) -> float:
 func _scan_for_player(v: Vehicle, c: RoadCursor, shift: float) -> Array:
 	var reach := clampf(absf(v.speed) * 3.5 + 20.0, 30.0, 150.0) if shift == 0.0 or _player_pass != null else 200.0
 	var here := v.global_position
-	var scan: RoadLine = driver.autodrive.line(shift)
+	var auto: Autodrive = driver.autodrive
+	var sweep: Array[Vector2] = []
+	var scan: RoadLine = auto.line(shift)
 	var prev := scan.p
 	var travelled := 0.0
 	var best := INF
@@ -1885,8 +1892,15 @@ func _scan_for_player(v: Vehicle, c: RoadCursor, shift: float) -> Array:
 			if here.distance_squared_to(o.global_position) > (reach + 20.0) * (reach + 20.0):
 				continue
 			var g := _on_path(prev, seg, seg2, seg_len, t, o.global_position, o.heading, o.speed, o.half_w, o.length * 0.5, _player_half_w + 0.3)
-			if g >= 0.0 and o == _player_squeeze and o.speed < 1.0 and not _brushes(Vector2(_player_half_w, _player_length), prev, p, t, o.global_position, o.heading, Vector2(o.half_w, o.length)):
-				g = -1.0
+			if g >= 0.0 and o == _player_squeeze and o.speed < 1.0:
+				if auto.turn != null and auto.turn.inside(auto._turn_s):
+					# In a junction only the true way of its body tells, above all for something long.
+					if sweep.is_empty():
+						sweep = _sweep(auto.body(), _player_length, auto.turn, auto._turn_s)
+					if not _in_sweep(sweep, _player_half_w, auto.body(), Vector2(o.global_position.x, o.global_position.z), Vector2(o.heading.x, o.heading.z).normalized(), o):
+						g = -1.0
+				elif not _brushes(Vector2(_player_half_w, _player_length), prev, p, t, o.global_position, o.heading, Vector2(o.half_w, o.length)):
+					g = -1.0
 			if g >= 0.0:
 				g = travelled + g * seg_len - (o.length + _player_length) * 0.5
 				if g < best:

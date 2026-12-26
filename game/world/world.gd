@@ -441,6 +441,17 @@ func _spawn_spot() -> Dictionary:
 			return spot
 		want = -1
 	var s := gen.find_spawn(near_x, near_z, want)
+	if String(options.get("vehicle", "")) in ["bus", "lorry"] and not options.has("along"):
+		# Something long begins where it can pass whoever comes the other way: the same kind of country, on a wider road.
+		for k in 13:
+			var out := Vector2.ZERO if k == 0 else Vector2.from_angle(k * TAU / 6.0 + k / 7 * 0.5) * (3000.0 if k < 7 else 7000.0)
+			var other := gen.find_spawn(near_x + out.x, near_z + out.y, want)
+			if other.is_empty():
+				continue
+			var d := gen.get_road(int(other["ci"]), int(other["cj"]), int(other["dir"]))
+			if d.get("exists", false) and RoadCursor.fits_long(d):
+				s = other
+				break
 	var hit: Dictionary = {}
 	if not s.is_empty():
 		var road := gen.get_road(int(s["ci"]), int(s["cj"]), int(s["dir"]))

@@ -403,6 +403,11 @@ func _other_way(c: RoadCursor, node: Vector3i, way: TurnWay) -> bool:
 	return true
 
 
+## Whether it may still keep to the edge: on the road, or on the way up to a turn, but not in the junction itself.
+func on_the_way_to_turn() -> bool:
+	return turn == null or (not turn.awkward and _turn_s < turn.lead - turn.mouth_in - 1.0)
+
+
 ## The line it is going to take, for looking out along it.
 func line(aside: float = 0.0) -> RoadLine:
 	var out := RoadLine.new(cursor, turn, 0.0 if turn == null else minf(_turn_s + float(_body["rear"]), turn.length), lane_wanted(), func(c: RoadCursor) -> TurnWay: return _next_way(c, false))
