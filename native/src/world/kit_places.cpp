@@ -723,7 +723,9 @@ void build_station(Site &s) {
 				s.door(q, c);
 			}
 			m.box(q, 0.3f, 3.5f, 0, mid * 2 - 0.3f, 3.75f, 3.2f, Paint(PLAIN, hex(0x2c3a34), METAL), ALL);
-			sign(s, q, mid - 4.0f, 3.95f, mid + 4.0f, 4.95f, 0.1f, 72 + (s.seed & 3));
+			// On the edge of the roof over the doors, which would hide it from the street if it hung on the wall behind.
+			m.box(q, mid - 4.1f, 3.7f, 2.96f, mid + 4.1f, 4.8f, 3.06f, Paint(PLAIN, hex(0x2c3a34), METAL), ALL);
+			sign(s, q.moved(0, 0, 3.06f), mid - 4.0f, 3.76f, mid + 4.0f, 4.72f, 0.03f, 72 + (s.seed & 3));
 			clock_face(s, q.moved(mid, hh + 0.55f, 0.02f), 0.75f);
 			s.light(q.at(mid, 3.3f, 1.8f), Color(1.0f, 0.88f, 0.66f), 13.0f);
 		}
