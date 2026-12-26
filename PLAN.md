@@ -409,3 +409,7 @@ Seen in the version of that morning. Each is ticked off only after it has been t
 13. **Speed limit.** The display said 100 beside a sign that says 50 (picture 3).
 14. **Black title page.** The photograph behind the menu was missing (picture 10). The version shown must be 2.0.0.
 15. **"This vehicle has one range of gears"** came up while driving on; it must only come when the player asks for a range, and never by accident (picture 4).
+
+## 14. After 2.0.0
+
+Version 2.5.0 brings no new features: it puts faults right and makes the game smoother and faster. Its plan is in [PLAN-2.5.0.md](PLAN-2.5.0.md).
