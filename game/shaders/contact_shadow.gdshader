@@ -19,8 +19,13 @@ varying flat vec3 ay;
 varying flat vec3 az;
 varying flat vec3 at;
 
+// A trailer stands high, and is too long to follow a road that twists: its ground may rise further above the wheels.
+float spare() {
+	return clamp(body.z - 0.45, 0.0, 0.25);
+}
+
 void vertex() {
-	VERTEX = vec3(VERTEX.x * 2.0 * size.x, VERTEX.y > 0.0 ? 0.14 : -0.34, VERTEX.z * 2.0 * size.y + size.z);
+	VERTEX = vec3(VERTEX.x * 2.0 * size.x, VERTEX.y > 0.0 ? 0.14 + spare() : -0.34, VERTEX.z * 2.0 * size.y + size.z);
 	mat4 back = inverse(MODEL_MATRIX);
 	ax = back[0].xyz;
 	ay = back[1].xyz;
@@ -46,7 +51,7 @@ void fragment() {
 	vec3 w = (INV_VIEW_MATRIX * vec4(seen.xyz, 1.0)).xyz;
 	vec3 p = ax * w.x + ay * w.y + az * w.z + at;
 	// Only the ground: neither the car itself nor what lies well below.
-	float ground = (1.0 - smoothstep(0.05, 0.11, p.y)) * smoothstep(-0.32, -0.14, p.y);
+	float ground = (1.0 - smoothstep(0.05 + spare(), 0.11 + spare(), p.y)) * smoothstep(-0.32, -0.14, p.y);
 	vec2 out_by = abs(p.xz - vec2(0.0, size.z)) - body.xy;
 	float dist = -seen.z;
 	if (ground <= 0.0 || max(out_by.x, out_by.y) > 1.0 || dist > far) {

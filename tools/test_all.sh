@@ -115,6 +115,7 @@ run "open-road drive, snow, pickup" godot --fixed-fps 30 res://tests/drive_test.
 run "town drive" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6
 run "town drive on a slow machine" godot --fixed-fps 13 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6 --late
 run "traffic, realistic" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=realistic
+run "traffic stands on its shadow in the mountains" godot --fixed-fps 60 res://tests/under_test.tscn -- --at=2
 run "traffic on a motorway, past its slip roads in the outer lane" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=2 --preset=realistic --start=12
 run "traffic, rush hour in a city" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=rush_hour --start=7
 run "autodrive on a motorway, through services and off it" godot --fixed-fps 30 res://tests/motorway_drive_test.tscn

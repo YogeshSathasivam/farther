@@ -30,6 +30,7 @@ Changes that matter to someone playing or building the game. The layout follows
 - The mouse arrow no longer shows while driving, and the view no longer stops part of the way round.
 - Grass no longer grows through the floor of the car.
 - Vehicles get back onto the road over a kerb.
+- Trailers in traffic stay on the road, with their shadow, when they come off a bridge.
 - Pictures in the album are taken from where the place can be seen, not from behind a tree.
 - Long freezes when the garage opened for the first time and on the way to special places.
 

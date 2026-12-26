@@ -48,7 +48,7 @@ static func make(spec: Dictionary, trailer: bool = false) -> ContactShadow:
 	for i in mini(s._axles.size(), 4):
 		z[i] = s._axles[i]
 	s.set_instance_shader_parameter("axles", z)
-	s.custom_aabb = AABB(Vector3(-half.x - AROUND, -DEEP, middle - half.y - AROUND), Vector3((half.x + AROUND) * 2.0, DEEP + 0.14, (half.y + AROUND) * 2.0))
+	s.custom_aabb = AABB(Vector3(-half.x - AROUND, -DEEP, middle - half.y - AROUND), Vector3((half.x + AROUND) * 2.0, DEEP + 0.14 + (0.25 if trailer else 0.0), (half.y + AROUND) * 2.0))
 	return s
 
 

@@ -20,6 +20,7 @@ var _rise := 0.0
 var _spin := 0.0
 var _bank := 0.0 # follows the lorry, as its rise does
 var _brake := false
+var _crossing := 0.0 # metres to go until the trailer too has left the bridge or junction that the lorry was on
 
 
 func setup(c: TrafficCar, throw: float) -> void:
@@ -90,6 +91,7 @@ func follow(moved: Vector3, dt: float, near: bool) -> void:
 	var before := _way
 	_way = _level(before * _reach + pull)
 	var dist := pull.dot(before)
+	_crossing -= absf(dist)
 	_place(clampf(absf(dist) / _reach, 0.0, 1.0), near)
 	if collision_layer != car.collision_layer:
 		collision_layer = car.collision_layer
@@ -111,6 +113,9 @@ func signal_way(way: int) -> void:
 ## Its axles stand on the road that is there. Far off they just come to the height that the lorry had one trailer's
 ## length ago.
 func _place(part: float, near: bool) -> void:
+	var crossing := car.in_junction() or car.cursor != null and car.cursor.on_bridge()
+	if crossing:
+		_crossing = _hitch.length() + _reach + 8.0
 	var basis_z := car.global_transform.basis.z
 	var slope := -basis_z.y
 	_rise = lerpf(_rise, slope, part) if part < 1.0 else slope
@@ -122,7 +127,7 @@ func _place(part: float, near: bool) -> void:
 		var right := Vector3(-_way.z, 0.0, _way.x)
 		var x := axle.x + world.origin_x
 		var z := axle.z + world.origin_z
-		var crossing := car.in_junction() or car.cursor != null and car.cursor.on_bridge()
+		crossing = _crossing > 0.0
 		var about := pin.y - _pin.y - _rise * _reach
 		var high := car.road_below(x + right.x, z + right.z, about, true) if crossing else car.road_height(x + right.x, z + right.z)
 		var low := car.road_below(x - right.x, z - right.z, about, true) if crossing else car.road_height(x - right.x, z - right.z)
