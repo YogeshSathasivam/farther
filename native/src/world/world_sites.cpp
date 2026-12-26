@@ -278,7 +278,8 @@ void WorldGen::place_spots(Road &road) const {
 	if (n < 60) {
 		return;
 	}
-	const uint64_t salt = hash_combine(seed, (uint64_t)(road.ci * 8 + road.dir), (uint64_t)road.cj, 961);
+	// The later parts of a road are numbered from 8 on: they must not share their luck with the next cell's first ones.
+	const uint64_t salt = hash_combine(seed, (uint64_t)(road.ci * 8 + (road.dir & 7)), (uint64_t)road.cj, 961 + (uint64_t)(road.dir >> 3) * 1000);
 	const int most = (salt & 3) == 0 ? 0 : ((salt & 3) == 3 ? 2 : 1);
 	std::vector<double> along(n, 0.0);
 	for (size_t i = 1; i < n; i++) {
