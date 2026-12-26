@@ -389,6 +389,7 @@ static func _name_signs(gen: WorldGen, tiles: Dictionary, d: Dictionary, s0: flo
 
 
 ## One car to a bay (road.gdshader draws them 5.8 metres long, counted from the start of the street).
+## Along the kerb a place is taken twice as often as on a car park: a street with empty bays looks deserted.
 static func _parking(gen: WorldGen, tiles: Dictionary, d: Dictionary, key: Vector3i, drive_side: float) -> void:
 	var park := float(d.get("park", 0.0))
 	if park <= 1.5:
@@ -417,7 +418,7 @@ static func _parking(gen: WorldGen, tiles: Dictionary, d: Dictionary, key: Vecto
 			var along := Vector3(float(r["tx"]), 0.0, float(r["tz"])) * side * drive_side
 			if bend < 0.985:
 				continue
-			var spot := [x, float(r["y"]) + float(r["bank"]) * side * hw + 0.03, z, along, rng.randf(), rng.randf()]
+			var spot := [x, float(r["y"]) + float(r["bank"]) * side * hw + 0.03, z, along, rng.randf() * 0.5, rng.randf()]
 			if bend < 0.992:
 				continue # its outer wheels would touch the kerb; the dice are thrown all the same
 			spots.append(spot)
