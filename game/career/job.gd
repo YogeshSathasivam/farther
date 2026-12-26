@@ -371,6 +371,8 @@ func _stop(s: Dictionary, dt: float) -> void:
 			duty.guide.clear()
 		return
 	var way := _coming(spot)
+	if way < 0 and not _kerb.is_empty():
+		way = int(_kerb.get("way", -1)) # beside a corner the navigator may take the next street for its own: the marked place stays
 	if way < 0:
 		return
 	if _kerb.is_empty() or int(_kerb.get("way", -1)) != way:
