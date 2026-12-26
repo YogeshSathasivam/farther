@@ -78,11 +78,12 @@ You start with a little money and a car licence. Each trade needs its own licenc
 | Deliveries | Parcels, hot food, flowers and rounds with several doors, up to moving a house |
 | Taxi | Pick people up, and take them where they want to go. Gentle driving is worth a tip |
 | Truck | Loads in a box truck, from yard to yard. You back up to the ramp |
+| Lorry | From level 4, with the licence for it. Trailers over long distances. Back up to one, hitch it, and set it down in a marked bay. Long ways take up to half an hour |
 | Bus | Lines with stops and a timetable. Pull up close to the kerb, open the doors, and leave on time |
 
 Choose **Career**, then a job under **Jobs**. The display says what to do next, and **Enter** does it. At the end you are paid, and
 rated for smooth driving, the rules, care and time. Stop in the middle if you like: the job is kept, and goes on where you
-left it. Town bus lines take about ten minutes, country lines up to twenty-five. The lorry career is not open yet.
+left it. Town bus lines take about ten minutes, country lines up to twenty-five.
 
 Nobody is ever hurt, and a job never costs you money. Without any, fuel and help are on credit.
 

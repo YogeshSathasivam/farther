@@ -293,7 +293,7 @@ func _know(v: Vehicle) -> void:
 func _next_way(c: RoadCursor, urgent: bool = true) -> TurnWay:
 	if c == cursor and turn == null and c.valid():
 		_lane_for_later()
-	if not c.valid() or c.joins_ahead():
+	if _body.is_empty() or not c.valid() or c.joins_ahead():
 		return null # where lanes only part or come together one just drives on: a slip road begins on the outer lane
 	var node := c.junction_ahead()
 	var pick: Array = c.plan.get(node, c.choices.get(node, []))

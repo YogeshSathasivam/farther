@@ -107,7 +107,6 @@ tools/build_native.sh macos
 
 ## Known limits
 
-- **The lorry career is not open yet.** The lorry and its trailers can be driven in free drive.
 - **Force feedback is experimental.** It has only been tested against a simulated wheel. Start with a low strength.
 - **Nobody has played the Windows version yet.** It passes the automated tests on Windows, but those draw
   nothing on screen. The same goes for Intel Macs.
