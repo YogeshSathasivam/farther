@@ -450,8 +450,6 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::laid_motorway(int64_t si, in
 
 	// What it keeps clear of.
 	std::vector<Round> keep_off;
-	std::vector<std::array<double, 2>> middles; // of the places, and their levels
-	std::vector<double> levels;
 	const double G = 100.0, WANDER = 2600.0;
 	const double minx = std::min(a.x, b.x) - WANDER, maxx = std::max(a.x, b.x) + WANDER, minz = std::min(a.z, b.z) - WANDER, maxz = std::max(a.z, b.z) + WANDER;
 	for (int64_t cj = ifloor(minz / CELL) - 1; cj <= ifloor(maxz / CELL) + 1; cj++) {
@@ -459,8 +457,6 @@ std::shared_ptr<const WorldGen::Motorway> WorldGen::laid_motorway(int64_t si, in
 			const NodeInfo n = place_at(ci, cj);
 			if (n.exists) {
 				keep_off.push_back({ n.x, n.z, n.type >= 1 && n.type <= 3 ? place_radius(ci, cj, n) * 1.35 + 360.0 : 430.0, n.type >= 1 && n.type <= 3 ? place_radius(ci, cj, n) * 1.1 + 100.0 : 170.0 });
-				middles.push_back({ n.x, n.z });
-				levels.push_back(n.y);
 			}
 		}
 	}
@@ -770,6 +766,19 @@ void WorldGen::level_motorway(Motorway &way) const {
 	}
 	// Where there was no way but close past a place, it goes by in a cutting: the roads from there have no length to
 	// climb onto their bridges over it.
+	std::vector<std::array<double, 2>> middles; // of the places beside it, and their levels
+	std::vector<double> levels;
+	const auto [west, east] = std::minmax_element(px.begin(), px.end());
+	const auto [north, south] = std::minmax_element(pz.begin(), pz.end());
+	for (int64_t cj = ifloor(*north / CELL) - 1; cj <= ifloor(*south / CELL) + 1; cj++) {
+		for (int64_t ci = ifloor(*west / CELL) - 1; ci <= ifloor(*east / CELL) + 1; ci++) {
+			const NodeInfo place = place_at(ci, cj);
+			if (place.exists) {
+				middles.push_back({ place.x, place.z });
+				levels.push_back(place.y);
+			}
+		}
+	}
 	bool lower = false;
 	t = y;
 	for (size_t i = 0; i < n; i++) {
