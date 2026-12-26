@@ -1672,9 +1672,11 @@ void WorldGen::settle_lots(Cell &out) const {
 				}
 				const Road &r = *beside;
 				const double c = std::cos(l.yaw), t = std::sin(l.yaw);
-				double front[3];
-				for (int k = 0; k < 3; k++) {
-					const double u = (k - 1) * l.w * 0.5, x = l.x + c * u + t * l.d * 0.5, z = l.z - t * u + c * l.d * 0.5;
+				// A yard with its gate near one end (GATED in world_link.gd) has to meet the street there, not only at its corners.
+				const double in = l.use == town::DEPOT ? 7.5 : l.use == town::BUS_DEPOT ? 7.75 : 0.0, gate = in > 0.0 && l.w > 40.0 ? 1.0 - in / (l.w * 0.5) : 0.0;
+				double front[4];
+				for (int k = 0; k < (gate > 0.0 ? 4 : 3); k++) {
+					const double u = (k < 3 ? k - 1 : -gate) * l.w * 0.5, x = l.x + c * u + t * l.d * 0.5, z = l.z - t * u + c * l.d * 0.5;
 					double best = 1e18;
 					for (size_t q = 0; q + 1 < r.x.size(); q++) {
 						const double ax = r.x[q], az = r.z[q], bx = r.x[q + 1] - ax, bz = r.z[q + 1] - az, len2 = bx * bx + bz * bz;
@@ -1686,6 +1688,9 @@ void WorldGen::settle_lots(Cell &out) const {
 							front[k] = lerp((double)r.y[q], (double)r.y[q + 1], g) + lerp((double)r.bank[q], (double)r.bank[q + 1], g) * std::clamp(lat, -most, most) + (r.pave > 0.0 ? 0.12 : -0.08);
 						}
 					}
+				}
+				if (gate > 0.0) {
+					front[0] = front[1] + (front[3] - front[1]) / gate; // the line from the middle to this corner runs through the gate
 				}
 				switch (l.use) {
 					case town::TERRACE:

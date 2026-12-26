@@ -170,6 +170,17 @@ func _job(trade: String) -> void:
 				names.append("%s in %s" % [b.name, owns.name if owns != null else &"nothing"])
 			var c: RoadCursor = session.driver.autodrive.cursor
 			print("        hits with %.1f at t=%d: %s; %.1f m beside road %s (half %.1f), %.0f m along of %.0f, at %.0f, %.0f" % [strength, int(session.acts.duty.job.time) if session.acts.duty.job != null else -1, names, c.follow(v.global_position) if c.valid() else INF, c.key, c.half_width() if c.valid() else 0.0, c.along() if c.valid() else 0.0, c.length() if c.valid() else 0.0, v.global_position.x + session.world.origin_x, v.global_position.z + session.world.origin_z])
+			# Where it touches, as seen from the gate of the yard: metres to the side of its middle, and out of it.
+			var state := PhysicsServer3D.body_get_direct_state(v.get_rid())
+			var me := session.acts.duty.where()
+			var yard := session.acts.duty.link.yard_at(me.x, me.y, 14.0)
+			for i in mini(state.get_contact_count(), 4):
+				var p := state.get_contact_collider_position(i)
+				var at := Vector2(p.x + session.world.origin_x, p.z + session.world.origin_z)
+				if not yard.is_empty():
+					var g := WorldLink.gate(yard)
+					var out := (g[2] - g[1]).normalized()
+					print("          touches at %.1f to the side of the gate, %.1f outside, %.1f up; the nose points %.0f degrees past the way in" % [(at - g[1]).dot(Vector2(-out.y, out.x)), (at - g[1]).dot(out), p.y - v.global_position.y, rad_to_deg(Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).angle_to(-out))])
 			for b: Node3D in v.get_colliding_bodies():
 				if not b is CollisionObject3D:
 					continue
