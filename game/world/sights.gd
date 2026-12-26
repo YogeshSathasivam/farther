@@ -95,10 +95,10 @@ func refresh() -> void:
 				wanted[id] = true
 				if not _built.has(id):
 					_built[id] = null
-					if d < 120.0 or world.sync_loading:
+					if world.sync_loading:
 						_deliver(_work(s), id)
 					else:
-						world.jobs.add(d * 0.5, _work.bind(s), _deliver.bind(id))
+						world.jobs.add(d * 0.5 if d >= 120.0 else 0.0, _work.bind(s), _deliver.bind(id))
 	for id: int in _built.keys():
 		if not wanted.has(id):
 			if _built[id] != null:

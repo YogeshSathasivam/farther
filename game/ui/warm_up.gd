@@ -8,6 +8,8 @@ extends Control
 signal finished
 
 const DRAWN := 1.4 # seconds in which the name draws itself
+const STUDIO := 24 # steps in which the garage's studio is prepared
+const FIRST := 8.0 # seconds the shaders take at least when nothing of them is kept from an earlier start
 const SLOW := 3.6 # seconds after which it is worth explaining
 
 ## Only the dark picture with the name and the line: for when a drive is put away.
@@ -120,6 +122,12 @@ func _build_view() -> void:
 				_dust.process_material = m
 			else:
 				_thing.material_override = m)
+	# Houses that are fading in or out have shaders of their own. Without this the first house beside a country road, or
+	# the first chapel, held the picture still.
+	for part: String in ["solid", "cut", "glass"]:
+		_steps.append(func() -> void:
+			KitLook.ready_up()
+			_thing.material_override = KitLook.of(part, true))
 	for dir: String in ["res://game/shaders/", "res://game/track/"]:
 		for file: String in ResourceLoader.list_directory(dir):
 			if file.ends_with(".gdshader"):
@@ -149,7 +157,7 @@ func _show(path: String) -> void:
 func _run() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_count = _steps.size()
+	_count = _steps.size() + STUDIO
 	for step: Callable in _steps:
 		var from := Time.get_ticks_msec()
 		step.call()
@@ -157,9 +165,10 @@ func _run() -> void:
 		await get_tree().process_frame
 		_done += 1
 		if Args.has("warm-log"):
-			print("warm %2d of %d: %5d ms" % [_done, _steps.size(), Time.get_ticks_msec() - from])
+			print("warm %2d of %d: %5d ms" % [_done, _count, Time.get_ticks_msec() - from])
 		if not _seen and Time.get_ticks_msec() - _began > SLOW * 1000.0:
 			_seen = true
+	await _prepare_studio()
 	if Args.has("warm-log"):
 		print("warm up took %d ms, from %d ms after the start" % [Time.get_ticks_msec() - _began, _began])
 	_steps.clear()
@@ -169,6 +178,69 @@ func _run() -> void:
 	await get_tree().process_frame
 	_view.queue_free()
 	finished.emit()
+
+
+## The garage has a sky, a floor, lamps and a vehicle of its own. All of it at once, when the garage is opened for the
+## first time, would hold the picture still: so it is put up here, out of sight, and shown a few pieces at a time.
+func _prepare_studio() -> void:
+	var from := Time.get_ticks_msec()
+	var view := SubViewport.new()
+	view.size = _view.size
+	view.own_world_3d = true
+	view.msaa_3d = _view.msaa_3d
+	view.screen_space_aa = _view.screen_space_aa
+	view.scaling_3d_mode = _view.scaling_3d_mode
+	view.scaling_3d_scale = _view.scaling_3d_scale
+	view.use_taa = _view.use_taa
+	view.use_debanding = get_viewport().use_debanding
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(view)
+	var room := Showroom.new()
+	view.add_child(room)
+	room.frame("garage", true)
+	var things := room.find_children("*", "GeometryInstance3D", true, false).filter(func(g: Node) -> bool: return (g as GeometryInstance3D).visible)
+	for g: GeometryInstance3D in things:
+		g.visible = false
+	for i in STUDIO:
+		var began := Time.get_ticks_msec()
+		for k in range(things.size() * i / STUDIO, things.size() * (i + 1) / STUDIO):
+			if is_instance_valid(things[k]):
+				(things[k] as GeometryInstance3D).visible = true
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_done += 1
+		if Args.has("warm-log") and Time.get_ticks_msec() - began > 50:
+			print("warm %2d of %d: %5d ms, the studio" % [_done, _count, Time.get_ticks_msec() - began])
+	# On the first start every vehicle is shown once, and its picture taken: their shapes are made up differently, and
+	# each new make-up holds the picture still for a moment.
+	var id := String(Settings.base("drive/vehicle"))
+	var ids: Array = [id]
+	if Time.get_ticks_msec() - _began > FIRST * 1000.0:
+		ids = VehicleSpecs.ORDER.duplicate()
+		_count += ids.size() * 2
+		for each: String in ids:
+			room.show_vehicle(each)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			_done += 1
+	view.queue_free()
+	var pictures := UiPictures.new()
+	add_child(pictures)
+	for each: String in ids:
+		UiPictures.vehicle(each)
+		await _pictures_taken()
+		_done += int(ids.size() > 1)
+	UiPictures.portrait(id)
+	await _pictures_taken()
+	pictures.queue_free()
+	if Args.has("warm-log"):
+		print("the studio was prepared in %d ms" % (Time.get_ticks_msec() - from))
+
+
+func _pictures_taken() -> void:
+	var asked := Time.get_ticks_msec()
+	while not UiPictures.resting() and Time.get_ticks_msec() - asked < 10000:
+		await get_tree().process_frame
 
 
 ## Clears away, showing what is behind.

@@ -54,6 +54,8 @@ func _ready() -> void:
 	process_physics_priority = -100000
 	limit = maxf(Args.number("spikes", 25.0), 2.0) if Args.has("spikes") else 1e9
 	get_tree().process_frame.connect(_frame_begins)
+	if Args.has("spikes"):
+		get_tree().node_added.connect(_note_newcomer)
 	_late = LateProbe.new()
 	_late.early = self
 	add_child(_late)
@@ -61,6 +63,33 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	on = false
+
+
+var _came: Array = [] # [when, node] of what is drawn and came into the scene lately
+
+
+func _note_newcomer(n: Node) -> void:
+	if n is GeometryInstance3D:
+		_came.append([Time.get_ticks_msec(), n])
+
+
+## What came into the scene in the last second: whose it is, its shader and how its shape is made up.
+func _newcomers() -> String:
+	var kinds := {}
+	for c: Array in _came:
+		if Time.get_ticks_msec() - int(c[0]) > 1500 + limit or not is_instance_valid(c[1]):
+			continue
+		var g: GeometryInstance3D = c[1]
+		var mesh: Mesh = g.get("mesh") if g is MeshInstance3D else ((g as MultiMeshInstance3D).multimesh.mesh if g is MultiMeshInstance3D and (g as MultiMeshInstance3D).multimesh != null else null)
+		var from: Node = g
+		while from != null and from.get_script() == null:
+			from = from.get_parent()
+		for i in (mesh.get_surface_count() if mesh != null else 0):
+			var m := g.material_override if g.material_override != null else mesh.surface_get_material(i)
+			var shader := String(m.shader.resource_path.get_file()) if m is ShaderMaterial and m.shader != null else (m.get_class() if m != null else "none")
+			kinds["%s %s %s %x" % [from.name if from != null else &"?", g.get_class().left(5), shader, mesh.surface_get_format(i) if mesh is ArrayMesh else 0]] = true
+	_came = _came.filter(func(c: Array) -> bool: return Time.get_ticks_msec() - int(c[0]) < 1500)
+	return ", came: " + "; ".join(PackedStringArray(kinds.keys()))
 
 
 static func _compilations() -> int:
@@ -122,6 +151,8 @@ func _process(dt: float) -> void:
 					text += ", %s %.1f" % [k, parts[k]]
 			var things := _count_things()
 			text += ", nodes %+d, resources %+d, pictures %+.1f MB" % [things[0] - _things[0], things[1] - _things[1], (things[2] - _things[2]) / 1048576.0]
+			if made > _compiled:
+				text += _newcomers()
 			if _turn != "":
 				text += ", first turn of %s" % _turn
 			if where.is_valid():

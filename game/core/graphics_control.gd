@@ -84,14 +84,6 @@ func base_scale() -> float:
 
 ## Real lines of the window. (The visible rectangle is in interface units, which
 ## stay near 900 however fine the screen is, so it must not be used here.)
-## In the garage the vehicle stands still under hard light: there smoothing over time is the best, and nothing blurs.
-var posing := false:
-	set(on):
-		if on != posing:
-			posing = on
-			apply()
-
-
 func screen_lines() -> float:
 	return lines_said if lines_said > 0.0 else float(get_window().size.y)
 
@@ -133,12 +125,13 @@ func apply() -> void:
 	vp.scaling_3d_mode = mode
 	vp.scaling_3d_scale = scale_now
 	# The temporal methods smooth edges themselves. Smoothing over time ("best") is not chosen by itself: it is calm at
-	# rest, but on the road it took a third of the sharpness away (tests/sharp_look.gd: 67 % at 40 km/h, "clear" 113 %).
+	# rest, but every shader is translated once more for it, which took over a minute the first time the garage was opened,
+	# and on the road it took a third of the sharpness away (tests/sharp_look.gd: 67 % at 40 km/h, "clear" 113 %).
 	var temporal := mode == Viewport.SCALING_3D_MODE_FSR2 or mode == Viewport.SCALING_3D_MODE_METALFX_TEMPORAL
 	var lv := level()
 	var smooth := String(Settings.v("graphics/smoothing"))
 	if smooth == "auto":
-		smooth = "best" if posing else ("fast" if lv == 0 else "clear")
+		smooth = "fast" if lv == 0 else "clear"
 	if Args.has("no-aa"):
 		smooth = "off"
 	vp.use_taa = smooth == "best" and not temporal

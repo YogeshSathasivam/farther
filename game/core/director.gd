@@ -56,7 +56,7 @@ func begin(m: Node) -> void:
 		_drive_itself()
 		drive = ""
 		set_meta("auto", true)
-	if Args.has("goto") and main.session.world is World:
+	if Args.has("goto") and main.session != null and main.session.world is World:
 		_goto(Args.text("goto"))
 	if Args.has("camera"):
 		main.session.rig.set_mode(int(Args.number("camera")))
@@ -73,8 +73,11 @@ func begin(m: Node) -> void:
 
 ## Autodrive from the first moment, also when the drive is begun through the menus (--menu=begin).
 func _drive_itself() -> void:
+	var through_menus := main.session == null
 	while main.session == null or main.loading != null or main.session.vehicle == null:
 		await get_tree().process_frame
+	if through_menus and Args.has("goto") and main.session.world is World:
+		_goto(Args.text("goto"))
 	main.session.driver.autodrive_on = true
 	main.session.driver.apply_settings()
 
@@ -360,6 +363,41 @@ func _goto(what: String) -> void:
 							var i := maxi(int(run[0]) - int(Args.number("back", 16.0)), 0)
 							xf = world.teleport(pts[i * 2], pts[i * 2 + 1], Vector3(pts[i * 2 + 2] - pts[i * 2], 0.0, pts[i * 2 + 3] - pts[i * 2 + 1]))
 							break
+	elif what.replace("_", " ") in (Sights.KINDS.values() + Landmarks.NAMES.values()).map(func(n: String) -> String: return n.to_lower()):
+		# The nearest place of that kind, as --goto=wind_farm: start on its road, --back=metres before the gate.
+		var names := Sights.KINDS.merged(Landmarks.NAMES)
+		var best := INF
+		var back := Args.number("back", 600.0)
+		for cj in range(-20, 21):
+			for ci in range(-20, 21):
+				for dir in 4:
+					if not world.gen.has_road(ci, cj, dir):
+						continue
+					var there: Array = world.gen.get_spots(ci, cj, dir)
+					var site := world.gen.get_site(ci, cj, dir)
+					if not site.is_empty():
+						there.append(site)
+					for spot: Dictionary in there:
+						var gate := Vector2(float(spot["x"]) + float(spot["vx"]) * float(spot["road_v"]), float(spot["z"]) + float(spot["vz"]) * float(spot["road_v"]))
+						var far := gate.distance_to(Vector2(wx, wz))
+						if String(names.get(int(spot["kind"]), "")).to_lower() != what.replace("_", " ") or far > best:
+							continue
+						var pts: PackedFloat64Array = world.gen.get_road(ci, cj, dir)["points"]
+						var n := pts.size() / 2
+						var at := 0
+						for i in n:
+							if Vector2(pts[i * 2], pts[i * 2 + 1]).distance_to(gate) < Vector2(pts[at * 2], pts[at * 2 + 1]).distance_to(gate):
+								at = i
+						for way: int in [-1, 1]: # from whichever end of the road is far enough away
+							var i := at
+							var gone := 0.0
+							while i + way >= 0 and i + way < n and gone < back:
+								gone += Vector2(pts[(i + way) * 2] - pts[i * 2], pts[(i + way) * 2 + 1] - pts[i * 2 + 1]).length()
+								i += way
+							if gone >= back and far < best:
+								best = far
+								xf = world.teleport(pts[i * 2], pts[i * 2 + 1], Vector3(pts[(i - way) * 2] - pts[i * 2], 0.0, pts[(i - way) * 2 + 1] - pts[i * 2 + 1]))
+		print("goto: %s, %s" % [what, "none within reach" if is_inf(best) else "%.0f m before it" % back])
 	elif what == "works" and world.traffic != null:
 		# The nearest roadworks: start on the closed side, a little before the cones.
 		var best := INF

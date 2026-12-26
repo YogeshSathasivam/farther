@@ -158,7 +158,7 @@ func _ready() -> void:
 	_view.size = SMALL_SIZE
 	_view.transparent_bg = true
 	_view.own_world_3d = true
-	_view.msaa_3d = Viewport.MSAA_4X
+	_view.msaa_3d = Viewport.MSAA_2X
 	_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_view)
 	var sky_mat := ShaderMaterial.new()
@@ -286,7 +286,7 @@ func _aim() -> void:
 		_aim_large()
 		return
 	_view.size = SMALL_SIZE * FINE
-	_view.msaa_3d = Viewport.MSAA_4X
+	_view.msaa_3d = Viewport.MSAA_2X
 	_floor.visible = false
 	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	var h := float(_car.spec["height"])

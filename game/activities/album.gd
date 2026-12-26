@@ -77,7 +77,9 @@ func _arrive(id: String, page: Dictionary, s: Dictionary) -> void:
 	if not is_inside_tree():
 		return
 	if img != null:
-		page["photo"] = _keep(id, img)
+		page["photo"] = await _keep_aside(id, img)
+		if not is_inside_tree():
+			return
 		acts.album_write(id, page)
 	if _card != null and is_instance_valid(_card):
 		_card.queue_free()
@@ -101,7 +103,13 @@ func _picture_of(s: Dictionary) -> Image:
 	var from := Vector3(stand.x, maxf(ground, 0.0) + (3.0 if tall else 5.5), stand.y)
 	var vp := SubViewport.new()
 	vp.size = Vector2i(1280, 720)
-	vp.msaa_3d = Viewport.MSAA_2X
+	# Drawn exactly as the drive is: any other way of smoothing edges needs everything in sight prepared anew, which
+	# stopped the picture for seconds when a place was reached for the first time.
+	var drive := get_viewport()
+	vp.msaa_3d = drive.msaa_3d
+	vp.screen_space_aa = drive.screen_space_aa
+	vp.use_taa = drive.use_taa
+	vp.use_debanding = drive.use_debanding
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var cam := Camera3D.new()
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -114,11 +122,26 @@ func _picture_of(s: Dictionary) -> Image:
 	cam.global_position = from
 	cam.look_at(Vector3(middle.x, float(s.get("y", ground)) + float(up.get(kind, 2.5)), middle.y))
 	cam.make_current()
+	var from_ms := Time.get_ticks_msec()
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
+	if Args.has("warm-log"):
+		print("the picture for the album took %d ms" % (Time.get_ticks_msec() - from_ms))
 	var img := vp.get_texture().get_image()
 	vp.queue_free()
 	return img
+
+
+## The same as _keep, but the file is written on a thread, as the car is still moving.
+func _keep_aside(id: String, img: Image) -> String:
+	if Settings.sandbox:
+		return _keep(id, img)
+	var path := "%s/%s.jpg" % [FOLDER, id]
+	var ok: bool = await Slices.on_thread(get_tree(), func() -> bool:
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(FOLDER))
+		return img.save_jpg(path, 0.88) == OK)
+	_pictures[path] = ImageTexture.create_from_image(img)
+	return path if ok else ""
 
 
 func _keep(id: String, img: Image) -> String:

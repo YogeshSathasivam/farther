@@ -211,10 +211,11 @@ func refresh() -> void:
 		var d := Vector2(float(s["x"]) - world.focus_x, float(s["z"]) - world.focus_z).length()
 		if d < REACH and not _built.has(key):
 			_built[key] = null
-			if d < 500.0:
+			# In one go only where the drive begins, behind the dark. On the way there it would hold the picture still.
+			if world.sync_loading or told.get("key") == key and d < 500.0:
 				_deliver(_work(s), key)
 			else:
-				world.jobs.add(d * 0.4, _work.bind(s), _deliver.bind(key))
+				world.jobs.add(d * 0.4 if d >= 500.0 else d * 0.1, _work.bind(s), _deliver.bind(key))
 	for key: Vector3i in _built.keys():
 		var s: Dictionary = _known.get(key, {})
 		if s.is_empty() or Vector2(float(s["x"]) - world.focus_x, float(s["z"]) - world.focus_z).length() > REACH * 1.15:
