@@ -12,7 +12,9 @@ The owner found two freezes on 26 December: the garage took minutes to open, and
 
 - Open every page and every part of every page for the first time, on a fresh installation.
 - Drive up to everything there is for the first time: each kind of town, junction, bridge, tunnel, yard, station, animal, weather and hour.
-- Change vehicle, view, quality level and window size while driving.
+- Change vehicle, view, quality level and window size while driving. Known already: choosing another way to smooth edges in the settings can stop the picture for a minute, for the reason found in the garage.
+- Known already: the first time a new kind of vehicle or house comes into sight on a fresh installation, the picture stops for a quarter to half a second, once for each. Its material has been prepared at the start, but not for the way its shape is made up. Prepare the pairs of both, several at the same time, so that the first start does not get longer.
+- Seen while mending the two freezes: tiny dots along the bright highlights of the vehicle in the garage, which the slow way of smoothing used to hide; and album photographs in which trees stand before the place (a wind farm in a forest). Choose a spot with a free view.
 - **Done when** none of it stops the picture for longer than 50 ms, and whatever needs more than half a second shows that it is working.
 
 Anything the owner notes while playing 2.0.0 is added here.
@@ -22,6 +24,7 @@ Anything the owner notes while playing 2.0.0 is added here.
 - **Measure first.** Record how long every picture takes on fixed routes: city, town, forest, coast, motorway, rain at night, and up to each special place. The worst moments count, not only the average.
 - **First time and second time.** Measure each route on a fresh installation as well. That is what a new player gets, and what our tests have missed so far.
 - **Target on the owner's Mac, 1080p, High: 70 pictures a second or more, everywhere.** That includes city centres, rain and night, not only the open road. Last measured by day on 2.0.0: city 72, forest 67. Rain at night in a city has not been measured yet.
+- **The game holds itself to 60 today** on a screen with 120 pictures a second, so that each stays on the screen equally long. To show 70 or more, that has to change as well.
 - **No stutter:** no picture longer than 50 ms while driving, and no more than one in a hundred longer than 20 ms.
 - **Work in the background:** find whatever is still built in one go while driving, and split it up.
 - **Memory:** an hour's drive must not use more and more of it.

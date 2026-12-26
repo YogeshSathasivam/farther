@@ -418,35 +418,17 @@ Seen in the version of that day. The owner decided that both are put right befor
 
 **Seen:** choosing Garage gave a black screen and the Mac's busy pointer. The game did not answer, and the page opened only after a few minutes.
 
-**Known so far:** the screen goes dark first, and then the whole studio and the first vehicle are built in one go, with nothing on the screen and no answer to the player.
+**Cause:** the garage smoothed edges in another way than driving does. For that, every material of the game had to be prepared for the graphics chip once more, all at once, behind the black screen. Measured on a fresh installation: 71 seconds without a picture. The studio's own floor, sky and lamps and the shapes of the vehicles had not been prepared either.
 
-**To check:**
-- How much of the time goes into preparing the graphics card's programs the first time, on a new installation. That can be the longest part, and would explain why it happens only once.
-- How much goes into loading the vehicle, the lights and the floor.
-- Whether other work on the Mac made it worse. Automatic tests were running at the time, so measure on a quiet Mac first.
-
-**To do:** prepare the studio and its programs ahead of time, behind the loading screen or in small steps from the menu. Load the vehicle in the background.
-
-**Done when**, on a fresh installation with nothing prepared:
-- the garage answers at once, and shows a loading picture that moves if it needs more than half a second
-- it is open within 3 seconds the first time, and within 1 second after that
-- the busy pointer never appears
-- the same holds for the career, the dealer and the drive set-up
+**Put right:** the garage smooths edges as driving does. Studio, vehicles and their pictures are prepared behind the loading screen, a few pieces at a time. Measured on a fresh installation: 0.1 seconds of darkness, and no picture longer than 0.06 seconds. The very first start takes about 9 seconds longer for it, later ones half a second.
 
 ### 14.2 The picture freezes on the way to a special place
 
 **Seen:** on the way to a place marked with a purple star, such as the wind farm, the picture stood still while the vehicle went on. It was normal again after the place was passed. After a U-turn the place could be seen without trouble.
 
-**Known so far:** a special place is prepared in the background only when the game learns of it from more than 500 m away. Closer than that, it is built all at once in the middle of the drive. That it worked the second time fits: by then it was already built.
+**Cause:** when a place is reached for the first time, a photograph of it is taken for the album. It was taken with other settings than the drive is drawn with, so that everything in sight had to be prepared anew. Measured on a fresh installation: 4.1 seconds. It happens once for each place, which is why the second visit was fine.
 
-**To check:**
-- Whether that is the cause, or the first showing of its materials, or both.
-- Every kind of special place, not only the wind farm.
-- Coming at full speed, by day, by night and in rain.
-
-**To do:** never build a place in one go while driving. Learn of places earlier, build them in small steps, and prepare their materials during loading.
-
-**Done when:** driving up to each kind of place for the first time, at 130 km/h, on a fresh installation, no picture takes longer than 50 ms, and the place is complete before it can be made out.
+**Put right:** the photograph is taken exactly as the drive is drawn, in 0.03 seconds, and written to the disk in the background. Airfields, quarries and circuits are no longer built in one go on the way to them.
 
 ## 15. After 2.0.0
 
