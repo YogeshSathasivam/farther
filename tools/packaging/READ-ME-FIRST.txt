@@ -1,4 +1,4 @@
-Farther 1.0.0
+Farther 2.0.0
 =============
 
 An endless open-world driving game. Pick a vehicle, pick a place and drive.
