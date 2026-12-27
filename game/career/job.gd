@@ -345,6 +345,11 @@ func _coming(spot: Dictionary) -> int:
 		return 1 if nav.cursor.forward else 0
 	if nav.has_route and not nav.route.is_empty() and nav.route[-1]["key"] == spot["road"]:
 		return 1 if nav.route[-1]["forward"] else 0
+	if not nav.has_route and _far(spot) < 60.0:
+		# Close by, but the navigator takes the street next to it for its own: then the way the vehicle faces tells.
+		var k := duty.link.kerb(spot, true, float(duty.vehicle.spec["width"]))
+		if k["ready"]:
+			return 1 if (k["fwd"] as Vector3).dot(-duty.vehicle.global_transform.basis.z) > 0.0 else 0
 	return -1
 
 
