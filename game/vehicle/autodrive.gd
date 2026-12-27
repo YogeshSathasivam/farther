@@ -13,6 +13,8 @@ const GENTLE := 3.0 # the most it is pushed sideways only to come back to its li
 var world: World
 var cursor := RoadCursor.new()
 var style := 0.85 # how much of the comfortable limit to use
+var in_the_way: Callable # optional: (vehicle, gear) -> whether something stands where it goes next while it turns forward and back
+var _patience := 0.0 # seconds it has waited for that
 var obstacle_ahead: Callable # optional: (vehicle) -> [distance, speed] of what is in front
 var target_speed := 0.0
 var pass_shift := 0.0 # sideways move asked for by the traffic, to go round something standing in the lane
@@ -150,6 +152,12 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 			next = null
 
 	if turn != null and turn.awkward and _turn_s > turn.lead - turn.mouth_in - 1.0:
+		var gear := _moves[_move * 6 + 4] if _move * 6 + 4 < _moves.size() else 1.0
+		if in_the_way.is_valid() and not steer_only and _patience < 25.0 and in_the_way.call(v, gear):
+			_patience += dt
+			_blocked = 0.0
+			return {"steer": 0.0, "throttle": 0.0, "brake": 0.6, "reverse": v.speed < 0.0}
+		_patience = maxf(_patience - dt * 0.5, 0.0)
 		return _turn_back(v, rear, fwd)
 
 	if steer_only:

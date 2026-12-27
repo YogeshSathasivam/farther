@@ -58,6 +58,8 @@ var _next_asked := 0.0
 var _next_forward := false
 var squeezing: TrafficCar # the one it creeps past, see Traffic._look_ahead
 var squeezing_hard := false
+var back_off := 0.0 # metres to roll back, for somebody who cannot get round the corner otherwise
+var back_wait := 0.0 # and seconds to stand still for it
 var squeezing_free := false # and has stood there for so long that it goes past in any case
 var squeezes_player := false
 var _next_wait := 0.0
@@ -201,6 +203,9 @@ func _run_on() -> void:
 
 func _drive(dt: float, near: bool) -> void:
 	lane_time += dt
+	if back_wait > 0.0:
+		_make_room(dt, near)
+		return
 	if cursor.key != _key:
 		_key = cursor.key
 		lane_home = _lane()
@@ -265,6 +270,30 @@ func _drive(dt: float, near: bool) -> void:
 	if not hold_lane:
 		lane = move_toward(lane, lane_target, dt * 1.4 * clampf(speed / 5.0, 0.15, 1.0))
 	_pose(dist, dt, near)
+
+
+## Rolls back at walking pace while there is room behind, and then stands until the other is by.
+func _make_room(dt: float, near: bool) -> void:
+	back_wait -= dt
+	speed = 0.0
+	accel = 0.0
+	var by := minf(dt * 0.9, back_off)
+	if by <= 0.0 or not traffic.room_behind(self):
+		return
+	if turn != null and turn_s <= by and cursor.key == turn.from:
+		turn = null # back on the road it came along
+		turn_s = 0.0
+		conn_node = Vector3i(1 << 30, 0, 0)
+	if turn != null:
+		by = minf(by, turn_s)
+		turn_s -= by
+	else:
+		var s := cursor.along()
+		by = minf(by, s if cursor.forward else cursor.length() - s)
+		cursor.set_along(s - by if cursor.forward else s + by)
+	back_off -= by
+	if by > 0.0:
+		_pose(-by, dt, near)
 
 
 func in_junction() -> bool:

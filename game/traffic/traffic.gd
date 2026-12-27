@@ -106,6 +106,7 @@ func set_player(v: Vehicle, d: PlayerDriver) -> void:
 	_measure_player()
 	if d != null and d.autodrive != null:
 		d.autodrive.obstacle_ahead = obstacle_for
+		d.autodrive.in_the_way = in_the_way
 
 
 func _measure_player() -> void:
@@ -365,6 +366,12 @@ func _look_ahead(car: TrafficCar) -> void:
 					car.squeezing_hard = car.squeezing_hard or (car.stopped_for > 8.0 and (o.lead == car or o.waiting))
 					# And if not even that helps, past it goes: the two would hold up the whole town until somebody drove away.
 					car.squeezing_free = car.squeezing_free or (car.stopped_for > 20.0 and o.heading.dot(car.heading) < -0.2)
+					if car.stopped_for > 10.0:
+						for one: TrafficCar in [car, o]: # both to their own edge before that
+							if one.aside <= 0.0 and one.turn == null and not one.passing and one.cursor.valid():
+								one.aside_by = _edge_room(one.cursor, one.lane_home, one.half_w)
+								one.aside = 25.0
+								one.lane_target = one.lane_home + RoadCursor.side * one.aside_by
 				if o == car.squeezing and car.squeezing_free and o.speed < 1.0:
 					g = -1.0
 				elif o == car.squeezing and o.speed < 1.0 and car.turn != null:
@@ -1292,6 +1299,69 @@ func _mouth_blocked(car: TrafficCar, node_id: Vector3i) -> bool:
 	return false
 
 
+## The player's vehicle is stuck in a turn against somebody who stands there: that one rolls back a little.
+func _ask_for_room(v: Vehicle, auto: Autodrive) -> void:
+	if auto.turn == null or _player_still < 4.0:
+		return
+	var f := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
+	var at := Vector2(v.global_position.x, v.global_position.z)
+	var boxes := _sweep(auto.body(), _player_length, auto.turn, auto._turn_s)
+	for o in cars:
+		if o.back_wait > 0.0 or o.speed > 1.0 or o.trailer != null or not o.is_moving_traffic() or o.global_position.distance_to(v.global_position) > 25.0:
+			continue
+		var there := Vector2(o.global_position.x, o.global_position.z)
+		var faces := Vector2(o.heading.x, o.heading.z).normalized()
+		if faces.dot(f) > 0.5:
+			continue # one in front of it in the same queue goes on by itself
+		if boxes_touch(at, f, Vector2(_player_half_w + 0.35, _player_length * 0.5 + 0.5), there, faces, Vector2(o.half_w, o.length * 0.5)) or _in_sweep(boxes, _player_half_w, auto.body(), there, faces, o, 0.3):
+			o.back_off = 4.0
+			if chatty:
+				print("  %s rolls back at t=%.0f" % [o.spec_id, clock])
+			o.back_wait = 14.0
+
+
+## Whether a vehicle stands or drives where the player's goes next, while autodrive turns it forward and back. One that
+## stands there is asked to roll back.
+func in_the_way(v: Vehicle, gear: float) -> bool:
+	var f := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
+	var ahead := 1.6 + absf(v.speed) * 0.8
+	var at := Vector2(v.global_position.x, v.global_position.z) + f * gear * ahead * 0.5
+	var found := false
+	for o in cars:
+		if o.global_position.distance_to(v.global_position) > 25.0 or not o.is_moving_traffic():
+			continue
+		var there := Vector2(o.global_position.x, o.global_position.z)
+		if (there - at).dot(f) * gear < 0.0 or not boxes_touch(at, f, Vector2(_player_half_w + 0.3, (_player_length + ahead) * 0.5), there, Vector2(o.heading.x, o.heading.z).normalized(), Vector2(o.half_w, o.length * 0.5)):
+			continue
+		found = true
+		if o.back_wait <= 0.0 and o.speed < 1.0 and o.trailer == null:
+			o.back_off = 4.0
+			o.back_wait = 14.0
+	return found
+
+
+## Whether a vehicle that rolls back has room for it. Whoever stands close behind is asked to do the same.
+func room_behind(car: TrafficCar) -> bool:
+	var free := true
+	for o in cars:
+		if o == car or not is_instance_valid(o):
+			continue
+		var rel := o.global_position - car.global_position
+		var behind := -rel.dot(car.heading)
+		if behind < 0.0 or absf(rel.dot(Vector3(-car.heading.z, 0.0, car.heading.x))) > car.half_w + o.half_w:
+			continue
+		if behind - (car.length + o.length) * 0.5 - o.tail < 0.8:
+			free = false
+			if o.back_wait <= 0.0 and o.is_moving_traffic() and o.trailer == null and o.speed < 1.0 and o.heading.dot(car.heading) > 0.5:
+				o.back_off = car.back_off + 0.5
+				o.back_wait = car.back_wait
+	for b in _player_bodies:
+		var rel: Vector3 = b.global_position - car.global_position
+		if -rel.dot(car.heading) > 0.0 and rel.length() < (car.length + float(b.spec["length"])) * 0.5 + 1.0:
+			free = false
+	return free
+
+
 ## How many metres before the line to wait, so that something long on its way into this very road gets round the corner.
 func _room_for_long(car: TrafficCar, node_id: Vector3i, line: float) -> float:
 	if line < 1.0:
@@ -1770,6 +1840,7 @@ func obstacle_for(v: Vehicle) -> Array:
 			_player_squeeze = null
 			if _player_pass == null:
 				auto.pass_shift = 0.0
+	_ask_for_room(v, auto)
 	var shift := auto.pass_shift
 	var found := _scan_for_player(v, c, shift)
 	var facing := found[2] as TrafficCar

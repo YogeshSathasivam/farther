@@ -436,8 +436,8 @@ Seen in the version of that day. The owner decided that both are put right befor
 
 - The arched window over a station's door shows a few stray lines.
 - A bus job on autodrive now and then passes a red light and ends some minutes late.
-- Autodrive: a bus's nose touches a truck at its line (-8259, 2392); the SUV's hard knock (-1951, -2242); the camper and a wreck
-  (-6308, 386); the muscle car stands (28757, 33704); the coupe's knocks (-18862, -16103); a bus coming the other way at roadworks.
+- Autodrive: a bus coming the other way at roadworks can still hit a car that stands (rare). A lorry brushed something loose at
+  (-18608, -19820). A bus needs about a minute, forward and back, at (-8259, 2392).
 - One piece of the map takes 270 ms to work out with railways, 70 ms without. It is made on a thread; watch for short freezes.
 
 ### 14.3 Stuck beside the road
