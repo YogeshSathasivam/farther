@@ -22,7 +22,8 @@ Free, no accounts and no internet needed.
 ## What is in it
 
 - **An endless world.** Hills, forest, mountains, desert, coast and farmland, joined by motorways, main roads,
-  back roads and gravel tracks, with bridges, tunnels, roundabouts, villages, towns and cities along the way. Every
+  back roads and gravel tracks, with bridges, tunnels, roundabouts, villages, towns and cities along the way, and
+  railways with stations, trains and level crossings. Every
   world comes from a number: the same number always gives the same world, so you can share one.
 - **A career.** Start with a little money and work your way up: parcels and deliveries, taxi trips, loads for a box
   truck, and bus lines with stops, passengers and a timetable. Earn licences, buy and improve vehicles of your own, and

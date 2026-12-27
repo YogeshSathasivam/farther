@@ -12,6 +12,7 @@ Changes that matter to someone playing or building the game. The layout follows
 - A career: deliveries, taxi, box truck, lorry and bus, with money, licences, a home, and vehicles of your own. Free drive stays apart from it, with nothing locked.
 - Five vehicles, making thirteen: a small classic, a camper van, a taxi, a city bus and a lorry with trailers.
 - Towns with people in them, new buildings and streets, motorways, bridges and roundabouts.
+- Railways across the country, with stations outside the towns, passenger and freight trains that keep a timetable, and level crossings with lights, bells and barriers where the traffic waits.
 - Farm animals and deer, northern lights and rainbows, sights to photograph, and an album.
 - Hands on the steering wheel, which turns with yours, and a free look all round with the mouse.
 - The game looks for new versions when it starts, and can put them in by itself. Settings › Interface turns that off.
@@ -33,6 +34,8 @@ Changes that matter to someone playing or building the game. The layout follows
 - The mouse arrow no longer shows while driving, and the view no longer stops part of the way round.
 - Grass no longer grows through the floor of the car.
 - Vehicles get back onto the road over a kerb.
+- Two vehicles that meet in a narrow street get past each other, so no long queue stands behind them.
+- No house stands in the corner of a junction any more.
 - Trailers in traffic stay on the road, with their shadow, when they come off a bridge.
 - Pictures in the album are taken from where the place can be seen, not from behind a tree.
 - Long freezes when the garage opened for the first time and on the way to special places.

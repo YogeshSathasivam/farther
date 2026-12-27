@@ -91,6 +91,7 @@ Nobody is ever hurt, and a job never costs you money. Without any, fuel and help
 
 - **Go somewhere.** Open the map with M and choose a place. You are guided there, and autodrive can take you.
 - **Deliveries and time trials** start from the Tab screen. Best times are kept for each road and vehicle.
+- **Level crossings:** stop when the lights flash and the barriers come down. Autodrive and the traffic do so too.
 - **Race circuits** time your laps by themselves once you are on the track, and keep your best in each vehicle.
 - **Drift zones** are the purple stretches on the small map. Slide through the bends to score.
 - **Parking challenges** ask you to put a vehicle, or a trailer, exactly into a space.

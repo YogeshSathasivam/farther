@@ -338,7 +338,7 @@ mode, in-car radio, and online multiplayer. Taxi, truck and bus jobs still score
 | [ ] | Other screens made perfect | 3.8 |
 | [ ] | Realistic, endless cities, towns, villages, forests and mountains | 4.1 to 4.3 |
 | [ ] | Realistic people and lively places | 4.4 |
-| [ ] | Trains and level crossings (18) | 4.5 |
+| [x] | Trains and level crossings (18) | 4.5 |
 | [ ] | Wildlife and farm animals (17) | 4.6 |
 | [ ] | Special skies (15) | 4.7 |
 | [ ] | More places to find, with an album (19) | 4.8 |
@@ -431,6 +431,14 @@ Seen in the version of that day. The owner decided that both are put right befor
 **Cause:** when a place is reached for the first time, a photograph of it is taken for the album. It was taken with other settings than the drive is drawn with, so that everything in sight had to be prepared anew. Measured on a fresh installation: 4.1 seconds. It happens once for each place, which is why the second visit was fine.
 
 **Put right:** the photograph is taken exactly as the drive is drawn, in 0.03 seconds, and written to the disk in the background. Airfields, quarries and circuits are no longer built in one go on the way to them.
+
+### 14.4 Left over from the trains and the long drives
+
+- The arched window over a station's door shows a few stray lines.
+- A bus job on autodrive now and then passes a red light and ends some minutes late.
+- Autodrive: a bus's nose touches a truck at its line (-8259, 2392); the SUV's hard knock (-1951, -2242); the camper and a wreck
+  (-6308, 386); the muscle car stands (28757, 33704); the coupe's knocks (-18862, -16103); a bus coming the other way at roadworks.
+- One piece of the map takes 270 ms to work out with railways, 70 ms without. It is made on a thread; watch for short freezes.
 
 ### 14.3 Stuck beside the road
 
