@@ -491,6 +491,7 @@ func on_the_way_to_turn() -> bool:
 ## The line it is going to take, for looking out along it.
 func line(aside: float = 0.0) -> RoadLine:
 	var out := RoadLine.new(cursor, turn, 0.0 if turn == null else minf(_turn_s + float(_body["rear"]), turn.length), lane_wanted(), func(c: RoadCursor) -> TurnWay: return _next_way(c, false))
+	out.start_aside(_shift) # it begins where the vehicle is, not in the lane it has left
 	out.aside = aside
 	return out
 

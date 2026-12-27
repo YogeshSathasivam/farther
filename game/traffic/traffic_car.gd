@@ -332,6 +332,17 @@ func way_gone(b: TurnWay) -> float:
 ## It has chosen another road at the junction ahead.
 func change_way() -> void:
 	_next_from = Vector3i(1 << 30, 0, 0)
+	if turn != null: # at the line it has begun to turn already, and would go where there is no room after all
+		turn = null
+		turn_s = 0.0
+		conn_node = Vector3i(1 << 30, 0, 0)
+
+
+## Whether it can still choose: once it is round the corner a little, it cannot. Something long begins its turn sooner,
+## and would move sideways a little: only where nobody sees it.
+func may_change_way() -> bool:
+	var most := 1.5 if global_position.distance_to(traffic.player.global_position) < 90.0 else 3.5
+	return conn.is_empty() and (turn == null or (turn_s < most and turn.from == cursor.key))
 
 
 ## Forgets where it was going.

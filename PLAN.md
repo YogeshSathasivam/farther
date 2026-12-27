@@ -434,7 +434,10 @@ Seen in the version of that day. The owner decided that both are put right befor
 
 ### 14.4 Left over from the trains and the long drives
 
-- Autodrive: a bus coming the other way at roadworks can still hit a car that stands (rare). A lorry brushed something loose at
+- Traffic at its heaviest: two moving cars can clip each other at a town corner for half a second (about 1 drive in 10), and a car
+  can wait a little over a minute. (Roadworks were mended on 27 December: 9 of 10 drives of 10 minutes with the most roadworks and
+  the heaviest traffic passed, the tenth with one wait of 79 seconds.)
+- Autodrive: a lorry brushed something loose at
   (-18608, -19820). A bus needs about a minute, forward and back, at (-8259, 2392).
 - One piece of the map takes 270 ms to work out with railways, 70 ms without. It is made on a thread; watch for short freezes.
 

@@ -24,6 +24,12 @@ func _init(from: RoadCursor, in_way: TurnWay, at: float, lane_now: float, find: 
 	_look()
 
 
+## Begins this far to the right of the line.
+func start_aside(metres: float) -> void:
+	aside = metres
+	_look()
+
+
 func _look() -> void:
 	if way == null:
 		p = cursor.lane_point(lane + aside)
