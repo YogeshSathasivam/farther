@@ -441,6 +441,13 @@ Seen in the version of that day. The owner decided that both are put right befor
   (-18608, -19820). A bus needs about a minute, forward and back, at (-8259, 2392).
 - One piece of the map takes 270 ms to work out with railways. Checked on 27 December: it is made on a thread and holds up nothing
   (55 seconds of driving with the map on: the longest picture took 41 ms).
+- Windows, 27 December: the library, the zip and the installer were built on the owner's Mac, and the owner started the game on a
+  real Windows PC for the first time.
+- WheelDevice on GitHub's Windows test (no. 7 above), checked in clean copies on 27 December. With the list of native libraries
+  empty, the scripts of `main` fail with exactly that error; those of 2.0.0 import once more and pass. The scripts of `main` let
+  tests start while an import is still running; those of 2.0.0 make them wait (5 of 5 passed). The unlucky moment itself did not
+  come up on the Mac in 5 tries with the old scripts, so the last word is GitHub's own Windows test on the pull request. All
+  physics and wheel tests passed in the clean copy, none left out, and the change touches four test scripts only.
 - Docking with nothing but the keys, truck and lorry with its trailer: checked on 27 December, 6 of 6 in 78 to 103 seconds. It is
   a test of its own now ("into the bays of real yards with keys alone").
 - A city at night in the rain, 1080p, High, on the owner's Mac: 73 pictures a second (dry night 74, day 80; a town by day 69).
