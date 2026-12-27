@@ -142,6 +142,7 @@ for t in taxi delivery truck lorry bus rest; do
 	run "a job in hand over a break: $t" godot --fixed-fps 30 res://tests/held_job_test.tscn -- --only=$t
 done
 run "into the bays of real yards by hand" godot --fixed-fps 30 res://tests/docks_test.tscn -- --drive=1 --yards=3
+run "into the bays of real yards with keys alone" godot --fixed-fps 60 res://tests/docks_test.tscn -- --drive=2 --yards=2 --keys
 run "room for a lorry with a trailer in every yard" godot res://tests/lorry_yards_test.tscn
 run "in at the gate of every yard without a step" godot --fixed-fps 30 res://tests/gates_test.tscn
 for v in hatchback muscle classic truck bus lorry; do

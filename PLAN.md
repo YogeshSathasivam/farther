@@ -439,7 +439,11 @@ Seen in the version of that day. The owner decided that both are put right befor
   the heaviest traffic passed, the tenth with one wait of 79 seconds.)
 - Autodrive: a lorry brushed something loose at
   (-18608, -19820). A bus needs about a minute, forward and back, at (-8259, 2392).
-- One piece of the map takes 270 ms to work out with railways, 70 ms without. It is made on a thread; watch for short freezes.
+- One piece of the map takes 270 ms to work out with railways. Checked on 27 December: it is made on a thread and holds up nothing
+  (55 seconds of driving with the map on: the longest picture took 41 ms).
+- Docking with nothing but the keys, truck and lorry with its trailer: checked on 27 December, 6 of 6 in 78 to 103 seconds. It is
+  a test of its own now ("into the bays of real yards with keys alone").
+- A city at night in the rain, 1080p, High, on the owner's Mac: 73 pictures a second (dry night 74, day 80; a town by day 69).
 
 ### 14.3 Stuck beside the road
 

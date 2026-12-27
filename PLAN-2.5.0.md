@@ -23,7 +23,7 @@ Anything the owner notes while playing 2.0.0 is added here.
 
 - **Measure first.** Record how long every picture takes on fixed routes: city, town, forest, coast, motorway, rain at night, and up to each special place. The worst moments count, not only the average.
 - **First time and second time.** Measure each route on a fresh installation as well. That is what a new player gets, and what our tests have missed so far.
-- **Target on the owner's Mac, 1080p, High: 70 pictures a second or more, everywhere.** That includes city centres, rain and night, not only the open road. Last measured by day on 2.0.0: city 72, forest 67. Rain at night in a city has not been measured yet.
+- **Target on the owner's Mac, 1080p, High: 70 pictures a second or more, everywhere.** That includes city centres, rain and night, not only the open road. Last measured by day on 2.0.0: city 72, forest 67. Measured again on 27 December: city 80 by day, 74 at night, 73 at night in the rain; a town by day 69. In the slowest 1% it is 44 to 55.
 - **The game holds itself to 60 today** on a screen with 120 pictures a second, so that each stays on the screen equally long. To show 70 or more, that has to change as well.
 - **No stutter:** no picture longer than 50 ms while driving, and no more than one in a hundred longer than 20 ms.
 - **Work in the background:** find whatever is still built in one go while driving, and split it up.

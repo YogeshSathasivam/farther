@@ -21,6 +21,9 @@ var session: DriveSession
 var _wb := 3.0
 var _rear := 1.5 # from the middle of the vehicle back to its rear axle
 var _still := 0.0
+var _owed := 0.0 # of the wheel: what was wanted and not yet pressed
+var _pressed := Vector2.ZERO
+var _press_left := 0.0
 var _away := 0.0
 var _away_to := 1
 var _hitch := 0.0 # from the rear axle ahead to where the trailer is held
@@ -661,7 +664,21 @@ func _drive(dt: float, v: Vehicle, want: float, steer: float) -> void:
 	if absf(v.speed) < 0.15 and absf(want) > 0.1:
 		_pedal = maxf(absf(_pedal), 0.12) * signf(want)
 	# Ahead is the accelerator, back is the brake held at a standstill, as with the keys.
+	if Args.has("keys"):
+		_press(dt, want - v.speed, steer)
+		return
 	Controls.script_input = {"throttle": maxf(_pedal, 0.0), "brake": maxf(-_pedal, 0.0), "steer": steer, "handbrake": 0.0}
+
+
+## With keys alone: each is down or up, and no press is shorter than a person's.
+func _press(dt: float, slower: float, steer: float) -> void:
+	_owed = clampf(_owed + (steer - _pressed.y) * dt, -0.3, 0.3)
+	_press_left -= dt
+	if _press_left <= 0.0:
+		_press_left = 0.15
+		# The pedal is held until it goes as fast as it should, and let go then.
+		_pressed = Vector2(signf(slower) if absf(slower) > 0.12 else 0.0, signf(_owed) if absf(_owed) > 0.075 else 0.0)
+	Controls.script_input = {"throttle": maxf(_pressed.x, 0.0), "brake": maxf(-_pressed.x, 0.0), "steer": _pressed.y, "handbrake": 0.0}
 
 
 func _hold() -> void:
