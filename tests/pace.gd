@@ -5,4 +5,4 @@ extends RefCounted
 
 
 static func of_machine() -> float:
-	return 4.0 if OS.get_environment("GITHUB_ACTIONS") == "true" else 1.0
+	return 8.0 if OS.get_environment("GITHUB_ACTIONS") == "true" else 1.0

@@ -288,6 +288,29 @@ func _far(m: MapScreen, s: DriveSession, pace: float) -> void:
 		check(s.nav.failed != "" and not s.nav.planning, "and if no road leads there it says so: %s" % s.nav.failed)
 
 
+## Another place while the way to the first is still being worked out, and none at all.
+func _second_thoughts(m: MapScreen, s: DriveSession, pace: float) -> void:
+	var nav: Navigator = s.nav
+	var me := m._me()
+	for last: String in ["the second", ""]:
+		nav.clear_route()
+		while nav._task >= 0:
+			await get_tree().process_frame
+		nav.go_to_point({"x": me.x + 9000.0, "z": me.y, "name": "the first"})
+		var busy := nav._task >= 0
+		if last == "":
+			nav.clear_route()
+		else:
+			nav.go_to_point({"x": me.x, "z": me.y + 4000.0, "name": last})
+		var from := Time.get_ticks_msec()
+		while (nav._task >= 0 or nav.planning) and Time.get_ticks_msec() - from < 30000.0 * maxf(pace, Pace.of_machine()):
+			await get_tree().process_frame
+		if last == "":
+			check(busy and not nav.has_route and not nav.planning, "a route given up while it is worked out does not come back")
+		else:
+			check(busy and nav.has_route and nav.dest_name == last, "a place chosen while another is worked out is the one that counts: %s" % nav.dest_name)
+
+
 func _pan(m: MapScreen, at: Vector2, points: Vector2) -> void:
 	var to_window := m.get_viewport().get_final_transform()
 	var pan := InputEventPanGesture.new()
@@ -557,6 +580,7 @@ func _drive() -> void:
 	await _fingers(m)
 	m.motion.stop()
 	await _far(m, s, pace)
+	await _second_thoughts(m, s, pace)
 	s.nav.clear_route()
 	for click: Array in [[true, false], [false, false], [true, true], [false, false]]:
 		var e := InputEventMouseButton.new()

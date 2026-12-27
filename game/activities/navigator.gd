@@ -22,6 +22,9 @@ var on_road := false
 var route: Array = [] # legs: {key, forward, length, to}
 var has_route := false
 var planning := false
+var _next: Dictionary = {} # chosen while another route was still being worked out: its turn comes right after
+var _next_yard: Dictionary = {}
+var _dropped := false # the route being worked out is not wanted any more
 var failed := ""
 var dest_node := Vector3i.ZERO
 var dest_name := ""
@@ -79,7 +82,15 @@ func _process(dt: float) -> void:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
 		planning = false
-		_accept(_result)
+		var dropped := _dropped
+		_dropped = false
+		if not _next.is_empty():
+			var to := _next
+			_next = {}
+			yard = _next_yard
+			_go(to)
+		elif not dropped:
+			_accept(_result)
 	if _places_task >= 0:
 		_places_lock.lock()
 		var near := _places_near
@@ -256,6 +267,10 @@ func nearest_node(wx: float, wz: float) -> Dictionary:
 # --- Routes ---
 
 func clear_route() -> void:
+	_next = {}
+	if _task >= 0:
+		_dropped = true
+		planning = false
 	_plan_for_autodrive = {}
 	if driver != null and driver.autodrive != null:
 		driver.autodrive.cursor.plan = _plan_for_autodrive
@@ -340,13 +355,19 @@ func _go(dest: Dictionary) -> void:
 		route_changed.emit()
 		return
 	if _task >= 0:
-		return
+		if dest == _dest and begin.is_empty() and not _dropped:
+			return # that is the one being worked out
+		_next = dest
+		_next_yard = begin
 	_dest = dest
 	dest_node = dest["node"]
 	dest_name = dest["name"]
 	dest_type = int(dest["type"])
 	failed = ""
 	planning = true
+	if _task >= 0:
+		route_changed.emit()
+		return
 	var gen := world.gen
 	var places := world.places
 	var key := cursor.key
