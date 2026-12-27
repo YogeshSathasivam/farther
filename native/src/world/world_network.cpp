@@ -2118,7 +2118,15 @@ Dictionary WorldGen::get_cell(int64_t ci, int64_t cj) {
 			auto jutting = [&](const town::Lot &l) {
 				const double c = std::cos(l.yaw), t = std::sin(l.yaw);
 				for (double u : { -0.5, 0.5 }) {
-					if (tarmac_here(l.x + c * l.w * u + t * l.d * 0.5, l.z - t * l.w * u + c * l.d * 0.5, 0.15, Vector3i(0, 0, -1), &home)) {
+					const double x = l.x + c * l.w * u + t * l.d * 0.5, z = l.z - t * l.w * u + c * l.d * 0.5;
+					// Where streets meet, the tarmac is wider than either: whoever turns there needs the corner.
+					double spare = 0.15;
+					for (const town::Junction &j : s.plan.nodes) {
+						if (j.arms.size() > 1 && std::hypot(x - j.x, z - j.z) < j.radius) {
+							spare = 0.3;
+						}
+					}
+					if (tarmac_here(x, z, spare, Vector3i(0, 0, -1), &home)) {
 						return true;
 					}
 				}

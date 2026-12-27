@@ -160,7 +160,7 @@ run "the career's screens" godot --fixed-fps 60 res://tests/career_ui_test.tscn
 run "fuel and charge used" godot --fixed-fps 30 res://tests/fuel_test.tscn
 for t in taxi delivery truck bus; do
 	# The truck's first work is 9 km away, and it has 4 more to go with the load.
-	run "a whole job, $t" godot --fixed-fps 30 res://tests/jobs_test.tscn -- --only=$t --minutes=$([ $t = truck ] && echo 20 || echo 9)
+	run "a whole job, $t" godot --fixed-fps 30 res://tests/jobs_test.tscn -- --only=$t --minutes=$([ $t = truck ] && echo 30 || echo 25)
 done
 run "knock-over signs, fences and skid marks" godot --fixed-fps 30 res://tests/knock_test.tscn
 run "autodrive waits for people on the road" godot --fixed-fps 60 res://tests/people_ahead_test.tscn

@@ -66,8 +66,9 @@ func find(trade: String, x: float, z: float, count: int = 6) -> Array[Dictionary
 			_take(out, friend, trade, here, on_foot)
 			if not out.is_empty() and float(out[0]["away"]) > 9000.0:
 				out.clear()
-	for i in count * 3:
-		if out.size() >= count:
+	for i in count * 8:
+		# Where the country has little to offer it is asked for longer: three to choose from is the least.
+		if out.size() >= count or (i >= count * 3 and out.size() >= 3):
 			break
 		var kinds := kinds_for(trade, trade == "truck" and i % 2 == 1 and _may("lorry"))
 		var kind := Kinds.draw(rng, kinds, used)

@@ -88,7 +88,8 @@ static func _spot_there(spot: Dictionary, link: WorldLink) -> bool:
 			break
 		left -= long
 	var beside := at.distance_to(Vector2(float(spot["x"]), float(spot["z"])))
-	if beside > REACH + 60.0:
+	# A railway station lies along its line, well away from where the road crosses it.
+	if beside > REACH + (120.0 if String(spot.get("kind", "")) == "station" else 60.0):
 		return false
 	var kind := String(spot.get("kind", ""))
 	if not LotUse.KINDS.has(kind):

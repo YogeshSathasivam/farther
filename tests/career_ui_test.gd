@@ -193,7 +193,7 @@ func _run() -> void:
 
 	await to_page("Jobs")
 	var offer: Dictionary = (menu()._board["delivery"] as Array)[0]
-	await go_to(String(offer["line"]))
+	check(await go_to(("Today's special: " if offer.get("special", false) else "") + String(offer["line"])), "the first delivery is on the board")
 	await press("ui_accept", 90)
 	check(main.overlay == null and main.session != null, "taking a delivery starts the drive")
 	var duty: Duty = main.session.acts.duty

@@ -49,6 +49,17 @@ func _run() -> void:
 		session.vehicle.trailer.max_contacts_reported = 8
 		session.vehicle.trailer.body_shape_entered.connect(func(_r: RID, what: Node, shape: int, _mine: int) -> void: _on_hit(what, shape, session.vehicle.trailer))
 	var each := int(Args.number("each", 3.0))
+	if Args.has("node"): # every turn at one junction: --node=1,-1,0
+		var id := Args.text("node").split(",")
+		for one: Dictionary in world.gen.get_cell(int(id[0]), int(id[1]))["nodes"]:
+			if one["id"] == Vector3i(int(id[0]), int(id[1]), int(id[2])):
+				for c in _ways(one, body in ["bus", "rig"]):
+					number += 1
+					if not Args.has("only") or Args.text("only").split("+").has(str(number)):
+						await _drive(c, "here")
+		check(tally["turns"] > 0 and tally["missed"] + tally["kerbs"] + tally["knocks"] == 0, "%d turns taken by the %s, %s" % [tally["turns"], body, tally])
+		get_tree().quit(0 if failures == 0 else 1)
+		return
 	for place: String in PLACES:
 		if body == "traffic":
 			for long: bool in [false, true]:
