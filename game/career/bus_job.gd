@@ -12,6 +12,8 @@ var on_board := 0
 var seats := 40
 var carried := 0
 var open := false
+const PACE := 29.0 # km/h from stop to stop, with the lights and corners on the way
+const AT_A_STOP := 32.0 # seconds for the doors and everybody who gets on or off
 const MOST_WAIT := 40.0 # seconds at a stop, when it is much too early
 
 var due := PackedFloat32Array() # when to leave each stop, in seconds from the start
@@ -41,7 +43,7 @@ func _plan() -> void:
 	for i in stops.size():
 		var s: Dictionary = stops[i]
 		if i > 0:
-			t += float(offer["ways"][i]) / 33.0 * 3600.0 + 26.0
+			t += float(offer["ways"][i]) / PACE * 3600.0 + AT_A_STOP
 		due.append(t)
 		steps.append({"do": "stop", "spot": s, "n": i, "line": _next_line(i), "room": 3.0})
 		steps.append({"do": "call", "n": i, "line": "Open the doors", "spot": s})

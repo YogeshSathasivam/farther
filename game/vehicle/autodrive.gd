@@ -169,6 +169,7 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 		pass_shift = 0.0
 		hold_lateral = false
 	_shift = move_toward(_shift, pass_shift, dt * 1.6)
+	_at = pos
 	var to_halt := _to_halt()
 	# Pull in, and pull out again once there is nothing to stop for.
 	var pull_in := to_halt < 55.0 and to_halt > -6.0 and (turn == null or not turn.inside(_turn_s))
@@ -829,6 +830,7 @@ func _swing_wide(v: Vehicle, speed: float, dt: float) -> float:
 
 var _kerb := 0.0
 var _halt_shift := 0.0
+var _at := Vector3.ZERO # where it is at the moment
 
 
 ## Metres from its nose to the line before a level crossing where it has to wait; far away if it need not. It waits
@@ -851,12 +853,23 @@ func _to_rails(v: Vehicle, speed: float, ahead: Array) -> float:
 	return room if int(found[2]) == 2 or room > calm * 0.9 else 1.0e6
 
 
+static func _flat(p: Vector3) -> Vector2:
+	return Vector2(p.x, p.z)
+
+
 ## Metres along the road to the place to stop at; far away if there is none on this road.
 func _to_halt() -> float:
 	if not halt.has("key") or halt["key"] != cursor.key or not cursor.valid():
 		return 1.0e6
 	var d := float(halt["along"]) - cursor.along()
-	return d if cursor.forward else -d
+	d = d if cursor.forward else -d
+	if absf(d) > 25.0:
+		return d
+	# Close by, to the place itself: in a bend the way along the kerb is not as long as the middle of the road.
+	var there := cursor.copy()
+	there.set_along(float(halt["along"]))
+	var on := there.tangent()
+	return Vector2(on.x, on.z).normalized().dot(_flat(there.lane_point(float(halt.get("shift", 0.0))) - _at))
 
 
 ## Laps of a race circuit, briskly but well within what the car can do. Empty if the track is not near.

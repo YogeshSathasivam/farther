@@ -28,6 +28,8 @@ Changes that matter to someone playing or building the game. The layout follows
 
 ### Fixed
 
+- The bus timetable leaves time for lights, corners and people getting on, and autodrive stops at the marked place in bends too.
+- The hint to stop inside the marked place only comes close to it, not while waiting at a light before it.
 - A red light only counts in the career when that junction was driven through, not when the sat-nav was on the road beside for a moment.
 - A bus on autodrive keeps its nose off the pavement when it pulls in or changes lanes, so it no longer hits signs and lamps, and it never waits for ever at a stop close behind a corner.
 - A job's card shows the whole address, on two lines when it is long, and the button hints keep clear of the words beside the round map.

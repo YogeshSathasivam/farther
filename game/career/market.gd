@@ -685,7 +685,7 @@ func bus_line(rng: RandomNumberGenerator, kind: String, x: float, z: float, n: i
 	var o := {"stops": stops, "ways": ways, "number": number, "km": km, "seed": rng.randi(), "to": stops[-1]}
 	o["title"] = "%s %s" % [Kinds.text(kind, "title"), number]
 	o["line"] = "%s to %s, %d stops" % [stops[0]["name"], stops[-1]["name"], stops.size()]
-	var minutes := "%d min" % roundi((km / 33.0 * 60.0) + stops.size() * 0.45)
+	var minutes := "%d min" % roundi(km / BusJob.PACE * 60.0 + stops.size() * BusJob.AT_A_STOP / 60.0)
 	o["sub"] = minutes if Kinds.text(kind, "sub") == "" else "%s, %s" % [Kinds.text(kind, "sub"), minutes]
 	return _offer(kind, o, stops[0], x, z)
 
