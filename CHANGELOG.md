@@ -28,6 +28,7 @@ Changes that matter to someone playing or building the game. The layout follows
 
 ### Fixed
 
+- Autodrive stops for whoever stands or walks in its lane, in bends too, and passes people beside it at walking pace.
 - A drive that is asked for in the hills, the forest or at the coast begins there, and at the coast by the sea.
 - The place, the time and the weather beside the round map can be read over a bright road.
 - A vehicle that has left the road gets back by itself from grass, mud, snow and slopes, instead of standing there with spinning wheels.

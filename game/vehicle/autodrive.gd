@@ -10,6 +10,9 @@ const AWAY := 40.0 # metres from there that count as getting on: backing out goe
 const SNUG := 0.05 # metres to the kerb that a trailer needs at the least
 const GENTLE := 3.0 # the most it is pushed sideways only to come back to its line, m/s2
 
+const BESIDE := 3.0 # metres from its side: whoever is on the road there is passed slowly
+const PAST_PEOPLE := 3.9 # and this fast, m/s
+
 var world: World
 var cursor := RoadCursor.new()
 var style := 0.85 # how much of the comfortable limit to use
@@ -34,6 +37,7 @@ var _yard_look := 0.0
 var blind_to_people := false # for a test
 var _people_look := 0.0
 var _people_gap := INF # to whoever is on the road ahead
+var _beside_gap := INF # to whoever is on the road there, but beside its way
 var _for_people := 0.0 # seconds stood for them
 var _yard_clear := INF
 var _lap_at := -1
@@ -257,16 +261,67 @@ func _speed_for_people(v: Vehicle, speed: float, fwd: Vector3, dt: float) -> flo
 		_people_look = 0.1
 		var nose := float(v.spec["length"]) * 0.5
 		var reach := nose + clampf(speed * 1.0 + speed * speed / (5.5 * grip) + 6.0, 10.0, 90.0)
-		_people_gap = float(world.people.on_road_ahead(v.global_position, fwd, reach, float(_body["width"]) * 0.5 + 0.6, nose - 0.2)) - nose - 2.5
+		var half := float(_body["width"]) * 0.5
+		var way_there := _way_there(v, fwd, reach)
+		_people_gap = _people_along(way_there, half + 0.95, nose - 0.2) - nose - 2.5
+		_beside_gap = _people_along(way_there, half + BESIDE, -nose - 0.5) - nose - 2.5 # until its tail is past them
+	var beside := INF
+	if not is_inf(_beside_gap):
+		# Past somebody who stands or walks close by: slowly, they may turn round.
+		beside = sqrt(PAST_PEOPLE * PAST_PEOPLE + 2.0 * 2.2 * grip * maxf(_beside_gap - speed * 0.5, 0.0))
 	if is_inf(_people_gap):
 		_for_people = maxf(_for_people - dt * 5.0, 0.0)
-		return INF
+		return beside
 	if speed < 0.5:
 		_for_people += dt
 	else:
 		_for_people = maxf(_for_people, 0.01)
 	var way := maxf(_people_gap - speed * 0.3, 0.0)
-	return maxf(sqrt(2.0 * 3.5 * grip * way) if way > 0.3 else 0.0, 1.0 if _for_people > 30.0 else 0.0)
+	return minf(maxf(sqrt(2.0 * 3.5 * grip * way) if way > 0.3 else 0.0, 1.0 if _for_people > 30.0 else 0.0), beside)
+
+
+## The line it is going to drive, as points: along its lane, and straight on where that is not known.
+func _way_there(v: Vehicle, fwd: Vector3, reach: float) -> PackedVector3Array:
+	var out := PackedVector3Array([v.global_position])
+	if turn == null and cursor.valid():
+		var c := cursor.copy()
+		var gone := 0.0
+		while gone < reach:
+			var step := minf(12.0, reach - gone)
+			if c.to_junction() < step + 1.0:
+				break
+			c.advance(step)
+			if not c.valid():
+				break
+			gone += step
+			var p := c.lane_point(c.lane_offset())
+			if gone < 13.0 and (p - v.global_position).dot(fwd) < step * 0.5:
+				break # not on its way along the lane at the moment
+			out.append(p)
+	if out.size() == 1:
+		out.append(v.global_position + fwd * reach)
+	else:
+		var last := out[out.size() - 1]
+		var left := reach - 12.0 * (out.size() - 1)
+		if left > 1.0:
+			out.append(last + (last - out[out.size() - 2]).normalized() * left)
+	return out
+
+
+## Metres along that line to the first person within half of it, INF if there is nobody. from: nearer ones are beside it.
+func _people_along(line: PackedVector3Array, half: float, from: float) -> float:
+	var gone := 0.0
+	for i in line.size() - 1:
+		var on := line[i + 1] - line[i]
+		on.y = 0.0
+		var long := on.length()
+		if long < 0.1:
+			continue
+		var there: float = world.people.on_road_ahead(line[i], on / long, long, half, from if i == 0 else 0.0)
+		if not is_inf(there):
+			return gone + there
+		gone += long
+	return INF
 
 
 # --- Junctions ---------------------------------------------------------------
