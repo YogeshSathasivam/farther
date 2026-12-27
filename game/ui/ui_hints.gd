@@ -6,7 +6,7 @@ extends Control
 var items: Array = [] # [[what, text], ...]
 var align_right := false
 var note := "" # small words at the other end
-var note_colour := UiKit.FAINT
+var note_colour := UiKit.DIM
 var _rects: Array = []
 var _hover := -1
 

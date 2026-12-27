@@ -422,7 +422,7 @@ func _page_graphics() -> void:
 
 func _page_sound() -> void:
 	_heading("LOUDNESS")
-	_add(UiRow.slider("Everything", "audio/master", 0.0, 1.0, 0.05))
+	_add(UiRow.slider("Everything", "audio/master", 0.0, 1.0, 0.05, "The whole game, louder or quieter. The lines below set each part against the others."))
 	_add(UiRow.slider("Engine", "audio/engine", 0.0, 1.0, 0.05))
 	_add(UiRow.slider("Tyres and knocks", "audio/tyres", 0.0, 1.0, 0.05))
 	_add(UiRow.slider("Wind", "audio/wind", 0.0, 1.0, 0.05))

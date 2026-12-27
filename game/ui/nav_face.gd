@@ -362,6 +362,15 @@ func beside_parts() -> int:
 	return int(_says.has("job")) + int(_says.has("left")) + int(String(_says.get("road", "")) != "")
 
 
+## How wide the lines beside the round map are: all of their room with a job or a way, otherwise the name of the place.
+func beside_width() -> float:
+	if not is_round or not beside.has_area():
+		return 0.0
+	if _says.has("job") or _says.has("left"):
+		return beside.size.x
+	return minf(UiKit.text_width("strong", String(_says.get("road", "")), int(16.0 * words)), beside.size.x)
+
+
 func _read_turn(s: Dictionary) -> void:
 	if nav.planning and not nav.has_route:
 		s["turn"] = "Working out the way"

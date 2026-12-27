@@ -441,6 +441,12 @@ func _spawn_spot() -> Dictionary:
 				spot["site"] = site
 			return spot
 		want = -1
+	if want == 4 and not options.has("along"):
+		var shore := shore_of(gen, near_x, near_z)
+		if not shore.is_empty():
+			var by_it := gen.nearest_road(shore["x"], shore["z"], 50.0)
+			if by_it.get("found", false):
+				return _road_spot(by_it, shore["facing"])
 	var s := gen.find_spawn(near_x, near_z, want)
 	if String(options.get("vehicle", "")) in ["bus", "lorry"] and not options.has("along"):
 		# Something long begins where it can pass whoever comes the other way: the same kind of country, on a wider road.
@@ -474,6 +480,8 @@ func _spawn_spot() -> Dictionary:
 					gone += Vector2(pts[(i + step) * 2] - pts[i * 2], pts[(i + step) * 2 + 1] - pts[i * 2 + 1]).length()
 					i += step
 				facing = Vector3(pts[end * 2] - pts[i * 2], 0.0, pts[end * 2 + 1] - pts[i * 2 + 1])
+			if want >= 0 and want <= 5 and not options.has("along"):
+				i = stretch_of(gen, pts, i, want)
 			while i < n - 2 and bridge[i] == 1:
 				i += 1
 			hit = gen.nearest_road(pts[i * 2], pts[i * 2 + 1], 50.0)
@@ -484,6 +492,62 @@ func _spawn_spot() -> Dictionary:
 	if not hit.get("found", false):
 		return {"x": near_x, "z": near_z, "facing": Vector3.FORWARD, "lift": 1.0}
 	return _road_spot(hit, Vector3.ZERO)
+
+
+## The point of a road nearest to number i where the country is what was asked for, and still is a little further
+## on both sides. A road through the hills may well run through a wood at number i.
+static func stretch_of(from: WorldGen, pts: PackedFloat64Array, i: int, want: int) -> int:
+	var n := pts.size() / 2
+	var kept := {}
+	var fits := func(k: int) -> bool:
+		if not kept.has(k):
+			kept[k] = country(from, pts[k * 2], pts[k * 2 + 1]) == BIOME_NAMES[want]
+		return kept[k]
+	var step := maxi(n / 40, 1)
+	for wide: int in [2, 1, 0]:
+		for off in range(0, n, step):
+			for k: int in [i + off, i - off]:
+				if k < n / 8 or k >= n - n / 8:
+					continue
+				if fits.call(k) and fits.call(clampi(k + wide * step, 0, n - 1)) and fits.call(clampi(k - wide * step, 0, n - 1)):
+					return k
+	return i
+
+
+## A place on a road from which the sea can be seen, and the way to it: {x, z, facing, away}. The coast is a broad
+## strip, and most roads in it never come near the water, so a few of them are tried.
+static func shore_of(from: WorldGen, near_x: float, near_z: float) -> Dictionary:
+	var best := {}
+	var tried := {}
+	for q in 13:
+		var o := Vector2.ZERO if q == 0 else Vector2.from_angle(q * TAU / 6.0 + q / 7 * 0.5) * (4000.0 if q < 7 else 8000.0)
+		var s := from.find_spawn(near_x + o.x, near_z + o.y, 4)
+		if s.is_empty():
+			continue
+		var name := "%d,%d,%d" % [int(s["ci"]), int(s["cj"]), int(s["dir"])]
+		if tried.has(name):
+			continue
+		tried[name] = true
+		var road := from.get_road(int(s["ci"]), int(s["cj"]), int(s["dir"]))
+		if not road.get("exists", false):
+			continue
+		var pts: PackedFloat64Array = road["points"]
+		var bridge: PackedByteArray = road["bridge"]
+		var n := pts.size() / 2
+		for k in range(n / 8, n - n / 8, maxi(n / 24, 1)):
+			if bridge[k] == 1:
+				continue
+			for reach: float in [70.0, 110.0, 160.0, 240.0, 350.0]:
+				if not best.is_empty() and reach >= float(best["away"]):
+					break
+				for d in 12:
+					var way := Vector2.from_angle(d * TAU / 12.0)
+					if from.height(pts[k * 2] + way.x * reach, pts[k * 2 + 1] + way.y * reach) < -1.0:
+						best = {"x": pts[k * 2], "z": pts[k * 2 + 1], "facing": Vector3(way.x, 0.0, way.y), "away": reach}
+						break
+		if not best.is_empty() and float(best["away"]) <= 110.0:
+			break
+	return best
 
 
 func recover(xf: Transform3D) -> Transform3D:
@@ -555,7 +619,12 @@ func puddle_at(pos: Vector3) -> float:
 
 
 func describe(pos: Vector3) -> String:
-	var b := gen.biome_at(pos.x + origin_x, pos.z + origin_z)
+	return country(gen, pos.x + origin_x, pos.z + origin_z)
+
+
+## What kind of country lies at a place in the world, one of BIOME_NAMES.
+static func country(from: WorldGen, wx: float, wz: float) -> String:
+	var b := from.biome_at(wx, wz)
 	if b[2] > 0.5:
 		return "Mountains"
 	if b[6] > 0.5:

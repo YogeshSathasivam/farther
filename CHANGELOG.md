@@ -28,6 +28,8 @@ Changes that matter to someone playing or building the game. The layout follows
 
 ### Fixed
 
+- A drive that is asked for in the hills, the forest or at the coast begins there, and at the coast by the sea.
+- The place, the time and the weather beside the round map can be read over a bright road.
 - A vehicle that has left the road gets back by itself from grass, mud, snow and slopes, instead of standing there with spinning wheels.
 - A trailer stands properly behind its lorry after a jump, a tow or the parking help.
 - No more steps in the gates of yards, and no street lamp where a lorry swings in.

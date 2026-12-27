@@ -57,6 +57,7 @@ var _nav_turn := 0 # what stands round the sat-nav now: see places()
 var _nav_beside := 0
 var _at := {} # where each part stands: name -> Rect2
 var _status := Control.new()
+var _backing := Control.new() # the plate behind the words beside the map
 var _route := Control.new()
 var _toast := Control.new()
 var _activity := Control.new()
@@ -94,7 +95,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dial_mat.shader = load("res://game/ui/shaders/hud_dial.gdshader")
 	_dial.material = _dial_mat
-	var parts := [[_dial, Callable()], [_numbers, _draw_numbers], [_speed, _draw_speed], [_lamps, _draw_lamps], [_limit, _draw_limit], [_status, _draw_status],
+	var parts := [[_backing, _draw_backing], [_dial, Callable()], [_numbers, _draw_numbers], [_speed, _draw_speed], [_lamps, _draw_lamps], [_limit, _draw_limit], [_status, _draw_status],
 		[_route, _draw_route], [_toast, _draw_toast], [_activity, _draw_activity], [_place, _draw_place], [_inputs, _draw_inputs], [_tip, _draw_tip], [_corner, _draw_corner]]
 	for p: Array in parts:
 		var c: Control = p[0]
@@ -253,7 +254,7 @@ func _lay_out() -> void:
 	var tip: Rect2 = _at["tip"]
 	_tip.position = tip.get_center()
 	_corner.position = (_at["corner"] as Rect2).position
-	for c: Control in [_numbers, _speed, _lamps, _limit, _status, _route, _toast, _activity, _place, _inputs, _tip, _corner]:
+	for c: Control in [_backing, _numbers, _speed, _lamps, _limit, _status, _route, _toast, _activity, _place, _inputs, _tip, _corner]:
 		c.queue_redraw()
 
 
@@ -274,7 +275,8 @@ func _alert() -> Color:
 func _words(c: Control, kind: String, at: Vector2, text: String, px: float, colour: Color, align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
 	var f := UiKit.font(kind)
 	var s := int(px * _u)
-	c.draw_string_outline(f, at, text, align, width, s, int(maxf(3.0, 5.0 * _u)), Color(UiKit.INK, 0.5 * colour.a))
+	c.draw_string_outline(f, at, text, align, width, s, int(maxf(4.0, 7.0 * _u)), Color(UiKit.INK, 0.3 * colour.a))
+	c.draw_string_outline(f, at, text, align, width, s, int(maxf(3.0, 4.0 * _u)), Color(UiKit.INK, 0.72 * colour.a))
 	c.draw_string(f, at, text, align, width, s, colour)
 
 
@@ -487,6 +489,7 @@ func _step_map(dt: float, on: bool) -> void:
 		_map.is_round = true
 		add_child(_map)
 		move_child(_map, 0)
+		move_child(_backing, 0)
 		_map.setup(world, nav, acts)
 		_lay_out()
 	if nav_in_car != _seated:
@@ -519,6 +522,22 @@ func _step_status(dt: float, on: bool) -> void:
 	if text != _status_text:
 		_status_text = text
 		_status.queue_redraw()
+	_backing.modulate = _status.modulate
+	_backing.queue_redraw()
+
+
+## One plate for the place, the time and the weather, no wider than what is written on it.
+func _draw_backing() -> void:
+	var wide := 0.0
+	var box: Rect2 = _at["status"]
+	if _status_text != "":
+		wide = maxf(UiKit.text_width("num", _status_text.get_slice("\n", 0), int(25.0 * _u)), UiKit.text_width("strong", _status_text.get_slice("\n", 1), int(15.0 * _u)))
+	if _map != null and _map.is_visible_in_tree() and _at.has("beside") and _map.beside_width() > 0.0:
+		var lines: Rect2 = _at["beside"]
+		wide = maxf(wide, _map.beside_width())
+		box = lines if _status_text == "" else Rect2(box.position.x, lines.position.y, box.size.x, box.end.y - lines.position.y)
+	if wide > 0.0:
+		_plate(_backing, Rect2(box.position.x - 9.0 * _u, box.position.y - 3.0 * _u, wide + 20.0 * _u, box.size.y + 8.0 * _u), 0.56)
 
 
 func _draw_status() -> void:

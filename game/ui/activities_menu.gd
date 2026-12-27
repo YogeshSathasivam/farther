@@ -118,6 +118,7 @@ func _on_places(list: Array) -> void:
 	if leaving:
 		return
 	_places = list
+	_record.queue_redraw() # the note about the stars
 	for c in _places_box.get_children():
 		if _site_rows.has(c):
 			continue
@@ -168,7 +169,7 @@ func _on_landmarks(list: Array) -> void:
 		var r := UiRow.action(String(s["name"]), "", Activities.distance_text(float(s["dist"])), func() -> void:
 			nav.go_to_landmark(s)
 			close())
-		r.value_from = 0.42
+		r.value_from = 0.7
 		r.plain = true
 		if not acts.discovered_site(s["key"]):
 			r.title += "  *"

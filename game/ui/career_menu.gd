@@ -547,6 +547,7 @@ func _parking_page() -> void:
 		if _parked_looking:
 			_add(UiRow.action("Looking for car parks", "", "...", func() -> void: pass))
 	_heading("MEDALS")
+	var any := false
 	for kind: String in ParkingJob.KINDS:
 		var cells: Array[String] = []
 		for id: String in career.medals:
@@ -554,6 +555,9 @@ func _parking_page() -> void:
 				cells.append("%s: %s" % [id.get_slice(":", 1), String(ParkingJudge.MEDALS[int((career.medals[id] as Array)[0])]).to_lower()])
 		if not cells.is_empty():
 			_add(UiRow.action(String(ParkingJob.KINDS[kind]["name"]), "", ", ".join(cells), func() -> void: pass)).plain = true
+			any = true
+	if not any:
+		_add(UiRow.action("None yet", "Park neatly in a challenge and the first medal is shown here.", "", func() -> void: pass)).plain = true
 
 
 func _mine() -> void:

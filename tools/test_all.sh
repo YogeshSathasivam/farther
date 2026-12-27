@@ -65,6 +65,7 @@ run "moving the map: two fingers, mouse, keys" godot --fixed-fps 60 res://tests/
 run "two fingers on every list" godot --fixed-fps 60 res://tests/fingers_test.tscn
 run "new versions: looking, getting, the window" godot --fixed-fps 60 res://tests/update_test.tscn
 run "replacing the app on a Mac" godot -s tests/update_mac_test.gd
+run "a drive begins in the country that was asked for" godot --headless res://tests/starts_test.tscn
 run "every menu screen" godot --fixed-fps 60 res://tests/ui_test.tscn
 run "picture suited to the computer" godot --fixed-fps 60 res://tests/graphics_test.tscn
 # This one looks at pictures, so it needs a screen.
