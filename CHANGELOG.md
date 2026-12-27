@@ -5,7 +5,7 @@ Changes that matter to someone playing or building the game. The layout follows
 
 ## [Unreleased]
 
-## [2.0.0]
+## [2.0.0] - 2026-12-28
 
 ### Added
 

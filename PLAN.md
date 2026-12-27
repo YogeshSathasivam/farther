@@ -1,6 +1,7 @@
 # Farther 2.0.0: the final plan
 
-Everything below ships together as version **2.0.0**, the release after 1.0.0. Nothing here has been built yet.
+Everything below ships together as version **2.0.0**, the release after 1.0.0. It has been built. The tick boxes were not kept up line by
+line; what is known to be left over is in 14.4, and what comes next is in [PLAN-2.5.0.md](PLAN-2.5.0.md).
 
 Version 1.0.0 is out, and its fixes (1.0.1 and so on) are made separately, in another chat. Nothing in this plan goes into
 them.
