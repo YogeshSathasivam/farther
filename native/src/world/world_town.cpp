@@ -2629,7 +2629,9 @@ Plan Planner::run() {
 		}
 		lay_ring(rng.r(0.54, 0.68), 1, 0.35, 0.06);
 	} else if (in.type == 2 && rng.odds(0.62)) {
-		lay_ring(rng.r(0.42, 0.62), rng.odds(0.5) ? 1 : 2, 0.4, 0.2);
+		// One dice after the other: in one call, compilers differ in which they roll first, and so would the towns.
+		double share = rng.r(0.42, 0.62);
+		lay_ring(share, rng.odds(0.5) ? 1 : 2, 0.4, 0.2);
 	}
 	for (size_t f = 1; f < map.faces.size(); f++) {
 		map.faces[f].grid = rng.odds(grid_share) ? 4 + rng.below(4) : 0;

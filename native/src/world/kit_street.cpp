@@ -206,7 +206,8 @@ void planter(Site &s, const Frame &w, float len, float deep, float h, const Pain
 		s.m.deck(w, a + 0.06f, b + 0.06f, -a - 0.06f, -b - 0.06f, h + 0.052f, Paint(GRASS, Color(0.2f, 0.16f, 0.12f)));
 		int n = std::max(1, (int)(len / 0.55f));
 		for (int k = 0; k < n; k++) {
-			bush(s, w.at(a + len * (k + 0.5f) / n, h, s.rng.f(-0.1f, 0.1f)), s.rng.f(0.28f, 0.42f), s.rng.chance(0.5f));
+			float out = s.rng.f(-0.1f, 0.1f), size = s.rng.f(0.28f, 0.42f); // never two dice in one call
+			bush(s, w.at(a + len * (k + 0.5f) / n, h, out), size, s.rng.chance(0.5f));
 		}
 		s.solid_box(w, a, 0, b, -a, h, -b);
 	}

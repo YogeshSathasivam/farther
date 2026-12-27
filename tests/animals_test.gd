@@ -3,6 +3,7 @@ extends Node
 ## right at them, at any speed.
 ##   tools/godot_run.sh 100 --headless --fixed-fps 60 res://tests/animals_test.tscn
 
+const Pace := preload("res://tests/pace.gd")
 const DT := 1.0 / 60.0
 
 var failures := 0
@@ -67,7 +68,7 @@ func _run() -> void:
 	check(wet == 0, "%d found one in the water" % wet)
 	check(buried == 0, "%d found one above or below the ground" % buried)
 	print("  %.2f ms a frame" % (ms / 600.0))
-	check(ms / 600.0 < 0.8, "time stays small")
+	check(ms / 600.0 < 0.8 * Pace.of_machine(), "time stays small")
 	# Herds belong in the country: none among the houses of the nearest settlements, nor on their car parks.
 	var housed := 0
 	var planned := 0

@@ -32,6 +32,7 @@ run "vehicle physics, every vehicle, dry wet snow" physics_table
 wait
 run "the lock of the land, many threads at once" tools/quick_lock_test.sh
 run "same world from the same number" godot -s tests/determinism_test.gd
+run "the same world on every kind of computer" godot -s tests/one_world_test.gd
 run "forgetting far roads is never felt" godot -s tests/forget_test.gd
 run "streets, lots and junctions fit together" godot res://tests/network_test.tscn
 run "every place can be reached by road" godot res://tests/route_test.tscn
@@ -193,6 +194,7 @@ for F in "$T"/*.name; do
 	else
 		echo "FAIL  $(cat "$F")"
 		grep "FAIL\|SCRIPT ERROR\|at: \|TIMED OUT\|did not pass" "$OUT" | head -8 | sed 's/^/        /'
+		[ -z "$CI" ] || { echo "        --- all it said, the end of it:"; grep -v '^world:' "$OUT" | tail -60 | cut -c1-400 | sed 's/^/        | /'; }
 		FAILED=$((FAILED + 1))
 	fi
 done

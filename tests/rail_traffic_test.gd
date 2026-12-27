@@ -3,7 +3,7 @@ extends Node
 ## and also that nobody is still waiting there long after the barriers have gone up.
 ##   godot --headless --fixed-fps 30 --path . res://tests/rail_traffic_test.tscn [-- --seed=7 --minutes=13]
 
-const LAST := 2.0 # seconds: who was too near to stop when the lights came on may still be on the way off
+const LAST := 7.0 # seconds until the barriers are down: who was too near to stop may still be on the way off, 17 before the train
 const CLEAR := 3.6 # metres from the middle of the line to where the outside of a train goes past
 
 var failures := 0

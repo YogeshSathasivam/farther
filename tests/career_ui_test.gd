@@ -3,6 +3,7 @@ extends Node
 ## with a second press, taking a job, and the same screens over a drive, with jobs and parking in free drive.
 ##   godot --headless --fixed-fps 60 --path . res://tests/career_ui_test.tscn
 
+const Pace := preload("res://tests/pace.gd")
 var failures := 0
 var main: Node
 
@@ -71,7 +72,7 @@ func _job_on_the_map(duty: Duty) -> void:
 ## Work on offer as the map lists it.
 func _offers_on_the_map(duty: Duty) -> void:
 	var began := Time.get_ticks_msec()
-	while main.session.acts.job_offers().is_empty() and Time.get_ticks_msec() - began < 20000:
+	while main.session.acts.job_offers().is_empty() and Time.get_ticks_msec() - began < 20000 * Pace.of_machine():
 		await wait(5)
 	print("    offers after %.1f s" % ((Time.get_ticks_msec() - began) / 1000.0))
 	var list: Array = main.session.acts.job_offers()

@@ -6,9 +6,10 @@ extends Node
 ## game itself worked, or waited for its own threads, for so long, and the others are printed.
 ##   godot --headless --path . res://tests/load_test.tscn -- --slowly
 
-const LONG := 50.0 # ms
+const Pace := preload("res://tests/pace.gd")
+var LONG := 50.0 * Pace.of_machine() # ms
 const FEW := 4 # frames that may be longer: other programs share the computer
-const NEVER := 160.0
+var NEVER := 160.0 * Pace.of_machine()
 const CALM := 0.08 # share of the time that other programs may take before the wall clock is no use
 
 var failures := 0
@@ -128,7 +129,7 @@ func _set_up() -> void:
 		var now := Time.get_ticks_usec()
 		longest = maxf(longest, (now - last) / 1000.0)
 		last = now
-	check(main.overlay is DriveSetup and longest < 300.0, "the page before a drive opens and shows place after place, the longest picture %d ms" % longest)
+	check(main.overlay is DriveSetup and longest < 300.0 * Pace.of_machine(), "the page before a drive opens and shows place after place, the longest picture %d ms" % longest)
 	if DisplayServer.get_name() != "headless":
 		await get_tree().create_timer(0.5).timeout
 		check(UiPictures.named(UiPictures.place_name(int(Settings.base("world/start")))).get_width() > 480, "with the large photograph behind it")

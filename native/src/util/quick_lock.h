@@ -16,7 +16,10 @@
 #include <set>
 #include <vector>
 
+#if __has_include(<execinfo.h>) // not on Windows
 #include <execinfo.h>
+#define QUICK_LOCK_CALLS
+#endif
 #endif
 
 // In which order the threads take the locks of the generator, and the claims on pieces of land that somebody makes. If
@@ -50,8 +53,10 @@ struct LockWatch {
 			}
 			if (leads(one, h)) {
 				std::fprintf(stderr, "FAIL  locks: %p is taken while %p is held, and somewhere else the other way round\n", one, h);
+#ifdef QUICK_LOCK_CALLS
 				void *calls[24];
 				backtrace_symbols_fd(calls, backtrace(calls, 24), 2);
+#endif
 				std::abort();
 			}
 			after[h].insert(one);

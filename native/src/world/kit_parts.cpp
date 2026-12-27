@@ -1513,7 +1513,8 @@ void roof_plant(Site &s, const Frame &w, float u0, float n0, float u1, float n1,
 		m.rod(fan, fan + Vector3(0, 0.12f, 0), 0.34f, 0.34f, 12, dark, true);
 	}
 	for (int k = 0; k < 3; k++) {
-		Vector3 p = w.at(rng.f(u0 + 0.6f, u1 - 0.6f), v, rng.f(n0 + 0.6f, n1 - 0.6f));
+		float pu = rng.f(u0 + 0.6f, u1 - 0.6f), pn = rng.f(n0 + 0.6f, n1 - 0.6f); // never two dice in one call
+		Vector3 p = w.at(pu, v, pn);
 		m.rod(p, p + Vector3(0, rng.f(0.5f, 1.0f), 0), 0.07f, 0.07f, 6, pale, true);
 	}
 	if (rng.chance(0.4f)) {
@@ -1524,7 +1525,8 @@ void roof_plant(Site &s, const Frame &w, float u0, float n0, float u1, float n1,
 	if (kind == 2) {
 		// Water tanks, as roofs in dry country have.
 		for (int k = 0; k < 2; k++) {
-			Vector3 p = w.at(rng.f(u0 + 1.0f, u1 - 1.0f), v + 0.35f, rng.f(n0 + 1.0f, n1 - 1.0f));
+			float pu = rng.f(u0 + 1.0f, u1 - 1.0f), pn = rng.f(n0 + 1.0f, n1 - 1.0f);
+			Vector3 p = w.at(pu, v + 0.35f, pn);
 			m.lathe(p, { Vector2(0.62f, 0), Vector2(0.62f, 1.15f), Vector2(0.45f, 1.35f), Vector2(0.18f, 1.42f), Vector2(0.0f, 1.42f) }, 12, Paint(PLAIN, rng.chance(0.5f) ? hex(0x20242a) : hex(0xe0e0dc), GLOSS));
 			m.box(Frame{ p, w.r, w.up, w.n }, -0.5f, -0.35f, -0.5f, 0.5f, 0, 0.5f, Paint(CONCRETE, hex(0xb0aca0)), SIDES);
 		}

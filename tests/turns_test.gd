@@ -327,6 +327,19 @@ func _free_choice() -> void:
 			var question := TurnWay.ask(auto.cursor, -1)
 			if question.is_empty() or question["to"] != c["to"] or TurnWay.make(world.gen, question, auto._body).clear >= Autodrive.SNUG:
 				continue
+			# There has to be another one with room: where all are tight, the roomiest is right.
+			var rooms := {}
+			for o: Array in world.roads.roads_at(c["node"]):
+				var d: Dictionary = world.roads.roads[o[0]]["data"]
+				if o[0] == c["from"] or o[0] == c["to"] or (bool(d["one_way"]) and not o[1]) or int(d["cls"]) == 2 or int(d["rank"]) == 4 or float(d["half_width"]) < 2.9:
+					continue
+				auto.cursor.choices[c["node"]] = [o[0], o[1]]
+				var other := TurnWay.ask(auto.cursor, -1)
+				if not other.is_empty() and other["to"] == o[0]:
+					rooms[o[0]] = TurnWay.make(world.gen, other, auto._body).clear
+			if rooms.is_empty() or float(rooms.values().max()) < Autodrive.SNUG:
+				print("    at (%.0f, %.0f) no way has room for it: %s" % [c["x"], c["z"], rooms])
+				continue
 			auto.cursor.seat(v.global_position, -v.global_transform.basis.z)
 			auto.cursor.choices[c["node"]] = [c["to"], c["to_forward"]]
 			auto.fresh()

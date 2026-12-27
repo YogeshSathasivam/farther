@@ -4,6 +4,7 @@ extends Node
 ## every shape of screen, and the sat-nav costs little.
 ##   godot --headless --fixed-fps 60 --path . res://tests/map_test.tscn
 
+const Pace := preload("res://tests/pace.gd")
 const SUM := 0.12 # milliseconds that _sum takes on the Mac this was written on, when nothing else runs
 
 var failures := 0
@@ -269,9 +270,9 @@ func _far(m: MapScreen, s: DriveSession, pace: float) -> void:
 	m._select(item)
 	m._accept()
 	var took := (Time.get_ticks_usec() - from) / 1000.0
-	check(not item.is_empty() and took < 16.0 * pace, "a click on a far place that nobody knows yet does not hold up the picture (%.1f ms)" % took)
+	check(not item.is_empty() and took < 16.0 * maxf(pace, Pace.of_machine()), "a click on a far place that nobody knows yet does not hold up the picture (%.1f ms)" % took)
 	from = Time.get_ticks_msec()
-	while s.nav.planning and Time.get_ticks_msec() - from < 30000.0 * pace:
+	while s.nav.planning and Time.get_ticks_msec() - from < 30000.0 * maxf(pace, Pace.of_machine()):
 		await get_tree().process_frame
 	var known := gen.nearest_road(spot.x, spot.y, 3000.0)
 	var end := Vector2(s.nav.dest_x, s.nav.dest_z)

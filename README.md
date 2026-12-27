@@ -109,8 +109,8 @@ tools/build_native.sh macos
 ## Known limits
 
 - **Force feedback is experimental.** It has only been tested against a simulated wheel. Start with a low strength.
-- **Nobody has played the Windows version yet.** It passes the automated tests on Windows, but those draw
-  nothing on screen. The same goes for Intel Macs.
+- **The Windows version has hardly been played yet.** It passes the automated tests on Windows, but those draw
+  nothing on screen. Nobody has played it on an Intel Mac.
 - **Quitting during the very first loading screen** can leave the Mac version frozen, and you have to force it to
   quit. Quitting at any other time is fine.
 - Trees and walls do not break; fences, signs, marker posts, bushes and cones do. Bodywork takes no damage.

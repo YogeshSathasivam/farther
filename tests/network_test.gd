@@ -5,6 +5,7 @@ extends Node
 ## city has what it needs.
 ##   godot --headless --path . res://tests/network_test.tscn [-- --seed=7 --reach=4]
 
+const Pace := preload("res://tests/pace.gd")
 const CITY_NEEDS := ["hospital", "bus_depot", "depot", "fuel", "parking", "bus_stop", "taxi_rank"]
 
 var failures := 0
@@ -77,10 +78,10 @@ func _ready() -> void:
 			for k: int in c["roads"]:
 				roads[Vector3i(ci, cj, k)] = gen.get_road(ci, cj, k)
 	print("World %d: %d roads, %d junctions; a cell takes %.1f ms, at most %.1f, the very first %.1f, and motorways before a cell at most %.1f" % [world_seed, roads.size(), nodes.size(), total / cells.size(), worst, first, ahead])
-	check(worst < 300.0, "no cell takes long to work out")
+	check(worst < 300.0 * Pace.of_machine(), "no cell takes long to work out")
 	# With nothing known yet it has the hubs and the lines of all roads round about to lay out as well. That only happens
 	# behind the loading screen or in the dark of a jump, and on another thread.
-	check(first + ahead < 700.0, "the very first cell of a world, with its motorways, does not take too long either (%.0f ms)" % (first + ahead))
+	check(first + ahead < 700.0 * Pace.of_machine(), "the very first cell of a world, with its motorways, does not take too long either (%.0f ms)" % (first + ahead))
 
 	# Ends and arms agree.
 	var bad_ends := 0

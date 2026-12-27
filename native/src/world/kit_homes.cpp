@@ -233,7 +233,8 @@ static void back_garden(Site &s, float back) {
 		}
 		int trees = 1 + s.rng.i(2);
 		for (int k = 0; k < trees; k++) {
-			s.tree(s.f.at(s.rng.f(u0 + 2.0f, u1 - 2.0f), 0, s.rng.f(n0 + 2.2f, back - 2.5f)), s.rng.f(0.3f, 0.5f), s.style == 3 ? 3 : s.rng.chance(0.8f) ? 1 : 0);
+			float tu = s.rng.f(u0 + 2.0f, u1 - 2.0f), tn = s.rng.f(n0 + 2.2f, back - 2.5f), size = s.rng.f(0.3f, 0.5f); // never two dice in one call
+			s.tree(s.f.at(tu, 0, tn), size, s.style == 3 ? 3 : s.rng.chance(0.8f) ? 1 : 0);
 		}
 	}
 	// Somewhere to sit outside the back door.
@@ -250,7 +251,8 @@ static void front_bed(Site &s, const Frame &w, float u0, float u1) {
 	int n = std::max(1, (int)((u1 - u0) / 0.8f));
 	for (int k = 0; k < n; k++) {
 		if (s.rng.chance(0.75f)) {
-			bush(s, w.at(u0 + (u1 - u0) * (k + s.rng.f()) / n, 0, s.rng.f(0.35f, 0.7f)), s.rng.f(0.3f, 0.6f), s.rng.chance(0.4f));
+			float along = s.rng.f(), out = s.rng.f(0.35f, 0.7f), size = s.rng.f(0.3f, 0.6f);
+			bush(s, w.at(u0 + (u1 - u0) * (k + along) / n, 0, out), size, s.rng.chance(0.4f));
 		}
 	}
 }

@@ -3,6 +3,7 @@ extends SceneTree
 ## the roads that cross them, joined to those by slip roads, and quicker than the old road.
 ##   godot --headless --path . -s tests/motorway_test.gd [-- --seed=7 --reach=8 --verbose]
 
+const Pace := preload("res://tests/pace.gd")
 var failures := 0
 var gen: WorldGen
 var _noted := {}
@@ -49,7 +50,7 @@ func _init() -> void:
 			for k: int in c["roads"]:
 				roads[Vector3i(ci, cj, k)] = gen.get_road(ci, cj, k)
 	print("%d cells, %.1f ms each, at most %.1f" % [count, total / count, worst])
-	check(worst < 300.0 and first < 700.0, "no cell takes long to work out (the first %.0f ms, see network_test, the others %.0f)" % [first, worst])
+	check(worst < 300.0 * Pace.of_machine() and first < 700.0 * Pace.of_machine(), "no cell takes long to work out (the first %.0f ms, see network_test, the others %.0f)" % [first, worst])
 	var length := {2: 0.0, 3: 0.0}
 	var pieces := {2: 0, 3: 0}
 	var steep := {2: 0.0, 3: 0.0}
