@@ -148,15 +148,18 @@ func _lights(dt: float, nav: Navigator, speed: float, long: float) -> void:
 	if nav == null or not nav.on_road or not nav.cursor.valid():
 		return
 	var key := nav.cursor.key
-	if key != _road:
-		if _red_for > (RED_GRACE if _too_near else 0.0) and _to_node < _line + 6.0 and speed > 2.0:
+	var ahead := nav.cursor.junction_ahead()
+	if key != _road or ahead != _node:
+		# Only a road that begins at that junction says it was driven through: the sat-nav may have been on the
+		# road beside for a while, or facing the other way, and neither road's light was for this vehicle then.
+		if key != _road and _node in [nav.cursor.data().get("a_node"), nav.cursor.data().get("b_node")] and _red_for > (RED_GRACE if _too_near else 0.0) and _to_node < _line + 6.0 and speed > 2.0:
 			reds += 1
 			noticed.emit("red", "That light was red!")
 		_road = key
 		_red_for = 0.0
 		_amber = false
 		_too_near = false
-	_node = nav.cursor.junction_ahead()
+	_node = ahead
 	_to_node = nav.cursor.to_junction()
 	_line = float(nav.cursor.data().get("b_radius" if nav.cursor.forward else "a_radius", 9.0)) + 2.5 + long * 0.5
 	# What counts is the light while the nose passes the line, not what it turns to in the middle. Whoever stops

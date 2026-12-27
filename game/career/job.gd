@@ -406,7 +406,9 @@ func _stop(s: Dictionary, dt: float) -> void:
 		duty.link.clear_parked(at_kerb - fwd * (half + 12.0), at_kerb + fwd * (half + maxf(3.0, float(v.spec["length"]) - 2.0)), float(v.spec["width"]) * 0.5 + 2.1)
 	var c := ParkingJudge.compare(v.global_transform, _standing(_kerb), true)
 	var long := float(s.get("room", 5.0)) * 0.5 + 3.0
-	var there := absf(float(c["ahead"])) < long and absf(float(c["side"])) < 2.4 and absf(float(c["angle"])) < 40.0
+	# Close behind a corner there may be no room to get right up to the kerb: autodrive would stand there for ever.
+	var aside := 4.5 if _still > 4.0 and duty.on_auto() else 2.4
+	var there := absf(float(c["ahead"])) < long and absf(float(c["side"])) < aside and absf(float(c["angle"])) < 40.0
 	duty.guide.set_good(there)
 	if there and _still > 0.5:
 		s["gap"] = absf(float(c["side"]))

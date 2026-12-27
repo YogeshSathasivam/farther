@@ -28,6 +28,8 @@ Changes that matter to someone playing or building the game. The layout follows
 
 ### Fixed
 
+- A red light only counts in the career when that junction was driven through, not when the sat-nav was on the road beside for a moment.
+- A bus on autodrive keeps its nose off the pavement when it pulls in or changes lanes, so it no longer hits signs and lamps, and it never waits for ever at a stop close behind a corner.
 - A job's card shows the whole address, on two lines when it is long, and the button hints keep clear of the words beside the round map.
 - Autodrive stops for whoever stands or walks in its lane, in bends too, and passes people beside it at walking pace.
 - A drive that is asked for in the hills, the forest or at the coast begins there, and at the coast by the sea.

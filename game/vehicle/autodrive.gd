@@ -11,6 +11,7 @@ const SNUG := 0.05 # metres to the kerb that a trailer needs at the least
 const GENTLE := 3.0 # the most it is pushed sideways only to come back to its line, m/s2
 
 const BESIDE := 3.0 # metres from its side: whoever is on the road there is passed slowly
+const OVER_KERB := 0.2 # metres its nose may reach past its place while it pulls in
 const PAST_PEOPLE := 3.9 # and this fast, m/s
 
 var world: World
@@ -171,7 +172,7 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 	var to_halt := _to_halt()
 	# Pull in, and pull out again once there is nothing to stop for.
 	var pull_in := to_halt < 55.0 and to_halt > -6.0 and (turn == null or not turn.inside(_turn_s))
-	_kerb = move_toward(_kerb, 1.0 if pull_in else 0.0, dt * maxf(speed, 1.0) / 22.0)
+	_kerb = move_toward(_kerb, 1.0 if pull_in else 0.0, dt * maxf(speed, 1.0) / (clampf(to_halt * 0.45, 7.0, 22.0) if pull_in else 22.0))
 	_halt_shift = float(halt.get("shift", _halt_shift))
 	var steer := 0.0
 	if turn != null:
@@ -183,7 +184,11 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 		lane = lerpf(lane, _halt_shift, smoothstep(0.0, 1.0, _kerb))
 		if hold_lateral:
 			lane = clampf(_lateral, -cursor.half_width() - 4.0, cursor.half_width() + 4.0)
-		lane += _swing_wide(v, speed, dt) * (1.0 - _kerb) * smoothstep(0.0, 20.0, to_turn)
+		var wide := _swing_wide(v, speed, dt) * (1.0 - _kerb) * smoothstep(0.0, 20.0, to_turn)
+		if v.trailer == null: # and no further than the kerb; a trailer needs what there is
+			var most := maxf(cursor.half_width() - float(_body["width"]) * 0.5 - 0.5, absf(lane))
+			wide = clampf(lane + wide, -most, most) - lane
+		lane += wide
 		var reach := clampf(speed * 0.72, 7.0, 46.0)
 		if absf(_lateral - lane) > 6.0:
 			reach = maxf(reach, absf(_lateral - lane) * 1.2) # come back to the road at an angle, not square to it
@@ -207,6 +212,10 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 			if ahead.valid():
 				target = ahead.lane_point(lane + (ahead.lane_offset() - cursor.lane_offset() if ahead.key != cursor.key and ahead.joined else 0.0))
 		steer = _steer_to(v, target, speed)
+		if cursor.valid() and absf(_lateral) < cursor.half_width() + 3.0:
+			var on := cursor.tangent()
+			var askew := Vector2(on.x, on.z).angle_to(Vector2(fwd.x, fwd.z))
+			steer = _nose_in(v, _lateral - float(_body["rear"]) * sin(askew), askew, -bend, speed, steer)
 		if (target - pos).dot(fwd) < 0.0:
 			steer = 1.0 if (target - pos).cross(fwd).y < 0.0 else -1.0 # it is behind: turn right round
 
@@ -613,7 +622,41 @@ func _steer_turn(v: Vehicle, rx: float, rz: float, fwd: Vector3, speed: float) -
 	if speed > 3.0:
 		var turning := -v.angular_velocity.dot(v.global_transform.basis.y)
 		angle += clampf((want * speed - turning) * base / speed * 0.6, -0.12, 0.12)
-	return _with_grip(v, angle, base, speed)
+	var steer := _with_grip(v, angle, base, speed)
+	if cursor.valid() and not turn.awkward:
+		if cursor.key == turn.from:
+			if not turn.inside(_turn_s):
+				steer = _nose_in(v, turn.beside(rx, rz, _turn_s) + cursor.lane_offset(turn.lane_in), askew, turn.bend(_turn_s), speed, steer)
+		else:
+			# Coming out of it, by the road itself: the line may still bend while the nose is at the kerb.
+			var on := cursor.copy()
+			var middle := on.follow(v.global_position)
+			var along := on.tangent()
+			var to_road := Vector2(along.x, along.z).angle_to(Vector2(fwd.x, fwd.z))
+			if not is_inf(middle) and on.key == cursor.key and absf(to_road) < 0.45:
+				steer = _nose_in(v, middle - float(_body["rear"]) * sin(to_road), to_road, turn.bend(_turn_s), speed, steer)
+	return steer
+
+
+## Signs and lamps stand close behind the kerb, and a long nose swings out over it on the way to the edge of the road.
+## This keeps the wheel from turning further that way than leaves the nose on the road, or where it will stand.
+## rear: metres its rear axle is to the right of the middle of the road; askew: its angle to the road, right positive.
+func _nose_in(v: Vehicle, rear: float, askew: float, bend_here: float, speed: float, steer: float) -> float:
+	var long := float(_body["front"]) # from the rear axle to the nose
+	if _kerb == 0.0 and (long < 6.5 or v.trailer != null): # with a trailer it has to swing out wide
+		return steer
+	var hand := RoadCursor.side
+	var place := _halt_shift * hand
+	if _kerb == 0.0:
+		place = maxf(cursor.half_width() - float(_body["width"]) * 0.5, absf(cursor.lane_offset() + _shift))
+	var base := float(_body["base"])
+	var most := asin(clampf((place + OVER_KERB - rear * hand) / (long + speed * 0.5), -0.35, 0.5)) # the faster, the longer it takes to straighten
+	# What it is turning now it goes on turning for a moment.
+	var turning := -v.angular_velocity.dot(v.global_transform.basis.y)
+	var soon := (askew + clampf(turning - bend_here * speed, -0.5, 0.5) * 0.5) * hand
+	var ease_in := maxf(maxf(base * 0.6, 2.4), speed * 0.5)
+	var limit := _with_grip(v, atan(base * (bend_here * hand + 1.9 / ease_in * (most - soon))), base, speed)
+	return minf(steer * hand, limit) * hand
 
 
 ## The wheel for an angle of the front wheels, but never more than the tyres can hold at this speed: asking for more
