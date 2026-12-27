@@ -98,6 +98,13 @@ func _button(c: Control, x: float, y: float, words: String, held: bool, a: float
 	return w + 9.0 * _u + UiKit.text_width("strong", text, int(17.0 * _u))
 
 
+## In the middle, unless the words beside the round map reach that far.
+func _make_room(half: float) -> void:
+	var middle := size.x * 0.5
+	var hud: Hud = duty.session.hud if duty.session != null else null
+	_foot.position.x = clampf(hud.words_end() + 14.0 * _u + half, middle, middle + 120.0 * _u) if hud != null else middle
+
+
 static func glyph() -> String:
 	if UiNav.device == "pad":
 		return "key:←"
@@ -132,6 +139,7 @@ func _draw_foot() -> void:
 	for one: Array in list:
 		w += _button_width(one[0], one[1]) + 34.0 * _u
 	w -= 34.0 * _u
+	_make_room(w * 0.5 + 20.0 * _u)
 	var h := 46.0 * _u
 	_plate(_foot, Rect2(-w * 0.5 - 20.0 * _u, -h, w + 40.0 * _u, h), open)
 	var x := -w * 0.5

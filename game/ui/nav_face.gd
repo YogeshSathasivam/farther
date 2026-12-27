@@ -648,7 +648,7 @@ func _say(kind: String, x: float, y: float, text: String, px: float, colour: Col
 
 static func _size_for(kind: String, text: String, px: float, room: float) -> int:
 	var s := int(px)
-	while s > int(px * 0.72) and UiKit.text_width(kind, text, s) > room:
+	while s > int(px * 0.86) and UiKit.text_width(kind, text, s) > room:
 		s -= 1
 	return s
 

@@ -547,6 +547,11 @@ func _draw_status() -> void:
 	_words(_status, "strong", Vector2(0, 0), _status_text.get_slice("\n", 1), 15.0, Color(UiKit.TEXT, 0.85))
 
 
+## Where the plate behind the words beside the round map ends, 0 when there is none.
+func words_end() -> float:
+	return (_at["beside"] as Rect2).position.x + maxf(_map.beside_width(), (_at["status"] as Rect2).size.x) + 11.0 * _u if _map != null and _map.is_visible_in_tree() and _at.has("beside") and _map.beside_width() > 0.0 else 0.0
+
+
 ## The name of the country, large, when the drive starts and when it changes for good.
 func _step_place(dt: float) -> void:
 	if world == null or not world.has_method("describe"):
@@ -732,20 +737,33 @@ func _card(y: float, icon: String, head: String, line: String, sub: String, figu
 	var w := 380.0 * _u
 	var h := 84.0 * _u
 	var x := -w
+	var room := w - 66.0 * _u - UiKit.text_width("num", figure, int(34.0 * _u)) - 34.0 * _u
+	# Long lines are written smaller first, then on two lines, and only then cut.
+	var px := int(18.0 * _u)
+	var long := UiKit.text_width("strong", line, px)
+	var more := ""
+	if long > room:
+		px = maxi(int(px * room / long), int(15.0 * _u))
+		var words := line.split(" ")
+		var first := ""
+		var n := 0
+		while n < words.size() and (n == 0 or UiKit.text_width("strong", first + " " + words[n], px) <= room):
+			first += (" " if n > 0 else "") + words[n]
+			n += 1
+		more = UiKit.fitted("strong", " ".join(words.slice(n)), px, room) if n < words.size() else ""
+		line = UiKit.fitted("strong", first, px, room)
+	var down := 20.0 * _u if more != "" else 0.0
+	h += down
 	_plate(_activity, Rect2(x, y, w, h))
 	UiIcons.draw(_activity, icon, Vector2(x + 34.0 * _u, y + h * 0.5), 34.0 * _u, UiKit.ACCENT_HI)
 	var tx := x + 66.0 * _u
 	var fw := UiKit.text_width("num", figure, int(34.0 * _u))
-	var room := w - 66.0 * _u - fw - 34.0 * _u
 	UiKit.write_mid(_activity, "bold", tx, y + 19.0 * _u, head, int(14.0 * _u), UiKit.ACCENT_HI)
-	# Long lines are written smaller first, and only then cut.
-	var px := int(18.0 * _u)
-	var long := UiKit.text_width("strong", line, px)
-	if long > room:
-		px = maxi(int(px * room / long), int(14.0 * _u))
-	UiKit.write_mid(_activity, "strong", tx, y + (42.0 if sub != "" else 50.0) * _u, line, px, UiKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, room)
+	UiKit.write_mid(_activity, "strong", tx, y + (42.0 if sub != "" else 50.0) * _u, line, px, UiKit.TEXT)
+	if more != "":
+		UiKit.write_mid(_activity, "strong", tx, y + (62.0 if sub != "" else 70.0) * _u, more, px, UiKit.TEXT)
 	if sub != "":
-		UiKit.write_mid(_activity, "body", tx, y + 64.0 * _u, sub, int(14.0 * _u), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
+		UiKit.write_mid(_activity, "body", tx, y + 64.0 * _u + down, sub, int(14.0 * _u), UiKit.DIM, HORIZONTAL_ALIGNMENT_LEFT, room)
 	UiKit.write_mid(_activity, "num", -fw - 18.0 * _u, y + h * 0.5, figure, int(34.0 * _u), UiKit.TEXT)
 	if share >= 0.0:
 		var bar := Rect2(x + 66.0 * _u, y + h - 9.0 * _u, w - 84.0 * _u, 3.0 * _u)

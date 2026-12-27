@@ -1,6 +1,6 @@
 extends Node
 ## Opens every screen in turn, as a player with buttons would, and saves a picture of each, to be looked at.
-##   tools/godot_run.sh 170 --windowed --resolution 1280x800 res://tests/probes/screens_look.tscn -- --defaults [--out=folder] [--part=menus|career|settings|drive]
+##   tools/godot_run.sh 170 --windowed --resolution 1280x800 res://tests/probes/screens_look.tscn -- --defaults [--out=folder] [--part=menus|career|settings|drive|pause|job]
 ##   gives tests/output/screen_<nn>_<name>.jpg
 
 var main: Node
@@ -57,6 +57,10 @@ func _run() -> void:
 		await _settings()
 	if part in ["", "drive"]:
 		await _drive()
+	if part in ["", "pause"]:
+		await _pause()
+	if part in ["", "job"]:
+		await _job()
 	print("SCREENS %d" % n)
 	get_tree().quit()
 
@@ -111,11 +115,7 @@ func _drive() -> void:
 	main.begin_drive({"scene": "world", "vehicle": "coupe"})
 	await _wait(0.8)
 	await _save("loading")
-	for i in 300:
-		if main.session != null and main.menu == null and Controls.enabled:
-			break
-		await _wait(0.1)
-	await _wait(4.0)
+	await _on_the_road()
 	await _save("drive")
 	for kind: String in ["map", "activities", "photo", "album"]:
 		main.open_drive_screen(kind)
@@ -126,3 +126,91 @@ func _drive() -> void:
 			await _save("photo panel")
 			await _press("ui_cancel", 0.5)
 		await _press("ui_cancel", 1.0)
+
+
+func _on_the_road() -> void:
+	for i in 400:
+		if main.session != null and main.menu == null and main.loading == null and Controls.enabled:
+			break
+		await _wait(0.1)
+	await _wait(4.0)
+
+
+func _pause() -> void:
+	n = 40
+	main.begin_drive({"scene": "world", "vehicle": "coupe"})
+	await _on_the_road()
+	main._pause()
+	await _wait(1.0)
+	await _save("pause")
+	main._close_pause()
+	await _wait(0.5)
+	main.open_drive_screen("jobs")
+	await _wait(6.0)
+	await _save("jobs in free drive")
+	await _press("menu_page_right", 1.0)
+	await _save("parking in free drive")
+	if await _choose("Parallel"):
+		await _press("ui_accept", 4.0)
+		await _save("parking challenge")
+
+
+## The line of the open page that begins with these words.
+func _choose(words: String) -> bool:
+	for r: Node in main.overlay.find_children("*", "UiRow", true, false):
+		if (r as UiRow).title.begins_with(words):
+			(r as UiRow).grab_focus()
+			await _wait(0.3)
+			return true
+	print("NOT FOUND: ", words)
+	return false
+
+
+func _job() -> void:
+	n = 50
+	var c := Career.me()
+	main.open_career()
+	await _wait(1.0)
+	var menu: CareerMenu = main.overlay
+	for i in 600:
+		if not menu._looking:
+			break
+		await _wait(0.1)
+	if await _choose("Taxi"):
+		await _press("ui_accept", 1.5)
+		await _save("licence")
+		await _press("ui_accept", 1.0)
+	for i in 600:
+		if not menu._looking:
+			break
+		await _wait(0.1)
+	await _press("menu_page_right", 0.8)
+	var offer: Dictionary = (menu._board["delivery"] as Array)[0]
+	if not await _choose(("Today's special: " if offer.get("special", false) else "") + String(offer["line"])):
+		return
+	await _press("ui_accept", 1.0)
+	await _on_the_road()
+	var duty: Duty = main.session.acts.duty
+	for i in 100:
+		if duty.job != null:
+			break
+		await _wait(0.1)
+	await _save("job on the road")
+	main.open_drive_screen("map")
+	await _wait(2.5)
+	await _save("map with a job")
+	await _press("ui_cancel", 1.0)
+	if main.overlay != null:
+		await _press("ui_cancel", 1.0)
+	main._on_action("activities")
+	await _wait(1.5)
+	for page: String in (main.overlay as CareerMenu).pages:
+		await _save("job " + page)
+		await _press("menu_page_right", 0.8)
+	await _press("ui_cancel", 1.0)
+	duty.job.complete()
+	await _wait(1.5)
+	await _save("paid")
+	await _wait(3.0)
+	await _save("paid later")
+	print("MONEY %d" % c.money)
