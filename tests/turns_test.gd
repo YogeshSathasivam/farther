@@ -266,9 +266,14 @@ func _drive(c: Dictionary, place: String) -> void:
 	var t := 0.0
 	var clear := INF
 	var top := 0.0
-	for k in 60 * 120:
+	var stood := 0 # ticks at rest for people on the road: they may take their time, but nothing else may
+	for k in 240 * 120:
 		await get_tree().physics_frame
 		t = k / 120.0
+		if auto._for_people > 0.0 and v.speed_kmh() < 2.0:
+			stood += 1
+		if k - stood > 60 * 120:
+			break
 		if auto.turn != null and auto.turn.node == c["node"]:
 			clear = auto.turn.clear
 			top = maxf(top, v.speed_kmh())
@@ -307,6 +312,8 @@ func _drive(c: Dictionary, place: String) -> void:
 	tally["missed"] += 0 if done else 1
 	tally["kerbs"] += 1 if kerb > KERB else 0
 	tally["knocks"] += 0 if hits.is_empty() else 1
+	if stood > 120 or not done:
+		print("      stood %.0f s for people; at the end %.1f km/h of %.1f, people %.1f m ahead, \"%s\", blocked %.1f, stuck %.1f, %.0f m to go on %s" % [stood / 120.0, v.speed_kmh(), auto.target_speed * 3.6, auto._people_gap, auto.told, auto._blocked, auto._stuck_for, auto.cursor.to_junction(), auto.cursor.key])
 	print("  %s %3d %-7s %-5s %4.0f degrees at (%.0f, %.0f), planned with %.2f m to spare, at most %.2f m off its line: %.0f s, up to %.0f km/h in it%s%s%s" % [
 		"ok  " if done and kerb <= KERB and hits.is_empty() else "BAD ", number, place, c["kind"], c["angle"], c["x"], c["z"], clear, strayed, t, top,
 		"" if done else (", MISSED it" if wrong else ", NEVER got through it"), "" if kerb <= KERB else ", %.2f m over the kerb with %s" % [kerb, where], "" if hits.is_empty() else ", HIT %s" % ", ".join(hits.keys().map(func(k: Variant) -> String: return str(k)))])

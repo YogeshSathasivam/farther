@@ -3,6 +3,7 @@ extends Node
 ## only when they may, get into and out of every vehicle, and cost little time.
 ##   tools/godot_run.sh 150 --headless --fixed-fps 60 res://tests/people_test.tscn
 
+const Pace := preload("res://tests/pace.gd")
 const DT := 1.0 / 60.0
 
 var failures := 0
@@ -273,7 +274,7 @@ func _in_town() -> void:
 	print("  %d stand at a kerb, one for %.0f seconds" % [waiting, longest])
 	check(people.stats["crossed"] > 3 and red == 0, "%d crossings of the road, %d of them against the light" % [people.stats["crossed"], red])
 	print("  %.2f ms a frame for %d people (native %.2f)" % [ms / frames, people.folk.size(), people.crowd.sim.get_usec() / 1000.0])
-	check(ms / frames < 1.5, "time stays small even on a busy machine")
+	check(ms / frames < 1.5 * Pace.of_machine(), "time stays small even on a busy machine")
 	await _at_stops(world, people)
 	print("  %d went into buildings" % people.stats["entered"])
 	await _boarding(world, people, session)
