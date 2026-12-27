@@ -623,10 +623,9 @@ func _steer_turn(v: Vehicle, rx: float, rz: float, fwd: Vector3, speed: float) -
 		var turning := -v.angular_velocity.dot(v.global_transform.basis.y)
 		angle += clampf((want * speed - turning) * base / speed * 0.6, -0.12, 0.12)
 	var steer := _with_grip(v, angle, base, speed)
-	if cursor.valid() and not turn.awkward:
+	if cursor.valid() and not turn.awkward and not turn.inside(_turn_s): # in the turn itself its line is what counts
 		if cursor.key == turn.from:
-			if not turn.inside(_turn_s):
-				steer = _nose_in(v, turn.beside(rx, rz, _turn_s) + cursor.lane_offset(turn.lane_in), askew, turn.bend(_turn_s), speed, steer)
+			steer = _nose_in(v, turn.beside(rx, rz, _turn_s) + cursor.lane_offset(turn.lane_in), askew, turn.bend(_turn_s), speed, steer)
 		else:
 			# Coming out of it, by the road itself: the line may still bend while the nose is at the kerb.
 			var on := cursor.copy()
