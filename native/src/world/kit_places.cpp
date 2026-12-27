@@ -701,14 +701,23 @@ void build_station(Site &s) {
 			for (int k = 0; k < n; k++) {
 				float g0 = 3.14159f * k / n, g1 = 3.14159f * (k + 1) / n;
 				Vector3 p = c + q.r * (std::cos(g0) * rad) + q.up * (std::sin(g0) * rad), t = c + q.r * (std::cos(g1) * rad) + q.up * (std::sin(g1) * rad);
-				m.tri(c, p, t, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), glow(hex(0xffe6b8), 26));
+				m.tri(c, p, t, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Paint(PLAIN, hex(0x26333c), DARK_GLASS));
 				if (s.lod < 2) {
 					Keep keep(s, false);
 					Vector3 o = q.n * 0.12f;
 					m.quad(p + o, p + (p - c) * 0.1f + o, t + (t - c) * 0.1f + o, t + o, f.trim);
-					if (k % 3 == 0) {
-						m.rod(c + o * 0.5f, p + o * 0.5f, 0.05f, 0.05f, 4, Paint(PLAIN, hex(0x202428), METAL));
-					}
+				}
+			}
+			if (s.lod < 2) {
+				// Its bars, each as long as the arch leaves it.
+				const Paint bar(PLAIN, hex(0xd8d4c8), METAL);
+				for (int k = -3; k <= 3; k++) {
+					const float x = rad * 0.25f * k;
+					m.box(q, mid + x - 0.05f, 5.3f, 0.02f, mid + x + 0.05f, 5.3f + std::sqrt(rad * rad - x * x), 0.1f, bar, OPEN);
+				}
+				for (int k = 1; k <= 2; k++) {
+					const float y = rad * 0.33f * k, x = std::sqrt(rad * rad - y * y);
+					m.box(q, mid - x, 5.3f + y - 0.05f, 0.02f, mid + x, 5.3f + y + 0.05f, 0.09f, bar, OPEN);
 				}
 			}
 			m.box(q, mid - rad - 0.1f, 5.15f, 0, mid + rad + 0.1f, 5.4f, 0.16f, f.trim, ALL);
@@ -730,7 +739,7 @@ void build_station(Site &s) {
 			// On the edge of the roof over the doors, which would hide it from the street if it hung on the wall behind.
 			m.box(q, mid - 4.1f, 3.7f, 2.96f, mid + 4.1f, 4.8f, 3.06f, Paint(PLAIN, hex(0x2c3a34), METAL), ALL);
 			sign(s, q.moved(0, 0, 3.06f), mid - 4.0f, 3.76f, mid + 4.0f, 4.72f, 0.03f, 72 + (s.seed & 3));
-			clock_face(s, q.moved(mid, hh + 0.55f, 0.02f), 0.75f);
+			clock_face(s, q.moved(mid, 5.3f + mid * 0.62f * 0.5f, 0.12f), 0.85f);
 			s.light(q.at(mid, 3.3f, 1.8f), Color(1.0f, 0.88f, 0.66f), 13.0f);
 		}
 	}

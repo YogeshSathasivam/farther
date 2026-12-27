@@ -449,6 +449,7 @@ Dictionary BuildingKit::build_all(const Array &lots, const Array &streets, doubl
 		d["tops"] = best;
 		// The same buildings one step plainer, to throw the shadows of these: a small part of the work.
 		Out plain;
+		plain.unseen = true;
 		raise_all(plain, lots, ox, oz, std::max(lod + 1, shadow_lod));
 		d["shadow"] = shadow_mesh(plain.solid);
 	}

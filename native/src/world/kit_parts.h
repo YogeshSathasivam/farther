@@ -39,6 +39,7 @@ struct Out {
 	std::vector<float> cars; // where one may be parked at home: place, turn, two chances: six
 	std::vector<float> drives; // each from the garage to the road: where it starts and where it ends, six
 	std::vector<Vector3> faces; // ground made for wheels
+	bool unseen = false; // only throws the shadows of the others: without what is too thin for a clean one
 	uint64_t dice = 0; // how the buildings' dice stood at the end: the same at every distance
 };
 
@@ -211,7 +212,7 @@ void stair_shaft(Site &s, const Frame &L, float u, float n0, float n1, float v0,
 void open_side(Site &s, const Frame &w, float len, float v0, float first, int floors, float storey, const Facade &f, int k);
 // The ground floor of a modern building's side: high windows and louvres.
 // What hangs on the side of a building: a downpipe, meter boxes, vents.
-void wall_things(Site &s, const Frame &w, float len, float v0, float first, int floors, float each, int salt);
+void wall_things(Site &s, const Frame &w, float len, float v0, float first, int floors, float each, int salt, const Paint &face);
 // Something to see on the upper part of a wall without windows, where the next house may be lower.
 void party_wall(Site &s, const Frame &w, float len, float v0, float v1, const Facade &f, int k);
 void service_side(Site &s, const Frame &w, float len, float height, const Paint &wall, int k);

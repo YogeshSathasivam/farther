@@ -308,7 +308,7 @@ static void body(Site &s, const Frame &w, float u0, float n0, float u1, float n1
 			if (joined) {
 				party_wall(s, q, len, v0, v0 + floors * height, g, k);
 			} else if (k % 2 && len > 5.0f) {
-				wall_things(s, q, len, v0, height, floors - 1, height, k + 120);
+				wall_things(s, q, len, v0, height, floors - 1, height, k + 120, f.wall);
 			}
 		}
 		s.lod = near;
@@ -1005,7 +1005,7 @@ void build_flats(Site &s) {
 				}
 			}
 			for (float v : { v0 + height - 0.12f, top - 0.14f }) {
-				m.box(front, 0, v, 0, w, v + 0.24f, 0.36f, edge, FRONT | TOP | BOTTOM);
+				m.box(front, 0, v, 0, w, v + 0.24f, 0.36f, edge, FRONT | TOP | BOTTOM | LEFT | RIGHT);
 				for (int k = 1; k < 4; k += 2) {
 					if (!(k == 1 ? s.right : s.left)) {
 						m.box(side_of(L, u0, n0, u1, n1, k), 0, v, 0, d, v + 0.24f, 0.12f, edge, FRONT | TOP | BOTTOM | LEFT | RIGHT);

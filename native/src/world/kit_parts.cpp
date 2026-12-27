@@ -1172,12 +1172,48 @@ void ivy(Site &s, const Frame &w, float u0, float u1, float v1, int salt) {
 }
 
 // What hangs on the side of a building: a downpipe with a waste pipe, meter boxes, vents.
-void wall_things(Site &s, const Frame &w, float len, float v0, float first, int floors, float each, int salt) {
+// A bed along the foot of an open side wall: a low hedge, or bushes with flowers between. Only on the plot's own ground.
+static void wall_bed(Site &s, const Frame &w, float len, int salt) {
 	Rng luck = side_luck(s, salt);
+	const float deep = std::fmin(s.w * 0.5f - std::fabs((w.at(0, 0, 0) - s.f.at(0, 0, 0)).dot(s.f.r)) - 0.05f, 0.75f);
+	if (deep < 0.4f || len < 4.0f || std::fabs(w.n.dot(s.f.r)) < 0.9f) {
+		return;
+	}
+	const float a = 0.35f, b = len - 0.35f;
+	s.m.box(w, a, -0.3f, 0, b, 0.12f, deep, Paint(CONCRETE_SLAB, hex(0xa09c92)), OPEN);
+	if (luck.chance(0.45f)) {
+		hedge(s, w, a + 0.08f, 0.1f, b - 0.08f, deep - 0.08f, luck.f(0.5f, 0.9f));
+		return;
+	}
+	s.m.box(w, a + 0.07f, 0.1f, 0, b - 0.07f, 0.13f, deep - 0.07f, Paint(PLAIN, hex(0x3a2c20)), TOP);
+	const float step = luck.f(0.9f, 1.3f);
+	const bool gay = luck.chance(0.7f);
+	int n = 0;
+	for (float u = a + 0.45f; u < b - 0.3f; u += step) {
+		bush(s, w.at(u, 0.26f, deep * 0.5f), std::fmin(deep * 0.5f, 0.3f) + 0.05f * luck.f(), gay && n++ % 2 == 0);
+	}
+}
+
+void wall_things(Site &s, const Frame &w, float len, float v0, float first, int floors, float each, int salt, const Paint &face) {
+	Rng luck = side_luck(s, salt);
+	if (s.lod < 2) {
+		// A course of stone at each floor, which divides a long plain wall.
+		for (int j = 0; j < floors && !s.out.unseen; j++) {
+			const float v = v0 + first + j * each;
+			s.m.box(w, 0, v - 0.08f, 0, len, v + 0.08f, 0.015f, face.shaded(0.8f), FRONT | LEFT | RIGHT);
+		}
+		// And the stone it stands on.
+		if (!s.out.unseen) {
+			s.m.box(w, 0, -0.3f, 0, len, v0 + 0.42f, 0.015f, face.shaded(0.7f), FRONT | LEFT | RIGHT);
+		}
+	}
 	if (!s.near()) {
 		return;
 	}
 	Keep keep_902(s, true);
+	const int small = s.small;
+	wall_bed(s, w, len, salt + 200);
+	s.small = small; // whatever is built after it looks the same with a bed and without
 	float top = v0 + first + floors * each;
 	Paint pipe(PLAIN, luck.chance(0.5f) ? hex(0x2a2c2c) : hex(0x6a6e6c), GLOSS), box(PLAIN, hex(0xcfcfc8));
 	float u = len * 0.93f;
@@ -1248,7 +1284,7 @@ void open_side(Site &s, const Frame &w, float len, float v0, float first, int fl
 		}
 		storey(s, w, 0, len, v, j ? each : first, f, row, j ? 1.0f : 0.75f);
 	}
-	wall_things(s, w, len, v0, first, floors, each, k + 100);
+	wall_things(s, w, len, v0, first, floors, each, k + 100, f.wall);
 }
 
 void party_wall(Site &s, const Frame &w, float len, float v0, float v1, const Facade &f, int k) {
