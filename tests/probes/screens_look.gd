@@ -39,6 +39,7 @@ func _run() -> void:
 	c.money = 40000
 	c.xp = Economy.xp_for(5)
 	Settings.put_base("world/start", 0)
+	Settings.put_base("ui/text_scale", Args.number("text", 1.0))
 	main = load("res://game/main.tscn").instantiate()
 	add_child(main)
 	await _wait(3.0)
