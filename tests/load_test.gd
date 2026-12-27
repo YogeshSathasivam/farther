@@ -158,7 +158,7 @@ func _run() -> void:
 	var white := -1.0
 	var held := false # a picture that nobody holds any more is drawn as a white box
 	var seen := DisplayServer.get_name() != "headless" # without a window there is no picture to look at
-	while main.loading != null and Time.get_ticks_msec() - began < 60000:
+	while main.loading != null and Time.get_ticks_msec() - began < 60000 * Pace.of_machine():
 		await get_tree().process_frame
 		if main.loading != null:
 			back = back or main.loading._shown < shown - 0.0001
@@ -180,7 +180,7 @@ func _run() -> void:
 	var report: Dictionary = s.world.ready_report()
 	var busy: PackedStringArray = s.world.jobs.names()
 	var from := Time.get_ticks_msec()
-	while not s.world.is_ready() and Time.get_ticks_msec() - from < 500:
+	while not s.world.is_ready() and Time.get_ticks_msec() - from < 500 * Pace.of_machine():
 		await get_tree().process_frame
 	check(s.world.is_ready(), "all is there: %s, at work on %s for %d ms" % [report, busy, Time.get_ticks_msec() - from])
 	# A part of the world that says it is not finished holds the gate back.
@@ -232,7 +232,7 @@ func _run() -> void:
 	main.heedless = true
 	from = Time.get_ticks_msec()
 	check(not get_tree().paused, "a pause in the middle of a jump waits")
-	while main.pause == null and Time.get_ticks_msec() - from < 20000:
+	while main.pause == null and Time.get_ticks_msec() - from < 20000 * Pace.of_machine():
 		await get_tree().process_frame
 	check(main.pause != null and get_tree().paused and float(s.world.ready_report()["land"]) >= 1.0, "and comes when the country is there: %.1f s, %s" % [(Time.get_ticks_msec() - from) / 1000.0, s.world.ready_report()])
 	print("load test: %s" % ("PASSED" if failures == 0 else "%d FAILED" % failures))
