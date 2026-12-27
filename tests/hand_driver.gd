@@ -292,6 +292,12 @@ func _drive(dt: float, v: Vehicle, job: Job) -> void:
 		if lamp == 0 or (lamp == 1 and room > v.speed * v.speed / 4.5):
 			want = minf(want, sqrt(2.0 * EASY * maxf(room, 0.0)))
 			hold = minf(hold, room)
+	# A level crossing that is shut, or about to be.
+	if session.acts.nav.cursor.valid():
+		var line: float = auto._to_rails(v, v.speed, [])
+		if line < 200.0:
+			want = minf(want, sqrt(2.0 * EASY * maxf(line - 0.5, 0.0)))
+			hold = minf(hold, line)
 	# The place at the kerb, once it is known; before that, the end of the way.
 	var stop := path.size() - 1
 	var shift := 0.0

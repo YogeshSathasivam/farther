@@ -31,7 +31,7 @@ Changes that matter to someone playing or building the game. The layout follows
 - Roadworks no longer bring a road to a halt: autodrive finishes going round the works truck even when it has to stop beside it, whoever has begun to stop for the other side stays stopped, and the works go when their truck is gone.
 - Autodrive gives a heavy vehicle enough gas to get away with its wheels turned. A bus that had to stop in a roundabout took itself for stuck and backed out over the kerb.
 - Traffic no longer pulls out in front of somebody who is still coming out of the junction before.
-- A world's number gives the same towns on Windows as on a Mac. The compilers rolled some of the dice in another order.
+- A world's number gives the same towns on Windows as on a Mac. The compilers rolled some of the dice in another order, and rounded differently.
 - A car that finds its road full really takes another one, and nobody drives through the last car of a queue.
 - The bus timetable leaves time for lights, corners and people getting on, and autodrive stops at the marked place in bends too.
 - The hint to stop inside the marked place only comes close to it, not while waiting at a light before it.

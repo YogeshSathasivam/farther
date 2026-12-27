@@ -1,7 +1,7 @@
 extends SceneTree
 ## The same number has to give the same world on every kind of computer. What is written down here was counted on a Mac
 ## with Apple silicon. If Windows counts something else, its compiler does something in another order: most likely two
-## dice are rolled in one call, and compilers differ in which they roll first.
+## dice are rolled in one call, and compilers differ in which they roll first. Or it rounds differently, see SConstruct.
 ##   godot --headless --path . -s tests/one_world_test.gd [-- --write]
 
 const NOTED := "res://tests/one_world.json"

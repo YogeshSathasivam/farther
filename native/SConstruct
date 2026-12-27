@@ -7,7 +7,12 @@ import os
 env = SConscript("thirdparty/godot-cpp/SConstruct", {"api_version": "4.8"})
 
 env.Append(CPPPATH=["src", "thirdparty/SDL/include"])
-sources = Glob("src/*.cpp") + Glob("src/*/*.cpp")
+# The land is worked out without joining a product and a sum into one step, which only some chips can do: rounded another
+# way, now and then a junction ends up somewhere else, and the same number has to give the same world everywhere.
+land = env.Clone()
+land.Append(CCFLAGS=["-ffp-contract=off"])
+sources = Glob("src/*.cpp") + [f for f in Glob("src/*/*.cpp") if f.dir.name != "world"]
+sources += [land.SharedObject(f) for f in Glob("src/world/*.cpp")]
 
 sdl_dir = "thirdparty/build/sdl-" + env["platform"]
 env.Append(LIBPATH=[sdl_dir])
