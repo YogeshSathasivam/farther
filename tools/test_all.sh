@@ -1,10 +1,14 @@
 #!/bin/sh
 # Runs every automated test and reports which passed. A script error anywhere counts as a failure.
 # Usage: tools/test_all.sh [quick]      JOBS=4 tools/test_all.sh   (how many run side by side)
+#        PART=2/5 tools/test_all.sh   (every fifth test, from the second on: five machines share the list, nothing is left out)
 cd "$(dirname "$0")/.."
 MINUTES=3
 [ "$1" = "quick" ] && MINUTES=1
 JOBS="${JOBS:-5}"
+PART="${PART:-1/1}"
+PARTS="${PART#*/}"; PART="${PART%/*}"
+[ "$PART" -ge 1 ] && [ "$PART" -le "$PARTS" ] || { echo "PART must be like 2/5"; exit 1; }
 # One import first: what starts side by side must find everything registered already.
 tools/import.sh || { echo "The import failed, so no test was run"; exit 1; }
 T="$(mktemp -d)"
@@ -12,7 +16,8 @@ N=0
 run() {
 	NAME="$1"; shift
 	N=$((N + 1))
-	FILE="$T/$(printf '%02d' $N)"
+	[ $(((N - 1) % PARTS + 1)) -eq "$PART" ] || return 0
+	FILE="$T/$(printf '%03d' $N)"
 	echo "$NAME" > "$FILE.name"
 	while [ "$(ls "$T" | grep -c '\.busy$')" -ge "$JOBS" ]; do sleep 0.3; done
 	touch "$FILE.busy"
@@ -179,6 +184,7 @@ run "airfield, quarry and circuit" godot --fixed-fps 30 res://tests/landmark_tes
 run "small places beside the road and the album" godot res://tests/sights_test.tscn
 run "a clear view for the album's pictures" godot --headless res://tests/album_view_test.tscn
 wait
+echo "part $PART of $PARTS: $(ls "$T" | grep -c "\.name$") of $N tests"
 FAILED=0
 for F in "$T"/*.name; do
 	OUT="${F%.name}.out"

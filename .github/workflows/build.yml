@@ -43,7 +43,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   mac:
-    name: Mac, build and test
+    name: Mac, build
     needs: version
     runs-on: macos-15-intel # GitHub rarely has an Apple silicon Mac free; the game is built for both either way
     timeout-minutes: 90
@@ -79,8 +79,6 @@ jobs:
           key: libs-macos-${{ steps.libs.outputs.key }}${{ hashFiles('native/SConstruct', 'tools/build_sdl.sh') }}
       - name: Native library
         run: tools/build_native.sh macos
-      - name: Tests
-        run: tools/test_all.sh quick
       - name: Package
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -93,6 +91,39 @@ jobs:
           path: dist/*.dmg
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-library
+          path: bin/*.dylib
+          if-no-files-found: error
+          retention-days: 7
+
+  # The whole list of tests takes hours on one of GitHub's machines, so several share it. Together they run every test.
+  mac-test:
+    name: Mac, test ${{ matrix.part }}
+    needs: mac
+    runs-on: macos-15-intel
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/5", "2/5", "3/5", "4/5", "5/5"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac-library
+          path: bin
+      - name: Godot
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o godot.zip "${GODOT_URL}_macos.x86_64.zip"
+          unzip -q godot.zip
+          echo "GODOT=$RUNNER_TEMP/Godot.app/Contents/MacOS/Godot" >> "$GITHUB_ENV"
+      - name: Tests
+        env:
+          PART: ${{ matrix.part }}
+        run: tools/test_all.sh quick
 
   windows-build:
     name: Windows, build
@@ -156,10 +187,14 @@ jobs:
           retention-days: 7
 
   windows-test:
-    name: Windows, test
+    name: Windows, test ${{ matrix.part }}
     needs: windows-build
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8", "8/8"]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -176,12 +211,14 @@ jobs:
           echo "GODOT=$TEMP_DIR/Godot_v4.8-stable_win64_console.exe" >> "$GITHUB_ENV"
       - name: Tests
         shell: bash
+        env:
+          PART: ${{ matrix.part }}
         run: tools/test_all.sh quick
 
   release:
     name: Publish release
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [version, mac, windows-build, windows-test]
+    needs: [version, mac, mac-test, windows-build, windows-test]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
