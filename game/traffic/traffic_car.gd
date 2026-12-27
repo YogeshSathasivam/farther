@@ -322,7 +322,7 @@ func way_pending() -> bool:
 
 ## How many metres of a way through a junction lie behind the middle of its rear axle.
 func way_gone(b: TurnWay) -> float:
-	if turn != null:
+	if turn != null and turn.node == b.node: # it may still be coming out of the junction before
 		return turn_s
 	if cursor.key == b.to and cursor.forward == b.to_forward:
 		return b.length + cursor.length() - cursor.to_junction() - b.trail

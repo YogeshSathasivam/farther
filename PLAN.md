@@ -434,8 +434,8 @@ Seen in the version of that day. The owner decided that both are put right befor
 
 ### 14.4 Left over from the trains and the long drives
 
-- Traffic at its heaviest: two moving cars can clip each other at a town corner for half a second (about 1 drive in 10), and a car
-  can wait a little over a minute. (Roadworks were mended on 27 December: 9 of 10 drives of 10 minutes with the most roadworks and
+- Traffic at its heaviest: one who overtakes can still clip another for half a second (1 drive in 10), and the busiest town
+  tried (seed 12, most roadworks, full density) can still jam for some minutes. (Roadworks were mended on 27 December: 9 of 10 drives of 10 minutes with the most roadworks and
   the heaviest traffic passed, the tenth with one wait of 79 seconds.)
 - Autodrive: a lorry brushed something loose at
   (-18608, -19820). A bus needs about a minute, forward and back, at (-8259, 2392).

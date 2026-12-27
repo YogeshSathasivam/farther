@@ -1093,6 +1093,8 @@ func _pedals(v: Vehicle, allowed: float, steer: float, dt: float) -> Dictionary:
 		# Uphill it takes more than that to get away at all.
 		if speed < 3.0:
 			throttle = minf(throttle + clampf(-v.global_transform.basis.z.y * 3.0, 0.0, 0.5), 1.0)
+			# Something heavy with its wheels turned hardly gets away on that little: more, the longer it only creeps.
+			throttle = minf(throttle + clampf((_blocked - 0.3) * 0.5, 0.0, 0.5), 1.0)
 	elif err < -0.3:
 		brake = clampf((-err - 0.3) * 0.2 + (_ease * 0.07 if _ease > 1.2 else 0.0), 0.0, 0.9)
 
@@ -1110,7 +1112,7 @@ func _pedals(v: Vehicle, allowed: float, steer: float, dt: float) -> Dictionary:
 	if v.speed < -0.3:
 		return {"steer": steer, "throttle": 0.0, "brake": 0.7}
 	if throttle > 0.2 and v.in_throttle > 0.2 and absf(v.speed) < 0.5 and allowed > 1.2: # really pushing, not just creeping
-		_blocked += dt
+		_blocked += dt * (1.0 if v.speed < 0.12 else 0.4) # on the move, if only just: that is not stuck yet
 		if _blocked > 2.5:
 			_blocked = 0.0
 			_tries += 1
