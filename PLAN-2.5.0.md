@@ -6,6 +6,13 @@ Starts when 2.0.0 is released. Asked for by the owner on 26 December 2026.
 
 **What comes first:** smooth driving. When looks and smoothness pull in different directions, smoothness wins.
 
+## 0. A rare crash, first of all
+
+- **Seen once, on 28 December 2026,** in a test on the Mac that took a lorry job up again from the menu. The engine (Godot 4.8) was reading a vehicle's file on a thread and preparing how its shape is drawn, while other shaders were still being compiled.
+- **Not seen again** in 245 trips from the menu into a drive and back, nor when reading files and making materials side by side for minutes. Those trips had no job in hand, which is the next thing to try.
+- **To do:** find it with a build of the engine that names its functions, look for a report or a mending in newer versions of the engine, and until then keep the reading of vehicle files apart from the compiling of shaders.
+- **Seen on the way:** every trip back to the menu leaves a small picture view in memory. The screen "Putting the car away" (`game/ui/warm_up.gd`, `only_cover`) makes one, never uses it and never frees it.
+
 ## 1. Freezes like the two found in 2.0.0
 
 The owner found two freezes on 26 December: the garage took minutes to open, and the picture stood still on the way to a special place. **Both are put right in 2.0.0** ([PLAN.md](PLAN.md), section 14). This version looks for others of the same kind, before a player finds them:
