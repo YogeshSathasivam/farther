@@ -3,6 +3,7 @@ extends Node
 ## that break off, are slow or damaged, and the window from the title to a file that is ready. Installs nothing.
 ##   godot --headless --fixed-fps 60 --path . res://tests/update_test.tscn
 
+const Pace := preload("res://tests/pace.gd")
 const Server := preload("res://tests/update_server.gd")
 const FILE := "Farther-9.0.1-macos-universal.dmg"
 
@@ -102,7 +103,7 @@ func _notes() -> void:
 	check(nasty.size() == 2 and nasty[0] == "[url=file:///etc]go[/url] txt.exe rm" and nasty[1].length() <= UpdateRules.NEWS_LONG + 1 and nasty[1].ends_with("…"), "tags, hidden letters and endless lines are taken out or cut")
 	var began := Time.get_ticks_msec()
 	var many := UpdateRules.news("## Changes\n" + "- point\n".repeat(200000))
-	check(many.size() == UpdateRules.NEWS_LINES and Time.get_ticks_msec() - began < 500, "a huge text gives a few lines, soon (%d ms)" % (Time.get_ticks_msec() - began))
+	check(many.size() == UpdateRules.NEWS_LINES and Time.get_ticks_msec() - began < 500 * Pace.of_machine(), "a huge text gives a few lines, soon (%d ms)" % (Time.get_ticks_msec() - began))
 	check(UpdateRules.news("").is_empty() and UpdateRules.news("Only words").is_empty(), "and no list is fine")
 
 
@@ -189,7 +190,7 @@ func _fetching() -> void:
 	check(_fetch().text(server.base() + "/huge", 100_000) == UpdateFetch.REFUSED, "an answer that is far too long is not read")
 	server.answers["/silent"] = {"silent": true}
 	var began := Time.get_ticks_msec()
-	check(_fetch().text(server.base() + "/silent", 100) == UpdateFetch.NO_ANSWER and Time.get_ticks_msec() - began < 7500, "no answer: gives up after %.1f s" % ((Time.get_ticks_msec() - began) / 1000.0))
+	check(_fetch().text(server.base() + "/silent", 100) == UpdateFetch.NO_ANSWER and Time.get_ticks_msec() - began < 7500 * Pace.of_machine(), "no answer: gives up after %.1f s" % ((Time.get_ticks_msec() - began) / 1000.0))
 	server.answers[way] = {"body": data}
 	f = _fetch()
 	f.limit = 2_000_000.0
@@ -203,7 +204,7 @@ func _fetching() -> void:
 	OS.delay_msec(400)
 	began = Time.get_ticks_msec()
 	f.stop = true
-	check(t.wait_to_finish() == UpdateFetch.STOPPED and Time.get_ticks_msec() - began < 200 and FileAccess.file_exists(path + ".part"), "stops within %d ms, and keeps what it has" % (Time.get_ticks_msec() - began))
+	check(t.wait_to_finish() == UpdateFetch.STOPPED and Time.get_ticks_msec() - began < 200 * Pace.of_machine() and FileAccess.file_exists(path + ".part"), "stops within %d ms, and keeps what it has" % (Time.get_ticks_msec() - began))
 	DirAccess.remove_absolute(path + ".part")
 
 

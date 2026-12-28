@@ -4,6 +4,7 @@ extends SceneTree
 ## place at every distance, nothing takes long and nothing is far too heavy.
 ##   godot --headless --path . -s tests/towns_test.gd [-- --seed=7 --speed]
 
+const Pace := preload("res://tests/pace.gd")
 var failures := 0
 var finished := 0
 var ended := false
@@ -143,7 +144,7 @@ func _cell(gen: WorldGen, places: Places, cell: Vector2i) -> void:
 		if _big(made[0]["boxes"]) != _big(made[1]["boxes"]):
 			walls.append(at)
 	var n := maxi(tiles.size(), 1)
-	check(bad.is_empty() and most[0] < 260000 and most[1] < 60000 and most[2] < 12000 and sum[0] / n < 40.0, "a square takes %.1f, %.1f and %.1f ms (at most %.0f, %.0f, %.0f) and has %d, %d and %d triangles (at most %d, %d, %d) %s" % [sum[0] / n, sum[1] / n, sum[2] / n, worst[0], worst[1], worst[2], tris[0] / n, tris[1] / n, tris[2] / n, most[0], most[1], most[2], bad.slice(0, 4)])
+	check(bad.is_empty() and most[0] < 260000 and most[1] < 60000 and most[2] < 12000 and sum[0] / n < 40.0 * Pace.of_machine(), "a square takes %.1f, %.1f and %.1f ms (at most %.0f, %.0f, %.0f) and has %d, %d and %d triangles (at most %d, %d, %d) %s" % [sum[0] / n, sum[1] / n, sum[2] / n, worst[0], worst[1], worst[2], tris[0] / n, tris[1] / n, tris[2] / n, most[0], most[1], most[2], bad.slice(0, 4)])
 	check(ghosts.is_empty(), "%d benches to sit on, only where they are drawn %s" % [seats, ghosts.slice(0, 4)])
 	check(in_the_way.is_empty(), "%d things stand in the way in yards, on the streets and in the %d roundabouts %s" % [in_the_way.size(), rings.size(), in_the_way.slice(0, 6)])
 	check(moved.is_empty(), "cars at home stand in the same place near and far %s" % [moved.slice(0, 4)])

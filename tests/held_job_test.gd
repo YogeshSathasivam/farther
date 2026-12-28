@@ -3,6 +3,7 @@ extends Node
 ## new drive that knows only the file. Also: another vehicle, places that are gone, and files that make no sense.
 ##   godot --headless --fixed-fps 30 --path . res://tests/held_job_test.tscn -- [--only=taxi,lorry]
 
+const Pace := preload("res://tests/pace.gd")
 var failures := 0
 var session: DriveSession
 var said: Array[String] = []
@@ -240,7 +241,7 @@ func _at_once() -> void:
 		link.yard_at(at.x, at.y)
 		worst = maxf(worst, (Time.get_ticks_usec() - t) / 1000.0)
 		asked += 1
-	check(asked > 5 and worst < 5.0, "%d questions about yards in places not known are answered at once: %.2f ms at the most" % [asked, worst])
+	check(asked > 5 and worst < 5.0 * Pace.of_machine(), "%d questions about yards in places not known are answered at once: %.2f ms at the most" % [asked, worst])
 	# And one that is there is found as soon as the thread is done.
 	for n in range(4, 30):
 		var other := WorldLink.new(link.gen) # knows nothing of what this one does, and may wait

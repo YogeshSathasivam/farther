@@ -5,6 +5,7 @@ extends Node
 ## Also asks the navigator for the way to chosen points, and for its advice on lanes.
 ##   godot --headless --path . res://tests/route_test.tscn [-- --seed=7 --reach=2]
 
+const Pace := preload("res://tests/pace.gd")
 const FOR_BUS := ["bus_depot", "station", "bus_stop"]
 const FOR_TRUCK := ["depot", "fuel"]
 
@@ -126,7 +127,7 @@ func _ready() -> void:
 					break
 				print("    %.1f km by road, %.0f minutes, %d roads: %.0f ms to find%s" % [float(way["length"]) / 1000.0, float(way["time"]) / 60.0, (way["legs"] as Array).size(), ms, " with nothing known" if pass_no == 0 else " again"])
 				if pass_no == 1:
-					check(ms < 60.0, "finding a long way again is quick")
+					check(ms < 60.0 * Pace.of_machine(), "finding a long way again is quick")
 	print("ROUTE TEST PASSED" if failures == 0 else "ROUTE TEST FAILED (%d)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 

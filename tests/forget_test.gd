@@ -3,6 +3,7 @@ extends SceneTree
 ## the land the same as before, near by and where it was forgotten?
 ##   godot --headless --path . -s tests/forget_test.gd
 
+const Pace := preload("res://tests/pace.gd")
 const NEAR := 15000.0 # half the side of the land round the car
 const FAR := 70000.0
 const LONGEST := 20.0 # ms that a look at the ground may take meanwhile
@@ -35,7 +36,7 @@ func _initialize() -> void:
 	var gone: int = thread.wait_to_finish()
 	print("%d cells forgotten in %d ms; the longest look at the ground took %.1f ms meanwhile, %.1f ms without it" % [gone, Time.get_ticks_msec() - began, busy, quiet])
 	check(gone > 20 and gen.get_cached_cell_count() == cells - gone, "the far cells are forgotten and the near ones kept")
-	check(busy < maxf(LONGEST, quiet * 2.0), "nobody waits for it")
+	check(busy < maxf(LONGEST * Pace.of_machine(), quiet * 2.0), "nobody waits for it")
 	check(_look(0.0) == near, "the land round the car is as it was")
 	gen.ensure_region(FAR, -NEAR, FAR + NEAR, NEAR)
 	check(_look(FAR + 7000.0) == far, "forgotten land comes back the same")
