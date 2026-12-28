@@ -55,6 +55,8 @@ func _run() -> void:
 	session = DriveSession.new()
 	get_tree().root.add_child(session)
 	session.start({"scene": "world", "vehicle": Args.text("vehicle", "coupe"), "seed": int(Args.number("seed", 20261224)), "start": int(Args.number("start", 1)), "time": Args.number("time", 13.0), "weather": "fair", "trailer": Args.text("trailer", "")})
+	if Args.has("shuffle"): # other traffic than usual
+		(session.world.get("traffic") as Traffic)._rng.seed = int(Args.number("shuffle", 1))
 	world = session.world
 	world.sync_loading = true
 	if world.atmosphere != null:
@@ -95,12 +97,78 @@ func _run() -> void:
 	var missed := 0
 	var gone := 0.0
 	var next_ask := 0.0
+	var stander: TrafficCar = null
+	var queue: Array[TrafficCar] = []
+	var stander_at := Transform3D.IDENTITY
 	var off := 0.0
 	for i in int(minutes * 60.0 * 120.0):
 		await get_tree().physics_frame
 		t = i / 120.0
 		var here := Vector2(v.global_position.x + world.origin_x, v.global_position.z + world.origin_z)
 		gone += absf(v.speed) / 120.0
+		if Args.has("queue"): # three wait on the road that it turns into in several goes, the first so many metres before the junction
+			var on := auto._moves
+			if queue.is_empty() and i % 15 == 0 and auto.turn != null and on.size() > 60 and auto._move * 10 > on.size() / 6 * 6 and on[auto._move * 6 + 4] > 0.0:
+				var back := Args.number("queue", 16.0)
+				var made: Array[TrafficCar] = []
+				var free := true
+				for id: String in ["muscle", "hatchback", "lorry"]:
+					var one := TrafficCar.new()
+					one.setup(world.traffic, id, Color.WHITE, true)
+					var on_road := RoadCursor.new()
+					on_road.roads = world.roads
+					on_road.key = auto.turn.to
+					on_road.forward = not auto.turn.to_forward
+					back += one.length * 0.5
+					on_road.set_along(on_road.length() - back if on_road.forward else back)
+					back += one.length * 0.5 + 2.0
+					one.cursor = on_road
+					one.temporary = false
+					one.lane = one._lane()
+					one.lane_home = one.lane
+					one.lane_target = one.lane
+					var there := on_road.lane_point(one.lane) - v.global_position
+					var beside := absf(there.dot(v.global_transform.basis.x))
+					free = free and (beside > one.half_w + 1.27 + 0.3 or absf(there.dot(v.global_transform.basis.z)) > one.length * 0.5 + 7.0)
+					made.append(one)
+				for one in made:
+					if not free: # the bus still swings through there: a moment later
+						one.free()
+						continue
+					world.traffic.add_child(one)
+					(world.traffic as Traffic).cars.append(one)
+					one.snap()
+					queue.append(one)
+				if free:
+					print("  a queue stands there from %.0f s on, %s" % [t, queue.map(func(q: TrafficCar) -> String: var w := v.global_transform.affine_inverse() * q.global_position; return "%.1f ahead %.1f right" % [-w.z, w.x])])
+			for q in queue:
+				if is_instance_valid(q):
+					q.speed = 0.0
+					q.back_wait = 99.0
+					q.back_off = 0.0
+					q.stopped_for = maxf(q.stopped_for, 5.0)
+		if Args.has("stander"): # somebody stands beside the way out of a turn in several goes, and cannot roll back
+			var goes := auto._moves
+			if stander == null and v.speed > 0.3 and goes.size() > 60 and auto._move * 10 > goes.size() / 6 * 8 - 4 and goes[auto._move * 6 + 4] > 0.0:
+				stander = (world.traffic as Traffic).add_parked(v.global_transform * Vector3(-Args.number("stander", 2.75), 0.0, -7.4) + Vector3(world.origin_x, 0.0, world.origin_z), v.global_transform.basis.z, 0.5)
+				stander.state = TrafficCar.State.DRIVING
+				stander.cursor = auto.cursor.copy()
+				stander.set_physics_process(false)
+				stander_at = stander.global_transform
+				print("  a %s stands beside it from %.0f s on" % [stander.spec_id, t])
+			if stander != null and is_instance_valid(stander):
+				stander.global_transform = stander_at.translated(Vector3.ZERO)
+				stander.speed = 0.0
+				stander.stopped_for += 1.0 / 120.0
+				stander.back_off = 0.0
+				stander.back_wait = 99.0
+		if Args.has("trace") and i % 180 == 0 and i / 120.0 > Args.number("trace", 0.0): # what autodrive is about, and who stands around it
+			var tr: Traffic = world.traffic
+			print("  %.1f s %.1f km/h of %.1f, pedals %.2f %.2f, move %d of %d gear %.0f, patience %.1f, balked %d, blocked %.1f tries %d, \"%s\", turn s %.1f" % [i / 120.0, v.speed_kmh(), auto.target_speed * 3.6, v.in_throttle, v.in_brake, auto._move, auto._moves.size() / 6, auto._moves[auto._move * 6 + 4] if auto._move * 6 + 4 < auto._moves.size() else 0.0, auto._patience, auto._balked, auto._blocked, auto._tries, auto.told, auto._turn_s])
+			for c in tr.cars:
+				var r := v.global_transform.affine_inverse() * c.global_position
+				if r.length() < 26.0:
+					print("        %s %.1f ahead %.1f right, facing %.1f, %.0f km/h, stopped %.0f, waits %s \"%s\", rolls back %.1f again in %.1f, room behind %s, trailer %s" % [c.spec_id, -r.z, r.x, c.heading.dot(-v.global_transform.basis.z), c.speed * 3.6, c.stopped_for, c.waiting, c.refused, c.back_off, c.back_wait, tr.room_behind(c) if c.back_off > 0.0 else "?", c.trailer != null])
 		if Args.has("watch") and i % 60 == 0:
 			var by := Args.text("watch").split_floats(",") # x, z: tells all about it there, twice a second
 			if here.distance_to(Vector2(by[0], by[1])) < 30.0:
@@ -131,6 +199,7 @@ func _run() -> void:
 				stands += 1
 				var traffic: Traffic = world.traffic
 				print("  STANDS  for a minute %s; in its way %s, wants %.0f km/h, pedals %.2f %.2f, signal %d, lane %.1f, aside %.1f" % [_place(), str(traffic.obstacle_for(v)), auto.target_speed * 3.6, v.in_throttle, v.in_brake, traffic.signal_state(auto.cursor.junction_ahead(), auto.cursor.key) if auto.cursor.valid() else -9, auto.lane_wanted(), auto.pass_shift])
+				print("           touches %s, blocked %.1f after %d tries, backing %.1f, stood %.0f s for people, steer %.2f, hill %.2f" % [v.get_colliding_bodies().map(func(b: Node) -> String: return "%s of %s" % [b.name, b.get_parent().name]), auto._blocked, auto._tries, auto._backing, auto._for_people, v.in_steer, -v.global_transform.basis.z.y])
 				var around: Array = traffic.cars.duplicate()
 				around.sort_custom(func(x: TrafficCar, y: TrafficCar) -> bool: return x.global_position.distance_squared_to(v.global_position) < y.global_position.distance_squared_to(v.global_position))
 				for k in mini(4, around.size()):
@@ -174,6 +243,7 @@ func _run() -> void:
 	print("%s drove %.1f km in %.0f minutes: %s%d places reached" % [Args.text("vehicle", "coupe"), gone / 1000.0, minutes, ways, arrived[0]])
 	check(gone > minutes * 350.0, "gets on (%.1f km)" % (gone / 1000.0))
 	check(touches == 0, "touches nothing (%d)" % touches)
+	check(not Args.has("queue") or not queue.is_empty(), "the queue it was to pass was there")
 	check(hard == 0, "no hard knock (%d)" % hard)
 	check(missed == 0, "misses no turn (%d)" % missed)
 	check(stands == 0, "never stands for more than a minute (%d)" % stands)

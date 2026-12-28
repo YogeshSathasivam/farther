@@ -19,6 +19,9 @@ var cursor := RoadCursor.new()
 var style := 0.85 # how much of the comfortable limit to use
 var in_the_way: Callable # optional: (vehicle, gear) -> whether something stands where it goes next while it turns forward and back
 var _patience := 0.0 # seconds it has waited for that
+var _dares := 0.0 # seconds left in which it goes on all the same, as long as it touches nothing
+var beside_turn := 0.0 # while it turns back, on which side somebody stands in its way: 1 right, -1 left. See Traffic
+var _aside := 0.0 # and how far it keeps to the other side for that
 var obstacle_ahead: Callable # optional: (vehicle) -> [distance, speed] of what is in front
 var target_speed := 0.0
 var pass_shift := 0.0 # sideways move asked for by the traffic, to go round something standing in the lane
@@ -153,13 +156,22 @@ func drive(v: Vehicle, dt: float) -> Dictionary:
 			turn = next
 			_turn_s = turn.seek(rx, rz, -to_turn)
 			_moves.clear()
+			_aside = 0.0
 			to_turn = INF
 			next = null
 
 	if turn != null and turn.awkward and _turn_s > turn.lead - turn.mouth_in - 1.0:
 		var gear := _moves[_move * 6 + 4] if _move * 6 + 4 < _moves.size() else 1.0
-		if in_the_way.is_valid() and not steer_only and _patience < 25.0 and in_the_way.call(v, gear):
+		_dares = maxf(_dares - dt, 0.0)
+		if in_the_way.is_valid() and not steer_only and in_the_way.call(v, gear, _dares > 0.0):
 			_patience += dt
+			if _patience > 8.0 and gear < 0.0 and _facing(_moves.size() / 6 - 1).dot(Vector2(fwd.x, fwd.z).normalized()) > 0.92 and not in_the_way.call(v, 1.0):
+				_out_of_turn(v) # nearly straight, and free ahead: it need not go back once more
+				return {"steer": 0.0, "throttle": 0.0, "brake": 0.4}
+			if _patience > 25.0: # nobody makes room: past it by a hand's breadth, if that will do
+				_patience = 10.0
+				_dares = 8.0
+				_aside = -0.45 * beside_turn
 			_blocked = 0.0
 			return {"steer": 0.0, "throttle": 0.0, "brake": 0.6, "reverse": v.speed < 0.0}
 		_patience = maxf(_patience - dt * 0.5, 0.0)
@@ -554,21 +566,12 @@ func _turn_back(v: Vehicle, rear: Vector3, fwd: Vector3) -> Dictionary:
 	if absf(off) > 0.9 or absf(askew) > 0.6:
 		_moves.clear() # not where it should be: think again
 		return {"steer": 0.0, "throttle": 0.0, "brake": 0.5, "reverse": gear < 0.0}
-	var want := _moves[_move * 6 + 5] - clampf(1.1 * askew * gear, -0.3, 0.3) - clampf(0.35 * off, -0.2, 0.2)
+	var want := _moves[_move * 6 + 5] - clampf(1.1 * askew * gear, -0.3, 0.3) - clampf(0.35 * (off - (_aside if gear > 0.0 else 0.0)), -0.2, 0.2)
 	var steer := clampf(atan(float(_body["base"]) * want) / deg_to_rad(float(v.spec["max_steer_deg"])), -1.0, 1.0)
 	told = "step %d of %d, off %.2f, askew %.2f" % [_move, n, off, askew]
 	if end == n - 1 and (left < 0.4 or (gear > 0.0 and _move >= end)):
 		# Out of it, and in line with the road.
-		_moves.clear()
-		_balked = 0
-		cursor.key = turn.to
-		cursor.forward = turn.to_forward
-		cursor.idx = 0.0
-		cursor.set_along(turn.mouth_out if cursor.forward else cursor.length() - turn.mouth_out)
-		_lateral = cursor.follow(v.global_position)
-		_lane_no = turn.lane_out
-		_lane_at = cursor.lane_offset(_lane_no)
-		turn = null
+		_out_of_turn(v)
 		return {"steer": steer, "throttle": 0.1, "brake": 0.0}
 	if left < 0.12 and end < n - 1:
 		if speed * gear > 0.12:
@@ -584,6 +587,20 @@ func _turn_back(v: Vehicle, rear: Vector3, fwd: Vector3) -> Dictionary:
 		return {"steer": steer, "throttle": 0.0, "brake": 0.8, "reverse": true}
 	var most := minf(1.7, sqrt(2.0 * 0.8 * maxf(left, 0.0)) + 0.35)
 	return {"steer": steer, "throttle": clampf((most - speed * gear) * 0.35 + 0.08, 0.0, 0.45), "brake": clampf((speed * gear - most - 0.3) * 0.4, 0.0, 0.6), "reverse": gear < 0.0}
+
+
+## The turn in several goes is done: from here on along the road it leads into.
+func _out_of_turn(v: Vehicle) -> void:
+	_moves.clear()
+	_balked = 0
+	cursor.key = turn.to
+	cursor.forward = turn.to_forward
+	cursor.idx = 0.0
+	cursor.set_along(turn.mouth_out if cursor.forward else cursor.length() - turn.mouth_out)
+	_lateral = cursor.follow(v.global_position)
+	_lane_no = turn.lane_out
+	_lane_at = cursor.lane_offset(_lane_no)
+	turn = null
 
 
 func _spot(i: int) -> Vector2:

@@ -279,6 +279,10 @@ func _make_room(dt: float, near: bool) -> void:
 	accel = 0.0
 	var by := minf(dt * 0.9, back_off)
 	if by <= 0.0 or not traffic.room_behind(self):
+		if turn == null and aside > 0.0 and lane != lane_target: # to the side, then
+			aside -= dt
+			lane = move_toward(lane, lane_target, dt * 0.2)
+			_pose(0.0, dt, near)
 		return
 	if turn != null and turn_s <= by and cursor.key == turn.from:
 		turn = null # back on the road it came along

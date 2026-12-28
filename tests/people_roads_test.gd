@@ -31,6 +31,13 @@ func _run() -> void:
 	get_tree().quit(mini(failed, 1))
 
 
+func _to_gate(world: World, x: float, z: float) -> float:
+	var best := INF
+	for c: Rails.Crossing in (world.rails as Rails).gates_near(Vector2(x, z), 60.0):
+		best = minf(best, maxf(0.0, absf((x - c.x) * c.rx + (z - c.z) * c.rz) - c.reach))
+	return best
+
+
 func _town(town: Array) -> void:
 	var session := DriveSession.new()
 	get_tree().root.add_child(session)
@@ -61,6 +68,7 @@ func _town(town: Array) -> void:
 				break
 		for id: int in people.walkways.ways:
 			_try_way(world, people.walkways.ways[id], ways_out)
+		var jumped := {} # when each was last seen out of the way of a car
 		for i in int(Args.number("seconds", 14) / DT):
 			await get_tree().process_frame
 			if i % 15 != 0:
@@ -69,6 +77,8 @@ func _town(town: Array) -> void:
 				var p: Person = people.folk[id]
 				var at := p.place()
 				var doing := people.crowd.sim.doing(id)
+				if doing >= 4:
+					jumped[id] = i
 				if p.shown < 0.5 or p.vehicle != null:
 					continue
 				looks += 1
@@ -79,11 +89,13 @@ func _town(town: Array) -> void:
 				if cross < 3.0:
 					phones += int(people.crowd.sim.get_overlay(id, 0) in [PeopleCrowd.Over.PHONE_READ, PeopleCrowd.Over.PHONE_EAR])
 					continue
-				if doing >= 4: # jumped clear of a car, and on the way back
+				if p.spot != null and (p.spot as Gatherings.Spot).use == Gatherings.Use.GATE and _to_gate(world, at[0], at[2]) < 6.0:
+					continue # over the tracks, on the edge of the road: there is no other way
+				if i - int(jumped.get(id, -99999)) < 3.0 / DT: # jumped clear of a car, and on the way back
 					close += 1
 					continue
 				on_road += 1
-				_tell("somebody on the road, %.1f m in, %.1f m from a crossing, busy '%s', doing %d, way %s, on crossing %d, with %s, at %.1f %.1f" % [off, cross, p.busy, doing, _name(people.walkways, p.way), p.on_crossing, p.with != null, at[0], at[2]], "%s %d" % [p.busy, id])
+				_tell("somebody on the road, %.1f m in, %.1f m from a crossing, busy '%s', doing %d, way %s, on crossing %d, with %s, jumped %.1f s ago, at %.1f %.1f" % [off, cross, p.busy, doing, _name(people.walkways, p.way), p.on_crossing, p.with != null, (i - int(jumped.get(id, -99999))) * DT, at[0], at[2]], "%s %d" % [p.busy, id])
 	check(looks > 0, "%s: people were there to look at" % place.get("name", "?"))
 	check(on_road == 0, "%s: %d of %d looks found somebody on a carriageway away from a crossing (%d more had jumped clear of a car)" % [place.get("name", "?"), on_road, looks, close])
 	check(ways_out.is_empty(), "%s: %d pavements lead over a carriageway" % [place.get("name", "?"), ways_out.size()])

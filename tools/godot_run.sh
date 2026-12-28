@@ -2,7 +2,7 @@
 # Runs Godot with a time limit and prints its output without the noise.
 # Usage: tools/godot_run.sh <seconds> <godot arguments...>
 LIMIT="$1"; shift
-[ "$GITHUB_ACTIONS" = true ] && LIMIT=$((LIMIT * 3)) # shared machines, several times slower
+[ "$GITHUB_ACTIONS" = true ] && LIMIT=$((LIMIT * 5)) # shared machines, several times slower
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$(mktemp)"

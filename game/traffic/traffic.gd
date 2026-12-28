@@ -1324,19 +1324,31 @@ func _ask_for_room(v: Vehicle, auto: Autodrive) -> void:
 
 
 ## Whether a vehicle stands or drives where the player's goes next, while autodrive turns it forward and back. One that
-## stands there is asked to roll back.
-func in_the_way(v: Vehicle, gear: float) -> bool:
+## stands there is asked to roll back. With close, only what it would really touch in the next moment.
+func in_the_way(v: Vehicle, gear: float, close: bool = false) -> bool:
 	var f := Vector2(-v.global_transform.basis.z.x, -v.global_transform.basis.z.z).normalized()
-	var ahead := 1.6 + absf(v.speed) * 0.8
+	var ahead := (0.4 if close else 1.6) + absf(v.speed) * 0.8
+	var room := 0.1 if close else 0.3
 	var at := Vector2(v.global_position.x, v.global_position.z) + f * gear * ahead * 0.5
+	var nose := Vector2(v.global_position.x, v.global_position.z) + f * _player_length * 0.25
 	var found := false
 	for o in cars:
 		if o.global_position.distance_to(v.global_position) > 25.0 or not o.is_moving_traffic():
 			continue
+		if o.speed < 1.0 and o.stopped_for > 3.0 and o.aside <= 0.0 and o.turn == null and not o.passing and o.cursor != null and o.cursor.valid() and Vector2(o.heading.x, o.heading.z).dot(f) < -0.7:
+			# The queue it turns in beside keeps to its own edge until it is by.
+			o.aside_by = _edge_room(o.cursor, o.lane_home, o.half_w)
+			o.aside = 25.0
+			o.lane_target = o.lane_home + RoadCursor.side * o.aside_by
 		var there := Vector2(o.global_position.x, o.global_position.z)
-		if (there - at).dot(f) * gear < 0.0 or not boxes_touch(at, f, Vector2(_player_half_w + 0.3, (_player_length + ahead) * 0.5), there, Vector2(o.heading.x, o.heading.z).normalized(), Vector2(o.half_w, o.length * 0.5)):
+		var o_faces := Vector2(o.heading.x, o.heading.z).normalized()
+		# Going back, its nose swings out to the side.
+		var beside_nose := gear < 0.0 and boxes_touch(nose, f, Vector2(_player_half_w + (0.25 if close else 0.6), _player_length * 0.25), there, o_faces, Vector2(o.half_w, o.length * 0.5))
+		if not beside_nose and ((there - at).dot(f) * gear < 0.0 or not boxes_touch(at, f, Vector2(_player_half_w + room, (_player_length + ahead) * 0.5), there, Vector2(o.heading.x, o.heading.z).normalized(), Vector2(o.half_w, o.length * 0.5))):
 			continue
 		found = true
+		if driver != null and driver.autodrive != null:
+			driver.autodrive.beside_turn = signf((there - at).dot(Vector2(-f.y, f.x)))
 		if o.back_wait <= 0.0 and o.speed < 1.0 and o.trailer == null:
 			o.back_off = 4.0
 			o.back_wait = 14.0
@@ -1589,7 +1601,8 @@ func _player_turns_back(node_id: Vector3i) -> bool:
 
 ## The player gets the junction if they are coming up to it at speed.
 func _player_claims(node_id: Vector3i, car: TrafficCar, line: float) -> bool:
-	if line < 1.0:
+	# Too late to stop. One that has rolled up to the line and all but stands there still lets a moving player go.
+	if line < 1.0 and (line < -1.5 or car.speed > 2.5 or absf(player.speed) < 1.5):
 		return false
 	var info: Dictionary = world.roads.nodes.get(node_id, {})
 	if info.is_empty():

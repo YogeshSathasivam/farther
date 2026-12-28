@@ -115,6 +115,7 @@ run "autodrive hauls a full trailer" godot --fixed-fps 30 res://tests/haul_test.
 run "round a roundabout: car, bus and lorry" godot --fixed-fps 30 res://tests/ring_test.tscn
 run "no barrier across a road or a roundabout" godot res://tests/barriers_test.tscn
 run "autodrive switched on in odd places" godot --fixed-fps 30 res://tests/switch_on_test.tscn
+run "a bus gets past a queue beside its tight turn" godot --fixed-fps 30 res://tests/long_drive_test.tscn -- --minutes=2.5 --vehicle=bus --start=6 --traffic=empty --queue=11
 run "autodrive by routes in traffic: the bus" godot --fixed-fps 30 res://tests/long_drive_test.tscn -- --minutes=4 --vehicle=bus --start=6
 for b in car van bus rig traffic; do
 	run "turns of every kind: $b" godot --fixed-fps 30 res://tests/turns_test.tscn -- --body=$b --each=1
@@ -127,6 +128,7 @@ run "open-road drive, mountains in rain" godot --fixed-fps 30 res://tests/drive_
 run "open-road drive, snow, pickup" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=5 --snow --vehicle=pickup
 run "town drive" godot --fixed-fps 30 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6
 run "town drive on a slow machine" godot --fixed-fps 13 res://tests/drive_test.tscn -- --minutes=$MINUTES --start=6 --late
+run "a car waiting at a junction lets the player go first" godot --fixed-fps 30 res://tests/meet_test.tscn -- --mine=3 --steps=4 --by=14 --case=0,0,1,2
 run "traffic, realistic" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=$MINUTES --preset=realistic
 run "traffic stands on its shadow in the mountains" godot --fixed-fps 60 res://tests/under_test.tscn -- --at=2
 run "traffic on a motorway, past its slip roads in the outer lane" godot --fixed-fps 30 res://tests/traffic_test.tscn -- --minutes=2 --preset=realistic --start=12
