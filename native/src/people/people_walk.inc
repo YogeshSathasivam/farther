@@ -571,7 +571,10 @@ void PeopleSim::walk(Folk &f, int id, float dt) {
 		const float l = std::sqrt(tx * tx + tz * tz);
 		const Spot h = on_path(f, f.gone, dir);
 		f.lat = (float)((f.x - h.x) * -dir.z + (f.z - h.z) * dir.x);
-		if (l < 0.3f || (f.lat > -f.room_l - 0.05f && f.lat < f.room_r + 0.05f)) {
+		// Who jumped on past the end of the line, or back before its start, is not on it, however straight ahead that was.
+		const float beyond = std::fabs((float)((f.x - h.x) * dir.x + (f.z - h.z) * dir.z));
+		f.flee_t += dt;
+		if (l < 0.3f || f.flee_t > 9.0f || (beyond < 0.3f && f.lat > -f.room_l - 0.05f && f.lat < f.room_r + 0.05f)) {
 			f.doing = WALKING;
 		} else {
 			f.now = towards(f.now, std::max(f.pace, 1.6f), 3.0f, dt);

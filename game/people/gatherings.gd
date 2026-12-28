@@ -359,6 +359,12 @@ func mind(p: Person) -> void:
 	if s == null:
 		p.fading = -1.0
 		return
+	if s == bench: # frightened off it: there is nowhere to stroll about, so on along the nearest pavement
+		sim.look_at(p.id, 0.0, 0.0)
+		p.spot = null
+		p.busy = ""
+		p.way = 0
+		return
 	p.until = people.clock + 2.0
 	sim.look_at(p.id, _rng.randf_range(-40.0, 40.0), 0.0)
 	var to := _free_place(s)

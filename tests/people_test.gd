@@ -113,6 +113,7 @@ func _cars_at_crowds() -> void:
 					if out < 0.15:
 						touched += 1
 	_stands_again(crowd)
+	_back_on_the_line(crowd)
 	sim.clear()
 	check(touched == 0, "no car touched anybody in %d runs through 60 people at 6 to 180 km/h (nearest %.2f m)" % [runs, worst])
 	check(worst < 1.0, "and they do not run from cars that are far off")
@@ -136,6 +137,29 @@ func _stands_again(crowd: PeopleCrowd) -> void:
 		far = maxf(far, Vector2(p[0] - 0.6, p[2]).length())
 	var at := sim.get_place(id)
 	check(far > 0.5 and Vector2(at[0] - 0.6, at[2]).length() < 0.1 and sim.doing(id) == 0, "somebody who stood jumped %.1f m aside and is back, %.2f m from where they stood" % [far, Vector2(at[0] - 0.6, at[2]).length()])
+
+
+## Somebody at the end of a short walk who jumped on past it, or back before its start, walks back at once.
+func _back_on_the_line(crowd: PeopleCrowd) -> void:
+	var sim := crowd.sim
+	for side: float in [1.0, -1.0]:
+		sim.clear()
+		var line := PackedFloat64Array([-2.0, 0.0, 0.0, 0.0, 0.0, 0.0]) if side > 0.0 else PackedFloat64Array([0.0, 0.0, 0.0, 4.0, 0.0, 0.0])
+		var id := sim.add(0, line[0], 0.0, 0.0, -PI * 0.5, 1.0, crowd.colours(0, RandomNumberGenerator.new()), 3)
+		sim.follow(id, line, 1.1 if side > 0.0 else 0.0, 0.0, 0.5, 0.5)
+		var z := 45.0
+		var far := 0.0
+		var clear_for := 0.0
+		var out_for := 0.0
+		for i in 60 * 14:
+			z -= 10.0 * DT
+			sim.set_threats(PackedFloat64Array([-0.6 * side, z, 0.0, -10.0, 0.0, -1.0, 2.3, 0.95, 1.0]))
+			sim.draw(DT, Vector3(0.0, 2.0, 10.0), 0.0, 0.0)
+			var out := sim.get_place(id)[0] * side
+			far = maxf(far, out)
+			clear_for += DT if sim.doing(id) == 4 or sim.doing(id) == 5 else 0.0
+			out_for += DT if out > 0.35 else 0.0
+		check(far > 0.8 and out_for - clear_for < 2.0, "somebody %s of their way jumped %.1f m on, and was back %.1f s after the fright" % ["at the end" if side > 0.0 else "at the start", far, out_for - clear_for])
 
 
 ## New people come as fast on a slow machine: 13 pictures a second here.
@@ -398,6 +422,20 @@ func _on_benches(world: World, people: People, session: DriveSession) -> void:
 			on = on or Vector2(float(b[0]) - at[0], float(b[2]) - at[2]).length() < 0.8 and absf(float(b[1]) - at[1]) < 0.3
 		off += int(not on)
 	check(sitting.size() > 0 and off == 0, "%d sit on benches, %d of them beside one" % [sitting.size(), off])
+	# Whoever a car frightens off a bench goes on along the pavement beside it, not across the town.
+	for p: Person in sitting:
+		people.crowd.sim.set_sit(p.id, -1.0, 0.0, 0.25)
+		p.busy = "about"
+	var walks := 0
+	var astray := 0
+	for i in 60 * 24:
+		await get_tree().process_frame
+	for p: Person in sitting:
+		if not p.alive() or p.way == 0 and p.busy == "": # out of sight, or in a park, with no pavement near
+			continue
+		walks += 1
+		astray += int(p.busy != "" or p.spot != null or not people.walkways.ways.has(p.way))
+	check(walks > 0 and astray == 0, "%d got up and walked on, %d of them not along a pavement" % [walks, astray])
 
 
 func _held_up(world: World, people: People, session: DriveSession) -> void:

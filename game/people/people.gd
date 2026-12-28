@@ -266,6 +266,7 @@ func _hear() -> void:
 					_use_phone(p, false)
 				if p.busy == "sit": # up and away
 					crowd.sim.set_sit(p.id, -1.0, 0.0, 0.25)
+					crowd.sim.overlay(p.id, 0, PeopleCrowd.Over.NONE, 0.25) # hands off the lap
 					p.busy = "about"
 				stats["frights" if news[i + 1] == 2 else "leaps"] += 1
 				if news[i + 2] == 0 and crowd.sim.alive(p.id): # they may be gone in the same moment
