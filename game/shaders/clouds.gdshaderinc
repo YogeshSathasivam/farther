@@ -3,6 +3,7 @@
 
 uniform vec3 sun_dir = vec3(0.3, 0.8, 0.2);
 uniform vec3 moon_dir = vec3(-0.3, -0.8, -0.2);
+uniform float moon_glow = 1.0; // how much light the moon gives, by its phase
 uniform float turbidity = 3.0;
 uniform float rayleigh = 2.2;
 uniform float cloud_cover = 0.35; // 0 clear .. 1 solid
@@ -128,7 +129,7 @@ void sky_colors(vec3 up_dir, vec3 dir, vec3 sun, vec3 moon, out vec3 sun_col, ou
 	float day = smoothstep(-0.12, 0.05, sun.y);
 	float night = 1.0 - smoothstep(-0.22, -0.02, sun.y);
 	// Deep blue night sky with a faint glow where the moon is.
-	float moon_up = smoothstep(-0.1, 0.1, moon.y);
+	float moon_up = smoothstep(-0.1, 0.1, moon.y) * moon_glow;
 	night_col = vec3(0.004, 0.007, 0.016) * (1.0 + 2.0 * (1.0 - up_dir.y)) * (0.5 + 0.8 * moon_up);
 	night_col += vec3(0.01, 0.014, 0.022) * moon_up * pow(max(dot(dir, moon), 0.0), 6.0);
 	vec3 ext;

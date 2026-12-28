@@ -1,4 +1,6 @@
 #include "world_gen.h"
+#include "world_rivers.h"
+#include "world_terrain.h"
 
 #include "../util/noise.h"
 
@@ -11,6 +13,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
+#include <functional>
 #include <mutex>
 #include <queue>
 
@@ -27,16 +31,25 @@ struct Vec2d {
 
 } // namespace
 
-WorldGen::WorldGen() {}
+WorldGen::WorldGen() {
+	new_land();
+}
 WorldGen::~WorldGen() {}
+
+void WorldGen::new_land() {
+	old_land = std::move(land);
+	land = std::make_unique<Land>(seed, hilliness);
+}
 
 void WorldGen::set_seed(int64_t p_seed) {
 	seed = (uint64_t)p_seed * 0x9e3779b97f4a7c15ULL + 0x1234567ULL;
+	new_land();
 	clear_cache();
 }
 
 void WorldGen::set_hilliness(double v) {
 	hilliness = v;
+	new_land();
 	clear_cache();
 }
 
@@ -46,104 +59,47 @@ void WorldGen::set_road_twist(double v) {
 }
 
 void WorldGen::clear_cache() {
-	std::unique_lock<std::shared_mutex> lock(mtx);
+	std::unique_lock<QuickLock> lock(mtx);
 	cells.clear();
 	buckets.clear();
 	node_buckets.clear();
 	site_buckets.clear();
 	settled.clear();
+	place_buckets.clear();
+	lot_buckets.clear();
+	std::unique_lock<QuickLock> steps(steps_mtx);
+	node_cache.clear();
+	for (auto &one : raw_cache) {
+		one.clear();
+	}
+	for (auto &one : plain_cache) {
+		one.clear();
+	}
+	for (auto &one : eased_cache) {
+		one.clear();
+	}
+	place_cache.clear();
+	route_cache.clear();
+	toil_cache.clear();
+	for (auto &one : built_cache) {
+		one.clear();
+	}
+	hub_cache.clear();
+	first_hubs.clear();
+	motorway_cache.clear();
+	laid_cache.clear();
+	motorway_plans.clear();
+	rail_known.clear();
+	stop_cache.clear();
+	rail_cache.clear();
+	course_cache.clear();
+	way_cache.clear();
+	calls_cache.clear();
 }
 
 int64_t WorldGen::get_cached_cell_count() const {
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	return (int64_t)cells.size();
-}
-
-// ---------------------------------------------------------------------------
-// Terrain
-// ---------------------------------------------------------------------------
-
-void WorldGen::fields(double x, double z, Fields &f) const {
-	f.cont = fbm(seed + 11, x / 26000.0, z / 26000.0, 4) + 0.12;
-	f.coast = smoothstep(-0.20, -0.03, f.cont);
-	f.inland = smoothstep(-0.03, 0.30, f.cont);
-	double mfield = fbm(seed + 23, x / 15000.0, z / 15000.0, 3);
-	f.mount = smoothstep(0.10, 0.46, mfield + 0.3 * f.inland - 0.12) * f.inland;
-	f.hfield = clamp01(0.5 + 0.9 * fbm(seed + 37, x / 7000.0, z / 7000.0, 2));
-	f.moist = fbm(seed + 43, x / 12000.0, z / 12000.0, 3) + 0.08;
-	f.temp = fbm(seed + 47, x / 30000.0, z / 30000.0, 2);
-	f.desert = smoothstep(0.16, 0.36, -f.moist) * smoothstep(-0.18, 0.10, f.temp) * (1.0 - f.mount) * f.inland;
-}
-
-double WorldGen::height_from_fields(double x, double z, const Fields &f) const {
-	double hills = fbm(seed + 41, x / 1500.0, z / 1500.0, 5);
-	double amp = lerp(26.0, 165.0, f.hfield * f.hfield) * hilliness * (1.0 - 0.6 * f.desert);
-	double h = -80.0 * (1.0 - f.coast) + f.coast * (5.0 + 38.0 * f.inland);
-	// Land rises away from the sea, so beaches stay gentle and the interior rolls.
-	double rise = 0.2 + 0.8 * smoothstep(0.0, 0.5, f.inland);
-	h += hills * amp * (0.25 + 0.75 * f.coast) * rise;
-	// Smaller rises and dips between the big hills.
-	h += fbm(seed + 44, x / 430.0, z / 430.0, 3) * lerp(5.0, 17.0, f.hfield) * hilliness * f.coast * rise * (1.0 - 0.5 * f.desert);
-	if (f.mount > 0.002) {
-		double r = ridged(seed + 53, x / 4200.0, z / 4200.0, 6);
-		h += f.mount * (60.0 + r * 1450.0) * hilliness;
-		// Crags and gullies too small for the ranges themselves.
-		h += f.mount * (ridged(seed + 62, x / 210.0, z / 210.0, 4) - 0.35) * 16.0 * hilliness;
-	}
-	if (f.desert > 0.002) {
-		double warp = perlin(seed + 72, x / 900.0, z / 900.0) * 1.6;
-		double d = 1.0 - std::fabs(perlin(seed + 71, x / 260.0 + warp, z / 430.0));
-		h += f.desert * d * d * 13.0;
-	}
-	h += fbm(seed + 61, x / 85.0, z / 85.0, 3) * (1.2 + 3.0 * f.mount) * f.coast;
-	return h;
-}
-
-double WorldGen::base_height(double x, double z) const {
-	Fields f;
-	fields(x, z, f);
-	return height_from_fields(x, z, f);
-}
-
-void WorldGen::splat(double x, double z, double h, double ny, const Fields &f, float &rock, float &sand, float &snow, float &dirt) const {
-	double steep = 1.0 - ny;
-	double n = perlin(seed + 91, x / 37.0, z / 37.0);
-	double r = smoothstep(0.16, 0.34, steep + n * 0.04) + f.mount * smoothstep(500.0, 1100.0, h) * 0.5;
-	double beach = (1.0 - smoothstep(1.6, 3.4, h + n * 0.8)) * (1.0 - smoothstep(0.05, 0.25, steep));
-	double s = std::max(beach, f.desert * (1.0 - r * 0.6));
-	double snowline = 900.0 - f.temp * 500.0;
-	double sn = smoothstep(snowline - 90.0, snowline + 90.0, h + n * 70.0) * (1.0 - smoothstep(0.30, 0.55, steep));
-	double forest_floor = smoothstep(0.05, 0.3, f.moist) * 0.35 * (0.5 + 0.5 * perlin(seed + 92, x / 60.0, z / 60.0));
-	double d = clamp01(forest_floor * (1.0 - f.desert));
-	rock = (float)clamp01(r);
-	sand = (float)clamp01(s * (1.0 - sn));
-	snow = (float)clamp01(sn);
-	dirt = (float)(d * (1.0 - rock) * (1.0 - sand) * (1.0 - snow));
-}
-
-static double tree_density(uint64_t seed, double x, double z, double h, double ny, const WorldGen::Fields &f, double &farm_out, double &hedge_out, double &tint_out) {
-	// Farmland: a patchwork of fields with trees only along the hedgerows.
-	double farm = (1.0 - smoothstep(0.22, 0.42, f.hfield)) * smoothstep(-0.2, 0.0, f.moist) * (1.0 - f.desert) * (1.0 - f.mount) * smoothstep(0.3, 0.8, f.inland);
-	double rx = x * 0.906 - z * 0.423, rz = x * 0.423 + z * 0.906;
-	double fx = rx / 230.0, fz = rz / 150.0;
-	double cx = std::floor(fx), cz = std::floor(fz);
-	double ex = std::min(fx - cx, 1.0 - (fx - cx)) * 230.0;
-	double ez = std::min(fz - cz, 1.0 - (fz - cz)) * 150.0;
-	double edge = std::min(ex, ez);
-	tint_out = hash01(seed, (int64_t)cx, (int64_t)cz, 301);
-	hedge_out = farm * (1.0 - smoothstep(2.0, 5.0, edge));
-	farm_out = farm;
-
-	double snowline = 900.0 - f.temp * 500.0;
-	double base = smoothstep(-0.18, 0.22, f.moist) * (1.0 - f.desert);
-	double patch = smoothstep(-0.12, 0.18, fbm(seed + 81, x / 900.0, z / 900.0, 3) + 0.3 * f.moist);
-	double d = base * patch;
-	d *= smoothstep(2.5, 5.0, h); // no trees on the beach
-	d *= smoothstep(0.62, 0.80, ny); // or on cliffs
-	d *= 1.0 - smoothstep(snowline - 260.0, snowline - 80.0, h); // tree line
-	d = d * (1.0 - farm) + hedge_out * 0.9 + farm * 0.01;
-	d += f.desert * 0.015;
-	return clamp01(d);
 }
 
 // ---------------------------------------------------------------------------
@@ -152,46 +108,225 @@ static double tree_density(uint64_t seed, double x, double z, double h, double n
 
 WorldGen::NodeInfo WorldGen::node_at(int64_t ci, int64_t cj) const {
 	NodeInfo n;
-	for (int k = 0; k < 6; k++) {
-		double px = ((double)ci + 0.2 + 0.6 * hash01(seed, ci, cj, 100 + k * 2)) * CELL;
-		double pz = ((double)cj + 0.2 + 0.6 * hash01(seed, ci, cj, 101 + k * 2)) * CELL;
-		double h = base_height(px, pz);
-		if (h < 3.5 || h > 1150.0) {
+	n.ci = ci;
+	n.cj = cj;
+	// Many more cells are asked about than are ever driven through (for the map, or to find a
+	// start), so this goes by the quick look at the land. seat_node() gives the exact height.
+	auto look = [&](double x, double z, double &gap, bool &lake) {
+		Fields f;
+		double level;
+		const double h = land->survey(x, z, f, gap, level);
+		lake = level > h - 3.0;
+		return h;
+	};
+	// The steepest way off a place, and whether there is a lake on any side of it.
+	auto slope_at = [&](double x, double z, double h, bool &wet) {
+		double steepest = 0.0;
+		wet = false;
+		for (int d = 0; d < 4; d++) {
+			double gap;
+			bool lake;
+			steepest = std::max(steepest, std::fabs(look(x + (d - 1) % 2 * 90.0, z + (d - 2) % 2 * 90.0, gap, lake) - h) / 90.0);
+			wet = wet || lake;
+		}
+		return steepest;
+	};
+	// The first six tries want a good distance to the nearest river, the rest make do with less.
+	// Among mountains the lowest of them all is taken: junctions and villages lie in the valleys.
+	int best = -1;
+	double low = 1e9;
+	for (int q = 0; q < 12; q++) {
+		const int k = q % 6;
+		const double px = ((double)ci + 0.2 + 0.6 * hash01(seed, ci, cj, 100 + k * 2)) * CELL;
+		const double pz = ((double)cj + 0.2 + 0.6 * hash01(seed, ci, cj, 101 + k * 2)) * CELL;
+		double dry;
+		bool lake, wet;
+		const double h = look(px, pz, dry, lake);
+		if (h < 4.5 || h > 1150.0 || h >= low || lake || dry < (q < 6 ? 300.0 : 200.0)) {
 			continue;
 		}
-		double hx = base_height(px + 40.0, pz), hz = base_height(px, pz + 40.0);
-		double slope = std::max(std::fabs(hx - h), std::fabs(hz - h)) / 40.0;
-		if (slope > 0.16 && k < 5) {
+		const double slope = slope_at(px, pz, h, wet);
+		if (wet || (slope > 0.16 && (q < 11 || best >= 0))) {
+			continue; // on a hillside, or on the brink of a lake
+		}
+		Fields f;
+		double gap, level;
+		land->survey(px, pz, f, gap, level);
+		if (f.mount < 0.08) {
+			best = k;
+			break;
+		}
+		// A road runs straight out of a junction: better a valley floor with room for that than a ledge.
+		// And the land has to fall away gently enough to drive down on it, on three sides at least: nobody
+		// builds a junction on top of a cliff, where every road to it would stand on stilts.
+		double rise = 0.0;
+		int ways = 0;
+		for (int d = 0; d < 8; d++) {
+			bool gentle = true;
+			for (double out : { 330.0, 750.0, 1250.0 }) {
+				const double there = look(px + std::cos(d * 0.7853982) * out, pz + std::sin(d * 0.7853982) * out, gap, wet);
+				rise += out < 400.0 ? std::fabs(there - h) / (8.0 * 330.0) : 0.0;
+				gentle = gentle && std::max(there, 0.0) > h - 0.085 * out - 18.0;
+			}
+			ways += gentle;
+		}
+		if (ways < 3) {
 			continue;
 		}
-		// Node height is an average, so the junction sits level in its surroundings.
-		double hs = h + hx + hz + base_height(px - 40.0, pz) + base_height(px, pz - 40.0);
+		const double worth = h + 1500.0 * std::max(0.0, rise - 0.08) + 40.0 * (8 - ways);
+		if (worth < low) {
+			best = k;
+			low = worth;
+		}
+	}
+	if (best >= 0) {
+		const double px = ((double)ci + 0.2 + 0.6 * hash01(seed, ci, cj, 100 + best * 2)) * CELL;
+		const double pz = ((double)cj + 0.2 + 0.6 * hash01(seed, ci, cj, 101 + best * 2)) * CELL;
+		double dry, gap;
+		bool lake, wet;
+		double h = look(px, pz, dry, lake);
+		const double slope = slope_at(px, pz, h, wet);
 		n.exists = true;
 		n.x = px;
 		n.z = pz;
-		n.y = (float)std::max(hs / 5.0, 3.0);
+		n.y = (float)std::max(h, 3.0);
 		Fields f;
-		fields(px, pz, f);
+		land->survey(px, pz, f, gap, h);
+		h = n.y;
 		double r = hash01(seed, ci, cj, 7);
 		bool flat = slope < 0.07 && f.mount < 0.2;
-		if (r < 0.07 && flat && f.desert < 0.5) {
+		// Some stretches of country are thickly settled, others are left almost empty.
+		n.pop = clamp01(0.5 + 0.75 * perlin(seed + 41, px / 21000.0, pz / 21000.0) + 0.25 * perlin(seed + 42, px / 8000.0, pz / 8000.0)) * (1.0 - 0.8 * f.desert) * (1.0 - 0.75 * clamp01(f.mount * 1.6));
+		double city = 0.05 + 0.2 * n.pop, town = city + 0.1 + 0.2 * n.pop, village = town + 0.22 + 0.2 * n.pop;
+		// A town of any size is laid out on level, dry ground: how many of the places round it are that?
+		auto level_round = [&](double reach, double steep) {
+			int good = 0;
+			for (int d = 0; d < 8; d++) {
+				double water;
+				bool pool;
+				const double there = look(px + std::cos(d * 0.7853982) * reach, pz + std::sin(d * 0.7853982) * reach, water, pool);
+				good += there > 2.5 && std::fabs(there - h) < reach * steep && !pool && water > 60.0;
+			}
+			return good;
+		};
+		if (r < city && flat && f.desert < 0.5 && dry > 430.0 && level_round(420.0, 0.06) == 8 && level_round(780.0, 0.05) >= 7) {
 			n.type = 3;
-		} else if (r < 0.24 && flat) {
+		} else if (r < town && flat && dry > 240.0 && level_round(300.0, 0.08) >= 7) {
 			n.type = 2;
-		} else if (r < 0.50) {
+		} else if (r < village && dry > 150.0) {
 			n.type = 1;
-		} else if (r < 0.64) {
+		} else if (r > 0.88) {
 			n.type = 4;
 		} else {
 			n.type = 0;
 		}
+		n.turn = (hash01(seed, ci, cj, 9) - 0.5) * 0.7;
 		n.radius = n.type == 3 ? 16.0f : (n.type == 2 ? 14.0f : 12.0f);
-		return n;
 	}
 	return n;
 }
 
+// A junction sits level in its surroundings, so its height is an average.
+void WorldGen::seat_node(NodeInfo &n) const {
+	if (n.exists) {
+		const double sum = base_height(n.x, n.z) + base_height(n.x + 40.0, n.z) + base_height(n.x, n.z + 40.0) + base_height(n.x - 40.0, n.z) + base_height(n.x, n.z - 40.0);
+		n.y = (float)std::max(sum / 5.0, 3.0);
+	}
+}
+
+// How hard the land is on a road from one junction to the next: how far, on the average, it would have to
+// stand above the land to climb to the higher of its two ends evenly, in metres, along the best of three ways.
+double WorldGen::edge_toil(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const {
+	const uint64_t k = hash_combine(seed, ci, cj, 260 + dir);
+	{
+		std::shared_lock<QuickLock> lock(steps_mtx);
+		auto it = toil_cache.find(k);
+		if (it != toil_cache.end()) {
+			return it->second;
+		}
+	}
+	const double dx = b.x - a.x, dz = b.z - a.z, gap = std::hypot(dx, dz) + 1e-9;
+	const int n = std::max(4, (int)(gap / 110.0));
+	double best = 1e9;
+	std::vector<double> h((size_t)n + 1);
+	for (double bow : { 0.0, 450.0, -450.0 }) {
+		const double most = 0.085 * (bow == 0.0 ? 1.05 : 1.12) * gap / n;
+		for (int i = 0; i <= n; i++) {
+			const double t = (double)i / n, side = bow * std::sin(t * 3.14159265358979);
+			Fields f;
+			double river, level;
+			h[i] = i == 0 ? a.y : (i == n ? b.y : land->survey(a.x + dx * t - dz / gap * side, a.z + dz * t + dx / gap * side, f, river, level));
+		}
+		double sum = 0.0;
+		for (int i = 0; i <= n; i++) {
+			sum += std::max(std::max(a.y - most * i, b.y - most * (n - i)) - h[i] - 10.0, 0.0);
+		}
+		best = std::min(best, sum / (n + 1));
+	}
+	std::unique_lock<QuickLock> lock(steps_mtx);
+	toil_cache.emplace(k, best);
+	return best;
+}
+
+// Whether a road goes from one junction to the next. Nobody builds one through the worst of the mountains
+// where another way round leads to the same place: the hardest road of a ring of three, four or six is
+// left out. (That never cuts a place off: whatever a ring joins stays joined without its hardest road.)
 bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const {
+	if (!edge_wanted(ci, cj, dir, a, b)) {
+		return false;
+	}
+	const uint64_t k = key(ci, cj);
+	{
+		std::shared_lock<QuickLock> lock(steps_mtx);
+		auto it = built_cache[dir].find(k);
+		if (it != built_cache[dir].end()) {
+			return it->second;
+		}
+	}
+	const double toil = edge_toil(ci, cj, dir, a, b);
+	bool built = true;
+	struct Edge {
+		int64_t i, j;
+		int d;
+		bool operator==(const Edge &o) const { return i == o.i && j == o.j && d == o.d; }
+	};
+	const Edge own = { ci, cj, dir };
+	auto easier = [&](const Edge &o) { // this very road, or one that is there and easier
+		NodeInfo p, q;
+		return o == own || (edge_wanted(o.i, o.j, o.d, p, q) && edge_toil(o.i, o.j, o.d, p, q) < toil);
+	};
+	auto ring = [&](const std::vector<Edge> &edges) {
+		return std::find(edges.begin(), edges.end(), own) != edges.end() && std::all_of(edges.begin(), edges.end(), easier);
+	};
+	auto sides = [](int64_t i, int64_t j) { return std::array<Edge, 4>{ Edge{ i, j, 0 }, Edge{ i + 1, j, 1 }, Edge{ i, j + 1, 0 }, Edge{ i, j, 1 } }; };
+	for (int side = 0; toil > 2.0 && built && side < (dir < 2 ? 2 : 1); side++) {
+		// The lowest corner of a square of four junctions that this road belongs to.
+		const int64_t i = dir == 1 ? ci - side : ci, j = dir == 0 ? cj - side : (dir == 3 ? cj - 1 : cj);
+		const std::array<Edge, 4> s = sides(i, j);
+		const Edge up = { i, j, 2 }, down = { i, j + 1, 3 };
+		built = !(ring({ s[0], s[1], up }) || ring({ s[2], s[3], up }) || ring({ s[3], s[0], down }) || ring({ s[1], s[2], down }) || ring({ s[0], s[1], s[2], s[3] }));
+		// Two squares side by side, round the road between them.
+		static const int NEXT[4][2] = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } };
+		for (int f = 0; built && f < 4; f++) {
+			std::vector<Edge> both;
+			for (const Edge &e : s) {
+				if (!(e == s[f])) {
+					both.push_back(e);
+				}
+			}
+			for (const Edge &e : sides(i + NEXT[f][0], j + NEXT[f][1])) {
+				if (!(e == s[f])) {
+					both.push_back(e);
+				}
+			}
+			built = !ring(both);
+		}
+	}
+	std::unique_lock<QuickLock> lock(steps_mtx);
+	return built_cache[dir].emplace(k, built).first->second;
+}
+
+bool WorldGen::edge_wanted(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInfo &b) const {
 	static const int DI[4] = { 1, 0, 1, 1 };
 	static const int DJ[4] = { 0, 1, 1, -1 };
 	if (dir < 0 || dir > 3) {
@@ -212,17 +347,17 @@ bool WorldGen::edge_exists(int64_t ci, int64_t cj, int dir, NodeInfo &a, NodeInf
 			return false;
 		}
 	}
-	a = node_at(ci, cj);
+	a = place_at(ci, cj);
 	if (!a.exists) {
 		return false;
 	}
-	b = node_at(ci + DI[dir], cj + DJ[dir]);
+	b = place_at(ci + DI[dir], cj + DJ[dir]);
 	if (!b.exists) {
 		return false;
 	}
 	// No road between junctions so far apart in height that it would have to be a ramp.
 	double gap = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
-	return std::fabs((double)b.y - (double)a.y) < gap * 0.085;
+	return std::fabs((double)b.y - (double)a.y) < gap * 0.1;
 }
 
 bool WorldGen::has_road(int64_t ci, int64_t cj, int64_t dir) const {
@@ -230,38 +365,400 @@ bool WorldGen::has_road(int64_t ci, int64_t cj, int64_t dir) const {
 	return edge_exists(ci, cj, (int)dir, a, b);
 }
 
-std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b) const {
+// The same line with its points an even step apart.
+static void even_steps(std::vector<Vec2d> &p, std::vector<uint8_t> &under) {
+	const int n = (int)p.size();
+	std::vector<double> s((size_t)n, 0.0);
+	for (int i = 1; i < n; i++) {
+		s[i] = s[i - 1] + std::hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z);
+	}
+	const int m = std::max(4, (int)std::ceil(s[n - 1] / WorldGen::ROAD_STEP) + 1);
+	std::vector<Vec2d> even((size_t)m);
+	std::vector<uint8_t> bored((size_t)m);
+	int k = 0;
+	for (int i = 0; i < m; i++) {
+		const double at = s[n - 1] * i / (m - 1);
+		while (k + 2 < n && s[k + 1] < at) {
+			k++;
+		}
+		const double t = clamp01((at - s[k]) / std::max(s[k + 1] - s[k], 1e-6));
+		even[i] = { lerp(p[k].x, p[k + 1].x, t), lerp(p[k].z, p[k + 1].z, t) };
+		bored[i] = under[k];
+	}
+	p.swap(even);
+	under.swap(bored);
+}
+
+// Smoothing draws the legs of a hairpin together until they lie on top of each other, one
+// high and one low. This pushes them apart again, further the more they differ in height,
+// and spaces the points evenly afterwards. fixed: how many points at each end stay.
+static void open_bends(std::vector<Vec2d> &p, std::vector<uint8_t> &under, int fixed, const std::function<double(double, double)> &height) {
+	const double CELL_SIZE = 40.0;
+	for (int round = 0; round < 24; round++) {
+		const int n = (int)p.size();
+		std::vector<float> h((size_t)n);
+		std::unordered_map<uint64_t, std::vector<int>> grid;
+		auto cell = [&](double x, double z) { return ((uint64_t)(uint32_t)(int32_t)std::floor(x / CELL_SIZE) << 32) | (uint32_t)(int32_t)std::floor(z / CELL_SIZE); };
+		for (int i = 0; i < n; i++) {
+			grid[cell(p[i].x, p[i].z)].push_back(i);
+		}
+		std::vector<Vec2d> push((size_t)n, { 0.0, 0.0 });
+		std::vector<uint8_t> near((size_t)n, 0);
+		bool any = false;
+		for (int i = 0; i < n; i++) {
+			h[i] = NAN;
+		}
+		auto level = [&](int i) {
+			if (std::isnan(h[i])) {
+				h[i] = (float)height(p[i].x, p[i].z);
+			}
+			return (double)h[i];
+		};
+		for (int i = 0; i < n; i++) {
+			for (int c = 0; c < 9; c++) {
+				auto it = grid.find(cell(p[i].x + (c % 3 - 1) * CELL_SIZE, p[i].z + (c / 3 - 1) * CELL_SIZE));
+				if (it == grid.end()) {
+					continue;
+				}
+				for (int j : it->second) {
+					if (j < i + 5 || under[i] || under[j]) {
+						continue;
+					}
+					double dx = p[j].x - p[i].x, dz = p[j].z - p[i].z, d2 = dx * dx + dz * dz;
+					if (d2 > 40.0 * 40.0) {
+						continue;
+					}
+					const double d = std::sqrt(d2) + 1e-6, along = (j - i) * WorldGen::ROAD_STEP;
+					// Round a bend of 12 m the ends of 30 m of road are 23 m apart, of 38 m or more 24 m.
+					double need = along < 38.0 ? along * 0.7 : 24.0 + std::min(std::fabs(level(i) - level(j)) * 0.8, 14.0) * smoothstep(60.0, 140.0, along);
+					if (d >= need) {
+						continue;
+					}
+					const double k = std::min((need - d) * 0.5, 2.5) / d;
+					push[i].x -= dx * k;
+					push[i].z -= dz * k;
+					push[j].x += dx * k;
+					push[j].z += dz * k;
+					near[i] = near[j] = 1;
+					any = true;
+				}
+			}
+		}
+		if (!any) {
+			break;
+		}
+		for (int i = fixed; i < n - fixed; i++) {
+			const double l = std::sqrt(push[i].x * push[i].x + push[i].z * push[i].z), k = l > 2.5 ? 2.5 / l : 1.0;
+			p[i].x += push[i].x * k;
+			p[i].z += push[i].z * k;
+		}
+		std::vector<Vec2d> q = p;
+		for (int i = fixed; i < n - fixed; i++) {
+			bool touched = false;
+			for (int k = std::max(i - 8, 0); k <= std::min(i + 8, n - 1); k++) {
+				touched = touched || near[k];
+			}
+			if (touched) {
+				q[i].x = p[i].x * 0.5 + (p[i - 1].x + p[i + 1].x) * 0.25;
+				q[i].z = p[i].z * 0.5 + (p[i - 1].z + p[i + 1].z) * 0.25;
+			}
+		}
+		p.swap(q);
+		even_steps(p, under); // along the longer way round
+	}
+}
+
+// Opens every bend tighter than a road of its kind may have. The tip of a hairpin draws back
+// until its legs are far enough apart.
+static void round_bends(std::vector<Vec2d> &p, std::vector<uint8_t> &under, int fixed, double radius) {
+	const double most = WorldGen::ROAD_STEP / radius;
+	for (int round = 0; round < 16; round++) {
+		bool any = false;
+		int n = (int)p.size();
+		for (int pass = 0; pass < 30; pass++) {
+			for (int i = fixed; i < n - fixed; i++) {
+				const double ax = p[i].x - p[i - 1].x, az = p[i].z - p[i - 1].z, bx = p[i + 1].x - p[i].x, bz = p[i + 1].z - p[i].z;
+				const double cross = std::fabs(ax * bz - az * bx), dot = ax * bx + az * bz;
+				if (dot > 0.0 && cross < dot * most * 0.98) {
+					continue; // nearly straight on, like most of them
+				}
+				const double turn = std::atan2(cross, dot);
+				const double allowed = most * (std::hypot(ax, az) + std::hypot(bx, bz)) / (2.0 * WorldGen::ROAD_STEP);
+				if (turn > allowed) {
+					const double k = 0.9 * (1.0 - allowed / turn);
+					p[i].x += ((p[i - 1].x + p[i + 1].x) * 0.5 - p[i].x) * k;
+					p[i].z += ((p[i - 1].z + p[i + 1].z) * 0.5 - p[i].z) * k;
+					any = any || turn > allowed * 1.05;
+				}
+			}
+		}
+		if (!any) {
+			break;
+		}
+		even_steps(p, under);
+	}
+}
+
+static double least_radius(int cls) {
+	return cls == 0 ? 33.0 : (cls == 1 ? 27.0 : 17.0);
+}
+
+// The sharpest bend between two points of a line, as the part of the radius it may have: 2 is a bend of
+// half that radius. Measured over 12 m each way, and point by point.
+static double sharpest(const std::vector<Vec2d> &p, int from, int to, double radius) {
+	double most = 0.0;
+	for (int i = std::max(from, 2); i <= to && i + 2 < (int)p.size(); i++) {
+		const double ax = p[i].x - p[i - 2].x, az = p[i].z - p[i - 2].z, bx = p[i + 2].x - p[i].x, bz = p[i + 2].z - p[i].z;
+		most = std::max(most, std::fabs(std::atan2(ax * bz - az * bx, ax * bx + az * bz)) * 2.0 / (std::hypot(ax, az) + std::hypot(bx, bz) + 1e-9));
+		// All of it at one point is a corner too, though the next may turn back again.
+		const double cx = p[i].x - p[i - 1].x, cz = p[i].z - p[i - 1].z, dx = p[i + 1].x - p[i].x, dz = p[i + 1].z - p[i].z;
+		most = std::max(most, std::fabs(std::atan2(cx * dz - cz * dx, cx * dx + cz * dz)) * 2.0 / (std::hypot(cx, cz) + std::hypot(dx, dz) + 1e-9));
+	}
+	return most * radius;
+}
+
+// A road leaves its junction straight, and that piece is held still while the rest is shaped. Where the
+// rest sets off another way, all of the turn is left to the last point held: a corner no lorry gets
+// round, or even a fold. This gives such a corner room, by moving the road there and nothing else: it
+// stays where it is near the junction (or the town) and from some 200 m beyond the corner.
+static constexpr double SHARP = 1.92; // sharpest(): from here on a corner is given room
+
+static void ease_ends(std::vector<Vec2d> &p, std::vector<uint8_t> &under, int held, double radius, WorldGen::Ease &ease) {
+	const double STEP = WorldGen::ROAD_STEP, most = STEP / radius * 0.92;
+	double raw_length = 0.0;
+	for (size_t i = 1; i < p.size(); i++) {
+		raw_length += std::hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z);
+	}
+	const int half_way = (int)p.size() / 2;
+	for (int end = 0; end < 2; end++) {
+		if (end == 1) {
+			std::reverse(p.begin(), p.end());
+			std::reverse(under.begin(), under.end());
+		}
+		const int n = (int)p.size();
+		std::vector<double> s((size_t)n, 0.0);
+		for (int i = 1; i < n; i++) {
+			s[i] = s[i - 1] + std::hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z);
+		}
+		const double keep = end == 0 ? ease.keep_a : ease.keep_b, stop = end == 0 ? ease.stop_a : ease.stop_b;
+		int pin = std::max(5, held / 2), far = std::min(held + 40, half_way - 4);
+		while (pin < n - 1 && s[pin - 3] < keep) {
+			pin++;
+		}
+		while (far > pin && s[far] > stop) {
+			far--;
+		}
+		if (pin >= held + 4 || far < held + 14 || sharpest(p, std::max(pin, held - 6), held + 6, radius) < SHARP) {
+			continue;
+		}
+		std::vector<Vec2d> w(p.begin() + pin - 3, p.begin() + far + 1), best;
+		double least = 1e9;
+		for (int round = 0; round < 60; round++) {
+			const int m = (int)w.size();
+			for (int pass = 0; pass < 40; pass++) {
+				for (int i = 1; i + 1 < m; i++) {
+					const double ax = w[i].x - w[i - 1].x, az = w[i].z - w[i - 1].z, bx = w[i + 1].x - w[i].x, bz = w[i + 1].z - w[i].z;
+					const double turn = std::fabs(std::atan2(ax * bz - az * bx, ax * bx + az * bz));
+					const double allowed = most * (std::hypot(ax, az) + std::hypot(bx, bz)) / (2.0 * STEP);
+					if (turn <= allowed) {
+						continue;
+					}
+					// The middle point gives way, and its neighbours the other way: so the bend spreads along the road.
+					const double k = 0.45 * (1.0 - allowed / turn), mx = ((w[i - 1].x + w[i + 1].x) * 0.5 - w[i].x) * k, mz = ((w[i - 1].z + w[i + 1].z) * 0.5 - w[i].z) * k;
+					for (int q = -1; q <= 1; q++) {
+						if (i + q >= 3 && i + q < m - 3) {
+							w[i + q].x += mx * (q == 0 ? 1.0 : -0.5);
+							w[i + q].z += mz * (q == 0 ? 1.0 : -0.5);
+						}
+					}
+				}
+			}
+			// Evenly spaced again, between the points that stay.
+			std::vector<double> at((size_t)m, 0.0);
+			for (int i = 3; i < m - 2; i++) {
+				at[i] = i == 3 ? std::hypot(w[3].x - w[2].x, w[3].z - w[2].z) : at[i - 1] + std::hypot(w[i].x - w[i - 1].x, w[i].z - w[i - 1].z);
+			}
+			const double length = at[m - 3];
+			const int parts = std::max(6, (int)std::lround(length / STEP));
+			std::vector<Vec2d> even(w.begin(), w.begin() + 3);
+			for (int i = 1, k = 2; i < parts; i++) {
+				const double to = length * i / parts;
+				while (k + 1 < m - 3 && at[k + 1] < to) {
+					k++;
+				}
+				const double t = clamp01((to - at[k]) / std::max(at[k + 1] - at[k], 1e-6));
+				even.push_back({ lerp(w[k].x, w[k + 1].x, t), lerp(w[k].z, w[k + 1].z, t) });
+			}
+			even.insert(even.end(), w.end() - 3, w.end());
+			w.swap(even);
+			const double now = sharpest(w, 2, (int)w.size() - 3, radius);
+			if (now < least) {
+				least = now;
+				best = w;
+			}
+			if (now < 1.1) {
+				break;
+			}
+		}
+		if (best.empty() || least > SHARP) {
+			continue; // no room for it
+		}
+		std::vector<uint8_t> bored(best.size());
+		for (size_t i = 0; i < best.size(); i++) {
+			bored[i] = under[(size_t)(pin - 3) + (size_t)std::lround((double)i * (far - pin + 3) / (double)(best.size() - 1))];
+		}
+		double more = -(s[far] - s[pin - 3]);
+		for (size_t i = 1; i < best.size(); i++) {
+			more += std::hypot(best[i].x - best[i - 1].x, best[i].z - best[i - 1].z);
+		}
+		(end == 0 ? ease.until_a : ease.until_b) = end == 0 ? s[far] : raw_length - s[pin - 3];
+		(end == 0 ? ease.by_a : ease.by_b) = more;
+		(end == 0 ? ease.pin_a : ease.pin_b) = pin - 3;
+		(end == 0 ? ease.far_a : ease.far_b) = pin - 3 + (int)best.size() - 1;
+		(end == 0 ? ease.was_a : ease.was_b) = far;
+		best.insert(best.end(), p.begin() + far + 1, p.end());
+		best.insert(best.begin(), p.begin(), p.begin() + pin - 3);
+		bored.insert(bored.end(), under.begin() + far + 1, under.end());
+		bored.insert(bored.begin(), under.begin(), under.begin() + pin - 3);
+		p.swap(best);
+		under.swap(bored);
+	}
+	std::reverse(p.begin(), p.end());
+	std::reverse(under.begin(), under.end());
+}
+
+double WorldGen::tightest_bend(const Road &r) {
+	std::vector<Vec2d> p(r.x.size());
+	for (size_t i = 0; i < p.size(); i++) {
+		p[i] = { r.x[i], r.z[i] };
+	}
+	return 1.0 / std::max(sharpest(p, 4, (int)p.size() - 5, 1.0), 1e-4);
+}
+
+// Whether a road as first laid out has such a corner where it may be moved.
+bool WorldGen::has_corner(const Road &raw, const Ease &ease) {
+	const int n = (int)raw.x.size();
+	std::vector<Vec2d> p((size_t)n);
+	std::vector<double> s((size_t)n, 0.0);
+	for (int i = 0; i < n; i++) {
+		p[i] = { raw.x[i], raw.z[i] };
+		s[i] = i == 0 ? 0.0 : s[i - 1] + std::hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z);
+	}
+	int i0 = 2, i1 = n - 3;
+	while (i0 < i1 && s[i0] < ease.keep_a) {
+		i0++;
+	}
+	while (i1 > i0 && s[n - 1] - s[i1] < ease.keep_b) {
+		i1--;
+	}
+	return sharpest(p, i0, i1, least_radius(raw.cls)) >= SHARP;
+}
+
+// Smoothing draws a road off the slope it climbs: across a gully, or through a spur. This moves it
+// sideways, uphill where it would stand above the land and downhill where it would lie under it, until
+// it follows the hillside as a mountain road does. steep: the most it may climb; a, b: its two ends.
+static void hug_slopes(std::vector<Vec2d> &p, std::vector<uint8_t> &under, int fixed, double radius, double steep, const WorldGen::NodeInfo &a, const WorldGen::NodeInfo &b, const std::function<double(double, double)> &height) {
+	const double ASIDE = 9.0, STEP = WorldGen::ROAD_STEP;
+	std::vector<double> ground, y, over, shift, soft;
+	for (int round = 0; round < 18; round++) {
+		const int n = (int)p.size();
+		ground.resize((size_t)n);
+		for (int i = 0; i < n; i++) {
+			ground[i] = height(p[i].x, p[i].z);
+		}
+		// Half way between the lowest line above the land and the highest below it.
+		y = ground;
+		over = ground;
+		for (int i = 1; i < n; i++) {
+			over[i] = std::max(over[i], over[i - 1] - steep * STEP);
+			y[i] = std::min(y[i], y[i - 1] + steep * STEP);
+		}
+		for (int i = n - 2; i >= 0; i--) {
+			over[i] = std::max(over[i], over[i + 1] - steep * STEP);
+			y[i] = std::min(y[i], y[i + 1] + steep * STEP);
+		}
+		shift.assign((size_t)n, 0.0);
+		bool any = false;
+		for (int i = 0; i < n; i++) {
+			const double da = steep * std::max(i * STEP - a.radius - 30.0, 0.0), db = steep * std::max((n - 1 - i) * STEP - b.radius - 30.0, 0.0);
+			const double lo = std::max(a.y - da, b.y - db), hi = std::max(lo, std::min(a.y + da, b.y + db));
+			const double off = std::clamp(y[i] + std::min((over[i] - y[i]) * 0.5, 10.0), lo, hi) - ground[i];
+			if (i < fixed || i >= n - fixed || std::fabs(off) < 2.5 || off < -45.0 || under[i] || ground[i] < 2.0) {
+				continue;
+			}
+			const double dx = p[i + 1].x - p[i - 1].x, dz = p[i + 1].z - p[i - 1].z, l = std::hypot(dx, dz) + 1e-9;
+			const double across = (height(p[i].x - dz / l * ASIDE, p[i].z + dx / l * ASIDE) - height(p[i].x + dz / l * ASIDE, p[i].z - dx / l * ASIDE)) / (2.0 * ASIDE);
+			if (std::fabs(across) > 0.07) {
+				shift[i] = std::clamp(off / across * 0.6, -7.0, 7.0); // to the right
+				any = any || std::fabs(off) > 4.0;
+			}
+		}
+		if (!any) {
+			break;
+		}
+		for (int pass = 0; pass < 6; pass++) {
+			soft = shift;
+			for (int i = 1; i + 1 < n; i++) {
+				shift[i] = soft[i] * 0.5 + (soft[i - 1] + soft[i + 1]) * 0.25;
+			}
+		}
+		std::vector<Vec2d> q = p;
+		for (int i = fixed; i < n - fixed; i++) {
+			if (under[i] || under[i - 1] || under[i + 1]) {
+				continue;
+			}
+			const double dx = p[i + 1].x - p[i - 1].x, dz = p[i + 1].z - p[i - 1].z, l = std::hypot(dx, dz) + 1e-9;
+			q[i].x -= dz / l * shift[i];
+			q[i].z += dx / l * shift[i];
+		}
+		p.swap(q);
+		even_steps(p, under);
+		round_bends(p, under, fixed, radius);
+	}
+}
+
+// Whether a road of this rank gets a viaduct (or a tunnel) over dry land, "top" metres off it at the
+// most and "length" metres long. A main road crosses a valley high up; a small one bridges a gully, and
+// goes on banks and through cuttings for as long as the ground can hold them.
+bool WorldGen::worth_building(int cls, bool above, double top, double length) {
+	static const double VIADUCT[3] = { 11.0, 12.0, 14.0 }, SPAN[3] = { 1e9, 320.0, 84.0 };
+	static const double TUNNEL[3] = { 16.0, 17.0, 19.0 }, BORE[3] = { 1e9, 600.0, 240.0 };
+	const double BANK = 23.0; // the highest bank and the deepest cutting there can be
+	return top > (above ? VIADUCT : TUNNEL)[cls] && (length <= (above ? SPAN : BORE)[cls] || top > BANK);
+}
+
+// How high the motorway is where a road crosses it: as if there were no railways, or as it really is.
+double WorldGen::laid_height(const Crossing &c, bool railed) const {
+	return (railed ? motorway(c.si, c.sj, c.dir) : laid_motorway(c.si, c.sj, c.dir))->at(c.along_m).y;
+}
+
+std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, int dir, const NodeInfo &a, const NodeInfo &b, bool railed, const Road *was, Ease *ease) const {
 	auto road = std::make_unique<Road>();
 	road->ci = ci;
 	road->cj = cj;
 	road->dir = dir;
+	road->laid = was ? 2 : (railed ? 1 : 0);
 	road->a = a;
 	road->b = b;
 
-	double rc = hash01(seed, ci, cj, 220 + dir);
-	bool urban = a.type >= 2 || b.type >= 2;
-	if (rc < 0.26 || (urban && rc < 0.5)) {
-		road->cls = 0;
-		road->half_width = 4.2;
-		road->speed_limit = 100.0f;
-	} else if (rc < 0.80) {
-		road->cls = 1;
-		road->half_width = 3.3;
-		road->speed_limit = 80.0f;
-	} else {
-		road->cls = 2;
-		road->half_width = 2.4;
-		road->speed_limit = 50.0f;
-	}
+	road->cls = road_class(ci, cj, dir, a, b);
+	road->half_width = road->cls == 0 ? 4.2 : (road->cls == 1 ? 3.3 : 2.4);
+	road->lane_width = road->half_width;
+	road->speed_limit = road->cls == 0 ? 100.0f : (road->cls == 1 ? 80.0f : 50.0f);
 	double local_twist = 0.6 + 0.9 * hash01(seed, ci, cj, 230 + dir);
+	// As steep as a road of this kind may ever be. Real passes are no steeper.
+	const double gtop = road->cls == 0 ? 0.105 : (road->cls == 1 ? 0.13 : 0.16);
 	double k_slope = (road->cls == 0 ? 2.5 : (road->cls == 1 ? 5.0 : 9.0)) * road_twist * local_twist;
 
 	// --- A* over a coarse grid, trading distance against slope and water.
+	// A tunnel costs a small road more than it is worth, unless it is a short one.
+	const double bore_most = road->cls == 0 ? 560.0 : (road->cls == 1 ? 480.0 : 230.0), bore_cost = road->cls == 0 ? 2.0 : (road->cls == 1 ? 4.0 : 9.0);
 	const double G = 40.0;
 	double minx = std::min(a.x, b.x) - ROAD_MARGIN, maxx = std::max(a.x, b.x) + ROAD_MARGIN;
 	double minz = std::min(a.z, b.z) - ROAD_MARGIN, maxz = std::max(a.z, b.z) + ROAD_MARGIN;
 	int64_t gx0 = ifloor(minx / G), gz0 = ifloor(minz / G);
 	int W = (int)(ifloor(maxx / G) - gx0) + 1, H = (int)(ifloor(maxz / G) - gz0) + 1;
+	land->prepare(std::min(a.x, b.x) - 300.0, std::min(a.z, b.z) - 300.0, std::max(a.x, b.x) + 300.0, std::max(a.z, b.z) + 300.0);
 	std::vector<float> hcache((size_t)W * H, NAN);
 	auto hget = [&](int gx, int gz) -> float {
 		float &v = hcache[(size_t)gz * W + gx];
@@ -270,28 +767,123 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		}
 		return v;
 	};
+	std::vector<WetPoint> wet((size_t)W * H); // rivers and lakes, by the same grid
+	std::vector<uint8_t> wet_known((size_t)W * H, 0);
+	auto wget = [&](int gx, int gz) -> const WetPoint & {
+		size_t q = (size_t)gz * W + gx;
+		if (!wet_known[q]) {
+			wet_known[q] = 1;
+			wet[q] = wet_point(*land, (double)(gx0 + gx) * G, (double)(gz0 + gz) * G, hget(gx, gz));
+		}
+		return wet[q];
+	};
+	// was: this road as it would be without railways, if it has to go another way because of one. It stays as it is near
+	// both ends, so that the settlements there do too.
+	std::vector<RailPoint> rails; // railways, by the same grid
+	if (was) {
+		rail_grid((double)gx0 * G, (double)gz0 * G, G, W, H, ci, cj, dir, rails);
+	}
 	// Each road leaves its junction straight along its own compass direction
 	// for a while, and no road may pass close to a junction outside its own
 	// sector. That keeps roads to the same junction from sharing a valley and
 	// lying on top of each other at different heights.
 	// Main and secondary roads may bore through a ridge, well away from settlements.
-	static const double TOWN_CLEAR[5] = { 0.0, 200.0, 450.0, 830.0, 0.0 };
-	const double clear_a = std::max(330.0, TOWN_CLEAR[a.type]), clear_b = std::max(330.0, TOWN_CLEAR[b.type]);
+	const double town_a = place_radius(ci, cj, a), town_b = place_radius(b.ci, b.cj, b);
+	const double clear_a = std::max(330.0, town_a * 1.45 + 60.0), clear_b = std::max(330.0, town_b * 1.45 + 60.0);
 	const bool may_bore = road->cls != 2 && hash01(seed, ci, cj, 240 + dir) < 0.75;
+	const double same_a = std::max(330.0, town_a * 1.22 + 70.0), same_b = std::max(330.0, town_b * 1.22 + 70.0), SHIFT = 150.0;
+	std::vector<uint8_t> near_was(was ? (size_t)W * H : 0, 0); // close to where it was
+	for (size_t i = 0; was && i < was->x.size(); i += 3) {
+		const int wx = (int)(ifloor(was->x[i] / G) - gx0), wz = (int)(ifloor(was->z[i] / G) - gz0);
+		for (int q = std::max(wz - 1, 0); q <= std::min(wz + 2, H - 1); q++) {
+			for (int p = std::max(wx - 1, 0); p <= std::min(wx + 2, W - 1); p++) {
+				near_was[(size_t)q * W + p] = 1;
+			}
+		}
+	}
 	static const double EX[4] = { 1.0, 0.0, 0.70710678, 0.70710678 };
 	static const double EZ[4] = { 0.0, 1.0, 0.70710678, -0.70710678 };
-	const double ux = EX[dir], uz = EZ[dir];
+	const double ux = EX[dir] * std::cos(a.turn) - EZ[dir] * std::sin(a.turn), uz = EX[dir] * std::sin(a.turn) + EZ[dir] * std::cos(a.turn);
+	const double vx = EX[dir] * std::cos(b.turn) - EZ[dir] * std::sin(b.turn), vz = EX[dir] * std::sin(b.turn) + EZ[dir] * std::cos(b.turn);
+	// Settlements near its way that it does not go to.
+	std::vector<std::array<double, 3>> others;
+	for (int64_t oj = std::min(cj, b.cj) - 1; oj <= std::max(cj, b.cj) + 1; oj++) {
+		for (int64_t oi = std::min(ci, b.ci) - 1; oi <= std::max(ci, b.ci) + 1; oi++) {
+			if ((oi == ci && oj == cj) || (oi == b.ci && oj == b.cj)) {
+				continue;
+			}
+			NodeInfo o = place_at(oi, oj);
+			if (o.exists) {
+				others.push_back({ o.x, o.z, std::max(place_radius(oi, oj, o) * 1.3 + 90.0, 260.0) });
+			}
+		}
+	}
+	// Motorways are crossed squarely, on a bridge, and nowhere near where they meet.
+	const std::vector<std::shared_ptr<const Motorway>> wide = motorways_in(minx, minz, maxx, maxz, !railed);
+	std::vector<uint8_t> beside((size_t)W * H, 0);
+	for (const auto &m : wide) {
+		for (size_t i = 0; i < m->x.size(); i += 5) {
+			const int mx = (int)(ifloor(m->x[i] / G) - gx0), mz = (int)(ifloor(m->z[i] / G) - gz0);
+			for (int q = std::max(mz - 3, 0); q <= std::min(mz + 4, H - 1); q++) {
+				for (int p = std::max(mx - 3, 0); p <= std::min(mx + 4, W - 1); p++) {
+					const double ddx = (double)(gx0 + p) * G - m->x[i], ddz = (double)(gz0 + q) * G - m->z[i];
+					if (ddx * ddx + ddz * ddz < 115.0 * 115.0) {
+						beside[(size_t)q * W + p] = 1;
+					}
+				}
+			}
+		}
+		for (int e = 0; e < 2; e++) {
+			const Hub h = hub_at(m->si + (e && m->dir == 0), m->sj + (e && m->dir == 1));
+			if (h.junction) {
+				others.push_back({ h.x, h.z, 640.0 });
+			}
+		}
+	}
 	const double node_gap = std::sqrt((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z));
 	const double stub = std::min(220.0, node_gap * 0.3);
-	const double keep_out = stub * 1.3;
+	const double keep_a = std::max(stub * 1.3, town_a * 1.2), keep_b = std::max(stub * 1.3, town_b * 1.2);
 	const double sax = a.x + ux * stub, saz = a.z + uz * stub;
-	const double sbx = b.x - ux * stub, sbz = b.z - uz * stub;
+	const double sbx = b.x - vx * stub, sbz = b.z - vz * stub;
 	int sx = (int)(std::llround(sax / G) - gx0), sz = (int)(std::llround(saz / G) - gz0);
 	int tx = (int)(std::llround(sbx / G) - gx0), tz = (int)(std::llround(sbz / G) - gz0);
 	sx = std::clamp(sx, 0, W - 1);
 	sz = std::clamp(sz, 0, H - 1);
 	tx = std::clamp(tx, 0, W - 1);
 	tz = std::clamp(tz, 0, H - 1);
+
+	// The roads from the same two junctions to their other neighbours keep to ground of their own: whatever is
+	// nearer to the straight line of another road than to this one's is left to that road.
+	std::vector<std::array<double, 4>> rivals;
+	for (const NodeInfo *n : { &a, &b }) {
+		static const int DI[4] = { 1, 0, 1, 1 }, DJ[4] = { 0, 1, 1, -1 };
+		for (int d = 0; d < 4; d++) {
+			for (int in = 0; in < 2; in++) {
+				const int64_t fi = in ? n->ci - DI[d] : n->ci, fj = in ? n->cj - DJ[d] : n->cj;
+				NodeInfo p, q;
+				if ((fi != ci || fj != cj || d != dir) && edge_wanted(fi, fj, d, p, q)) {
+					rivals.push_back({ p.x, p.z, q.x - p.x, q.z - p.z });
+				}
+			}
+		}
+	}
+	std::vector<uint8_t> whose((size_t)W * H, 0); // 1 this road's ground, 2 another's
+	auto foreign = [&](int gx, int gz) {
+		uint8_t &v = whose[(size_t)gz * W + gx];
+		if (v == 0) {
+			const double x = (double)(gx0 + gx) * G, z = (double)(gz0 + gz) * G;
+			auto away = [&](double px, double pz, double dx, double dz) {
+				const double t = clamp01(((x - px) * dx + (z - pz) * dz) / (dx * dx + dz * dz + 1e-9));
+				return std::hypot(x - px - dx * t, z - pz - dz * t);
+			};
+			const double own = away(a.x, a.z, b.x - a.x, b.z - a.z);
+			v = 1;
+			for (const auto &r : rivals) {
+				v = own > 60.0 && away(r[0], r[1], r[2], r[3]) < own ? 2 : v;
+			}
+		}
+		return v == 2;
+	};
 
 	std::vector<float> gcost((size_t)W * H, 1e30f);
 	std::vector<int32_t> parent((size_t)W * H, -1);
@@ -301,6 +893,14 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	static const int NB[16][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 }, { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 }, { 2, 1 }, { 2, -1 }, { -2, 1 }, { -2, -1 }, { 1, 2 }, { 1, -2 }, { -1, 2 }, { -1, -2 } };
 	int start = sz * W + sx, goal = tz * W + tx;
 	gcost[start] = 0.0f;
+	// The height of the road itself on its way: it follows the ground as well as its climb allows. What
+	// counts is how far that leaves it off the land, not how rough the land is.
+	std::vector<float> level((size_t)W * H, 0.0f);
+	level[start] = (float)a.y;
+	static const double OFF[3] = { 1.2, 3.0, 5.0 };
+	const double SLOPE = 0.6, ROUGH = 0.2, BANK = 12.0;
+	const double grade = gtop * 0.85, off_cost = OFF[road->cls];
+	const double off_most = road->cls == 0 ? 14.0 : (road->cls == 1 ? 30.0 : 400.0); // what a tunnel costs it
 	open.push({ 0.0f, start });
 	// Straight line between the nodes, used to keep the road in its own corridor.
 	double lx = b.x - a.x, lz = b.z - a.z;
@@ -319,7 +919,26 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		}
 		int cxg = cur % W, czg = cur / W;
 		float hc = hget(cxg, czg);
+		const double hr = level[cur];
+		// The way it came here. Nobody turns round inside a mountain, or at the mouth of a tunnel.
+		double came_x = 0.0, came_z = 0.0;
+		bool came_bored = false;
+		if (parent[cur] >= 0) {
+			came_x = cxg - parent[cur] % W;
+			came_z = czg - parent[cur] / W;
+			const double l = std::sqrt(came_x * came_x + came_z * came_z);
+			came_x /= l;
+			came_z /= l;
+			came_bored = l > 2.5;
+		}
+		auto ahead = [&](int n) {
+			const double l = std::sqrt((double)(NB[n][0] * NB[n][0] + NB[n][1] * NB[n][1]));
+			return parent[cur] < 0 ? 1.0 : (came_x * NB[n][0] + came_z * NB[n][1]) / l;
+		};
 		for (int n = 0; may_bore && n < 16; n++) {
+			if (ahead(n) < 0.7) {
+				continue;
+			}
 			// A tunnel starts where the ground rises steeply ahead, stays under
 			// good cover, and comes out at about the same height.
 			double unit = G * std::sqrt((double)(NB[n][0] * NB[n][0] + NB[n][1] * NB[n][1]));
@@ -327,7 +946,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			if (x1 < 0 || z1 < 0 || x1 >= W || z1 >= H || hc < 8.0f || (hget(x1, z1) - hc) < unit * 0.17) {
 				continue;
 			}
-			for (int k = 2; unit * k <= 560.0; k++) {
+			for (int k = 2; unit * k <= bore_most; k++) {
 				int nx = cxg + NB[n][0] * k, nz = czg + NB[n][1] * k;
 				if (nx < 0 || nz < 0 || nx >= W || nz >= H) {
 					break;
@@ -352,16 +971,17 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 				for (int m = 1; m < k && covered; m++) {
 					double line = lerp((double)hc, (double)hn, (double)m / k);
 					double need = (m == 1 || m == k - 1) ? 6.0 : 13.0;
-					covered = hget(cxg + NB[n][0] * m, czg + NB[n][1] * m) - line > need;
+					covered = hget(cxg + NB[n][0] * m, czg + NB[n][1] * m) - line > need && !beside[(size_t)(czg + NB[n][1] * m) * W + cxg + NB[n][0] * m];
 				}
 				if (!covered) {
 					continue;
 				}
 				int ni = nz * W + nx;
-				float ng = gcost[cur] + (float)(dist * 2.0 + 1200.0);
+				float ng = gcost[cur] + (float)(dist * bore_cost + 1200.0);
 				if (!closed[ni] && ng < gcost[ni]) {
 					gcost[ni] = ng;
 					parent[ni] = cur;
+					level[ni] = (float)std::clamp((double)hn, hr - dist * grade, hr + dist * grade);
 					double hx = (double)(tx - nx) * G, hz = (double)(tz - nz) * G;
 					open.push({ ng + (float)std::sqrt(hx * hx + hz * hz), ni });
 				}
@@ -376,16 +996,42 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			if (closed[ni]) {
 				continue;
 			}
+			const double on = ahead(n);
+			if (on < -0.8 || (came_bored && on < 0.5)) {
+				continue;
+			}
 			double dist = G * std::sqrt((double)(NB[n][0] * NB[n][0] + NB[n][1] * NB[n][1]));
 			float hn = hget(nx, nz);
-			double slope = std::fabs((double)hn - (double)hc) / dist;
-			double sr = slope / 0.07;
-			double cost = dist * (1.0 + k_slope * sr * sr);
+			const double ground = std::max((double)hn, 2.2), to = std::clamp(ground, hr - dist * grade, hr + dist * grade);
+			const double sr = std::fabs(to - hr) / dist / 0.07, off_land = std::max(std::fabs(to - ground) - BANK, 0.0) / 8.0;
+			double cost = dist * (1.0 + k_slope * SLOPE * sr * sr + std::min(off_cost * off_land * off_land, off_most));
+			if (ni == goal) {
+				cost += 900.0 * std::max(std::fabs(to - b.y) - BANK, 0.0); // it has to arrive at the height of the junction
+			}
+			// Along a steep hillside there is more to dig than on a gentle one.
+			cost += dist * ROUGH * std::min(std::fabs((double)hn - (double)hc) / dist / 0.07, 6.0);
 			if (hn < 1.2) {
 				cost += dist * 9.0; // water: possible, as a bridge, but expensive
 			}
+			cost += wet_cost(wget(nx, nz), NB[n][0] * G, NB[n][1] * G);
+			cost += 250.0 * (1.0 - on) * (1.0 - on); // a few long legs up a mountain, not many short ones
+			if (foreign(nx, nz)) {
+				cost += dist * 14.0;
+			}
+			if (!rails.empty()) {
+				cost += rail_cost(rails[(size_t)ni], NB[n][0] * G, NB[n][1] * G);
+			}
+			if (was && !near_was[(size_t)ni]) {
+				const double px = (double)(gx0 + nx) * G, pz = (double)(gz0 + nz) * G;
+				if (std::hypot(px - a.x, pz - a.z) < same_a + SHIFT || std::hypot(px - b.x, pz - b.z) < same_b + SHIFT) {
+					cost += dist * 30.0;
+				}
+			}
 			if (hn > 1250.0) {
 				cost += dist * 3.0;
+			}
+			if (beside[ni]) {
+				cost += dist * 5.0;
 			}
 			double wx = (double)(gx0 + nx) * G - a.x, wz = (double)(gz0 + nz) * G - a.z;
 			double off = std::fabs(wx * lz - wz * lx);
@@ -393,18 +1039,29 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 				cost += dist * (off - 450.0) / 120.0;
 			}
 			double da = std::sqrt(wx * wx + wz * wz);
-			if (da < keep_out && (wx * ux + wz * uz) < da * 0.93) {
+			if (da < keep_a && (wx * ux + wz * uz) < da * (da < stub * 1.3 ? 0.93 : 0.9)) {
 				cost += dist * 12.0;
+			} else if (da < std::max(1100.0, keep_a) && (wx * ux + wz * uz) < da * 0.92) {
+				cost += dist * 8.0; // further out too, two roads should not end up in one place
 			}
 			double bxo = (double)(gx0 + nx) * G - b.x, bzo = (double)(gz0 + nz) * G - b.z;
 			double db = std::sqrt(bxo * bxo + bzo * bzo);
-			if (db < keep_out && -(bxo * ux + bzo * uz) < db * 0.93) {
+			if (db < keep_b && -(bxo * vx + bzo * vz) < db * (db < stub * 1.3 ? 0.93 : 0.9)) {
 				cost += dist * 12.0;
+			} else if (db < std::max(1100.0, keep_b) && -(bxo * vx + bzo * vz) < db * 0.92) {
+				cost += dist * 8.0;
+			}
+			for (const auto &o : others) {
+				double ox = (double)(gx0 + nx) * G - o[0], oz = (double)(gz0 + nz) * G - o[1];
+				if (ox * ox + oz * oz < o[2] * o[2]) {
+					cost += dist * 14.0;
+				}
 			}
 			float ng = gcost[cur] + (float)cost;
 			if (ng < gcost[ni]) {
 				gcost[ni] = ng;
 				parent[ni] = cur;
+				level[ni] = (float)to;
 				double hx = (double)(tx - nx) * G, hz = (double)(tz - nz) * G;
 				open.push({ ng + (float)std::sqrt(hx * hx + hz * hz), ni });
 			}
@@ -455,27 +1112,44 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		full.insert(full.end(), path.begin(), path.end());
 		for (int i = stub_pts - 1; i >= 0; i--) {
 			double t = stub * (double)i / (double)stub_pts;
-			full.push_back({ b.x - ux * t, b.z - uz * t });
+			full.push_back({ b.x - vx * t, b.z - vz * t });
 		}
 		path.swap(full);
 		bored.insert(bored.begin(), (size_t)stub_pts, 0);
 		bored.resize(path.size(), 0);
 	}
 
-	// --- Smooth the grid path, then resample it evenly.
-	auto laplace = [](std::vector<Vec2d> &p, int iterations, int pin) {
+	// --- Smooth the grid path, then resample it evenly. On a steep slope only a little: the turns
+	// there are what takes the road up it. ease: how much each point gives way.
+	auto laplace = [](std::vector<Vec2d> &p, int iterations, int pin, const std::vector<double> *ease = nullptr) {
 		std::vector<Vec2d> q(p.size());
 		for (int it = 0; it < iterations; it++) {
 			q = p;
 			for (size_t i = pin; i + pin < p.size(); i++) {
-				q[i].x = p[i].x * 0.5 + (p[i - 1].x + p[i + 1].x) * 0.25;
-				q[i].z = p[i].z * 0.5 + (p[i - 1].z + p[i + 1].z) * 0.25;
+				const double k = ease ? (*ease)[i] : 0.5;
+				q[i].x = p[i].x * (1.0 - k) + (p[i - 1].x + p[i + 1].x) * k * 0.5;
+				q[i].z = p[i].z * (1.0 - k) + (p[i - 1].z + p[i + 1].z) * k * 0.5;
 			}
 			p.swap(q);
 		}
 	};
+	std::vector<double> give(path.size(), 0.5);
+	{
+		std::vector<double> steep(path.size(), 0.0);
+		for (size_t i = 0; i < path.size(); i++) {
+			const double x = path[i].x, z = path[i].z;
+			steep[i] = std::hypot(base_height(x + G, z) - base_height(x - G, z), base_height(x, z + G) - base_height(x, z - G)) / (2.0 * G);
+		}
+		for (size_t i = 0; i < path.size(); i++) {
+			double sum = 0.0;
+			for (int k = -3; k <= 3; k++) {
+				sum += steep[(size_t)std::clamp<int64_t>((int64_t)i + k, 0, (int64_t)path.size() - 1)] / 7.0;
+			}
+			give[i] = lerp(0.5, 0.05, smoothstep(gtop * 0.7, gtop * 1.6, sum));
+		}
+	}
 	if (path.size() > 2) {
-		laplace(path, road->cls == 0 ? 10 : 6, 1);
+		laplace(path, road->cls == 0 ? 10 : 6, 1, &give);
 	}
 	std::vector<double> cum(path.size(), 0.0);
 	for (size_t i = 1; i < path.size(); i++) {
@@ -486,6 +1160,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	int count = std::max(4, (int)std::ceil(total / ROAD_STEP) + 1);
 	std::vector<Vec2d> pts((size_t)count);
 	std::vector<uint8_t> under((size_t)count, 0);
+	std::vector<double> yields((size_t)count, 0.5);
 	size_t seg = 0;
 	for (int i = 0; i < count; i++) {
 		double s = total * (double)i / (double)(count - 1);
@@ -494,6 +1169,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		}
 		double span = std::max(cum[seg + 1] - cum[seg], 1e-6);
 		under[i] = bored[seg];
+		yields[i] = give[seg];
 		double t = clamp01((s - cum[seg]) / span);
 		const Vec2d &p1 = path[seg], &p2 = path[seg + 1];
 		const Vec2d &p0 = seg > 0 ? path[seg - 1] : p1;
@@ -502,7 +1178,88 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		pts[i].x = 0.5 * ((2.0 * p1.x) + (-p0.x + p2.x) * t + (2.0 * p0.x - 5.0 * p1.x + 4.0 * p2.x - p3.x) * t2 + (-p0.x + 3.0 * p1.x - 3.0 * p2.x + p3.x) * t3);
 		pts[i].z = 0.5 * ((2.0 * p1.z) + (-p0.z + p2.z) * t + (2.0 * p0.z - 5.0 * p1.z + 4.0 * p2.z - p3.z) * t2 + (-p0.z + 3.0 * p1.z - 3.0 * p2.z + p3.z) * t3);
 	}
-	laplace(pts, road->cls == 0 ? 60 : (road->cls == 1 ? 36 : 20), 1);
+	laplace(pts, road->cls == 0 ? 60 : (road->cls == 1 ? 36 : 20), 1, &yields);
+	{
+		const int held = std::max(2, (int)(stub * 0.7 / WorldGen::ROAD_STEP));
+		const double radius = least_radius(road->cls);
+		auto land_at = [this](double x, double z) { return base_height(x, z); };
+		open_bends(pts, under, held, land_at);
+		hug_slopes(pts, under, held, radius, gtop * 0.92, a, b, land_at);
+		open_bends(pts, under, held, land_at);
+		round_bends(pts, under, held, radius);
+		laplace(pts, 10, held); // into a bend and out of it by degrees
+	}
+
+	size_t same_from = 0, same_to = 0; // points at the start and at the end that are just where they were
+	if (was) {
+		const size_t m = was->x.size();
+		size_t i0 = 0, i1 = 0;
+		while (i0 + 1 < m && std::hypot(was->x[i0 + 1] - a.x, was->z[i0 + 1] - a.z) < same_a) {
+			i0++;
+		}
+		while (i1 + 1 < m && std::hypot(was->x[m - 2 - i1] - b.x, was->z[m - 2 - i1] - b.z) < same_b) {
+			i1++;
+		}
+		const size_t c0 = pts.size();
+		const int64_t room = (int64_t)std::min(m, c0) - (int64_t)(i0 + i1) - 8;
+		const size_t shift = (size_t)std::clamp<int64_t>(room / 2, 0, (int64_t)(SHIFT / ROAD_STEP));
+		if (shift < 8) {
+			return std::make_unique<Road>(*was); // two towns so close together that there is no other way
+		}
+		{
+			std::vector<Vec2d> mid;
+			std::vector<uint8_t> dark;
+			for (size_t i = i0; i < c0 - i1; i++) {
+				Vec2d p = pts[i];
+				const double t = 1.0 - smoothstep(0.0, 1.0, (double)(i - i0) / (double)shift), u = 1.0 - smoothstep(0.0, 1.0, (double)(c0 - 1 - i1 - i) / (double)shift);
+				if (t > 0.0) {
+					p = { lerp(p.x, was->x[i], t), lerp(p.z, was->z[i], t) };
+				} else if (u > 0.0) {
+					const size_t k = m - (c0 - i);
+					p = { lerp(p.x, was->x[k], u), lerp(p.z, was->z[k], u) };
+				}
+				mid.push_back(p);
+				dark.push_back(under[i]);
+			}
+			laplace(mid, 8, 1);
+			std::vector<Vec2d> all;
+			std::vector<uint8_t> dim;
+			for (size_t i = 0; i < i0; i++) {
+				all.push_back({ was->x[i], was->z[i] });
+				dim.push_back(0);
+			}
+			double len = 0.0, gone = 0.0;
+			for (size_t i = 1; i < mid.size(); i++) {
+				len += std::hypot(mid[i].x - mid[i - 1].x, mid[i].z - mid[i - 1].z);
+			}
+			const int parts = std::max(1, (int)std::round(len / ROAD_STEP));
+			size_t at = 0;
+			for (int k = 0; k <= parts; k++) {
+				const double to = len * k / parts;
+				double l = std::hypot(mid[at + 1].x - mid[at].x, mid[at + 1].z - mid[at].z);
+				while (at + 2 < mid.size() && gone + l < to) {
+					gone += l;
+					at++;
+					l = std::hypot(mid[at + 1].x - mid[at].x, mid[at + 1].z - mid[at].z);
+				}
+				const double t = clamp01((to - gone) / std::max(l, 1e-6));
+				all.push_back({ lerp(mid[at].x, mid[at + 1].x, t), lerp(mid[at].z, mid[at + 1].z, t) });
+				dim.push_back(dark[at]);
+			}
+			for (size_t i = m - i1; i < m; i++) {
+				all.push_back({ was->x[i], was->z[i] });
+				dim.push_back(0);
+			}
+			pts.swap(all);
+			under.swap(dim);
+			same_from = i0 + 1;
+			same_to = i1 + 1;
+		}
+	}
+	if (ease) {
+		ease_ends(pts, under, std::max(2, (int)(stub * 0.7 / WorldGen::ROAD_STEP)), least_radius(road->cls), *ease);
+		same_from = same_to = 0; // keep_unmoved() sees to the heights
+	}
 
 	size_t n = pts.size();
 	road->x.resize(n);
@@ -571,27 +1328,79 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		yv = tmp;
 		pin_ends(yv);
 	}
+	// In a bend a road climbs less, the tighter the less. c: metres along it, a bend counting for less.
+	std::vector<double> c(n, 0.0);
+	for (size_t i = 1; i < n; i++) {
+		const size_t k0 = i > 3 ? i - 3 : 0, k1 = std::min(i + 2, n - 1), m = (k0 + k1) / 2;
+		const double ax = pts[m].x - pts[k0].x, az = pts[m].z - pts[k0].z, bx = pts[k1].x - pts[m].x, bz = pts[k1].z - pts[m].z;
+		const double turn = std::fabs(std::atan2(ax * bz - az * bx, ax * bx + az * bz)) / std::max((s[k1] - s[k0]) * 0.5, 1.0);
+		c[i] = c[i - 1] + (s[i] - s[i - 1]) * (1.0 - 0.45 * clamp01(turn * 24.0));
+	}
 	double gmax = road->cls == 0 ? 0.07 : (road->cls == 1 ? 0.10 : 0.14);
 	// Where the two ends are further apart in height than that allows, climb
 	// evenly along the whole road rather than leaving one sudden ramp.
-	double free_len = std::max(road->length - a.radius - b.radius - 16.0, 50.0);
+	double free_len = std::max(c[n - 1] - a.radius - b.radius - 70.0, 50.0);
 	gmax = std::max(gmax, std::fabs(b.y - a.y) / free_len * 1.08);
-	for (int pass = 0; pass < 4; pass++) {
+	// The nearest thing to a wanted profile that is nowhere steeper than g: half way between the
+	// lowest such line above it and the highest below it, so that cuttings and banks are shared. But where
+	// they are far apart it keeps down: a road goes through a mountain rather than up to it on stilts.
+	const double stand = road->cls == 2 ? 12.0 : 8.0;
+	std::vector<double> above(n), below(n);
+	auto limit = [&](std::vector<double> &y, double g) {
+		above = y;
+		below = y;
 		for (size_t i = 1; i < n; i++) {
-			double lim = gmax * (s[i] - s[i - 1]);
-			yv[i] = std::clamp(yv[i], yv[i - 1] - lim, yv[i - 1] + lim);
+			const double lim = g * (c[i] - c[i - 1]);
+			above[i] = std::max(above[i], above[i - 1] - lim);
+			below[i] = std::min(below[i], below[i - 1] + lim);
 		}
-		pin_ends(yv);
 		for (size_t i = n - 1; i-- > 0;) {
-			double lim = gmax * (s[i + 1] - s[i]);
-			yv[i] = std::clamp(yv[i], yv[i + 1] - lim, yv[i + 1] + lim);
+			const double lim = g * (c[i + 1] - c[i]);
+			above[i] = std::max(above[i], above[i + 1] - lim);
+			below[i] = std::min(below[i], below[i + 1] + lim);
 		}
-		pin_ends(yv);
+		for (size_t i = 0; i < n; i++) {
+			// It leaves the level of a junction gradually, as settle_ends() has it.
+			const double bow = std::min(g / 0.0019, free_len * 0.2);
+			auto climb = [&](double d) { return d <= 0.0 ? 0.0 : (d < bow ? 0.5 * g * d * d / bow : g * (d - 0.5 * bow)); };
+			const double da = climb(c[i] - a.radius - 8.0), db = climb(c[n - 1] - c[i] - b.radius - 8.0);
+			const double lo = std::max(a.y - da, b.y - db), hi = std::max(lo, std::min(a.y + da, b.y + db));
+			y[i] = std::clamp(below[i] + std::min((above[i] - below[i]) * 0.5, stand), lo, hi);
+		}
+	};
+	// As gentle as the country allows: steeper only where the road would leave the land.
+	const std::vector<double> want = yv;
+	while (true) {
+		yv = want;
+		limit(yv, gmax);
+		for (int pass = 0; pass < 10; pass++) {
+			for (size_t i = 0; i < n; i++) {
+				yv[i] += (want[i] - yv[i]) * 0.5;
+			}
+			limit(yv, gmax);
+		}
+		double most = 0.0;
+		for (size_t i = 0; i < n; i++) {
+			most = std::max(most, std::fabs(yv[i] - want[i]));
+		}
+		if (most < 9.0 || gmax >= gtop) {
+			break;
+		}
+		gmax = std::min(gmax * 1.25, gtop);
 	}
 
 	// The limits above leave sharp changes of slope where they take hold. Ease
 	// them away, then settle gently onto the level of the junction at each end.
-	for (int pass = 0; pass < 4; pass++) {
+	// The more the slope changes at a crest, the longer it takes to go over it.
+	const double curve = road->cls == 2 ? 0.0032 : 0.0021;
+	for (int pass = 0; pass < 20; pass++) {
+		double sharp = 0.0;
+		for (size_t i = 1; pass >= 4 && i + 1 < n; i++) {
+			sharp = std::max(sharp, std::fabs(yv[i - 1] - 2.0 * yv[i] + yv[i + 1]) / (ROAD_STEP * ROAD_STEP));
+		}
+		if (pass >= 4 && sharp < curve) {
+			break;
+		}
 		for (size_t i = 0; i < n; i++) {
 			double sum = 0.0, wsum = 0.0;
 			for (int k = -5; k <= 5; k++) {
@@ -603,10 +1412,78 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			tmp[i] = sum / wsum;
 		}
 		yv = tmp;
+		if (pass < 17) {
+			pin_ends(yv); // or the ends would drift off, and need a ramp back
+		}
 	}
 	for (size_t i = 0; i < n; i++) {
 		yv[i] = lerp((double)a.y, yv[i], smoothstep(a.radius + 3.0, a.radius + 60.0, s[i]));
 		yv[i] = lerp((double)b.y, yv[i], smoothstep(b.radius + 3.0, b.radius + 60.0, road->length - s[i]));
+	}
+
+	std::vector<uint8_t> over_water, by_water;
+	const std::vector<double> flat = yv;
+	cross_water(*land, road->x, road->z, s, ground, road->half_width, yv, over_water, by_water);
+	for (size_t i = 0; i < n; i++) {
+		// The ramps up to a bridge end where a junction begins.
+		yv[i] = lerp(flat[i], yv[i], smoothstep(a.radius + 10.0, a.radius + 44.0, s[i]) * smoothstep(b.radius + 10.0, b.radius + 44.0, road->length - s[i]));
+	}
+	bridge_motorways(*road, yv, s, wide, gmax);
+
+	if (same_from > 0) {
+		const size_t m = was->x.size(), last = n - same_to;
+		const double d0 = was->y[same_from - 1] - yv[same_from - 1], d1 = was->y[m - same_to] - yv[last];
+		for (size_t i = 0; i < n; i++) {
+			if (i < same_from) {
+				yv[i] = was->y[i];
+			} else if (i >= last) {
+				yv[i] = was->y[m - (n - i)];
+			} else {
+				yv[i] += d0 * (1.0 - smoothstep(0.0, 240.0, s[i] - s[same_from - 1])) + d1 * (1.0 - smoothstep(0.0, 240.0, s[last] - s[i]));
+			}
+		}
+		for (const Crossing &c : road->crossings) {
+			size_t i = 0;
+			while (i + 2 < n && s[i + 1] < c.along) {
+				i++;
+			}
+			if (c.over && yv[i] < laid_height(c, railed) + CLEAR - 0.1) {
+				return std::make_unique<Road>(*was); // too low over a motorway now
+			}
+		}
+	}
+
+	// Where the road still leaves the land it goes over it on a viaduct or through it in a tunnel,
+	// away from settlements, never on a bank or in a cutting as high as a tower.
+	auto open_country = [&](size_t i) {
+		const double wx = pts[i].x - a.x, wz = pts[i].z - a.z;
+		return s[i] > std::max(a.radius + 45.0, town_a * 1.05) && road->length - s[i] > std::max(b.radius + 45.0, town_b * 1.05) && std::fabs(wx * lz - wz * lx) < 1500.0;
+	};
+	auto leaves_land = [&](double sign, double least, size_t few, std::vector<uint8_t> &mark) {
+		for (size_t i = 0; i < n; i++) {
+			size_t j = i;
+			double top = 0.0;
+			while (j < n && sign * (yv[j] - ground[j]) > least && open_country(j)) {
+				top = std::max(top, sign * (yv[j] - ground[j]));
+				j++;
+			}
+			if (j - i >= few && worth_building(road->cls, sign > 0.0, top, (double)(j - i) * ROAD_STEP)) {
+				std::fill(mark.begin() + (int64_t)i, mark.begin() + (int64_t)j, 1);
+			}
+			i = j;
+		}
+	};
+	std::vector<uint8_t> high_up(n, 0);
+	leaves_land(1.0, 6.0, 6, high_up);
+	leaves_land(-1.0, TUNNEL_ROOF + 1.0, 12, under);
+	for (size_t i = 0, last = n; i < n; i++) {
+		if (!high_up[i]) {
+			continue;
+		}
+		for (size_t k = last + 1; last < i && i - last < 10 && k < i; k++) {
+			high_up[k] = high_up[k] || ground[k] < yv[k] - 1.5; // one viaduct, not two
+		}
+		last = i;
 	}
 
 	// --- Banking from curvature, bridges, and how far the ground drops at each side.
@@ -644,7 +1521,19 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 		double off = road->half_width + 7.0;
 		road->drop_r[i] = (float)(base_height(pts[i].x + rx * off, pts[i].z + rz * off) - yv[i]);
 		road->drop_l[i] = (float)(base_height(pts[i].x - rx * off, pts[i].z - rz * off) - yv[i]);
-		road->bridge[i] = (ground[i] < 0.6 && yv[i] - ground[i] > 1.6) ? 1 : 0;
+		road->bridge[i] = (over_water[i] || high_up[i] || (ground[i] < 0.6 && yv[i] - ground[i] > 1.6)) ? 1 : 0;
+	}
+	for (const Crossing &c : road->crossings) {
+		if (!c.over) {
+			continue;
+		}
+		const std::shared_ptr<const Motorway> m = laid_motorway(c.si, c.sj, c.dir);
+		const double reach = (m->edge() + m->shoulder + 9.0 + road->half_width * 0.6) / c.sine;
+		for (size_t i = 0; i < n; i++) {
+			if (std::fabs(s[i] - c.along) < reach) {
+				road->bridge[i] = 1;
+			}
+		}
 	}
 	// Tunnels: wherever the bored stretch has enough ground over it, all across.
 	road->tunnel.assign(n, 0);
@@ -682,7 +1571,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 	}
 	{
 		std::vector<float> soft(n);
-		for (int pass = 0; pass < 2; pass++) {
+		for (int pass = 0; pass < 10; pass++) { // from one bend into the next it tips over gently
 			for (size_t i = 0; i < n; i++) {
 				size_t i0 = i > 0 ? i - 1 : 0, i1 = i + 1 < n ? i + 1 : n - 1;
 				soft[i] = road->bank[i0] * 0.25f + road->bank[i] * 0.5f + road->bank[i1] * 0.25f;
@@ -690,38 +1579,27 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			road->bank = soft;
 		}
 	}
-	// Built-up stretches: level ground beside the road for buildings, out from
-	// each settlement, and here and there a farm in open country.
-	static const double TOWN_REACH[5] = { 0.0, 170.0, 420.0, 800.0, 0.0 };
-	static const double TOWN_EXTRA[5] = { 0.0, 12.0, 18.0, 24.0, 0.0 };
 	road->built.assign(n, 0);
 	road->extra.assign(n, 0.0f);
-	for (size_t i = 0; i < n; i++) {
-		if (road->bridge[i]) {
-			continue;
-		}
-		const NodeInfo *ends[2] = { &a, &b };
-		double dist[2] = { s[i], road->length - s[i] };
-		for (int e = 0; e < 2; e++) {
-			int t = ends[e]->type;
-			if (t < 1 || t > 3) {
-				continue;
-			}
-			double f = 1.0 - smoothstep(TOWN_REACH[t] - 60.0, TOWN_REACH[t], dist[e]);
-			road->extra[i] = std::max(road->extra[i], (float)(TOWN_EXTRA[t] * f));
-			if (dist[e] < TOWN_REACH[t]) {
-				road->built[i] = std::max(road->built[i], (uint8_t)t);
-			}
-		}
+	return road;
+}
+
+// Here and there a farm in open country, with level ground beside the road.
+void WorldGen::add_farms(Road &r) const {
+	Road *road = &r;
+	const size_t n = road->x.size();
+	std::vector<double> s(n, 0.0);
+	for (size_t i = 1; i < n; i++) {
+		s[i] = s[i - 1] + std::hypot(road->x[i] - road->x[i - 1], road->z[i] - road->z[i - 1]);
 	}
 	const size_t SLOT = 70;
 	for (size_t k = 0; (k + 1) * SLOT < n; k++) {
-		uint64_t hsh = hash_combine(seed, (uint64_t)(ci * 4 + dir), (uint64_t)cj, 900 + k);
+		uint64_t hsh = hash_combine(seed, (uint64_t)(road->ci * 8 + road->dir), (uint64_t)road->cj, 900 + k);
 		if ((double)(hsh & 0xffff) / 65536.0 > 0.3) {
 			continue;
 		}
 		size_t c = k * SLOT + 20 + (size_t)((hsh >> 16) % 30);
-		if (c < 8 || c + 8 >= n || s[c] < 300.0 || road->length - s[c] < 300.0 || ground[c] < 3.0) {
+		if (c < 8 || c + 8 >= n || s[c] < 180.0 || road->length - s[c] < 180.0 || road->y[c] < 3.0) {
 			continue;
 		}
 		if (std::fabs(road->drop_l[c]) > 3.0 || std::fabs(road->drop_r[c]) > 3.0) {
@@ -733,6 +1611,7 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 				clear = false;
 			}
 		}
+		clear = clear && !too_wet(*land, road->x[c], road->z[c], road->y[c], 70.0);
 		if (!clear) {
 			continue;
 		}
@@ -744,93 +1623,6 @@ std::unique_ptr<WorldGen::Road> WorldGen::generate_road(int64_t ci, int64_t cj, 
 			}
 		}
 	}
-	place_site(*road);
-	return road;
-}
-
-// Adds a cell's roads and junction to the spatial index. Caller holds the write lock.
-void WorldGen::index_cell(const std::vector<std::unique_ptr<Road>> &made, const NodeInfo &self) {
-	for (auto &r : made) {
-		const Road *rp = r.get();
-		double reach = rp->half_width + 1.5 + 64.0 + 40.0 + 26.0;
-		for (size_t i = 0; i + 1 < rp->x.size(); i++) {
-			int64_t bx0 = ifloor((std::min(rp->x[i], rp->x[i + 1]) - reach) / BUCKET);
-			int64_t bx1 = ifloor((std::max(rp->x[i], rp->x[i + 1]) + reach) / BUCKET);
-			int64_t bz0 = ifloor((std::min(rp->z[i], rp->z[i + 1]) - reach) / BUCKET);
-			int64_t bz1 = ifloor((std::max(rp->z[i], rp->z[i + 1]) + reach) / BUCKET);
-			for (int64_t bz = bz0; bz <= bz1; bz++) {
-				for (int64_t bx = bx0; bx <= bx1; bx++) {
-					buckets[key(bx, bz)].push_back({ rp, (int)i });
-				}
-			}
-		}
-	}
-	if (self.exists) {
-		double reach = self.radius + 1.0 + 64.0 + 40.0;
-		for (int64_t bz = ifloor((self.z - reach) / BUCKET); bz <= ifloor((self.z + reach) / BUCKET); bz++) {
-			for (int64_t bx = ifloor((self.x - reach) / BUCKET); bx <= ifloor((self.x + reach) / BUCKET); bx++) {
-				node_buckets[key(bx, bz)].push_back(self);
-			}
-		}
-	}
-}
-
-// Forgets road cells far from a point, so a very long drive does not keep
-// every road it has ever passed in memory.
-int64_t WorldGen::evict_far(double x, double z, double radius) {
-	std::unique_lock<std::shared_mutex> lock(mtx);
-	std::vector<uint64_t> drop;
-	for (const auto &kv : cells) {
-		int64_t ci = (int32_t)(uint32_t)(kv.first >> 32), cj = (int32_t)(uint32_t)(kv.first & 0xffffffffu);
-		double cx = ((double)ci + 0.5) * CELL - x, cz = ((double)cj + 0.5) * CELL - z;
-		if (cx * cx + cz * cz > radius * radius) {
-			drop.push_back(kv.first);
-		}
-	}
-	if (drop.empty()) {
-		return 0;
-	}
-	for (uint64_t k : drop) {
-		cells.erase(k);
-		settled.erase(k);
-	}
-	buckets.clear();
-	node_buckets.clear();
-	site_buckets.clear();
-	for (const auto &kv : cells) {
-		int64_t ci = (int32_t)(uint32_t)(kv.first >> 32), cj = (int32_t)(uint32_t)(kv.first & 0xffffffffu);
-		index_cell(kv.second, node_at(ci, cj));
-		for (const auto &r : kv.second) {
-			if (r->site.kind != 0 && settled.count(kv.first) != 0) {
-				index_site(r->site);
-			}
-		}
-	}
-	return (int64_t)drop.size();
-}
-
-void WorldGen::ensure_cell_locked_free(int64_t ci, int64_t cj) {
-	uint64_t k = key(ci, cj);
-	{
-		std::shared_lock<std::shared_mutex> lock(mtx);
-		if (cells.find(k) != cells.end()) {
-			return;
-		}
-	}
-	std::vector<std::unique_ptr<Road>> made;
-	NodeInfo self = node_at(ci, cj);
-	for (int dir = 0; dir < 4; dir++) {
-		NodeInfo a, b;
-		if (edge_exists(ci, cj, dir, a, b)) {
-			made.push_back(generate_road(ci, cj, dir, a, b));
-		}
-	}
-	std::unique_lock<std::shared_mutex> lock(mtx);
-	if (cells.find(k) != cells.end()) {
-		return;
-	}
-	index_cell(made, self);
-	cells[k] = std::move(made);
 }
 
 // Makes every road that could come within "reach" beyond its own margin of a box.
@@ -844,13 +1636,33 @@ void WorldGen::ensure_roads(double minx, double minz, double maxx, double maxz, 
 	}
 }
 
+// Whether the roads of a cell are known, so that asking for them costs nothing.
+bool WorldGen::has_cell(int64_t ci, int64_t cj) const {
+	std::shared_lock<QuickLock> lock(mtx);
+	return cells.count(key(ci, cj)) != 0;
+}
+
+// The same for everything that ensure_region would see to round a place. For the main thread, which must not wait.
+bool WorldGen::ready_around(double x, double z, double r) const {
+	const double reach = r + ROAD_MARGIN + 420.0;
+	std::shared_lock<QuickLock> lock(mtx);
+	for (int64_t cj = ifloor((z - reach) / CELL) - 1; cj <= ifloor((z + reach) / CELL) + 1; cj++) {
+		for (int64_t ci = ifloor((x - reach) / CELL) - 1; ci <= ifloor((x + reach) / CELL); ci++) {
+			if (settled.count(key(ci, cj)) == 0) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
 void WorldGen::ensure_region(double minx, double minz, double maxx, double maxz) {
 	// An airfield, quarry or circuit lies up to 310 m to the side of its road and shapes the ground 95 m further.
 	const double reach = ROAD_MARGIN + 420.0;
 	int64_t i0 = ifloor((minx - reach) / CELL) - 1, i1 = ifloor((maxx + reach) / CELL);
 	int64_t j0 = ifloor((minz - reach) / CELL) - 1, j1 = ifloor((maxz + reach) / CELL) + 1;
 	{
-		std::shared_lock<std::shared_mutex> lock(mtx);
+		std::shared_lock<QuickLock> lock(mtx);
 		bool ready = true;
 		for (int64_t cj = j0; cj <= j1 && ready; cj++) {
 			for (int64_t ci = i0; ci <= i1 && ready; ci++) {
@@ -868,19 +1680,6 @@ void WorldGen::ensure_region(double minx, double minz, double maxx, double maxz)
 	}
 }
 
-const WorldGen::Road *WorldGen::find_road(int64_t ci, int64_t cj, int dir) const {
-	auto it = cells.find(key(ci, cj));
-	if (it == cells.end()) {
-		return nullptr;
-	}
-	for (const auto &r : it->second) {
-		if (r->dir == dir) {
-			return r.get();
-		}
-	}
-	return nullptr;
-}
-
 static inline int max_built(uint8_t a, uint8_t b) {
 	return a > b ? a : b;
 }
@@ -896,7 +1695,12 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 	const Road *rds[MAXR];
 	double rw[MAXR], rt[MAXR], rd[MAXR], rq[MAXR];
 	bool rcore[MAXR];
+	double under_deck = INFINITY; // as high as the ground may be here, under the deck of a bridge
+	double under_road = INFINITY; // and under every road close by, whichever of them shapes it
+	double under_rail = INFINITY; // the same for a railway, except on the roads that cross it
 	int nr = 0;
+	const double natural = base;
+	place_query(x, z, natural, widen, hit, base);
 	uint64_t bk = key(ifloor(x / BUCKET), ifloor(z / BUCKET));
 	auto it = buckets.find(bk);
 	if (it != buckets.end()) {
@@ -910,8 +1714,11 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			double px = ax + bx * t, pz = az + bz * t;
 			double dx = x - px, dz = z - pz;
 			double d = std::sqrt(dx * dx + dz * dz);
+			// Beside this very piece, not past its end: there the next one counts, higher or lower up the hill.
+			const double run = len2 > 1e-9 ? ((x - ax) * bx + (z - az) * bz) / len2 : 0.0;
+			const bool abreast = run > -0.15 && run < 1.15;
 			double ex = lerp((double)r->extra[i], (double)r->extra[i + 1], t);
-			double reach = r->half_width + 1.5 + 64.0 + widen * 2.0 + ex;
+			double reach = r->in_town ? r->wide() + 13.5 + widen : r->firm() + 1.5 + 64.0 + widen * 2.0 + ex;
 			if (d > reach) {
 				continue;
 			}
@@ -920,12 +1727,17 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			double yr = lerp(r->y[i], r->y[i + 1], t);
 			double bank = lerp(r->bank[i], r->bank[i + 1], t);
 			bool bridge = r->bridge[i] || r->bridge[i + 1];
-			if (d < hit.dist) {
+			// On the surface of a road it is the road that counts, not the railway it crosses.
+			const bool rail = r->kind == RAIL, was = hit.road && hit.road->kind == RAIL;
+			const bool first = rail == was || !hit.road ? d - r->firm() < hit.beyond : (rail ? d < hit.dist && hit.dist > hit.road->firm() + 1.0 : d < hit.dist || d <= r->firm() + 1.0);
+			if (first) {
+				hit.beyond = d - r->firm();
 				hit.dist = d;
 				hit.lateral = lat;
 				hit.road = r;
 				hit.along = (double)i + t;
 				hit.on_bridge = bridge;
+				under_deck = bridge && d <= r->half_width + 1.6 + widen ? yr + bank * lat - 0.3 : INFINITY;
 				hit.extra = ex;
 				hit.built = std::max(r->built[i], r->built[i + 1]);
 				hit.inside = -1.0;
@@ -939,17 +1751,31 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 				}
 			}
 			bool bored = r->tunnel[i] && r->tunnel[i + 1];
-			if (bridge) {
-				continue; // bridges leave the ground alone
+			if (abreast && !bored && !bridge && r->in_town && d < r->half_width + r->park + 0.3) {
+				under_road = std::min(under_road, yr + bank * lat - 0.05);
+			}
+			if (abreast && !bored && !bridge && rail && d < r->half_width + 2.3) {
+				under_rail = yr - 0.04;
+			} else if (abreast && !bored && !bridge && !r->in_town && d < r->firm() + (r->shoulder > 0.0 ? 2.9 : 2.3)) {
+				// Beside a hard shoulder a little further: no triangle of the ground may lean in over it.
+				under_road = std::min(under_road, yr + bank * std::clamp(lat, -r->firm(), r->firm()) - 0.04);
+			}
+			if (bridge && (yr + bank * lat - 1.0 >= base || r->bridge[i] > 1 || r->bridge[i + 1] > 1)) {
+				continue; // bridges leave the ground alone, unless it stands higher than they are
 			}
 			if (!bored) {
-				hit.verge = std::max(hit.verge, 1.0 - smoothstep(r->half_width + 0.2 + widen * 0.5, r->half_width + 5.0 + widen * 1.5, d));
+				hit.verge = std::max(hit.verge, 1.0 - smoothstep(r->wide() + 0.2 + widen * 0.5, r->wide() + (r->in_town ? 1.5 : 5.0) + widen * 1.5, d));
 			}
-			double flat0 = r->half_width + 1.6 + widen;
+			double flat0 = (r->in_town ? r->wide() + 0.4 : r->firm() + 1.6) + widen;
 			double flat = flat0 + ex;
 			double lat_c = std::clamp(lat, -flat0, flat0);
-			double target = yr + bank * lat_c - 0.12 - widen * 0.04;
-			double blend = std::clamp(std::fabs(target - base) * 2.2, 6.0, 64.0) + widen;
+			double target = yr + bank * lat_c - (bridge ? 1.0 : 0.12) - widen * 0.04;
+			if (r->pave > 0.0) {
+				// Low under the carriageway, and up to the level of the pavement at its far side.
+				double kerb = r->half_width + r->park;
+				target += 0.2 * smoothstep(kerb + 0.3, kerb + std::max(r->pave - 0.1, 0.5), d);
+			}
+			double blend = r->in_town ? std::clamp(std::fabs(target - base) * 2.2, 3.0, 11.0) : std::clamp(std::fabs(target - base) * 2.6, 6.0, 64.0) + widen;
 			double w = d <= flat ? 1.0 : 1.0 - smoothstep(flat, flat + blend, d);
 			if (bored) {
 				// The cutting before a tunnel dies away beside its mouth, and there
@@ -970,8 +1796,8 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 			double edge_q = 1.0 - 0.5 * std::min(ex / 4.0, 1.0);
 			double q = d <= flat0 ? 1.0 : (d <= flat ? 1.0 - (1.0 - edge_q) * (d - flat0) / std::max(ex, 1e-6) : edge_q * w);
 			if (ex > 0.5 && max_built(r->built[i], r->built[i + 1]) >= 2 && max_built(r->built[i], r->built[i + 1]) <= 3) {
-				// Towns and cities stand on bare ground, not meadow.
-				hit.verge = std::max(hit.verge, 0.85 * (1.0 - smoothstep(flat - 2.0, flat + 3.0, d)));
+				// Towns and cities stand on worn ground, not meadow. (More than this is a field of mud beside the pavement.)
+				hit.verge = std::max(hit.verge, 0.3 * (1.0 - smoothstep(flat - 2.0, flat + 3.0, d)));
 			}
 			int slot = -1;
 			for (int q = 0; q < nr; q++) {
@@ -1006,7 +1832,12 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 	// step across the carriageway.
 	int owner = -1;
 	for (int q = 0; q < nr; q++) {
-		if (rcore[q] && (owner < 0 || rd[q] - rds[q]->half_width < rd[owner] - rds[owner]->half_width)) {
+		if (!rcore[q]) {
+			continue;
+		}
+		// Where a railway goes over a road, or across it, the ground is the road's.
+		const bool rail = rds[q]->kind == RAIL, was = owner >= 0 && rds[owner]->kind == RAIL;
+		if (owner < 0 || (rail == was ? rd[q] - rds[q]->firm() < rd[owner] - rds[owner]->firm() : was)) {
 			owner = q;
 		}
 	}
@@ -1015,21 +1846,39 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 		double w2 = road_share(rq[q]);
 		if (owner >= 0) {
 			w2 = q == owner ? 1.0 : 0.0;
+		} else {
+			// Beside one road the others come in gradually, or its edge would be a ledge.
+			for (int p = 0; p < nr; p++) {
+				if (p != q) {
+					w2 *= std::max(smoothstep(0.0, 10.0, rd[p] - rds[p]->firm() - 1.6 - widen), 1e-6);
+				}
+			}
 		}
 		wsum += w2;
 		tsum += w2 * rt[q];
 	}
+	if (owner < 0 || rds[owner]->kind == RAIL) {
+		under_road = std::min(under_road, under_rail);
+	}
+	double beside = 1.0; // how far from any road's edge: a junction near by comes in gradually too
+	for (int p = 0; p < nr; p++) {
+		beside *= smoothstep(0.0, 10.0, rd[p] - (rds[p]->in_town ? rds[p]->wide() + 0.4 : rds[p]->firm() + 1.6) - widen);
+	}
 	auto nit = node_buckets.find(bk);
 	if (nit != node_buckets.end()) {
-		for (const NodeInfo &nd : nit->second) {
+		for (const NodeInfo *np : nit->second) {
+			const NodeInfo &nd = *np;
+			if (nd.control == town::MERGE) {
+				continue; // no more than a mark on the road
+			}
 			double dx = x - nd.x, dz = z - nd.z;
 			double d = std::sqrt(dx * dx + dz * dz);
-			hit.verge = std::max(hit.verge, 1.0 - smoothstep(nd.radius + 0.2 + widen * 0.5, nd.radius + 5.0 + widen * 1.5, d));
-			double flat = nd.radius + 1.5 + widen;
-			double target = nd.y - 0.12 - widen * 0.04;
-			double blend = std::clamp(std::fabs(target - base) * 2.2, 6.0, 64.0) + widen;
+			hit.verge = std::max(hit.verge, 1.0 - smoothstep(nd.core + 0.2 + widen * 0.5, nd.core + (nd.district > 0 ? 1.5 : 5.0) + widen * 1.5, d));
+			double flat = nd.core + 1.5 + widen;
+			double target = nd.level(x, z) - 0.12 - widen * 0.04;
+			double blend = std::clamp(std::fabs(target - base) * 2.2, 6.0, (nd.k == 0 && nd.type == 0) || nd.outside ? 64.0 : 14.0) + widen;
 			double w = d <= flat ? 1.0 : 1.0 - smoothstep(flat, flat + blend, d);
-			if (d <= nd.radius) {
+			if (d <= nd.core || (d <= nd.radius && hit.road && hit.dist <= hit.road->firm() + hit.road->park)) {
 				hit.junction = true;
 				if (d < hit.dist || hit.road == nullptr) {
 					hit.dist = std::min(hit.dist, d);
@@ -1043,7 +1892,7 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 				owner = MAXR;
 			} else if (w > 0.0 && owner < 0) {
 				wmax = std::max(wmax, w);
-				double w2 = road_share(w) * 4.0;
+				double w2 = road_share(w) * 4.0 * std::max(beside, smoothstep(0.85, 1.0, w));
 				wsum += w2;
 				tsum += w2 * target;
 			} else if (w > 0.0) {
@@ -1054,8 +1903,50 @@ void WorldGen::road_query(double x, double z, double base, double widen, RoadHit
 	if (wsum > 0.0) {
 		hit.weight = wmax;
 		hit.target = tsum / wsum;
+		if (hit.weight > 0.0 && owner != MAXR) {
+			hit.weight *= dry_weight(*land, x, z, hit.dist - (hit.road ? hit.road->wide() : 0.0) - 2.0 - widen);
+		}
 	}
-	site_query(x, z, base, widen, owner >= 0, hit);
+	under_deck = std::min(under_deck, hit.inside >= 0.0 || owner == MAXR ? INFINITY : under_road);
+	if ((hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base) > under_deck) {
+		// An embankment ends in a round heap, which on a slope would stand up through the deck.
+		hit.weight = 1.0;
+		hit.target = under_deck;
+	}
+	// Where streets meet, the ground of the blocks between them stays below the rounded corners.
+	if (nit != node_buckets.end()) {
+		for (const NodeInfo *np : nit->second) {
+			const NodeInfo &nd = *np;
+			const double dx = x - nd.x, dz = z - nd.z;
+			if (nd.district == 0 || dx * dx + dz * dz > (nd.radius + 3.0) * (nd.radius + 3.0)) {
+				continue;
+			}
+			double beyond = 1e9; // metres past the nearest pavement of a street
+			for (int q = 0; q < nr; q++) {
+				if (rds[q]->in_town) {
+					beyond = std::min(beyond, rd[q] - rds[q]->wide());
+				}
+			}
+			const double most = nd.level(x, z) - 0.12 - widen * 0.04 + 0.35 * std::max(beyond - 2.5, 0.0);
+			if (beyond < 1e8 && (hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base) > most) {
+				hit.weight = 1.0;
+				hit.target = most;
+			}
+		}
+	}
+	if (base != natural) {
+		// Put as one height and one weight against the natural ground.
+		double h = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;
+		hit.weight = std::max(1.0 - (1.0 - hit.share) * (1.0 - hit.weight), 0.02);
+		hit.target = natural + (h - natural) / hit.weight;
+	}
+	lot_ground(x, z, widen, owner >= 0, hit);
+	site_query(x, z, natural, widen, owner >= 0, hit);
+	if (hit.weight > 0.0 && lerp(natural, hit.target, hit.weight) > under_deck) {
+		hit.weight = 1.0; // a place beside a bridge does not reach through its deck
+		hit.target = under_deck;
+	}
+	town_ground(x, z, hit);
 }
 
 double WorldGen::height_nolock(double x, double z, double widen, RoadHit *out_hit) const {
@@ -1070,37 +1961,15 @@ double WorldGen::height_nolock(double x, double z, double widen, RoadHit *out_hi
 
 double WorldGen::height(double x, double z) {
 	ensure_region(x, z, x, z);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	RoadHit hit;
 	double h = height_nolock(x, z, 0.0, &hit);
 	return hit.inside >= 0.0 && hit.dist < hit.road->half_width + TUNNEL_SIDE ? hit.tunnel_y : h;
 }
 
-PackedFloat32Array WorldGen::biome_at(double x, double z) const {
-	Fields f;
-	fields(x, z, f);
-	double h = height_from_fields(x, z, f);
-	double farm, hedge, tint;
-	double trees = tree_density(seed, x, z, h, 1.0, f, farm, hedge, tint);
-	PackedFloat32Array out;
-	out.resize(10);
-	float *w = out.ptrw();
-	w[0] = (float)f.coast;
-	w[1] = (float)f.inland;
-	w[2] = (float)f.mount;
-	w[3] = (float)f.hfield;
-	w[4] = (float)f.moist;
-	w[5] = (float)f.temp;
-	w[6] = (float)f.desert;
-	w[7] = (float)trees;
-	w[8] = (float)farm;
-	w[9] = (float)h;
-	return out;
-}
-
 PackedFloat32Array WorldGen::surface_at(double x, double z) {
 	ensure_region(x, z, x, z);
-	std::shared_lock<std::shared_mutex> lock(mtx);
+	std::shared_lock<QuickLock> lock(mtx);
 	Fields f;
 	fields(x, z, f);
 	double base = height_from_fields(x, z, f);
@@ -1126,11 +1995,17 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 		road_cls = 1.0f;
 		half_width = 12.0f;
 		limit = 50.0f;
-	} else if (hit.road && hit.dist <= hit.road->half_width) {
+	} else if (hit.road && hit.road->kind == RAIL) {
+		on_road = hit.dist < hit.road->half_width;
+		surf = SURF_GRAVEL;
+	} else if (hit.road && hit.dist <= hit.road->firm() + hit.road->park) {
 		on_road = true;
-		surf = (hit.road->cls == 2 && !(hit.built >= 2 && hit.built <= 3)) ? SURF_GRAVEL : SURF_ASPHALT;
+		surf = hit.road->cls == 2 && !hit.road->in_town ? SURF_GRAVEL : SURF_ASPHALT;
+	} else if (hit.road && hit.road->pave > 0.0 && hit.dist <= hit.road->wide()) {
+		on_road = true; // the pavement
+		surf = SURF_ASPHALT;
 	}
-	if (hit.road) {
+	if (hit.road && hit.road->kind != RAIL) {
 		road_cls = (float)hit.road->cls;
 		lateral = (float)hit.lateral;
 		half_width = (float)hit.road->half_width;
@@ -1143,8 +2018,8 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 		float rock, sand, snow, dirt;
 		splat(x, z, h, ny, f, rock, sand, snow, dirt);
 		if (hit.site && hit.site_out < 0.5 && (hit.paved_out < 0.0 || hit.site->kind == 2)) {
-			surf = hit.site->kind == 2 ? SURF_GRAVEL : SURF_ASPHALT;
-		} else if (h < -0.15) {
+			surf = hit.site->kind == 2 || (hit.site->kind >= 10 && hit.site->kind != 15) ? SURF_GRAVEL : SURF_ASPHALT;
+		} else if (!std::isnan(land->water_level(x, z, h))) {
 			surf = SURF_WATER;
 		} else if (snow > 0.5f) {
 			surf = SURF_SNOW;
@@ -1152,8 +2027,8 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 			surf = SURF_ROCK;
 		} else if (sand > 0.5f) {
 			surf = SURF_SAND;
-		} else if (dirt > 0.45f || (hit.road && hit.dist < hit.road->half_width + 1.4)) {
-			surf = hit.road && hit.road->cls != 2 && hit.dist < hit.road->half_width + 1.4 ? SURF_GRAVEL : SURF_DIRT;
+		} else if (dirt > 0.45f || (hit.road && hit.dist < hit.road->firm() + 1.4)) {
+			surf = hit.road && hit.road->cls != 2 && hit.dist < hit.road->firm() + 1.4 ? SURF_GRAVEL : SURF_DIRT;
 		}
 	}
 	w[0] = (float)surf;
@@ -1173,30 +2048,11 @@ PackedFloat32Array WorldGen::surface_at(double x, double z) {
 // Data for the game: nodes, roads, meshes
 // ---------------------------------------------------------------------------
 
-Dictionary WorldGen::get_node(int64_t ci, int64_t cj) const {
-	NodeInfo n = node_at(ci, cj);
-	Dictionary d;
-	d["exists"] = n.exists;
-	if (n.exists) {
-		d["x"] = n.x;
-		d["z"] = n.z;
-		d["y"] = n.y;
-		d["type"] = n.type;
-		d["radius"] = n.radius;
-	}
-	return d;
-}
-
 Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 	Dictionary d;
-	NodeInfo a, b;
-	if (!edge_exists(ci, cj, (int)dir, a, b)) {
-		d["exists"] = false;
-		return d;
-	}
 	ensure_cell_locked_free(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
-	const Road *r = find_road(ci, cj, (int)dir);
+	std::shared_lock<QuickLock> lock(mtx);
+	const Road *r = find_road(ci, cj, dir);
 	if (!r) {
 		d["exists"] = false;
 		return d;
@@ -1221,17 +2077,18 @@ Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 		banks.set((int64_t)i, r->bank[i]);
 		dl.set((int64_t)i, r->drop_l[i]);
 		dr.set((int64_t)i, r->drop_r[i]);
-		br.set((int64_t)i, r->bridge[i]);
+		br.set((int64_t)i, r->bridge[i] ? 1 : 0);
 		bu.set((int64_t)i, r->built[i]);
 		tu.set((int64_t)i, r->tunnel[i]);
 	}
-	static const int DI[4] = { 1, 0, 1, 1 };
-	static const int DJ[4] = { 0, 1, 1, -1 };
 	d["exists"] = true;
 	d["cls"] = r->cls;
 	d["half_width"] = r->half_width;
 	d["speed_limit"] = r->speed_limit;
+	d["town_a"] = r->town_a;
+	d["town_b"] = r->town_b;
 	d["length"] = r->length;
+	d["tightest"] = r->tightest; // below 14 m or so no bus and no lorry with a trailer gets round in its lane
 	d["points"] = pts;
 	d["y"] = ys;
 	d["bank"] = banks;
@@ -1240,12 +2097,56 @@ Dictionary WorldGen::get_road(int64_t ci, int64_t cj, int64_t dir) {
 	d["bridge"] = br;
 	d["built"] = bu;
 	d["tunnel"] = tu;
-	d["a_radius"] = r->a.radius;
-	d["b_radius"] = r->b.radius;
-	d["a_type"] = r->a.type;
-	d["b_type"] = r->b.type;
-	d["to_ci"] = ci + DI[dir];
-	d["to_cj"] = cj + DJ[dir];
+	d["a_radius"] = std::max((double)r->a.radius, r->a.dead_end ? 0.0 : mouth_at(*r, true));
+	d["b_radius"] = std::max((double)r->b.radius, r->b.dead_end ? 0.0 : mouth_at(*r, false));
+	// The village, town or city that each end lies in, be it only on its edge.
+	auto kind_at = [&](const NodeInfo &n) {
+		if (n.type != 0 || n.district < 1) {
+			return n.type;
+		}
+		return n.k >= PER_PLACE ? 1 : place_at(n.ci, n.cj).type;
+	};
+	d["a_type"] = kind_at(r->a);
+	d["b_type"] = kind_at(r->b);
+	d["a_district"] = r->a.district; // 0 where that end is in open country
+	d["b_district"] = r->b.district;
+	d["a_node"] = Vector3i((int32_t)r->a.ci, (int32_t)r->a.cj, r->a.k);
+	d["b_node"] = Vector3i((int32_t)r->b.ci, (int32_t)r->b.cj, r->b.k);
+	d["kind"] = r->kind;
+	d["lanes"] = r->lanes;
+	d["lane_width"] = r->lane_width;
+	d["one_way"] = r->one_way;
+	d["median"] = r->median;
+	d["pave"] = r->pave;
+	d["park"] = r->park;
+	d["name"] = "";
+	d["name_id"] = r->name;
+	d["to_cell"] = Vector2i((int32_t)r->to_ci, (int32_t)r->to_cj);
+	d["from_cell"] = Vector2i((int32_t)r->from_ci, (int32_t)r->from_cj);
+	d["shoulder"] = r->shoulder;
+	// Of motorways and slip roads: how far the paving reaches to each side at every point,
+	// and where it lies against another road's.
+	if (r->right.size() == r->x.size()) {
+		PackedFloat32Array left, right;
+		PackedByteArray beside;
+		left.resize((int64_t)r->x.size());
+		right.resize((int64_t)r->x.size());
+		beside.resize((int64_t)r->x.size());
+		for (size_t i = 0; i < r->x.size(); i++) {
+			left.ptrw()[i] = r->left[i];
+			right.ptrw()[i] = r->right[i];
+			beside.ptrw()[i] = i < r->beside.size() ? r->beside[i] : 0;
+		}
+		d["left"] = left;
+		d["right"] = right;
+		d["beside"] = beside;
+	}
+	d["rank"] = r->rank;
+	d["in_town"] = r->in_town;
+	if (!r->crosses.empty()) {
+		d["rail_crosses"] = cross_dicts(*r);
+	}
+	d["district"] = r->district;
 	return d;
 }
 
@@ -1276,8 +2177,8 @@ WorldGen::CurvePoint WorldGen::road_curve(const Road &r, double f) {
 Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int64_t i0, int64_t i1, int64_t stride) {
 	Dictionary out;
 	ensure_cell_locked_free(ci, cj);
-	std::shared_lock<std::shared_mutex> lock(mtx);
-	const Road *r = find_road(ci, cj, (int)dir);
+	std::shared_lock<QuickLock> lock(mtx);
+	const Road *r = find_road(ci, cj, dir);
 	if (!r) {
 		return out;
 	}
@@ -1288,37 +2189,97 @@ Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int
 	if (i1 <= i0) {
 		return out;
 	}
-	// Close by, a row every two metres along a smooth curve, so neither the eye
-	// nor a wheel at speed can tell where one piece ends and the next begins.
-	const int FINE = 3;
-	const bool solid = stride == 1;
-	std::vector<double> at;
-	if (solid) {
-		for (int64_t k = 0; k <= (i1 - i0) * FINE; k++) {
-			at.push_back((double)i0 + (double)k / FINE);
-		}
-	} else {
-		for (int64_t i = i0; i < i1; i += stride) {
-			at.push_back((double)i);
-		}
-		at.push_back((double)i1);
-	}
 	// Distance along the road, for texture mapping and marking fade.
 	std::vector<double> s((size_t)n, 0.0);
 	for (int64_t i = 1; i < n; i++) {
 		double dx = r->x[i] - r->x[i - 1], dz = r->z[i] - r->z[i - 1];
 		s[i] = s[i - 1] + std::sqrt(dx * dx + dz * dz);
 	}
+	// The road begins and ends where the surface of a junction takes over.
+	const double m0 = mouth_at(*r, true), m1 = r->length - mouth_at(*r, false);
+	auto index_at = [&](double d) {
+		int64_t i = 0;
+		while (i + 2 < n && s[i + 1] < d) {
+			i++;
+		}
+		return (double)i + clamp01((d - s[i]) / std::max(s[i + 1] - s[i], 1e-6));
+	};
+	const double f0 = std::max((double)i0, index_at(m0)), f1 = std::min((double)i1, index_at(m1));
+	if (f1 - f0 < 0.02) {
+		return out;
+	}
+	// Close by, a row every two metres along a smooth curve, so neither the eye
+	// nor a wheel at speed can tell where one piece ends and the next begins.
+	const int FINE = 3;
+	const bool solid = stride == 1;
+	std::vector<double> at;
+	if (solid) {
+		const int64_t parts = std::max<int64_t>(1, (int64_t)std::ceil((f1 - f0) * FINE - 1e-6));
+		for (int64_t k = 0; k <= parts; k++) {
+			at.push_back(lerp(f0, f1, (double)k / (double)parts));
+		}
+	} else {
+		at.push_back(f0);
+		for (int64_t i = i0 + stride; i < i1; i += stride) {
+			if ((double)i > f0 + 0.3 && (double)i < f1 - 0.3) {
+				at.push_back((double)i);
+			}
+		}
+		at.push_back(f1);
+	}
 	double ox = r->x[i0], oz = r->z[i0];
 	const double hw = r->half_width;
-	const int COLS = 9;
-	const double lat[COLS] = { -(hw + 1.6), -(hw + 0.4), -hw, -hw * 0.5, 0.0, hw * 0.5, hw, hw + 0.4, hw + 1.6 };
-	const double dy[COLS] = { -0.24, -0.035, 0.0, 0.0, 0.0, 0.0, 0.0, -0.035, -0.24 };
-	const double tilt[COLS] = { 0.17, 0.12, 0.0, 0.0, 0.0, 0.0, 0.0, -0.12, -0.17 };
-	auto corner = [&](const CurvePoint &c, int col) {
-		double l = lat[col];
-		return Vector3((float)(c.x - c.tz * l - ox), (float)(c.y + c.bank * l + dy[col]), (float)(c.z + c.tx * l - oz));
+	// Motorways and slip roads have paving of their own width at every point.
+	const bool fast = r->kind == 2 || r->kind == 3;
+	const int COLS = r->kind == 2 ? 11 : 9;
+	const double plain[9] = { -(hw + 1.6), -(hw + 0.4), -hw, -hw * 0.5, 0.0, hw * 0.5, hw, hw + 0.4, hw + 1.6 };
+	const double plain_dy[9] = { -0.24, -0.035, 0.0, 0.0, 0.0, 0.0, 0.0, -0.035, -0.24 };
+	const double plain_tilt[9] = { 0.17, 0.12, 0.0, 0.0, 0.0, 0.0, 0.0, -0.12, -0.17 };
+	struct Column {
+		double lat, dy, tilt;
+		bool paved;
 	};
+	std::vector<Column> across((size_t)COLS);
+	auto lay = [&](double f) {
+		if (!fast) {
+			for (int c = 0; c < 9; c++) {
+				across[(size_t)c] = { plain[c], plain_dy[c], plain_tilt[c], c > 1 && c < 7 };
+			}
+			return;
+		}
+		const size_t i = (size_t)std::min<int64_t>((int64_t)f, n - 2);
+		const double t = f - (double)i;
+		const double left = lerp((double)r->left[i], (double)r->left[i + 1], t), right = lerp((double)r->right[i], (double)r->right[i + 1], t);
+		// Where another road's paving lies against it there is no verge.
+		const double vl = r->kind == 3 ? lerp((double)r->verge_l[i], (double)r->verge_l[i + 1], t) / 1.6 : 1.0;
+		const bool shut = vl < 0.03;
+		const double vr = 1.0;
+		int c = 0;
+		across[(size_t)c++] = { -(left + 1.6 * vl), -0.24 * vl, 0.17 * vl, shut };
+		across[(size_t)c++] = { -(left + 0.4 * vl), -0.035 * vl, 0.12 * vl, shut };
+		across[(size_t)c++] = { -left, 0.0, 0.0, true };
+		if (r->kind == 2) {
+			const double m = r->median * 0.5;
+			for (double l : { -std::min(hw, left), -m, 0.0, m, std::min(hw, right) }) {
+				across[(size_t)c++] = { l, 0.0, 0.0, true };
+			}
+		} else {
+			for (double u : { 0.25, 0.5, 0.75 }) {
+				across[(size_t)c++] = { lerp(-left, right, u), 0.0, 0.0, true };
+			}
+		}
+		across[(size_t)c++] = { right, 0.0, 0.0, true };
+		across[(size_t)c++] = { right + 0.4 * vr, -0.035 * vr, -0.12 * vr, false };
+		across[(size_t)c++] = { right + 1.6 * vr, -0.24 * vr, -0.17 * vr, false };
+	};
+	auto corner = [&](const CurvePoint &c, int col) {
+		const Column &q = across[(size_t)col];
+		return Vector3((float)(c.x - c.tz * q.lat - ox), (float)(c.y + c.bank * q.lat + q.dy), (float)(c.z + c.tx * q.lat - oz));
+	};
+	PackedFloat32Array custom;
+	if (fast) {
+		custom.resize((int64_t)at.size() * COLS * 4);
+	}
 	PackedVector3Array verts, norms;
 	PackedVector2Array uvs, uv2s;
 	PackedColorArray cols;
@@ -1340,6 +2301,7 @@ Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int
 		double f = at[(size_t)row];
 		int64_t i = std::min<int64_t>((int64_t)f, n - 2);
 		CurvePoint c = road_curve(*r, f);
+		lay(f);
 		double along = lerp(s[i], s[i + 1], f - (double)i);
 		int64_t near_i = std::min<int64_t>((int64_t)std::lround(f), n - 1);
 		double end_fade = std::min(smoothstep(r->a.radius, r->a.radius + 14.0, along), smoothstep(r->b.radius, r->b.radius + 14.0, r->length - along));
@@ -1349,12 +2311,26 @@ Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int
 		for (int col = 0; col < COLS; col++) {
 			int64_t vi = row * COLS + col;
 			vw[vi] = corner(c, col);
-			Vector3 side((float)-c.tz, (float)(c.bank + tilt[col]), (float)c.tx);
+			const Column &q = across[(size_t)col];
+			Vector3 side((float)-c.tz, (float)(c.bank + q.tilt), (float)c.tx);
 			Vector3 nrm = side.cross(tangent).normalized();
 			nw[vi] = nrm.y < 0.0f ? -nrm : nrm;
-			uw[vi] = Vector2((float)lat[col], (float)along);
+			uw[vi] = Vector2((float)q.lat, (float)along);
 			u2w[vi] = Vector2((float)hw, (r->cls == 2 && street) ? 1.0f : (float)r->cls);
 			cw[vi] = Color((float)end_fade, r->bridge[near_i] ? 1.0f : 0.0f, street ? 1.0f : 0.0f, 1.0f - (float)smoothstep(-1.0, 16.0, r->inside[near_i] - (r->tunnel[near_i] ? 0.0f : 1.0f)));
+			if (fast) {
+				// How it is painted: see road.gdshader. A slip road's own edge on the side of the motorway goes in place of hw.
+				const size_t ni = (size_t)near_i;
+				cw[vi] = Color(1.0f, r->bridge[ni] ? 1.0f : 0.0f, q.paved ? 1.0f : 0.0f, cw[vi].a);
+				if (r->kind == 3) {
+					u2w[vi] = Vector2((float)hw, r->left[ni]);
+				}
+				float *fw = custom.ptrw() + vi * 4;
+				fw[0] = (float)r->lanes;
+				fw[1] = (float)r->lane_width;
+				fw[2] = (float)r->median;
+				fw[3] = r->kind == 2 ? -1.0f : (r->beside[ni] ? -3.0f : -2.0f);
+			}
 		}
 	}
 	int64_t ii = 0;
@@ -1374,8 +2350,8 @@ Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int
 		// The solid surface runs a little way into the pieces before and after, so
 		// that nothing can slip down the seam between two of them.
 		std::vector<double> rowsf(at);
-		rowsf.front() = std::max(0.0, (double)i0 - 0.06);
-		rowsf.back() = std::min((double)(n - 1), (double)i1 + 0.06);
+		rowsf.front() = std::max(0.0, f0 - 0.06);
+		rowsf.back() = std::min((double)(n - 1), f1 + 0.06);
 		PackedVector3Array faces;
 		faces.resize((rows - 1) * (COLS - 1) * 6);
 		Vector3 *fw = faces.ptrw();
@@ -1383,6 +2359,7 @@ Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int
 		std::vector<Vector3> prev(COLS), here(COLS);
 		for (int64_t row = 0; row < rows; row++) {
 			CurvePoint c = road_curve(*r, rowsf[(size_t)row]);
+			lay(rowsf[(size_t)row]);
 			for (int col = 0; col < COLS; col++) {
 				here[(size_t)col] = corner(c, col);
 			}
@@ -1406,401 +2383,53 @@ Dictionary WorldGen::build_road_section(int64_t ci, int64_t cj, int64_t dir, int
 	out["uv2s"] = uv2s;
 	out["colors"] = cols;
 	out["indices"] = inds;
+	if (fast) {
+		out["custom"] = custom;
+	}
 	return out;
 }
 
-Dictionary WorldGen::build_chunk(int64_t lod, int64_t ix, int64_t iz, bool with_collision) {
-	const int N = CHUNK_N;
-	const int R = N + 3; // one extra ring of samples for normals
-	double size = CHUNK_BASE * (double)(1LL << lod);
-	double step = size / N;
-	double ox = (double)ix * size, oz = (double)iz * size;
-	double widen = lod == 0 ? 0.0 : step * 0.75;
-	ensure_region(ox - step, oz - step, ox + size + step, oz + size + step);
-	std::shared_lock<std::shared_mutex> lock(mtx);
-
-	std::vector<float> hg((size_t)R * R);
-	std::vector<float> rw((size_t)R * R);
-	std::vector<Fields> fg((size_t)R * R);
-	std::vector<uint8_t> portal((size_t)R * R, 0); // see RoadHit
-	std::vector<uint8_t> inner((size_t)R * R, 0); // within the opening's width
-	std::vector<uint8_t> ground((size_t)R * R, 0); // 1 grass kept short on a site, 2 dug out, 3 trodden beside paving
-	for (int j = 0; j < R; j++) {
-		for (int i = 0; i < R; i++) {
-			double x = ox + (double)(i - 1) * step, z = oz + (double)(j - 1) * step;
-			Fields &f = fg[(size_t)j * R + i];
-			fields(x, z, f);
-			double base = height_from_fields(x, z, f);
-			RoadHit hit;
-			road_query(x, z, base, widen, hit);
-			hg[(size_t)j * R + i] = (float)(hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base);
-			rw[(size_t)j * R + i] = (float)hit.verge;
-			portal[(size_t)j * R + i] = hit.portal;
-			if (hit.site && hit.site_out < (hit.site->kind == 2 ? 45.0 : 3.0)) {
-				ground[(size_t)j * R + i] = hit.site->kind == 2 ? (hit.site_out < 0.5 || hit.target < base - 1.0 ? 2 : 0) : (hit.paved_out < 1.0 ? 3 : 1);
-			}
-			inner[(size_t)j * R + i] = hit.road && hit.dist < hit.road->half_width + TUNNEL_SIDE + 0.4;
-		}
-	}
-
-	const int V = N + 1;
-	int64_t vcount = (int64_t)V * V + (int64_t)V * 4;
-	PackedVector3Array verts, norms;
-	PackedVector2Array uvs, uv2s;
-	PackedColorArray cols;
-	PackedInt32Array inds;
-	verts.resize(vcount);
-	norms.resize(vcount);
-	uvs.resize(vcount);
-	uv2s.resize(vcount);
-	cols.resize(vcount);
-	Vector3 *vw = verts.ptrw();
-	Vector3 *nw = norms.ptrw();
-	Vector2 *uw = uvs.ptrw();
-	Vector2 *u2w = uv2s.ptrw();
-	Color *cw = cols.ptrw();
-	float hmin = 1e30f, hmax = -1e30f;
-	for (int j = 0; j < V; j++) {
-		for (int i = 0; i < V; i++) {
-			size_t g = (size_t)(j + 1) * R + (i + 1);
-			float h = hg[g];
-			hmin = std::min(hmin, h);
-			hmax = std::max(hmax, h);
-			Vector3 nrm(hg[g - 1] - hg[g + 1], (float)(2.0 * step), hg[g - R] - hg[g + R]);
-			nrm.normalize();
-			double x = ox + (double)i * step, z = oz + (double)j * step;
-			const Fields &f = fg[g];
-			float rock, sand, snow, dirt;
-			splat(x, z, h, nrm.y, f, rock, sand, snow, dirt);
-			double farm, hedge, tint;
-			double trees = tree_density(seed, x, z, h, nrm.y, f, farm, hedge, tint);
-			if (ground[g]) {
-				farm = 0.0;
-				trees = 0.0;
-				if (ground[g] >= 2) {
-					sand = snow = 0.0f;
-					dirt = ground[g] == 2 ? 0.25f : 0.8f;
-					rock = ground[g] == 2 ? std::max(rock, 0.72f) : 0.0f;
-				}
-			}
-			int64_t vi = (int64_t)j * V + i;
-			vw[vi] = Vector3((float)(i * step), h, (float)(j * step));
-			nw[vi] = nrm;
-			uw[vi] = Vector2(rw[g], (float)(farm * (0.25 + 0.75 * tint)));
-			u2w[vi] = Vector2((float)clamp01(0.5 + f.moist * 1.4), (float)trees);
-			cw[vi] = Color(rock, sand, snow, dirt);
-		}
-	}
-	// The ground is left open where a road goes into a tunnel.
-	auto open_quad = [&](int i, int j) {
-		if (lod > 1) {
-			return false;
-		}
-		size_t g = (size_t)(j + 1) * R + (i + 1);
-		int roof = 0, near = 0;
-		for (size_t c : { g, g + 1, g + R, g + R + 1 }) {
-			roof += portal[c] == 2;
-			near += inner[c];
-		}
-		return roof > 0 && roof < 4 && near > 0;
-	};
-	inds.resize((int64_t)N * N * 6 + (int64_t)N * 4 * 6);
-	int32_t *iw = inds.ptrw();
-	int64_t ii = 0;
-	for (int j = 0; j < N; j++) {
-		for (int i = 0; i < N; i++) {
-			int32_t a = j * V + i, b = a + 1, c = a + V, d = c + 1;
-			if (open_quad(i, j)) {
-				for (int k = 0; k < 6; k++) {
-					iw[ii++] = a;
-				}
-				continue;
-			}
-			// Alternate the diagonal so the grid has no visible grain.
-			if ((i + j) & 1) {
-				iw[ii++] = a;
-				iw[ii++] = b;
-				iw[ii++] = c;
-				iw[ii++] = b;
-				iw[ii++] = d;
-				iw[ii++] = c;
-			} else {
-				iw[ii++] = a;
-				iw[ii++] = b;
-				iw[ii++] = d;
-				iw[ii++] = a;
-				iw[ii++] = d;
-				iw[ii++] = c;
-			}
-		}
-	}
-	// Skirts hide the cracks between chunks of different detail.
-	float skirt = (float)(step * 1.5 + 1.0);
-	int32_t sbase = V * V;
-	auto add_skirt = [&](int side) {
-		for (int k = 0; k < V; k++) {
-			int i = side == 0 ? k : (side == 1 ? N : (side == 2 ? k : 0));
-			int j = side == 0 ? 0 : (side == 1 ? k : (side == 2 ? N : k));
-			int32_t src = j * V + i;
-			int32_t dst = sbase + side * V + k;
-			vw[dst] = vw[src] - Vector3(0.0f, skirt, 0.0f);
-			nw[dst] = nw[src];
-			uw[dst] = uw[src];
-			u2w[dst] = u2w[src];
-			cw[dst] = cw[src];
-		}
-		for (int k = 0; k < N; k++) {
-			int i0 = side == 0 ? k : (side == 1 ? N : (side == 2 ? k : 0));
-			int j0 = side == 0 ? 0 : (side == 1 ? k : (side == 2 ? N : k));
-			int i1 = side == 0 ? k + 1 : (side == 1 ? N : (side == 2 ? k + 1 : 0));
-			int j1 = side == 0 ? 0 : (side == 1 ? k + 1 : (side == 2 ? N : k + 1));
-			int32_t a = j0 * V + i0, b = j1 * V + i1;
-			int32_t c = sbase + side * V + k, d = c + 1;
-			bool flip = side == 0 || side == 1;
-			if (flip) {
-				iw[ii++] = a;
-				iw[ii++] = c;
-				iw[ii++] = b;
-				iw[ii++] = b;
-				iw[ii++] = c;
-				iw[ii++] = d;
-			} else {
-				iw[ii++] = a;
-				iw[ii++] = b;
-				iw[ii++] = c;
-				iw[ii++] = b;
-				iw[ii++] = d;
-				iw[ii++] = c;
-			}
-		}
-	};
-	for (int side = 0; side < 4; side++) {
-		add_skirt(side);
-	}
-
-	Dictionary out;
-	out["size"] = size;
-	out["step"] = step;
-	out["origin_x"] = ox;
-	out["origin_z"] = oz;
-	out["min_h"] = hmin;
-	out["max_h"] = hmax;
-	out["vertices"] = verts;
-	out["normals"] = norms;
-	out["uvs"] = uvs;
-	out["uv2s"] = uv2s;
-	out["colors"] = cols;
-	out["indices"] = inds;
-	if (with_collision) {
-		PackedFloat32Array heights;
-		heights.resize((int64_t)V * V);
-		float *hw = heights.ptrw();
-		for (int j = 0; j < V; j++) {
-			for (int i = 0; i < V; i++) {
-				hw[j * V + i] = hg[(size_t)(j + 1) * R + (i + 1)];
-			}
-		}
-		for (int j = 0; j < N; j++) {
-			for (int i = 0; i < N; i++) {
-				if (!open_quad(i, j)) {
+// The nearest long piece of motorway, as a road.
+Dictionary WorldGen::motorway_spawn(double near_x, double near_z) {
+	const int64_t c0 = ifloor(near_x / CELL), d0 = ifloor(near_z / CELL);
+	for (int64_t ring = 0; ring <= 16; ring++) {
+		for (int64_t cj = d0 - ring; cj <= d0 + ring; cj++) {
+			for (int64_t ci = c0 - ring; ci <= c0 + ring; ci++) {
+				if (std::max(std::llabs(ci - c0), std::llabs(cj - d0)) != ring || motorways_in((double)ci * CELL, (double)cj * CELL, (double)(ci + 1) * CELL, (double)(cj + 1) * CELL).empty()) {
 					continue;
 				}
-				for (int c = 0; c < 4; c++) {
-					int ci = i + (c & 1), cj = j + (c >> 1);
-					if (portal[(size_t)(cj + 1) * R + (ci + 1)] == 2) {
-						hw[cj * V + ci] = NAN; // the physics engine leaves a hole there
+				ensure_cell_locked_free(ci, cj);
+				std::shared_lock<QuickLock> lock(mtx);
+				auto it = cells.find(key(ci, cj));
+				if (it == cells.end()) {
+					continue;
+				}
+				for (const auto &r : it->second.roads) {
+					if (r->kind == 2 && r->length > 1200.0) {
+						Dictionary d;
+						d["ci"] = ci;
+						d["cj"] = cj;
+						d["dir"] = r->dir;
+						d["score"] = 1.0;
+						return d;
 					}
 				}
 			}
 		}
-		out["heights"] = heights;
 	}
-	return out;
-}
-
-Dictionary WorldGen::build_scatter(int64_t lod, int64_t ix, int64_t iz) {
-	Dictionary out;
-	if (lod > 3) {
-		return out;
-	}
-	double size = CHUNK_BASE * (double)(1LL << lod);
-	double ox = (double)ix * size, oz = (double)iz * size;
-	double spacing = lod <= 1 ? 5.0 : (lod == 2 ? 7.0 : 10.0);
-	double thin = (5.0 * 5.0) / (spacing * spacing); // density correction when the grid is coarser
-	ensure_region(ox, oz, ox + size, oz + size);
-	std::shared_lock<std::shared_mutex> lock(mtx);
-	const int TYPES = 6; // 0 conifer, 1 broadleaf, 2 coastal, 3 dry, 4 bush, 5 rock
-	std::vector<float> acc[TYPES];
-	int64_t gx0 = ifloor(ox / spacing), gz0 = ifloor(oz / spacing);
-	int64_t gx1 = ifloor((ox + size) / spacing), gz1 = ifloor((oz + size) / spacing);
-	for (int64_t gz = gz0; gz <= gz1; gz++) {
-		for (int64_t gx = gx0; gx <= gx1; gx++) {
-			uint64_t hsh = hash_combine(seed, gx, gz, 500 + (uint64_t)spacing);
-			double r0 = (double)(hsh & 0xffff) / 65536.0;
-			double r1 = (double)((hsh >> 16) & 0xffff) / 65536.0;
-			double r2 = (double)((hsh >> 32) & 0xffff) / 65536.0;
-			double r3 = (double)((hsh >> 48) & 0xffff) / 65536.0;
-			double x = ((double)gx + 0.15 + 0.7 * r0) * spacing, z = ((double)gz + 0.15 + 0.7 * r1) * spacing;
-			if (x < ox || z < oz || x >= ox + size || z >= oz + size) {
-				continue;
-			}
-			Fields f;
-			fields(x, z, f);
-			if (f.coast < 0.5) {
-				continue;
-			}
-			double base = height_from_fields(x, z, f);
-			if (base < 1.5) {
-				continue;
-			}
-			double hx = base_height(x + 2.0, z), hz = base_height(x, z + 2.0);
-			double nx = base - hx, nz = base - hz;
-			double ny = 2.0 / std::sqrt(nx * nx + nz * nz + 4.0);
-			double farm, hedge, tint;
-			double dens = tree_density(seed, x, z, base, ny, f, farm, hedge, tint);
-			int type = -1;
-			double scale = 1.0;
-			if (r2 < dens * 0.42 / thin * (lod >= 2 ? thin : 1.0)) {
-				// Trees. Species follows climate and altitude.
-				double snowline = 900.0 - f.temp * 500.0;
-				double cold = smoothstep(snowline - 700.0, snowline - 300.0, base) + smoothstep(0.05, -0.25, f.temp) * 0.6;
-				double pick = hash01(seed, gx, gz, 510);
-				if (f.desert > 0.4) {
-					type = 3;
-				} else if (base < 14.0 && f.temp > 0.02 && f.inland < 0.55 && pick < 0.7) {
-					type = 2;
-				} else if (pick < clamp01(cold + 0.12)) {
-					type = 0;
-				} else {
-					type = 1;
-				}
-				scale = 0.75 + 0.6 * r3;
-			} else if (lod <= 1) {
-				double grass_land = (1.0 - f.desert) * smoothstep(0.6, 0.8, ny);
-				if (r3 < 0.035 * grass_land + hedge * 0.5 + f.desert * 0.03) {
-					type = 4;
-					scale = 0.6 + 0.9 * r0;
-				} else if (r3 > 0.985 - 0.05 * f.mount - (1.0 - ny) * 0.25) {
-					type = 5;
-					scale = 0.5 + 1.8 * r1 * r1;
-				}
-			}
-			if (type < 0) {
-				continue;
-			}
-			RoadHit hit;
-			road_query(x, z, base, 0.0, hit);
-			if (hit.site && (hit.site_out < (type <= 3 ? 9.0 : 4.0) || (hit.site->kind == 2 && type != 5 && hit.target < base - 1.0))) {
-				continue;
-			}
-			const bool above = hit.inside > 26.0; // high over a tunnel, where the road does not matter
-			if (!above && (hit.junction || (hit.weight > 0.55 && !hit.site) || (hit.road && hit.dist < hit.road->half_width + (type <= 3 ? 5.5 : 3.0)))) {
-				continue;
-			}
-			if (hit.road && hit.extra > 0.5 && hit.dist < hit.road->half_width + 1.6 + hit.extra + 9.0) {
-				continue; // building ground
-			}
-			double h = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;
-			std::vector<float> &v = acc[type];
-			v.push_back((float)(x - ox));
-			v.push_back((float)h);
-			v.push_back((float)(z - oz));
-			v.push_back((float)scale);
-			v.push_back((float)(r1 * 6.2831853));
-		}
-	}
-	for (int t = 0; t < TYPES; t++) {
-		PackedFloat32Array arr;
-		arr.resize((int64_t)acc[t].size());
-		if (!acc[t].empty()) {
-			memcpy(arr.ptrw(), acc[t].data(), acc[t].size() * sizeof(float));
-		}
-		out[t] = arr;
-	}
-	return out;
-}
-
-PackedFloat32Array WorldGen::build_grass(int64_t gx, int64_t gz, double cell_size, double spacing) {
-	double ox = (double)gx * cell_size, oz = (double)gz * cell_size;
-	ensure_region(ox, oz, ox + cell_size, oz + cell_size);
-	std::shared_lock<std::shared_mutex> lock(mtx);
-	int n = std::max(1, (int)std::round(cell_size / spacing));
-	std::vector<float> acc;
-	acc.reserve((size_t)n * n * 16);
-	for (int j = 0; j < n; j++) {
-		for (int i = 0; i < n; i++) {
-			int64_t wx = gx * n + i, wz = gz * n + j;
-			uint64_t hsh = hash_combine(seed, wx, wz, 600);
-			double r0 = (double)(hsh & 0xffff) / 65536.0;
-			double r1 = (double)((hsh >> 16) & 0xffff) / 65536.0;
-			double r2 = (double)((hsh >> 32) & 0xffff) / 65536.0;
-			double r3 = (double)((hsh >> 48) & 0xffff) / 65536.0;
-			double x = ox + ((double)i + r0) * spacing, z = oz + ((double)j + r1) * spacing;
-			Fields f;
-			fields(x, z, f);
-			double base = height_from_fields(x, z, f);
-			if (base < 1.8) {
-				continue;
-			}
-			RoadHit hit;
-			road_query(x, z, base, 0.0, hit);
-			if (hit.junction || (hit.road && hit.dist < hit.road->half_width + 0.75 + 0.45 * r3)) {
-				continue;
-			}
-			if (hit.road && hit.extra > 0.5 && hit.built >= 2 && hit.built <= 3 && hit.dist < hit.road->half_width + 1.6 + hit.extra + 1.0) {
-				continue; // paved and trodden ground in towns
-			}
-			const bool on_site = hit.site && hit.site_out < 3.0;
-			if (hit.site && (hit.paved_out < 0.35 + 0.4 * r3 || (hit.site->kind == 2 && (hit.site_out < 1.0 || hit.target < base - 1.0)))) {
-				continue;
-			}
-			double h = hit.weight > 0.0 ? lerp(base, hit.target, hit.weight) : base;
-			double hx = base_height(x + 1.0, z), hz = base_height(x, z + 1.0);
-			double nx = base - hx, nz = base - hz;
-			double ny = 1.0 / std::sqrt(nx * nx + nz * nz + 1.0);
-			float rock, sand, snow, dirt;
-			splat(x, z, h, ny, f, rock, sand, snow, dirt);
-			// Rock carries no grass once it is mostly rock, rather than a thin scatter of tufts.
-			double rock_free = 1.0 - clamp01(((double)rock - 0.22) / 0.33);
-			double sand_free = 1.0 - clamp01((double)sand);
-			// The ground looks fully white well before the snow share reaches one, so grass stops early.
-			double snow_free = 1.0 - clamp01(((double)snow - 0.04) / 0.2);
-			double cover = rock_free * (0.08 + 0.92 * sand_free * std::sqrt(sand_free)) * snow_free * (1.0 - dirt * 0.5);
-			if (r2 > cover) {
-				continue;
-			}
-			double farm, hedge, tint;
-			tree_density(seed, x, z, h, ny, f, farm, hedge, tint);
-			bool crop = farm > 0.5 && tint > 0.45 && hedge < 0.05 && !on_site;
-			double height = crop ? 0.85 + 0.1 * r3 : (0.35 + 0.5 * r3) * (0.7 + 0.6 * clamp01(0.5 + f.moist));
-			if (on_site) {
-				height *= 0.45; // mown
-			}
-			double width = crop ? 0.9 : 0.8 + 0.7 * r2;
-			double rot = r1 * 6.2831853;
-			double c = std::cos(rot) * width, s = std::sin(rot) * width;
-			// MultiMesh layout: a 3x4 transform, then four custom values.
-			float t[16] = {
-				(float)c, 0.0f, (float)s, (float)(x - ox),
-				0.0f, (float)height, 0.0f, (float)h,
-				(float)-s, 0.0f, (float)c, (float)(z - oz),
-				(float)(clamp01(0.5 + f.moist * 1.4) * (0.12 + 0.88 * sand_free)), crop ? (float)(0.5 + 0.5 * tint) : 0.0f, (float)r3, (float)hit.verge
-			};
-			acc.insert(acc.end(), t, t + 16);
-		}
-	}
-	PackedFloat32Array arr;
-	arr.resize((int64_t)acc.size());
-	if (!acc.empty()) {
-		memcpy(arr.ptrw(), acc.data(), acc.size() * sizeof(float));
-	}
-	return arr;
+	return Dictionary();
 }
 
 Dictionary WorldGen::find_spawn(double near_x, double near_z, int64_t want_biome) {
-	// want_biome: -1 any, 0 hills, 1 forest, 2 mountains, 3 desert, 4 coast, 5 farmland, 6 town
+	// want_biome: -1 any, 0 hills, 1 forest, 2 mountains, 3 desert, 4 coast, 5 farmland, 6 town, 7 city, 8 village, 12 a motorway
 	static const int DI[4] = { 1, 0, 1, 1 };
 	static const int DJ[4] = { 0, 1, 1, -1 };
+	if (want_biome == 12) {
+		return motorway_spawn(near_x, near_z);
+	}
+	if (want_biome < 6) {
+		land->nearest_country(near_x, near_z, (int)want_biome, near_x, near_z); // it may be a long way off
+	}
 	int64_t c0 = ifloor(near_x / CELL), d0 = ifloor(near_z / CELL);
 	Dictionary best;
 	double best_score = -1e18;
@@ -1810,7 +2439,7 @@ Dictionary WorldGen::find_spawn(double near_x, double near_z, int64_t want_biome
 				if (std::max(std::llabs(ci - c0), std::llabs(cj - d0)) != ring) {
 					continue;
 				}
-				NodeInfo n = node_at(ci, cj);
+				NodeInfo n = place_at(ci, cj);
 				if (!n.exists) {
 					continue;
 				}
@@ -1826,11 +2455,11 @@ Dictionary WorldGen::find_spawn(double near_x, double near_z, int64_t want_biome
 					continue;
 				}
 				// Sample the middle of the road, which is what the player will see first.
-				NodeInfo o = node_at(ci + DI[dir], cj + DJ[dir]);
+				NodeInfo o = place_at(ci + DI[dir], cj + DJ[dir]);
 				double mx = (n.x + o.x) * 0.5, mz = (n.z + o.z) * 0.5;
 				Fields f;
-				fields(mx, mz, f);
-				double h = height_from_fields(mx, mz, f);
+				double gap, lake;
+				double h = land->survey(mx, mz, f, gap, lake);
 				double farm, hedge, tint;
 				double trees = tree_density(seed, mx, mz, h, 1.0, f, farm, hedge, tint);
 				double score = 0.0;
@@ -1884,40 +2513,67 @@ Dictionary WorldGen::find_spawn(double near_x, double near_z, int64_t want_biome
 	return best;
 }
 
-// The closest point on any road within max_dist, with the road's direction there.
-Dictionary WorldGen::nearest_road(double x, double z, double max_dist) {
+// How the choice falls among roads that lie close together, or one above the other.
+struct WorldGen::Wish {
+	double y;
+	double fx, fz; // the way the vehicle faces
+};
+
+// The closest road to a point within max_dist, with its direction there.
+Dictionary WorldGen::pick_road(double x, double z, double max_dist, const Wish *wish) {
 	Dictionary d;
 	d["found"] = false;
 	max_dist = std::min(std::max(max_dist, 1.0), 4000.0);
 	ensure_region(x - max_dist, z - max_dist, x + max_dist, z + max_dist);
-	std::shared_lock<std::shared_mutex> lock(mtx);
-	double extra = std::max(0.0, max_dist - 100.0);
-	int64_t bx0 = ifloor((x - extra) / BUCKET), bx1 = ifloor((x + extra) / BUCKET);
-	int64_t bz0 = ifloor((z - extra) / BUCKET), bz1 = ifloor((z + extra) / BUCKET);
-	double best = max_dist * max_dist;
+	std::shared_lock<QuickLock> lock(mtx);
+	const double WIDEST = 17.0; // half of the widest road
+	double best = max_dist, best_d = max_dist;
 	const Road *br = nullptr;
 	int bi = 0;
 	double bt = 0.0;
-	for (int64_t bz = bz0; bz <= bz1; bz++) {
-		for (int64_t bx = bx0; bx <= bx1; bx++) {
-			auto it = buckets.find(key(bx, bz));
-			if (it == buckets.end()) {
-				continue;
-			}
-			for (const SegRef &sr : it->second) {
-				const Road *r = sr.road;
-				int i = sr.idx;
-				double ax = r->x[i], az = r->z[i];
-				double dx = r->x[i + 1] - ax, dz = r->z[i + 1] - az;
-				double len2 = dx * dx + dz * dz + 1e-12;
-				double t = clamp01(((x - ax) * dx + (z - az) * dz) / len2);
-				double px = ax + dx * t - x, pz = az + dz * t - z;
-				double d2 = px * px + pz * pz;
-				if (d2 < best) {
-					best = d2;
-					br = r;
-					bi = i;
-					bt = t;
+	// Outwards ring by ring: every piece of road is at least in the squares that it lies in.
+	const int64_t bx0 = ifloor(x / BUCKET), bz0 = ifloor(z / BUCKET);
+	const int64_t rings = (int64_t)std::ceil(max_dist / BUCKET) + 1;
+	for (int64_t ring = 0; ring <= rings; ring++) {
+		if (ring > 1 && best < (double)(ring - 1) * BUCKET - WIDEST) {
+			break;
+		}
+		for (int64_t bz = bz0 - ring; bz <= bz0 + ring; bz++) {
+			const bool whole = bz == bz0 - ring || bz == bz0 + ring;
+			for (int64_t bx = bx0 - ring; bx <= bx0 + ring; bx += whole || ring == 0 ? 1 : 2 * ring) {
+				auto it = buckets.find(key(bx, bz));
+				if (it == buckets.end()) {
+					continue;
+				}
+				for (const SegRef &sr : it->second) {
+					const Road *r = sr.road;
+					if (r->kind == RAIL) {
+						continue;
+					}
+					int i = sr.idx;
+					double ax = r->x[i], az = r->z[i];
+					double dx = r->x[i + 1] - ax, dz = r->z[i + 1] - az;
+					double len2 = dx * dx + dz * dz + 1e-12;
+					double t = clamp01(((x - ax) * dx + (z - az) * dz) / len2);
+					double px = ax + dx * t - x, pz = az + dz * t - z;
+					double dist = std::sqrt(px * px + pz * pz);
+					if (dist > max_dist) {
+						continue;
+					}
+					// Measured from the edge of the road, so that the outer lanes of a wide one belong to it.
+					double far = dist - r->half_width;
+					if (wish) {
+						far += 4.0 * std::max(std::fabs(lerp((double)r->y[i], (double)r->y[i + 1], t) - wish->y) - 2.5, 0.0);
+						const double along = (dx * wish->fx + dz * wish->fz) / std::sqrt(len2);
+						far += (1.0 - std::fabs(along)) * (r->kind >= 2 ? 6.0 : 2.0);
+					}
+					if (far < best) {
+						best = far;
+						best_d = dist;
+						br = r;
+						bi = i;
+						bt = t;
+					}
 				}
 			}
 		}
@@ -1934,6 +2590,7 @@ Dictionary WorldGen::nearest_road(double x, double z, double max_dist) {
 	d["ci"] = br->ci;
 	d["cj"] = br->cj;
 	d["dir"] = br->dir;
+	d["key"] = Vector3i((int32_t)br->ci, (int32_t)br->cj, br->dir);
 	d["index"] = bi;
 	d["t"] = bt;
 	d["x"] = px;
@@ -1944,7 +2601,8 @@ Dictionary WorldGen::nearest_road(double x, double z, double max_dist) {
 	d["tz"] = tz;
 	// Positive to the right of the road's own direction of travel.
 	d["lateral"] = (x - px) * -tz + (z - pz) * tx;
-	d["dist"] = std::sqrt(best);
+	d["dist"] = best_d;
+	d["kind"] = br->kind;
 	d["cls"] = br->cls;
 	d["half_width"] = br->half_width;
 	d["speed_limit"] = br->speed_limit;
@@ -1952,106 +2610,23 @@ Dictionary WorldGen::nearest_road(double x, double z, double max_dist) {
 	return d;
 }
 
-// A top-down picture of the land: RGB bytes, row by row, north at the top.
-PackedByteArray WorldGen::build_map(double centre_x, double centre_z, double mpp, int64_t size, bool with_roads) {
-	PackedByteArray out;
-	if (size < 2 || size > 4096) {
-		return out;
-	}
-	double half = mpp * size * 0.5;
-	if (with_roads) {
-		ensure_region(centre_x - half, centre_z - half, centre_x + half, centre_z + half);
-	}
-	out.resize(size * size * 3);
-	uint8_t *px = out.ptrw();
-	std::shared_lock<std::shared_mutex> lock(mtx);
-	for (int64_t j = 0; j < size; j++) {
-		for (int64_t i = 0; i < size; i++) {
-			double x = centre_x - half + (i + 0.5) * mpp;
-			double z = centre_z - half + (j + 0.5) * mpp;
-			Fields f;
-			fields(x, z, f);
-			double h = height_from_fields(x, z, f);
-			double e = std::max(mpp * 0.5, 4.0);
-			double hx = base_height(x + e, z), hz = base_height(x, z + e);
-			double nx = (h - hx) / e, nz = (h - hz) / e;
-			double ny = 1.0 / std::sqrt(nx * nx + nz * nz + 1.0);
-			double shade = std::min(1.25, std::max(0.35, 0.72 + (nx * -0.6 + nz * -0.5) * ny * 1.1));
-			double r, g, b;
-			if (h < -0.15) {
-				double d = clamp01(-h / 60.0);
-				r = lerp(0.20, 0.05, d);
-				g = lerp(0.42, 0.16, d);
-				b = lerp(0.52, 0.30, d);
-				shade = 1.0;
-			} else {
-				float rock, sand, snow, dirt;
-				splat(x, z, h, ny, f, rock, sand, snow, dirt);
-				double farm, hedge, tint;
-				double trees = tree_density(seed, x, z, h, ny, f, farm, hedge, tint);
-				double dry = clamp01(-f.moist * 2.0 + 0.3);
-				r = lerp(0.30, 0.50, dry);
-				g = lerp(0.46, 0.47, dry);
-				b = lerp(0.20, 0.26, dry);
-				if (farm > 0.0) {
-					r = lerp(r, 0.52 + 0.20 * tint, farm);
-					g = lerp(g, 0.54 + 0.08 * tint, farm);
-					b = lerp(b, 0.24, farm);
-				}
-				double t = clamp01(trees * 1.2);
-				r = lerp(r, 0.13, t);
-				g = lerp(g, 0.27, t);
-				b = lerp(b, 0.12, t);
-				r = lerp(r, 0.78, sand);
-				g = lerp(g, 0.70, sand);
-				b = lerp(b, 0.50, sand);
-				r = lerp(r, 0.47, rock);
-				g = lerp(g, 0.45, rock);
-				b = lerp(b, 0.43, rock);
-				r = lerp(r, 0.95, snow);
-				g = lerp(g, 0.96, snow);
-				b = lerp(b, 0.98, snow);
-			}
-			r *= shade;
-			g *= shade;
-			b *= shade;
-			if (with_roads) {
-				RoadHit hit;
-				road_query(x, z, h, 0.0, hit);
-				double reach = std::max(mpp * 0.75, 3.0);
-				if (hit.junction) {
-					r = 0.98;
-					g = 0.95;
-					b = 0.85;
-				} else if (hit.road && hit.dist < std::max(hit.road->half_width, reach * (hit.road->cls == 0 ? 1.5 : 1.0))) {
-					if (hit.road->cls == 0) {
-						r = 1.0;
-						g = 0.86;
-						b = 0.42;
-					} else if (hit.road->cls == 1) {
-						r = 0.97;
-						g = 0.96;
-						b = 0.93;
-					} else {
-						r = 0.72;
-						g = 0.62;
-						b = 0.48;
-					}
-				}
-			}
-			uint8_t *o = px + (j * size + i) * 3;
-			o[0] = (uint8_t)(clamp01(r) * 255.0);
-			o[1] = (uint8_t)(clamp01(g) * 255.0);
-			o[2] = (uint8_t)(clamp01(b) * 255.0);
-		}
-	}
-	return out;
+Dictionary WorldGen::nearest_road(double x, double z, double max_dist) {
+	return pick_road(x, z, max_dist, nullptr);
+}
+
+// The road that a vehicle is on: of two that cross on a bridge the one at its height, and
+// where a slip road runs beside a motorway the one it points along. at is a scene position.
+Dictionary WorldGen::road_under(Vector3 at, Vector3 facing, double origin_x, double origin_z, double max_dist) {
+	const double l = std::hypot((double)facing.x, (double)facing.z) + 1e-9;
+	const Wish wish = { at.y, facing.x / l, facing.z / l };
+	return pick_road(at.x + origin_x, at.z + origin_z, max_dist, &wish);
 }
 
 void WorldGen::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("road_under", "at", "facing", "origin_x", "origin_z", "max_dist"), &WorldGen::road_under);
 	ClassDB::bind_method(D_METHOD("nearest_road", "x", "z", "max_dist"), &WorldGen::nearest_road);
 	ClassDB::bind_method(D_METHOD("evict_far", "x", "z", "radius"), &WorldGen::evict_far);
-	ClassDB::bind_method(D_METHOD("build_map", "centre_x", "centre_z", "metres_per_pixel", "size", "with_roads"), &WorldGen::build_map);
+	ClassDB::bind_method(D_METHOD("map_tile", "x", "z", "step", "steps"), &WorldGen::map_tile);
 	ClassDB::bind_method(D_METHOD("set_seed", "seed"), &WorldGen::set_seed);
 	ClassDB::bind_method(D_METHOD("get_seed"), &WorldGen::get_seed);
 	ClassDB::bind_method(D_METHOD("set_hilliness", "value"), &WorldGen::set_hilliness);
@@ -2062,18 +2637,44 @@ void WorldGen::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("height", "x", "z"), &WorldGen::height);
 	ClassDB::bind_method(D_METHOD("biome_at", "x", "z"), &WorldGen::biome_at);
 	ClassDB::bind_method(D_METHOD("surface_at", "x", "z"), &WorldGen::surface_at);
-	ClassDB::bind_method(D_METHOD("get_node", "ci", "cj"), &WorldGen::get_node);
+	ClassDB::bind_method(D_METHOD("has_cell", "ci", "cj"), &WorldGen::has_cell);
+	ClassDB::bind_method(D_METHOD("ready_around", "x", "z", "reach"), &WorldGen::ready_around);
+	ClassDB::bind_method(D_METHOD("motorways_ahead", "x", "z", "reach"), &WorldGen::motorways_ahead);
+	ClassDB::bind_method(D_METHOD("drawn_heights", "at", "ox", "oz"), &WorldGen::drawn_heights);
+	ClassDB::bind_method(D_METHOD("lay_of_lot", "x", "z", "y", "yaw", "w", "d"), &WorldGen::lay_of_lot);
+	ClassDB::bind_method(D_METHOD("on_tarmac", "places", "margin", "own"), &WorldGen::on_tarmac, DEFVAL(Vector3i(0, 0, -1)));
+	ClassDB::bind_method(D_METHOD("get_node", "ci", "cj", "k"), &WorldGen::get_node, DEFVAL(0));
+	ClassDB::bind_method(D_METHOD("get_cell", "ci", "cj"), &WorldGen::get_cell);
+	ClassDB::bind_method(D_METHOD("water_level_at", "x", "z"), &WorldGen::water_level_at);
+	ClassDB::bind_method(D_METHOD("river_gap", "x", "z"), &WorldGen::river_gap);
+	ClassDB::bind_method(D_METHOD("rivers_near", "min_x", "min_z", "max_x", "max_z"), &WorldGen::rivers_near);
 	ClassDB::bind_method(D_METHOD("has_road", "ci", "cj", "dir"), &WorldGen::has_road);
 	ClassDB::bind_method(D_METHOD("get_road", "ci", "cj", "dir"), &WorldGen::get_road);
 	ClassDB::bind_method(D_METHOD("build_road_section", "ci", "cj", "dir", "i0", "i1", "stride"), &WorldGen::build_road_section);
+	ClassDB::bind_method(D_METHOD("get_street_tiles", "ci", "cj"), &WorldGen::get_street_tiles);
+	ClassDB::bind_method(D_METHOD("build_street_tile", "ci", "cj", "tx", "tz", "lod", "drive_side"), &WorldGen::build_street_tile);
 	ClassDB::bind_method(D_METHOD("build_chunk", "lod", "ix", "iz", "with_collision"), &WorldGen::build_chunk);
+	ClassDB::bind_method(D_METHOD("build_water", "ix", "iz", "near"), &WorldGen::build_water);
 	ClassDB::bind_method(D_METHOD("build_scatter", "lod", "ix", "iz"), &WorldGen::build_scatter);
+	ClassDB::bind_method(D_METHOD("build_plants", "lod", "ix", "iz"), &WorldGen::build_plants);
+	ClassDB::bind_method(D_METHOD("wood_at", "x", "z"), &WorldGen::wood_at);
+	ClassDB::bind_method(D_METHOD("crop_at", "x", "z"), &WorldGen::crop_at);
 	ClassDB::bind_method(D_METHOD("build_grass", "gx", "gz", "cell_size", "spacing"), &WorldGen::build_grass);
 	ClassDB::bind_method(D_METHOD("get_site", "ci", "cj", "dir"), &WorldGen::get_site);
+	ClassDB::bind_method(D_METHOD("get_spots", "ci", "cj", "dir"), &WorldGen::get_spots);
 	ClassDB::bind_static_method("WorldGen", D_METHOD("circuit_line"), &WorldGen::circuit_line);
 	ClassDB::bind_method(D_METHOD("find_spawn", "near_x", "near_z", "want_biome"), &WorldGen::find_spawn);
 	ClassDB::bind_method(D_METHOD("ensure_region", "min_x", "min_z", "max_x", "max_z"), &WorldGen::ensure_region);
 	ClassDB::bind_method(D_METHOD("get_cached_cell_count"), &WorldGen::get_cached_cell_count);
+	ClassDB::bind_method(D_METHOD("get_place", "ci", "cj"), &WorldGen::get_place);
+	ClassDB::bind_method(D_METHOD("road_line", "ci", "cj", "dir"), &WorldGen::road_line);
+	ClassDB::bind_method(D_METHOD("plan_route", "from", "at", "forward", "to", "to_at", "to_side", "to_node", "profile", "turn_cost", "drive_side", "tight"), &WorldGen::plan_route, DEFVAL(Array()));
+	ClassDB::bind_method(D_METHOD("plan_turn", "from", "from_forward", "to", "to_forward", "lane_in", "lane_out", "body", "drive_side"), &WorldGen::plan_turn);
+	ClassDB::bind_method(D_METHOD("turn_room", "node", "x", "z"), &WorldGen::turn_room);
+	ClassDB::bind_method(D_METHOD("plan_shunt", "node", "start", "facing", "gate", "out", "body", "room"), &WorldGen::plan_shunt);
+	ClassDB::bind_method(D_METHOD("get_rail", "ti", "tj", "n"), &WorldGen::get_rail);
+	ClassDB::bind_method(D_METHOD("make_rail_path", "ti", "tj", "n"), &WorldGen::make_rail_path);
+	ClassDB::bind_method(D_METHOD("get_rails_near", "min_x", "min_z", "max_x", "max_z"), &WorldGen::get_rails_near);
 	ClassDB::bind_method(D_METHOD("clear_cache"), &WorldGen::clear_cache);
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "seed"), "set_seed", "get_seed");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "hilliness"), "set_hilliness", "get_hilliness");

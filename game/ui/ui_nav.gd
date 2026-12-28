@@ -24,9 +24,16 @@ static var device := "keys" # keys, pad or wheel
 static var me: UiNav
 static var _bound := false
 
+## True while the mouse is what the player is using. A mouse lying still under a new screen chooses nothing.
+static func mouse_leads() -> bool:
+	return not Pointer.put_away
+
+
 ## Off while a screen reads the wheel for itself.
 var wheel_navigates := true
 var _hat := 0
+var _nudge := 0.0
+var _nudged := 0
 var _buttons := PackedByteArray()
 var _hold := 0.0
 
@@ -72,6 +79,8 @@ func _ready() -> void:
 
 
 func _set_device(d: String) -> void:
+	Pointer.put_away = true
+	_nudge = 0.0
 	if d == device or Args.has("device"):
 		return
 	device = d
@@ -81,8 +90,21 @@ func _set_device(d: String) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
 		_set_device("pad")
-	elif event is InputEventKey or event is InputEventMouseButton:
-		_set_device("keys")
+	elif event is InputEventKey:
+		if event.pressed:
+			_set_device("keys")
+	elif event is InputEventMouseButton:
+		Pointer.put_away = false
+		if device != "keys" and not Args.has("device"):
+			device = "keys"
+			device_changed.emit()
+	elif event is InputEventMouseMotion:
+		# A nudge of the table is not somebody taking the mouse.
+		var now := Time.get_ticks_msec()
+		_nudge = event.screen_relative.length() + (_nudge if now - _nudged < 250 else 0.0)
+		_nudged = now
+		if _nudge > 6.0:
+			Pointer.put_away = false
 
 
 var _pad_way := ""

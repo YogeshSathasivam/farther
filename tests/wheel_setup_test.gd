@@ -83,6 +83,23 @@ func _run() -> void:
 	await wait(0.5)
 	screen._feel_answer("both")
 	await wait(0.3)
+	# Half a turn, on a wheel that turns less than the game was told.
+	w.really = 540.0
+	w.hands_grip = 1.0
+	w.hands_target_deg = 178.0
+	await wait(1.5)
+	w.press(3, true)
+	await wait(0.1)
+	w.press(3, false)
+	check(int(Settings.v("wheel/range")) == 540, "held upside down: finds that it turns 540 degrees (%d)" % int(Settings.v("wheel/range")))
+	w.really = 0.0
+	w.hands_target_deg = 0.0
+	await wait(0.3)
+	w.press(9, true)
+	await wait(0.1)
+	w.press(9, false)
+	await wait(0.2)
+	check(int(Settings.v("wheel/btn_range")) == 9, "a button for the lorry's ranges")
 	check(Settings.v("wheel/tested") == true, "setup marked complete")
 	var report := screen.report_text()
 	check(report.contains("Simulated G29") and report.contains("throttle: axis 1") and report.contains("force_right: right"), "report lists the device and results")

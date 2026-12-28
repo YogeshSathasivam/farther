@@ -11,19 +11,22 @@ config_version=5
 [application]
 
 config/name="Farther"
-config/description="An endless open-world driving game."
-config/version="1.0.0"
+config/description="An endless open-world driving game. Built by Yogesh, yogeshdesign.com."
+config/version="2.0.0"
 config/icon="res://icon.png"
 run/main_scene="res://game/main.tscn"
 config/features=PackedStringArray("4.8", "Forward Plus")
 run/max_fps=0
-boot_splash/bg_color=Color(0.05, 0.06, 0.07, 1)
-boot_splash/show_image=false
+boot_splash/bg_color=Color(0.022, 0.027, 0.035, 1)
+boot_splash/show_image=true
+boot_splash/image="res://assets/ui/splash.png"
+boot_splash/stretch_mode=1
 
 [autoload]
 
 Settings="*res://game/core/settings.gd"
 Controls="*res://game/core/controls.gd"
+Fingers="*res://game/ui/fingers.gd"
 
 [display]
 
@@ -32,6 +35,13 @@ window/size/viewport_height=900
 window/vsync/vsync_mode=1
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[importer_defaults]
+
+scene={
+"nodes/use_name_suffixes": false,
+"nodes/use_node_type_suffixes": false
+}
 
 [physics]
 
@@ -45,11 +55,12 @@ jolt_physics_3d/simulation/velocity_steps=10
 
 [rendering]
 
+limits/global_shader_variables/buffer_size=262144
 textures/default_filters/anisotropic_filtering_level=4
 anti_aliasing/quality/msaa_3d=0
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
 lights_and_shadows/directional_shadow/size=4096
-environment/defaults/default_clear_color=Color(0.05, 0.06, 0.07, 1)
+environment/defaults/default_clear_color=Color(0.022, 0.027, 0.035, 1)
 textures/vram_compression/import_etc2_astc=true
 
 [shader_globals]
@@ -74,9 +85,29 @@ season_tint={
 "type": "vec3",
 "value": Vector3(1, 1, 1)
 }
+season_now={
+"type": "float",
+"value": 1.0
+}
 eye_pos={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
+}
+car_row_x={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+car_row_y={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+car_row_z={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+car_half={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
 }
 tree_swap={
 "type": "float",
@@ -89,4 +120,12 @@ car_env={
 car_env_on={
 "type": "float",
 "value": 0.0
+}
+headlamp_at={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+headlamp_to={
+"type": "vec4",
+"value": Vector4(0, 0, -1, 0)
 }

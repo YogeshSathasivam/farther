@@ -1,7 +1,7 @@
 class_name SpeedBlur
 extends CompositorEffect
 ## Motion blur at speed: smears the picture outward from the middle of the screen,
-## leaving the middle (where the road ahead and the car are) sharp. Runs on the
+## leaving the middle, where the road ahead is, and the player's own car sharp. Runs on the
 ## finished 3D picture, after rain and glass, before it is scaled up.
 
 const CODE := """
@@ -15,7 +15,14 @@ layout(push_constant, std430) uniform Params {
 	float strength;
 	float mode;
 	vec2 pad;
+	vec4 car; // left, top, right, bottom on the screen
 } params;
+
+// 0 on the player's own car, 1 well beside it.
+float beside_car(vec2 uv) {
+	vec2 out_by = max(max(params.car.xy - uv, uv - params.car.zw), vec2(0.0));
+	return smoothstep(0.0, 0.05, max(out_by.x, out_by.y));
+}
 
 void main() {
 	ivec2 at = ivec2(gl_GlobalInvocationID.xy);
@@ -29,27 +36,44 @@ void main() {
 	}
 	vec2 d = uv - params.centre;
 	float r = length(d * vec2(params.size.x / params.size.y, 1.0));
-	float amount = params.strength * smoothstep(0.22, 0.95, r);
+	float amount = params.strength * smoothstep(0.42, 1.0, r) * beside_car(uv);
 	if (amount < 0.0015) {
 		return;
 	}
 	float jitter = fract(52.9829189 * fract(dot(vec2(at), vec2(0.06711056, 0.00583715))));
-	vec3 sum = vec3(0.0);
+	vec4 sum = vec4(textureLod(source, uv, 0.0).rgb, 1.0) * 0.001;
 	for (int i = 0; i < 8; i++) {
 		float t = (float(i) + jitter) / 8.0;
-		sum += textureLod(source, uv - d * amount * t, 0.0).rgb;
+		vec2 from = uv - d * amount * t;
+		sum += vec4(textureLod(source, from, 0.0).rgb, 1.0) * beside_car(from); // or the car would leave a trail
 	}
-	imageStore(target, at, vec4(sum / 8.0, 1.0));
+	imageStore(target, at, vec4(sum.rgb / sum.a, 1.0));
 }
 """
 
 var strength := 0.0 # how far the edges smear, as a share of their distance from the middle
 var centre := Vector2(0.5, 0.5)
+var car := Rect2(2.0, 2.0, 0.0, 0.0) # where the player's own car is on the screen, in shares of it; outside when it is not
 
 var _rd: RenderingDevice
 var _shader: RID
 var _pipeline: RID
 var _sampler: RID
+
+static var _shared: SpeedBlur
+
+
+## The one blur of the game. Making it translates its shader, which takes 40 ms: the opening screen does that,
+## not the first frame of a drive.
+static func shared() -> SpeedBlur:
+	if _shared == null and RenderingServer.get_rendering_device() != null:
+		_shared = SpeedBlur.new()
+	return _shared
+
+
+## At the end of the game, while there is still a renderer to give it back to.
+static func let_go() -> void:
+	_shared = null
 
 
 func _init() -> void:
@@ -98,7 +122,7 @@ func _pass(target: RID, source: RID, size: Vector2i, mode: float) -> void:
 	tex.add_id(_sampler)
 	tex.add_id(source)
 	var uniform_set := UniformSetCacheRD.get_cache(_shader, 0, [image, tex])
-	var push := PackedFloat32Array([size.x, size.y, centre.x, centre.y, strength, mode, 0.0, 0.0]).to_byte_array()
+	var push := PackedFloat32Array([size.x, size.y, centre.x, centre.y, strength, mode, 0.0, 0.0, car.position.x, car.position.y, car.end.x, car.end.y]).to_byte_array()
 	var list := _rd.compute_list_begin()
 	_rd.compute_list_bind_compute_pipeline(list, _pipeline)
 	_rd.compute_list_bind_uniform_set(list, uniform_set, 0)

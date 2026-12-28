@@ -20,6 +20,7 @@ void fragment() {
 		vec3 night_col;
 		sky_colors(dir, dir, sun, normalize(moon_dir), sun_col, lit, ambient, night_col);
 		vec3 sky_light = ambient * mix(0.95, 0.3, cloud_dark) + night_col * night;
+		sky_light *= mix(1.0, 0.6, night); // or they shine over a land that lies in the dark
 		vec3 sun_light = lit * mix(1.15, 0.35, cloud_dark);
 		c = clouds(dir, sun, sun_light, sky_light, cloud_steps, 0.5);
 	}

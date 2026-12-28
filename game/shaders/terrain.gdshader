@@ -8,6 +8,7 @@ global uniform vec3 world_origin;
 global uniform float wetness;
 global uniform float snow_cover;
 global uniform vec3 season_tint;
+global uniform float season_now;
 
 uniform bool use_textures = false;
 uniform sampler2DArray tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -24,7 +25,9 @@ varying vec3 wp;
 varying vec3 wn;
 varying vec4 splat;
 varying vec2 road_farm;
+varying flat float field; // the number of the field, the same across each triangle
 varying vec2 moist_trees;
+varying vec4 land; // height over water (0: 1 m below, 1: 5 m above), red rock country, dunes, sea cliffs
 
 float hash(vec2 p) {
 	p = fract(p * vec2(0.1031, 0.1030));
@@ -48,7 +51,9 @@ void vertex() {
 	wn = NORMAL;
 	splat = COLOR;
 	road_farm = UV;
+	field = clamp((UV.y - 0.25) / 0.75, 0.0, 1.0);
 	moist_trees = UV2;
+	land = CUSTOM0;
 }
 
 void fragment() {
@@ -64,17 +69,40 @@ void fragment() {
 	vec3 tint[8];
 	float lush;
 	vec3 turf = turf_color(wp, moist_trees.x, n_big, season_tint, lush);
-	float farm = smoothstep(0.02, 0.2, road_farm.y);
-	float crop = clamp((road_farm.y - 0.25) / 0.75, 0.0, 1.0);
 	tint[0] = turf;
 	tint[1] = turf;
-	// Each field has its own crop.
-	vec3 crop_col = mix(vec3(0.11, 0.2, 0.045), vec3(0.42, 0.34, 0.12), smoothstep(0.35, 0.75, crop));
-	float rows = 0.9 + 0.1 * sin(wp.x * 2.2 + wp.z * 1.3) * near;
-	tint[0] = mix(tint[0], crop_col * rows, farm);
-	tint[1] = mix(tint[1], crop_col * rows, farm);
-	lush = mix(lush, 1.0 - smoothstep(0.35, 0.75, crop), farm);
+	float farm = smoothstep(0.02, 0.2, road_farm.y);
+	// Each field has its own crop, sown in rows, with a pair of wheel tracks every so often.
+	int crop = crop_of(field);
+	float bare = 0.0;
+	if (farm > 0.0) {
+		vec2 along = field_axes(wp.xz);
+		float width = fwidth(along.y);
+		vec3 field_col = turf * mix(vec3(0.95, 1.0, 0.9), vec3(1.1, 1.05, 0.9), fract(field * 37.0));
+		if (crop >= 1 && crop <= 4) {
+			vec4 look = crop_look(crop, season_now);
+			float row = 0.5 + 0.5 * sin(along.y * TAU / 0.9);
+			float seen = 1.0 - smoothstep(0.2, 0.6, width);
+			field_col = look.rgb * mix(1.0, 0.8 + 0.4 * row, seen * 0.8) * (0.88 + 0.24 * n_mid);
+			float lane = abs(abs(mod(along.y, 18.0) - 9.0) - 0.95);
+			float track = (1.0 - smoothstep(0.25, 0.4 + width, lane)) * (1.0 - smoothstep(0.5, 3.0, width) * 0.6);
+			field_col = mix(field_col, vec3(0.14, 0.108, 0.07), track * 0.8);
+			bare = max(track * 0.8, 1.0 - smoothstep(0.0, 0.3, look.w));
+			lush = mix(lush, crop == 1 && season_now > 0.5 && season_now < 2.5 ? 0.0 : 1.0, farm);
+		} else if (crop == 5) {
+			// Earth under the vines, grass between them.
+			float row = abs(fract(along.y / 3.0) - 0.5);
+			bare = smoothstep(0.32, 0.42, row) * (1.0 - smoothstep(0.8, 2.5, width) * 0.5);
+			field_col = mix(field_col, vec3(0.19, 0.14, 0.09), bare);
+		}
+		bare *= farm;
+		tint[0] = mix(tint[0], field_col, farm);
+		tint[1] = mix(tint[1], field_col, farm);
+	}
 	tint[2] = vec3(0.07, 0.058, 0.032) * (0.8 + 0.4 * n_mid);
+	// Beyond the last trees that are drawn, woods are the colour of their crowns.
+	float canopy = smoothstep(1100.0, 1700.0, dist);
+	tint[2] = mix(tint[2], vec3(0.026, 0.042, 0.018) * season_tint * (0.75 + 0.5 * n_mid), canopy);
 	float strata = 0.82 + 0.18 * noise(vec2(wp.y * 0.35 + n_mid * 2.0, 0.5));
 	tint[3] = mix(vec3(0.2, 0.19, 0.18), vec3(0.3, 0.27, 0.235), n_mid) * strata;
 	tint[4] = mix(vec3(0.5, 0.42, 0.29), vec3(0.6, 0.5, 0.33), n_big);
@@ -88,15 +116,23 @@ void fragment() {
 		w[i] = 0.0;
 	}
 	float cover[6];
-	cover[0] = clamp(moist_trees.y * 0.85, 0.0, 0.8) * (1.0 - farm) * smoothstep(0.25, 0.6, n_mid * 0.6 + n_fine * 0.4); // forest floor, in patches
-	cover[4] = max(splat.a, farm * smoothstep(0.88, 0.95, crop)); // bare earth
+	cover[0] = clamp(moist_trees.y * 0.85, 0.0, 0.8) * (1.0 - farm) * mix(smoothstep(0.25, 0.6, n_mid * 0.6 + n_fine * 0.4), 1.15, canopy); // forest floor, in patches
+	cover[4] = max(splat.a, bare * 0.85); // bare earth
 	cover[2] = splat.g; // sand
 	cover[1] = splat.r; // rock
 	float road = road_farm.x;
 	// Gravel beside the road, about a metre wide, giving way raggedly to the verge.
 	cover[5] = smoothstep(0.74, 0.98, road + (n_fine - 0.5) * 0.3 + (n_mid - 0.5) * 0.2) * 0.95;
+	// Shingle in places between the tide marks.
+	float shore = land.x * 6.0 - 1.0;
+	if (splat.g > 0.1 && shore < 2.5) {
+		cover[5] = max(cover[5], splat.g * smoothstep(0.56, 0.7, noise(wp.xz * 0.017 + 5.0) + (n_mid - 0.5) * 0.3) * smoothstep(0.1, 0.5, shore) * (1.0 - smoothstep(1.1, 1.7, shore)) * 0.85);
+	}
 	// Mountain snow lies in the hollows and slides off what is steep, with a crisp edge.
-	float lying = smoothstep(0.36, 0.6, splat.b * 1.15 + (n_mid - 0.5) * 0.55 + (n_fine - 0.5) * 0.25 - smoothstep(0.12, 0.38, 1.0 - n.y) * 0.75);
+	// By summer much of it has melted, first of all beside the roads.
+	float melt = season_now < 0.5 ? 0.06 : (season_now < 1.5 ? 0.3 : (season_now < 2.5 ? 0.16 : 0.0));
+	melt += smoothstep(0.0, 0.7, road) * 0.25;
+	float lying = smoothstep(0.36, 0.6, splat.b * 1.15 - melt + (n_mid - 0.5) * 0.6 + (n_fine - 0.5) * 0.3 - smoothstep(0.09, 0.32, 1.0 - n.y) * 0.95);
 	float snow = max(lying, snow_cover * smoothstep(0.5, 0.8, n.y + (n_fine - 0.5) * 0.2) * (1.0 - splat.g * 0.5));
 	// Rock breaks through in ragged shapes rather than as an even mist.
 	float moor = smoothstep(190.0, 480.0, wp.y);
@@ -220,7 +256,15 @@ void fragment() {
 	// The road itself, where no road mesh is drawn far away.
 	col = mix(col, vec3(0.07, 0.07, 0.075), smoothstep(0.93, 0.995, road) * smoothstep(1800.0, 2300.0, dist));
 
-	float wet = wetness * (1.0 - snow);
+	// Banks and beaches are soaked just above the water, and the ground under it is silt and stones.
+	float over = land.x * 6.0 - 1.0 + (n_mid - 0.5) * 0.25;
+	float soaked = 1.0 - smoothstep(0.05, 0.4, over);
+	col = mix(col, vec3(0.13, 0.115, 0.085) * (0.7 + 0.6 * n_fine), (1.0 - smoothstep(-0.15, 0.12, over)) * 0.75 * (1.0 - splat.g * 0.8));
+	// The tide has left a broken line of weed and driftwood.
+	// (Only where the beach slopes: on a flat one the line would be a field.)
+	float line = (1.0 - smoothstep(0.01, 0.05, abs(shore - 0.75 - (noise(wp.xz * 0.06 + 11.0) - 0.5) * 0.35))) * smoothstep(0.03, 0.08, sqrt(max(1.0 - n.y * n.y, 0.0)));
+	col = mix(col, vec3(0.075, 0.06, 0.038), line * smoothstep(0.45, 0.7, noise(wp.xz * 4.3 + 3.0) * 0.6 + noise(wp.xz * 0.9) * 0.4) * splat.g * 0.6 * (1.0 - snow) * (1.0 - smoothstep(60.0, 220.0, dist)));
+	float wet = max(wetness, soaked) * (1.0 - snow);
 	col *= 1.0 - 0.35 * wet;
 	ALBEDO = col;
 	ROUGHNESS = mix(rough, 0.5, wet * 0.6);

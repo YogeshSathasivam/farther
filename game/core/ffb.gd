@@ -2,6 +2,8 @@ class_name ForceFeedback
 extends RefCounted
 ## Turns what the front tyres are doing into force on the steering wheel.
 
+const LEAD := 0.6 # the most force with which autodrive turns the wheel
+
 var force := 0.0 # last force sent, -1..1, positive turns the rim to the right
 var clipping := 0.0 # share of recent time spent at the limit
 var parts := {"align": 0.0, "road": 0.0, "lock": 0.0, "effects": 0.0}
@@ -15,6 +17,7 @@ var _rng := RandomNumberGenerator.new()
 var _road_lp := 0.0
 var _last_sent := 0.0
 var _active := false
+var _push := 0.0
 
 
 func kick(strength: float) -> void:
@@ -22,11 +25,15 @@ func kick(strength: float) -> void:
 	_impact_sign = -1.0 if _rng.randf() < 0.5 else 1.0
 
 
-## Call every physics tick while driving.
-func update(dt: float, vehicle: Vehicle, wheel: Object, wheel_angle_deg: float, wheel_speed_deg: float) -> void:
+## Call every physics tick while driving. lead_to: while autodrive steers, the angle to turn the wheel to.
+func update(dt: float, vehicle: Vehicle, wheel: Object, wheel_angle_deg: float, wheel_speed_deg: float, lead_to: float = NAN) -> void:
 	if wheel == null or not wheel.ffb_available():
 		return
 	_active = true
+	if not is_nan(lead_to):
+		_lead(dt, wheel, lead_to - wheel_angle_deg, wheel_speed_deg)
+		return
+	_push = 0.0
 	var spec := vehicle.spec
 	var gain: float = Settings.v("wheel/ffb_gain")
 	var road_gain: float = Settings.v("wheel/ffb_road")
@@ -107,6 +114,31 @@ func update(dt: float, vehicle: Vehicle, wheel: Object, wheel_angle_deg: float, 
 	var parked := clampf(1.0 - speed / 4.0, 0.0, 1.0)
 	wheel.ffb_set_damper(clampf(damper * (0.35 + 0.65 * parked), 0.0, 1.0))
 	wheel.ffb_set_friction(clampf(0.08 + 0.45 * parked * (1.0 - float(spec["power_steering"])), 0.0, 1.0))
+	wheel.ffb_set_spring(0.0, 0.0)
+
+
+## Turns the wheel along with autodrive: damped, so that it neither spins nor overshoots, and never so hard that a hand
+## could not hold it.
+func _lead(dt: float, wheel: Object, off: float, wheel_speed_deg: float) -> void:
+	# A hand that rests on it holds it back a little: push harder while it stands off its place.
+	if absf(off) > 3.0 and absf(wheel_speed_deg) < 40.0:
+		_push = clampf(_push + off * 0.06 * dt, -0.4, 0.4)
+	else:
+		_push = move_toward(_push, 0.0, dt * 0.5)
+	var total := clampf(off * 0.02, -1.1, 1.1) + _push - wheel_speed_deg * 0.004
+	total = clampf(total, -LEAD, LEAD)
+	var max_step := dt * 22.0
+	total = clampf(total, _last_sent - max_step, _last_sent + max_step)
+	_last_sent = total
+	_smooth_align = 0.0
+	_impact = 0.0
+	clipping = 0.0
+	force = total
+	for what: String in parts:
+		parts[what] = 0.0
+	wheel.ffb_set_force(-total if Settings.v("wheel/ffb_invert") else total)
+	wheel.ffb_set_damper(0.1)
+	wheel.ffb_set_friction(0.0)
 	wheel.ffb_set_spring(0.0, 0.0)
 
 

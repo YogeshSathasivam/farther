@@ -473,42 +473,8 @@ def write(path, family, style, cut):
     print("%s: %d glyphs, %d kB" % (os.path.basename(path), len(order), len(font) // 1024))
 
 
-def write_logo(path, cut, word, recede, horizon):
-    """The name of the game running away to a point on the horizon, as an SVG picture."""
-    glyphs = draw(cut)
-    x, shapes = 0.0, []
-    for i, ch in enumerate(word):
-        gl = glyphs[ch]
-        if i:
-            x += cut.gap * 1.5 + KERN.get(word[i - 1] + ch, 0) * 0.9
-        shapes += [[(px + x, py) for px, py in c] for c in gl.contours]
-        x += gl.w
-    k = recede / x
-
-    def far(px, py):
-        d = 1.0 / (1.0 + k * px)
-        return px * d, (horizon * CAP - py) * d
-
-    out = []
-    for c in shapes:
-        pts = []
-        # Long edges are cut up, because a straight line stays straight but its middle moves.
-        for a, b in zip(c, c[1:] + c[:1]):
-            pts.append(far(*a))
-        out.append("M" + "L".join("%.1f %.1f" % p for p in pts) + "Z")
-    x1 = far(x, 0)[0]
-    top, bottom = far(0, CAP)[1], far(0, 0)[1]
-    pad = 6
-    w, h = x1 + pad * 2, bottom - top + pad * 2
-    svg = "<svg xmlns='http://www.w3.org/2000/svg' width='%.0f' height='%.0f' viewBox='%.1f %.1f %.1f %.1f'><path fill='#fff' fill-rule='nonzero' d='%s'/></svg>\n" % (w, h, -pad, top - pad, w, h, "".join(out))
-    with open(path, "w") as f:
-        f.write(svg)
-    print("%s: %d by %d, horizon %.3f of the way down" % (os.path.basename(path), w, h, (pad - top) / h))
-
-
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     write(os.path.join(OUT, "farther_wide.ttf"), "Farther Wide", "Bold", Cut(700, 152, 128, 150, 52))
     write(os.path.join(OUT, "farther_bold.ttf"), "Farther", "Bold", Cut(520, 118, 104, 122, 46))
     write(os.path.join(OUT, "farther_medium.ttf"), "Farther", "Medium", Cut(500, 82, 76, 122, 52))
-    write_logo(os.path.join(OUT, "..", "logo.svg"), Cut(700, 158, 132, 150, 50), "FARTHER", 1.05, 0.46)

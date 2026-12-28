@@ -13,9 +13,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "tools", "art", "vehicles"))
 import body as bd  # noqa: E402
 import designs  # noqa: E402
+import designs_more  # noqa: E402
+import designs_heavy  # noqa: E402,F401  (these add their vehicles to designs.ALL)
+import designs_bus  # noqa: E402,F401
+import designs_camper  # noqa: E402,F401
+import doors  # noqa: E402
 import interior  # noqa: E402
 import parts  # noqa: E402
 import surf  # noqa: E402
+import trailers  # noqa: E402
 import wheels  # noqa: E402
 
 OUT = os.path.join(ROOT, "assets", "vehicles")
@@ -35,16 +41,23 @@ def main():
             args.remove("rims")
             if not [a for a in args if not a.startswith("--")]:
                 return
-    names = [a for a in args if not a.startswith("--")] or list(designs.ALL)
     specs = json.load(open(os.path.join(ROOT, "tools", "art", "vehicles", "specs.json")))
+    everything = not [a for a in args if not a.startswith("--")]
+    if "trailers" in args or everything:
+        trailers.build(specs["trailers"], os.path.join(out, "trailers"), [a[7:] for a in args if a.startswith("--only=")])
+        if not everything:
+            args.remove("trailers")
+            if not [a for a in args if not a.startswith("--")]:
+                return
+    names = [a for a in args if not a.startswith("--")] or list(designs.ALL)
     for name in names:
         t = time.time()
         spec = specs[name]
         b = bd.Body(spec, designs.ALL[name](spec))
         if "--light" not in args:
-            sk = bd.build_shell(b, 0.022 if quick else 0.017)
             pieces = []
-            bd.finish_shell(b, sk, pieces)
+            if "--inside" not in args:
+                bd.shell(b, 0.022 if quick else b.D.get("net", 0.017), pieces)
             extras = surf.Piece("extras")
             parts.lamps(b, extras)
             parts.mirrors(b, extras)
@@ -62,6 +75,8 @@ def main():
             wheels.build_wheel(spec, b.D, pieces)
             if "--outside" not in args:
                 interior.build_cabin(b, pieces)
+                if "--inside" not in args:
+                    doors.split_doors(b, interior.Cabin(b), pieces)
             if "--count" in args:
                 for p in pieces:
                     print("   ", p.name, {m: sum(len(i[4]) for i in it) for m, it in p.parts.items()})
@@ -74,7 +89,12 @@ def main():
             b.D["extra"](b, light, True)
         wheels.build_light_wheel(spec, b.D, light)
         surf.write_glb(os.path.join(out, name + "_lod.glb"), light)
-        print("%s: light copy %d triangles" % (name, sum(p.triangles() for p in light)))
+        bd.slope_picture(b, os.path.join(out, name + "_slope.png"))
+        print("%s: light copy %s, %.1f s" % (name, ", ".join("%s %d" % (p.name, p.triangles()) for p in light), time.time() - t))
+        print("   shading off by, mean and worst twentieth, before and after fitting: " + "; ".join("%s %s" % (k, ", ".join("%.1f %.1f -> %.1f %.1f" % (*x, *y) for x, y in f)) for k, f in bd.FIT.items()))
+        bd.FIT.clear()
+        if "--count" in args:
+            print("   ", {m: sum(len(i[4]) for i in it) for m, it in light[0].parts.items()})
 
 
 main()

@@ -25,8 +25,8 @@ if [ "$WHAT" = "windows" ] || [ "$WHAT" = "all" ]; then
 	[ -f build/windows/Farther.exe ] || { echo "Windows export failed"; exit 1; }
 	cp build/windows/Farther.exe build/windows/Farther.pck build/windows/*.dll "$STAGE/"
 	# Windows line endings so Notepad shows them properly.
-	for f in tools/packaging/READ-ME-FIRST.txt LICENSE CREDITS.md; do
-		name="$(basename "$f")"; case "$name" in LICENSE) name="LICENSE.txt";; CREDITS.md) name="CREDITS.txt";; esac
+	for f in tools/packaging/READ-ME-FIRST.txt LICENSE THIRD-PARTY-NOTICES.md assets/ui/fonts/inter_LICENSE.txt; do
+		name="$(basename "$f")"; case "$name" in LICENSE) name="LICENSE.txt";; THIRD-PARTY-NOTICES.md) name="THIRD-PARTY-NOTICES.txt";; esac
 		sed 's/$/\r/' "$f" > "$STAGE/$name"
 	done
 	rm -f "dist/Farther-$VERSION-windows-x64.zip"
@@ -50,6 +50,11 @@ if [ "$WHAT" = "macos" ] || [ "$WHAT" = "all" ]; then
 	[ -d build/macos/Farther.app ] || { echo "Mac export failed"; exit 1; }
 	cp -R build/macos/Farther.app build/macos-package/
 	cp tools/packaging/READ-ME-FIRST.txt build/macos-package/"Read me first.txt"
+	# The licences ask for their texts to come with every copy.
+	mkdir build/macos-package/Licences
+	cp LICENSE build/macos-package/Licences/LICENSE.txt
+	cp THIRD-PARTY-NOTICES.md build/macos-package/Licences/THIRD-PARTY-NOTICES.txt
+	cp assets/ui/fonts/inter_LICENSE.txt build/macos-package/Licences/
 	ln -s /Applications build/macos-package/Applications
 	rm -f "dist/Farther-$VERSION-macos-universal.dmg"
 	hdiutil create -quiet -volname "Farther" -srcfolder build/macos-package -fs HFS+ -format UDZO -imagekey zlib-level=9 "dist/Farther-$VERSION-macos-universal.dmg"

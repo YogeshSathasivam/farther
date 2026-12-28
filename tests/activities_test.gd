@@ -142,20 +142,37 @@ func _run() -> void:
 		check(nav.remaining > float(s["dist"]) * 0.8 and nav.remaining < float(s["dist"]) * 4.0 + 4000.0, "    %.1f km to go for %.1f km in a straight line" % [nav.remaining / 1000.0, float(s["dist"]) / 1000.0])
 		nav.clear_route()
 
+	# To a filling station, as the map asks for one.
+	var here := session.vehicle.global_position
+	var pumps := world.places.facilities_near(here.x + world.origin_x, here.z + world.origin_z, 9000.0, ["fuel"])
+	check(not pumps.is_empty(), "there is fuel within reach (%d)" % pumps.size())
+	if not pumps.is_empty():
+		var f: Dictionary = pumps[0]
+		for one in pumps: # not the one it may have stopped beside: that way would be over at once
+			if Vector2(float(one["x"]) - here.x - world.origin_x, float(one["z"]) - here.z - world.origin_z).length() > 600.0:
+				f = one
+				break
+		nav.go_to_point({"x": f["x"], "z": f["z"], "name": f["name"], "kind": f["kind"], "road": f["road"], "along": f["along"], "side": f["side"]})
+		for i in 900:
+			await get_tree().process_frame
+			if not nav.planning:
+				break
+		await _wait(0.5)
+		check(nav.has_route and nav.route[-1]["key"] == f["road"], "the way to %s ends on its own road (%s)" % [f["name"], nav.failed if nav.failed != "" else "%.1f km" % (nav.remaining / 1000.0)])
+		nav.clear_route()
+
 	# A delivery starts and sets a route.
 	await _wait(2.0)
-	places.clear()
-	nav.find_places(7)
-	for i in 300:
+	for i in 1500:
 		await get_tree().process_frame
-		if not places.is_empty():
+		if not (acts.duty.board.get("delivery", []) as Array).is_empty():
 			break
-	var started := acts.start_delivery(places)
+	var started := acts.start_delivery()
 	for i in 1500:
 		await get_tree().physics_frame
-		if acts.current != "delivery" or acts.delivery.get("state", "") == "driving":
+		if acts.job == null or (nav.has_route and not nav.planning):
 			break
-	check(started and nav.has_route, "a delivery starts with a route (%s)" % (String(acts.delivery.get("name", "")) if started else "none offered"))
+	check(started and nav.has_route, "a delivery starts with a route (%s)" % (String(acts.job.line) if acts.job != null else "none offered"))
 	check(acts.status_lines().size() >= 1, "the display shows the delivery")
 	acts.cancel()
 	check(acts.current == "" and not nav.has_route, "the delivery can be called off")

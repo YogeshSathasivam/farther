@@ -41,6 +41,9 @@ public:
 	void ffb_set_gain(double value);
 	void ffb_stop();
 	void set_rev_leds(int64_t count);
+	bool can_set_range() const;
+	bool set_range(double degrees);
+	double get_range() const { return range_deg; }
 	int64_t get_ffb_writes() const { return ffb_writes; }
 
 protected:
@@ -54,6 +57,7 @@ private:
 	int fx_constant = -1, fx_damper = -1, fx_friction = -1, fx_spring = -1;
 	int last_force = 0, last_damper = -1, last_friction = -1, last_spring = -1, last_centre = 0;
 	int last_leds = -1;
+	double range_deg = 0.0; // from lock to lock as last set by us, 0 if only the player knows
 	int64_t ffb_writes = 0;
 	uint16_t vendor = 0, product = 0;
 

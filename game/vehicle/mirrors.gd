@@ -11,11 +11,13 @@ var _view: SubViewport
 var _cam: Camera3D
 var _mat: ShaderMaterial
 var _turn := 0
+var _drawn := false # the picture has been drawn at least once
 
 
 func setup(v: VehicleVisual, glass: ShaderMaterial) -> void:
 	visual = v
 	_mat = glass
+	process_priority = 50 # after the camera has moved, or the eye would still be where the car was a frame ago
 	_find_middles()
 	_view = SubViewport.new()
 	_view.size = Vector2i(660, 204)
@@ -25,10 +27,14 @@ func setup(v: VehicleVisual, glass: ShaderMaterial) -> void:
 	_view.mesh_lod_threshold = 8.0
 	add_child(_view)
 	_cam = Camera3D.new()
+	_cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # placed every frame where the car is drawn
 	_cam.keep_aspect = Camera3D.KEEP_WIDTH
 	_cam.fov = rad_to_deg(atan(SPAN.x)) * 2.0
 	_cam.near = 0.1
 	_cam.far = 420.0
+	# Without its own it would take the world's, which adapts to the dark, and so would the view that shows the mirror:
+	# the picture would be brightened twice, and the night behind would look like day.
+	_cam.attributes = CameraAttributesPractical.new()
 	_cam.cull_mask = 0xFFFFF & ~(1 << (Scatter.SMALL_LAYER - 1)) # no blades of grass
 	_view.add_child(_cam)
 	_mat.set_shader_parameter("rear", _view.get_texture())
@@ -57,8 +63,8 @@ func _exit_tree() -> void:
 func _process(_dt: float) -> void:
 	var eye := get_viewport().get_camera_3d()
 	var on: bool = Settings.v("graphics/mirrors") and eye != null and visual.is_inside_tree() \
-		and eye.global_position.distance_squared_to(visual.to_global(visual.spec["seat"])) < 0.5
-	_mat.set_shader_parameter("live", 1.0 if on else 0.0)
+		and eye.global_position.distance_squared_to(visual.get_global_transform_interpolated() * (visual.spec["seat"] as Vector3)) < 0.5
+	_mat.set_shader_parameter("live", 1.0 if on and _drawn else 0.0)
 	live = on
 	if not on:
 		_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -69,6 +75,7 @@ func _process(_dt: float) -> void:
 		_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	_drawn = true
 	if _turn == 0:
 		_match_air()
 	_turn = (_turn + 1) % 20

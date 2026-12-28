@@ -38,6 +38,17 @@ bool looks_like_wheel(Uint16 vendor, Uint16 product, SDL_JoystickType type, cons
 	return false;
 }
 
+// Logitech wheels whose rotation can be set with a plain command, while the system lets us write to them.
+bool takes_range(Uint16 vendor, Uint16 product) {
+#if defined(_WIN32)
+	(void)vendor;
+	(void)product;
+	return false; // there it belongs to the maker's own program
+#else
+	return vendor == 0x046d && (product == 0xc24f || product == 0xc29b || product == 0xc299 || product == 0xc29a);
+#endif
+}
+
 } // namespace
 
 WheelDevice::WheelDevice() {}
@@ -142,6 +153,9 @@ bool WheelDevice::open(int64_t instance_id) {
 	last_force = 0;
 	last_damper = last_friction = last_spring = -1;
 	last_leds = -1;
+	// SDL turns these wheels to 900 degrees when it opens them.
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_HIDAPI_LG4FF_RANGE", "900", true);
+	range_deg = can_set_range() ? 900.0 : 0.0;
 	return true;
 }
 
@@ -152,9 +166,13 @@ void WheelDevice::close() {
 		haptic = nullptr;
 	}
 	if (joystick) {
+		if (range_deg > 0.0 && range_deg < 900.0) {
+			set_range(900.0); // as other games expect to find it
+		}
 		SDL_CloseJoystick(joystick);
 		joystick = nullptr;
 	}
+	range_deg = 0.0;
 	fx_constant = fx_damper = fx_friction = fx_spring = -1;
 	features = 0;
 }
@@ -222,6 +240,8 @@ Dictionary WheelDevice::get_info() const {
 	d["axes"] = SDL_GetNumJoystickAxes(joystick);
 	d["buttons"] = SDL_GetNumJoystickButtons(joystick);
 	d["hats"] = SDL_GetNumJoystickHats(joystick);
+	d["sets_range"] = can_set_range();
+	d["range"] = range_deg;
 	d["ffb"] = haptic != nullptr && fx_constant >= 0;
 	d["ffb_constant"] = (features & SDL_HAPTIC_CONSTANT) != 0;
 	d["ffb_damper"] = (features & SDL_HAPTIC_DAMPER) != 0;
@@ -338,6 +358,32 @@ void WheelDevice::set_rev_leds(int64_t count) {
 #endif
 }
 
+bool WheelDevice::can_set_range() const {
+	return joystick != nullptr && takes_range(vendor, product);
+}
+
+// Sets how far the wheel turns from lock to lock. Its readings then cover the new range.
+bool WheelDevice::set_range(double degrees) {
+	if (!can_set_range()) {
+		return false;
+	}
+	int range = (int)std::lround(std::clamp(degrees, 40.0, 900.0));
+	if (range == (int)std::lround(range_deg)) {
+		return true;
+	}
+	// SDL sends its own figure once, with the first news from the wheel. This makes it the same one.
+	char text[8];
+	SDL_snprintf(text, sizeof(text), "%d", range);
+	SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "SDL_HIDAPI_LG4FF_RANGE", text, true);
+	unsigned char cmd[7] = { 0xf8, 0x81, (unsigned char)(range & 0xff), (unsigned char)(range >> 8), 0x00, 0x00, 0x00 };
+	if (!SDL_SendJoystickEffect(joystick, cmd, sizeof(cmd))) {
+		last_error = String("The wheel's rotation could not be set: ") + SDL_GetError();
+		return false;
+	}
+	range_deg = range;
+	return true;
+}
+
 void WheelDevice::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("init"), &WheelDevice::init);
 	ClassDB::bind_method(D_METHOD("list_devices"), &WheelDevice::list_devices);
@@ -358,5 +404,8 @@ void WheelDevice::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("ffb_set_gain", "value"), &WheelDevice::ffb_set_gain);
 	ClassDB::bind_method(D_METHOD("ffb_stop"), &WheelDevice::ffb_stop);
 	ClassDB::bind_method(D_METHOD("set_rev_leds", "count"), &WheelDevice::set_rev_leds);
+	ClassDB::bind_method(D_METHOD("can_set_range"), &WheelDevice::can_set_range);
+	ClassDB::bind_method(D_METHOD("set_range", "degrees"), &WheelDevice::set_range);
+	ClassDB::bind_method(D_METHOD("get_range"), &WheelDevice::get_range);
 	ClassDB::bind_method(D_METHOD("get_ffb_writes"), &WheelDevice::get_ffb_writes);
 }

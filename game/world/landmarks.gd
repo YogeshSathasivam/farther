@@ -22,6 +22,7 @@ var _known: Dictionary = {} # road key -> site, empty where there is none
 var told: Dictionary = {} # a site found beforehand, so a drive that begins there need not wait for it
 var _built: Dictionary = {} # road key -> Node3D, or null while on its way
 var _timer := 0.0
+var _texts: Array = [] # [node, what to write] of the signs that are still blank
 var _paving: ShaderMaterial
 var _paint: StandardMaterial3D
 var _metal: StandardMaterial3D
@@ -112,7 +113,7 @@ static func start_of(s: Dictionary) -> Array:
 		way = Vector2(1.0, 0.0)
 	elif int(s["kind"]) == CIRCUIT:
 		var line := WorldGen.circuit_line()
-		var flip := -1.0 if bool(s["flip"]) else 1.0
+		var flip := _hand(s) * (-1.0 if bool(s["flip"]) else 1.0)
 		var near := 0
 		for i in line.size():
 			if Vector2(line[i].x, line[i].y).distance_squared_to(Vector2(20.0, -84.0)) < Vector2(line[near].x, line[near].y).distance_squared_to(Vector2(20.0, -84.0)):
@@ -130,7 +131,8 @@ static func start_of(s: Dictionary) -> Array:
 
 ## The middle of a circuit's track, as places in the world three metres apart, the way it is raced.
 static func line_of(s: Dictionary) -> PackedVector2Array:
-	var x := Vector2(float(s["ux"]), float(s["uz"])) * _hand(s) * (-1.0 if bool(s["flip"]) else 1.0)
+	# As the ground is paved for it: whichever side of the road the circuit lies on, only "flip" mirrors it.
+	var x := Vector2(float(s["ux"]), float(s["uz"])) * (-1.0 if bool(s["flip"]) else 1.0)
 	var z := Vector2(float(s["vx"]), float(s["vz"]))
 	var out := PackedVector2Array()
 	for p in WorldGen.circuit_line():
@@ -178,6 +180,8 @@ func near(wx: float, wz: float) -> Array:
 
 
 func _process(dt: float) -> void:
+	if not _texts.is_empty():
+		_write() # one a frame: setting the letters of a sign takes a few milliseconds
 	_timer -= dt
 	if _timer > 0.0 and not world.sync_loading:
 		return
@@ -207,10 +211,11 @@ func refresh() -> void:
 		var d := Vector2(float(s["x"]) - world.focus_x, float(s["z"]) - world.focus_z).length()
 		if d < REACH and not _built.has(key):
 			_built[key] = null
-			if d < 500.0:
+			# In one go only where the drive begins, behind the dark. On the way there it would hold the picture still.
+			if world.sync_loading or told.get("key") == key and d < 500.0:
 				_deliver(_work(s), key)
 			else:
-				world.jobs.add(d * 0.4, _work.bind(s), _deliver.bind(key))
+				world.jobs.add(d * 0.4 if d >= 500.0 else d * 0.1, _work.bind(s), _deliver.bind(key))
 	for key: Vector3i in _built.keys():
 		var s: Dictionary = _known.get(key, {})
 		if s.is_empty() or Vector2(float(s["x"]) - world.focus_x, float(s["z"]) - world.focus_z).length() > REACH * 1.15:
@@ -224,19 +229,24 @@ func _learn(site: Dictionary, key: Vector3i) -> void:
 		_known[key] = site
 
 
+# Uses of the building kit, in the order of BuildingKit.use_names().
+const LODGE := 29
+const PITS := 30
+const SHED := 31
+
 ## Everything for one site, being put together on a worker thread.
 class Kit:
 	var paving := SurfaceTool.new()
 	var paint := SurfaceTool.new()
 	var metal := SurfaceTool.new()
 	var glow := SurfaceTool.new()
-	var walls := TownBuilder.Surf.new()
 	var roofs := TownBuilder.Surf.new()
 	var faces := PackedVector3Array() # what wheels roll on
 	var trap_faces := PackedVector3Array()
 	var boxes: Array = [] # solid things: [Transform3D, size]
 	var tyres := PackedFloat32Array()
 	var barriers := PackedFloat32Array()
+	var lots: Array = [] # for the building kit
 	var texts: Array = [] # [text, Transform3D, height in metres, colour]
 	var rng := RandomNumberGenerator.new()
 
@@ -269,10 +279,10 @@ class Kit:
 			pave([Vector3(a, y, z0), Vector3(b, y, z0), Vector3(b, y, z1), Vector3(a, y, z1)], [z0 - zm, z0 - zm, z1 - zm, z1 - zm], [a, b, b, a], kind, half)
 			for s: float in [-1.0, 1.0]:
 				var z := z0 if s < 0.0 else z1
-				pave([Vector3(a, y, z), Vector3(b, y, z), Vector3(b, y - 0.25, z + 0.8 * s), Vector3(a, y - 0.25, z + 0.8 * s)], [z - zm, z - zm, z - zm + 0.8 * s, z - zm + 0.8 * s], [a, b, b, a], PLAIN if kind == RUNWAY else kind, half)
+				pave([Vector3(a, y, z), Vector3(b, y, z), Vector3(b, y - 0.25, z + 1.4 * s), Vector3(a, y - 0.25, z + 1.4 * s)], [z - zm, z - zm, z - zm + 1.4 * s, z - zm + 1.4 * s], [a, b, b, a], PLAIN if kind == RUNWAY else kind, half)
 		for s: float in [-1.0, 1.0]:
 			var x := x0 if s < 0.0 else x1
-			pave([Vector3(x, y, z0), Vector3(x, y, z1), Vector3(x + 0.8 * s, y - 0.25, z1), Vector3(x + 0.8 * s, y - 0.25, z0)], [z0 - zm, z1 - zm, z1 - zm, z0 - zm], [x, x, x, x], PLAIN if kind == RUNWAY else kind, half)
+			pave([Vector3(x, y, z0), Vector3(x, y, z1), Vector3(x + 1.4 * s, y - 0.25, z1), Vector3(x + 1.4 * s, y - 0.25, z0)], [z0 - zm, z1 - zm, z1 - zm, z0 - zm], [x, x, x, x], PLAIN if kind == RUNWAY else kind, half)
 
 	func block(st: SurfaceTool, at: Transform3D, size: Vector3, color: Color, solid: bool = false) -> void:
 		var h := size * 0.5
@@ -331,12 +341,15 @@ class Kit:
 	func pole(st: SurfaceTool, a: Vector3, b: Vector3, r: float, color: Color) -> void:
 		loft(st, [[a, r, r, color], [b, r, r, color]], Transform3D.IDENTITY, 8)
 
-	func building(at: Vector3, lot: Dictionary, back: Vector3) -> float:
-		var along := back.cross(Vector3.UP)
-		if not lot.has("seed"):
-			lot["seed"] = rng.randf()
-		var top := TownBuilder._building(walls, roofs, at, along, back, lot, at.y - 0.5, rng)
-		boxes.append([Transform3D(Basis(along, Vector3.UP, back), Vector3(at.x, (at.y + top) * 0.5, at.z)), Vector3(lot["w"], top - at.y, lot["depth"])])
+	## A building of the kit, its front towards +z turned by yaw. Returns the height of its roof.
+	func building(at: Vector3, use: int, size: Vector2, yaw: float = 0.0) -> float:
+		var lot := {"x": at.x, "y": at.y, "z": at.z, "yaw": yaw, "w": size.x, "d": size.y, "use": use, "style": 4, "seed": rng.randi(), "foot": 0.5}
+		lots.append(lot)
+		var made: PackedFloat32Array = BuildingKit.new().build_all([lot], [], 0.0, 0.0, 1)["boxes"]
+		var top := at.y
+		for i in range(0, made.size(), 7):
+			boxes.append([Transform3D(Basis(Vector3.UP, made[i + 3]), Vector3(made[i], made[i + 1], made[i + 2])), Vector3(made[i + 4], made[i + 5], made[i + 6])])
+			top = maxf(top, made[i + 1] + made[i + 5] * 0.5)
 		return top
 
 
@@ -346,6 +359,7 @@ func _work(s: Dictionary) -> Dictionary:
 	var z0 := float(s["road_v"]) - 0.4
 	var z1 := -float(s["half_v"]) + (4.0 if int(s["kind"]) == AIRFIELD else (0.0 if int(s["kind"]) == CIRCUIT else 2.0))
 	var y0 := float(s["road_y"]) - float(s["y"]) - 0.03
+	var climb := float(s["road_slope"]) * _hand(s) # the road runs up or down past the gate
 	var kind := TRAP if int(s["kind"]) == QUARRY else PLAIN
 	var foot := -float(s["half_v"])
 	for k in 5:
@@ -353,13 +367,14 @@ func _work(s: Dictionary) -> Dictionary:
 		var b := lerpf(z0, foot, (k + 1) / 4.0) if k < 4 else z1
 		if b <= a:
 			break
-		var ya := lerpf(y0, 0.0, minf(k / 4.0, 1.0))
-		var yb := lerpf(y0, 0.0, minf((k + 1) / 4.0, 1.0))
+		var ta := minf(k / 4.0, 1.0)
+		var tb := minf((k + 1) / 4.0, 1.0)
 		# Wider where it meets the road.
 		var wa := 5.0 + (3.0 if k == 0 else 0.0)
-		kit.pave([Vector3(-wa, ya, a), Vector3(wa, ya, a), Vector3(5.0, yb, b), Vector3(-5.0, yb, b)], [-wa, wa, 5.0, -5.0], [a, a, b, b], kind, 5.0)
+		var at := func(x: float, t: float, down: float, z: float) -> Vector3: return Vector3(x, lerpf(y0 + climb * x, 0.0, t) - down, z)
+		kit.pave([at.call(-wa, ta, 0.0, a), at.call(wa, ta, 0.0, a), at.call(5.0, tb, 0.0, b), at.call(-5.0, tb, 0.0, b)], [-wa, wa, 5.0, -5.0], [a, a, b, b], kind, 5.0)
 		for side: float in [-1.0, 1.0]:
-			kit.pave([Vector3(wa * side, ya, a), Vector3(5.0 * side, yb, b), Vector3(5.9 * side, yb - 0.25, b), Vector3((wa + 0.9) * side, ya - 0.25, a)], [wa, 5.0, 5.9, wa + 0.9], [a, b, b, a], kind, 5.0)
+			kit.pave([at.call(wa * side, ta, 0.0, a), at.call(5.0 * side, tb, 0.0, b), at.call(6.4 * side, tb, 0.25, b), at.call((wa + 1.4) * side, ta, 0.25, a)], [wa, 5.0, 6.4, wa + 1.4], [a, b, b, a], kind, 5.0)
 	match int(s["kind"]):
 		AIRFIELD:
 			_airfield(kit, s)
@@ -367,7 +382,12 @@ func _work(s: Dictionary) -> Dictionary:
 			_quarry(kit, s)
 		CIRCUIT:
 			_circuit(kit, s)
-	var out := {"site": s, "tyres": kit.tyres, "barriers": kit.barriers, "boxes": kit.boxes, "texts": kit.texts, "walls": kit.walls.arrays(), "roofs": kit.roofs.arrays()}
+	var out := {"site": s, "tyres": kit.tyres, "barriers": kit.barriers, "boxes": kit.boxes, "texts": kit.texts, "roofs": kit.roofs.arrays()}
+	if not kit.lots.is_empty():
+		var built: Array = []
+		for lod in 3:
+			built.append(BuildingKit.new().build_all(kit.lots, [], 0.0, 0.0, lod))
+		out["built"] = built
 	for part: Array in [["paving", kit.paving], ["paint", kit.paint], ["metal", kit.metal], ["glow", kit.glow]]:
 		out[part[0]] = (part[1] as SurfaceTool).commit()
 	for part: Array in [["faces", kit.faces], ["trap_faces", kit.trap_faces]]:
@@ -404,7 +424,7 @@ func _airfield(kit: Kit, s: Dictionary) -> void:
 	for x: float in [-50.0, 50.0]:
 		_hangar(kit, Vector3(x, 0.0, -51.0), Color(0.3, 0.36, 0.38) if x < 0.0 else Color(0.42, 0.4, 0.36))
 	var office := Vector3(19.0, 0.02, -51.5)
-	var top := kit.building(office, {"w": 12.0, "depth": 8.0, "storeys": 2, "wall": TownBuilder.PLASTER, "roof": TownBuilder.PAVING, "flat": true}, Vector3(0.0, 0.0, -1.0))
+	var top := kit.building(office, LODGE, Vector2(12.0, 8.0))
 	var cab := Vector3(office.x + 2.0, top - 0.2, office.z)
 	kit.block(kit.metal, Transform3D(Basis.IDENTITY, cab + Vector3.UP * 1.25), Vector3(4.6, 1.7, 4.6), Color(0.05, 0.075, 0.085))
 	kit.block(kit.paint, Transform3D(Basis.IDENTITY, cab + Vector3.UP * 0.2), Vector3(4.9, 0.6, 4.9), Color(0.75, 0.74, 0.7))
@@ -580,16 +600,7 @@ func _circuit(kit: Kit, s: Dictionary) -> void:
 			kit.block(kit.paint, Transform3D(Basis.IDENTITY, Vector3(x, 0.97, -90.9)), Vector3(6.92, 0.12, 0.3), Color(0.5, 0.04, 0.03) if k % 2 == 0 else Color(0.75, 0.75, 0.73))
 	# Pit garages.
 	var pits := Vector3(48.0, 0.02, -112.0)
-	kit.building(pits, {"w": 66.0, "depth": 10.0, "storeys": 2, "wall": TownBuilder.CONCRETE, "roof": TownBuilder.PAVING, "flat": true, "seed": 0.2}, Vector3(0.0, 0.0, -1.0))
-	kit.block(kit.paint, Transform3D(Basis.IDENTITY, Vector3(pits.x, 1.5, pits.z + 5.0)), Vector3(66.0, 3.3, 0.14), Color(0.56, 0.55, 0.52))
-	for k in 11:
-		var x := pits.x - 30.0 + k * 6.0
-		var open := kit.rng.randf() < 0.3
-		kit.block(kit.paint, Transform3D(Basis.IDENTITY, Vector3(x, 1.4, pits.z + 5.05)), Vector3(4.9, 2.9, 0.12), Color(0.025, 0.025, 0.03) if open else [Color(0.46, 0.05, 0.04), Color(0.62, 0.62, 0.6), Color(0.06, 0.12, 0.3)][k % 3])
-		if not open:
-			for r in 6:
-				kit.block(kit.paint, Transform3D(Basis.IDENTITY, Vector3(x, 0.25 + r * 0.46, pits.z + 5.12)), Vector3(4.9, 0.03, 0.03), Color(0.2, 0.2, 0.2))
-	kit.block(kit.paint, Transform3D(Basis.IDENTITY, Vector3(pits.x, 3.15, pits.z + 6.1)), Vector3(66.0, 0.18, 2.3), Color(0.7, 0.7, 0.68))
+	kit.building(pits, PITS, Vector2(66.0, 10.0))
 	_stand(kit, Vector3(-6.0 * mirror, 0.0, -66.0))
 	_gantry(kit, Vector3(20.0 * mirror, 0.0, -84.0))
 	# Barriers along the outside of the straight's far side, before the stand.
@@ -669,7 +680,7 @@ func _quarry(kit: Kit, _s: Dictionary) -> void:
 	var yellow := Color(0.72, 0.42, 0.03)
 	# The crusher: a hopper on legs beside a tall iron shed.
 	var base := Vector3(8.0, -0.12, 8.0)
-	kit.building(base + Vector3(-6.5, 0.0, 6.0), {"w": 9.0, "depth": 8.0, "storeys": 0, "height": 8.5, "wall": TownBuilder.IRON + 100, "roof": TownBuilder.IRON, "pitch": 0.3, "barn": true}, Vector3(0.0, 0.0, 1.0))
+	kit.building(base + Vector3(-6.5, 0.0, 6.0), SHED, Vector2(9.0, 8.0), PI)
 	for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 		kit.block(kit.paint, Transform3D(Basis.IDENTITY, base + Vector3(3.0 + q.x * 1.4, 2.5, q.y * 1.4)), Vector3(0.3, 5.4, 0.3), yellow, true)
 	kit.loft(kit.paint, [[base + Vector3(3.0, 2.6, 0.0), 0.8, 0.8, yellow], [base + Vector3(3.0, 5.4, 0.0), 2.8, 2.8, yellow]], Transform3D.IDENTITY, 4)
@@ -765,7 +776,7 @@ func _digger(kit: Kit, at: Transform3D, yellow: Color) -> void:
 
 # ---------- putting it in the scene ----------
 
-func _deliver(result: Dictionary, key: Vector3i) -> void:
+func _deliver(result: Dictionary, key: Variant) -> void:
 	if not _built.has(key):
 		return
 	var s: Dictionary = result["site"]
@@ -789,7 +800,7 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 	var flags := Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-	for part: Array in [["walls", "wall_material"], ["roofs", "roof_material"]]:
+	for part: Array in [["roofs", "roof_material"]]:
 		if (result[part[0]] as Array).is_empty() or towns == null:
 			continue
 		var mesh := ArrayMesh.new()
@@ -798,6 +809,22 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 		mi.mesh = mesh
 		mi.material_override = towns.get(part[1])
 		node.add_child(mi)
+	if result.has("built"):
+		KitLook.ready_up()
+		var from := [0.0, 160.0, 620.0]
+		for lod in 3:
+			for part: String in ["solid", "loose", "cut", "glass"]:
+				var mesh: ArrayMesh = result["built"][lod][part]
+				if mesh == null:
+					continue
+				var mi := MeshInstance3D.new()
+				mi.mesh = mesh
+				mi.material_override = KitLook.of(part, false)
+				mi.visibility_range_begin = from[lod]
+				mi.visibility_range_end = from[lod + 1] if lod < 2 else 0.0
+				if lod == 2 or part == "glass":
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				node.add_child(mi)
 	for part: Array in [["faces", 0], ["trap_faces", 1]]:
 		if result.has(part[0]):
 			var body := StaticBody3D.new()
@@ -812,30 +839,14 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 	solid.collision_layer = 4
 	solid.collision_mask = 0
 	for b: Array in result["boxes"]:
-		var col := CollisionShape3D.new()
 		var shape := BoxShape3D.new()
 		shape.size = b[1]
-		col.shape = shape
-		col.transform = b[0]
-		solid.add_child(col)
+		var owner_id := solid.create_shape_owner(solid)
+		solid.shape_owner_add_shape(owner_id, shape)
+		solid.shape_owner_set_transform(owner_id, b[0])
 	node.add_child(solid)
 	for t: Array in result["texts"]:
-		var text := TextMesh.new()
-		text.text = t[0]
-		text.font_size = 64
-		text.pixel_size = float(t[2]) / 46.0
-		text.depth = 0.0
-		var look := StandardMaterial3D.new()
-		look.albedo_color = t[3]
-		look.roughness = 0.7
-		look.cull_mode = BaseMaterial3D.CULL_DISABLED
-		text.material = look
-		var mi := MeshInstance3D.new()
-		mi.mesh = text
-		mi.transform = t[1]
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.visibility_range_end = 700.0
-		node.add_child(mi)
+		_texts.append([node, t])
 	for part: Array in [["tyres", _tyres], ["barriers", _barrier]]:
 		var buffer: PackedFloat32Array = result[part[0]]
 		if buffer.is_empty():
@@ -847,7 +858,7 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 		mm.buffer = buffer
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
-		mmi.visibility_range_end = 600.0
+		Fades.far(mmi, 600.0)
 		node.add_child(mmi)
 		if part[0] == "tyres":
 			world.knock.add_panels(mmi, buffer, 0.3, 0.9, 30.0, [_tyre, _tyre, _tyre])
@@ -855,8 +866,33 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 		(c as Node).physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 
+## Puts up the lettering of one sign.
+func _write() -> void:
+	var one: Array = _texts.pop_front()
+	if not is_instance_valid(one[0]) or (one[0] as Node).is_queued_for_deletion():
+		return
+	var t: Array = one[1]
+	var text := TextMesh.new()
+	text.text = t[0]
+	text.font_size = 64
+	text.pixel_size = float(t[2]) / 46.0
+	text.depth = 0.0
+	var look := StandardMaterial3D.new()
+	look.albedo_color = t[3]
+	look.roughness = 0.7
+	look.cull_mode = BaseMaterial3D.CULL_DISABLED
+	text.material = look
+	var mi := MeshInstance3D.new()
+	mi.mesh = text
+	mi.transform = t[1]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	Fades.far(mi, 700.0)
+	(one[0] as Node3D).add_child(mi)
+
+
 func _on_shift(_delta: Vector3) -> void:
-	for key: Vector3i in _built:
+	for key: Variant in _built:
 		var node: Node3D = _built[key]
 		if node != null:
 			node.position = Vector3(float(node.get_meta("wx")) - world.origin_x, node.position.y, float(node.get_meta("wz")) - world.origin_z)

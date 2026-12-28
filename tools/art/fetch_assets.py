@@ -42,11 +42,31 @@ MAPS = {
     "corrugated_iron": ("1k", T), "concrete_pavement": ("1k", T), "weathered_brown_planks": ("1k", T),
     "stone_wall_04": ("1k", T),
 }
+# The building kit: one layer each, in the order build_buildings.py lists them.
+for _name in """red_brick medieval_red_brick yellow_brick painted_brick brick_wall_11 white_stucco white_stucco_02
+        seaworn_sandstone_brick stone_wall rock_wall_11 white_sandstone_blocks_02 concrete_wall_009 concrete_slab_wall
+        concrete_tiles_02 box_profile_metal_sheet corrugated_iron weathered_plank_siding brown_planks_05 white_planks_clean
+        brown_planks_03 painted_metal_shutter roof_slates_03 clay_roof_tiles_02 roof_09 roof_slates_02 thatch_roof_angled
+        bitumen concrete_pavement_02 cobblestone_floor_08 brick_pavement_03 clean_asphalt
+        concrete_floor_worn_001 leafy_grass granite_tile marble_01 wood_cabinet_worn_long
+        gravel_floor_02""".split():
+    MAPS.setdefault(_name, ("1k", T))
 # Whole models (glTF plus its textures)
 MODELS = {
     "boulder_01": "1k", "rock_07": "1k", "rock_09": "1k", "rock_moss_set_01": "1k",
     "namaqualand_boulder_02": "1k", "stone_01": "1k",
 }
+# Furniture for the rooms behind the windows (build_interiors.py takes pictures of them).
+for _name in """sofa_02 sofa_03 ArmChair_01 CoffeeTable_01 modern_coffee_table_01 wooden_bookshelf_worn
+        steel_frame_shelves_01 steel_frame_shelves_03 dining_table dining_chair_02
+        GreenChair_01 SchoolChair_01 SchoolDesk_01 potted_plant_01 potted_plant_02 potted_plant_04 desk_lamp_arm_01
+        BarberShopChair_01 CashRegister_01 bar_chair_round_01 side_table_01
+        painted_wooden_cabinet vintage_cabinet_01 modern_arm_chair_01 mid_century_lounge_chair wooden_display_shelves_01
+        metal_tool_chest drill_press_01 round_wooden_table_01
+        cardboard_box_01 carrot_cake croissant ceramic_vase_01 electric_stove
+        calathea_orbifolia_01 anthurium_botany_01 ClassicNightstand_01 Ottoman_01 modern_wooden_cabinet
+        Chandelier_02""".split():
+    MODELS[_name] = "1k"
 
 
 def curl(url, path):
@@ -72,6 +92,8 @@ def files_of(asset):
 
 def plan():
     jobs = []  # (url, path)
+    # Sizes of the textures in metres, for build_buildings.py
+    jobs.append(("https://api.polyhaven.com/assets?t=textures", os.path.join(DEST, "_api", "textures.json")))
     for asset, (res, maps) in MAPS.items():
         info = files_of(asset)
         if info is None:

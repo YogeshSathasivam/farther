@@ -11,8 +11,8 @@ signal map
 signal to_menu
 signal quit
 
-const CONTROLS := [["throttle", "Accelerate"], ["brake", "Brake, reverse"], ["steer_left", "Steer left"], ["steer_right", "Steer right"], ["handbrake", "Handbrake"], ["camera", "Change view"], ["reset", "Back on the road"], ["lights", "Headlights"],
-	["horn", "Horn"], ["autodrive", "Autodrive"], ["autodrive_mode", "Autodrive mode"], ["map", "Map"], ["activities", "Things to do"], ["photo", "Photo mode"], ["next_vehicle", "Next vehicle"], ["music", "Music"],
+const CONTROLS := [["throttle", "Accelerate"], ["brake", "Brake, reverse"], ["steer_left", "Steer left"], ["steer_right", "Steer right"], ["handbrake", "Handbrake"], ["camera", "Change view"], ["reset", "Back on the road"], ["lights", "Headlights"], ["full_beam", "Full beam"],
+	["horn", "Horn"], ["autodrive", "Autodrive"], ["autodrive_mode", "Autodrive mode"], ["use", "Job, accept"], ["map", "Map"], ["activities", "Things to do"], ["photo", "Photo mode"], ["next_vehicle", "Next vehicle"], ["music", "Music"],
 	["indicator_left", "Indicate left"], ["indicator_right", "Indicate right"], ["wipers", "Wipers"]]
 
 var trip_lines: PackedStringArray = []
@@ -24,7 +24,7 @@ var _last := 0
 
 
 func _backdrop() -> void:
-	add_child(UiKit.frost(0.58, 3.2))
+	add_child(UiKit.frost(0.58))
 	add_child(UiKit.shade(Color(UiKit.INK, 0.75), Color(UiKit.INK, 0.0), Vector2(0, 0), Vector2(0.55, 0)))
 
 
@@ -90,7 +90,7 @@ func _draw_side() -> void:
 	y += UiKit.px(32.0)
 	var list: Array = []
 	if UiNav.device == "pad":
-		list = [["RT", "Accelerate"], ["LT", "Brake, reverse"], ["L", "Steer"], ["A", "Handbrake"], ["B", "Gear up"], ["X", "Gear down"], ["Y", "Change view"], ["R", "Look round"], ["↑", "Headlights"], ["↓", "Autodrive"], ["→", "Map"], ["←", "Low range"], ["BACK", "Back on the road"], ["START", "Pause"]]
+		list = [["RT", "Accelerate"], ["LT", "Brake, reverse"], ["L", "Steer"], ["A", "Handbrake"], ["B", "Gear up"], ["X", "Gear down"], ["Y", "Change view"], ["R", "Look round"], ["↑", "Headlights"], ["↓", "Autodrive"], ["→", "Map"], ["←", "Job, low range"], ["BACK", "Back on the road"], ["START", "Pause"]]
 	else:
 		for c: Array in CONTROLS:
 			if Controls.KEYS.has(c[0]):

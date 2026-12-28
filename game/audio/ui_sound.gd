@@ -23,11 +23,14 @@ static func play(what: String, loud: float = 1.0) -> void:
 	_last[sound] = now
 	var p: AudioStreamPlayer = _players[sound] if is_instance_valid(_players.get(sound)) else null
 	if p == null:
+		var stream := SoundBank.find(sound)
+		if stream == null:
+			return # still being made, in the first moments: silence is better than a picture that stands still
 		p = AudioStreamPlayer.new()
 		p.name = "UiSound_" + what
 		p.process_mode = Node.PROCESS_MODE_ALWAYS
 		p.max_polyphony = 3
-		p.stream = SoundBank.take(sound)
+		p.stream = stream
 		p.bus = "UI" if AudioServer.get_bus_index("UI") >= 0 else "Master"
 		_players[sound] = p
 		# The tree may be busy while a screen is being built, so join it when it is free.

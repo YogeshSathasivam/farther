@@ -11,6 +11,8 @@ var night := false
 var info := {"clock": "12:00", "outside": 18, "road": "", "limit": 0.0, "next": "", "heading": 0.0}
 var _views: Array[SubViewport] = []
 var _wait := 0.0
+var _since := 0.0
+var nav_face: NavFace # the sat-nav on the centre screen, once the drive has one to show
 
 
 func setup(v: VehicleVisual) -> void:
@@ -53,7 +55,39 @@ func _screen(mesh: MeshInstance3D, face: Face) -> void:
 	face.screen_material = m
 
 
+## Puts the drive's sat-nav on the centre screen, if there is one.
+func navigate(world: World, nav: Navigator, acts: Activities) -> void:
+	if nav_face != null or visual.screen == null:
+		return
+	nav_face = NavFace.new()
+	nav_face.corner = 0.0
+	nav_face.show_clock = true
+	nav_face.u = minf(centre.size.x / 370.0, centre.size.y / 250.0)
+	nav_face.size = centre.size
+	centre.get_parent().add_child(nav_face)
+	centre.hide()
+	nav_face.setup(world, nav, acts)
+	nav_face.arrange()
+
+
+## Whether the driver can read the centre screen from where the camera is. Some dashboards hide it.
+func in_sight(cam: Camera3D) -> bool:
+	if nav_face == null or cam == null:
+		return false
+	var box := visual.screen.get_aabb()
+	var room := cam.get_viewport().get_visible_rect()
+	var seen := Rect2()
+	for i in 8:
+		var p := visual.screen.global_transform * box.get_endpoint(i)
+		if cam.is_position_behind(p):
+			return false
+		var at := cam.unproject_position(p)
+		seen = Rect2(at, Vector2.ZERO) if i == 0 else seen.expand(at)
+	return room.grow(-4.0).encloses(seen) and seen.size.x > room.size.x * 0.1
+
+
 func _process(dt: float) -> void:
+	_since += dt
 	_wait -= dt
 	if _wait > 0.0 or visual == null:
 		return
@@ -62,8 +96,12 @@ func _process(dt: float) -> void:
 	_wait = 0.033 if near else 0.5
 	for f: Face in [gauges, centre]:
 		if f.screen_material != null:
-			f.screen_material.emission_energy_multiplier = 0.35 if night else 1.1
+			f.screen_material.emission_energy_multiplier = (0.35 if night else 1.1) if f == gauges or nav_face == null else 0.5
 		f.queue_redraw()
+	if nav_face != null and near:
+		nav_face.vehicle = visual.vehicle
+		nav_face.step(_since)
+	_since = 0.0
 	for v in _views:
 		v.render_target_update_mode = SubViewport.UPDATE_ONCE
 
@@ -81,6 +119,7 @@ class Face extends Control:
 	const TEAL := Color(0.18, 0.78, 0.86)
 	const AMBER := Color(1.0, 0.6, 0.08)
 	const GREEN := Color(0.2, 0.95, 0.35)
+	const FULL_BLUE := Color(0.2, 0.45, 1.0)
 
 	func _ready() -> void:
 		_font = ThemeDB.fallback_font
@@ -101,6 +140,8 @@ class Face extends Control:
 			"digital": _digital(v)
 			"electric": _electric(v)
 			"truck", "dials", "classic": _dials(v)
+			"vintage": _vintage(v)
+			"heavy": _heavy(v)
 		if kind != "centre":
 			_tell_tales(v)
 
@@ -135,6 +176,8 @@ class Face extends Control:
 	func _gear(v: VehicleVisual) -> String:
 		if v.spec.get("electric", false):
 			return "R" if _g() < 0 else "D"
+		if car != null and car.gear_name != "":
+			return car.gear_name
 		return "R" if _g() < 0 else ("N" if _g() == 0 else str(_g()))
 
 	func _dial(c: Vector2, r: float, value: float, most: float, step: float, labels: int, red: float, unit: String, scale_by := 1.0) -> void:
@@ -175,6 +218,76 @@ class Face extends Control:
 		words(Vector2(mid, h * 0.42), _gear(v), h * 0.30, INK)
 		words(Vector2(mid, h * 0.66), str(int(_speed(v))), h * 0.15, INK)
 		words(Vector2(mid, h * 0.77), _unit(), h * 0.065, DIM)
+
+	## One round clock with a cream face, and two small ones let into it, as in a small car of the sixties.
+	func _vintage(v: VehicleVisual) -> void:
+		var h := size.y
+		var c := Vector2(size.x * 0.5, h * 0.5)
+		var r := h * 0.485
+		var paper := Color(0.80, 0.76, 0.64)
+		var ink := Color(0.05, 0.045, 0.04)
+		draw_circle(c, r, Color(0.62, 0.62, 0.60), true, -1.0, true)
+		draw_circle(c, r * 0.955, paper, true, -1.0, true)
+		draw_circle(c, r * 0.60, paper.darkened(0.10), true, -1.0, true)
+		var most := float(v.spec.get("dial_kmh", 160.0))
+		if _mph():
+			most = ceilf(most * 0.621371 / 10.0) * 10.0
+		var a0 := deg_to_rad(145.0)
+		var sweep := deg_to_rad(250.0)
+		for i in int(most / 5.0) + 1:
+			var a := a0 + sweep * i * 5.0 / most
+			var d := Vector2(cos(a), sin(a))
+			var big := i % 4 == 0
+			draw_line(c + d * r * (0.84 if big else 0.88), c + d * r * 0.93, ink, r * (0.022 if big else 0.010), true)
+			if big:
+				words(c + d * r * 0.72, str(i * 5), r * 0.145, ink)
+		words(c + Vector2(0, -r * 0.34), _unit(), r * 0.10, ink)
+		words(c + Vector2(0, -r * 0.20), String(v.spec.get("make", "")), r * 0.09, Color(0.45, 0.10, 0.06))
+		# Fuel on the left and warmth on the right, on one little scale below.
+		var fuel := clampf(_in("fuel") if car != null and car.get("fuel") != null else 0.7, 0.0, 1.0)
+		for k in 2:
+			var at := c + Vector2((k * 2 - 1) * r * 0.27, r * 0.36)
+			var value: float = [fuel, 0.5][k]
+			draw_arc(at, r * 0.17, PI * 1.15, PI * 1.85, 20, ink, r * 0.014, true)
+			words(at + Vector2(0, r * 0.10), ["FUEL", "TEMP"][k], r * 0.062, ink)
+			var q := lerpf(PI * 1.18, PI * 1.82, value)
+			draw_line(at, at + Vector2(cos(q), sin(q)) * r * 0.16, Color(0.6, 0.08, 0.03), r * 0.018, true)
+		if _g() < 0 or _g() == 0:
+			words(c + Vector2(0, r * 0.62), _gear(v), r * 0.13, ink)
+		var way := a0 + sweep * clampf(_speed(v) / most, 0.0, 1.03)
+		var dir := Vector2(cos(way), sin(way))
+		var side := Vector2(-dir.y, dir.x)
+		draw_colored_polygon(PackedVector2Array([c - dir * r * 0.18 + side * r * 0.025, c + dir * r * 0.86, c - dir * r * 0.18 - side * r * 0.025]), Color(0.62, 0.05, 0.02))
+		draw_circle(c, r * 0.075, Color(0.45, 0.45, 0.44), true, -1.0, true)
+
+	## Lorry and bus: engine speed with the thrifty band in green, road speed, and between them the gear,
+	## the air for the brakes, the fuel, and a warning while a door is open.
+	func _heavy(v: VehicleVisual) -> void:
+		var w := size.x
+		var h := size.y
+		var r := minf(h * 0.47, w * 0.235)
+		var redline := float(v.spec["redline_rpm"])
+		var top := ceilf(redline * 1.12 / 500.0) * 0.5
+		var left := Vector2(w * 0.25, h * 0.5)
+		_dial(left, r, _rpm(v) / 1000.0, top, 0.1, 5, redline / 1000.0, "x100 r/min", 10.0)
+		var a0 := deg_to_rad(138.0)
+		var sweep := deg_to_rad(264.0)
+		draw_arc(left, r * 0.94, a0 + sweep * 0.9 / top, a0 + sweep * 1.4 / top, 24, GREEN.darkened(0.25), r * 0.045, true)
+		var most := float(v.spec.get("dial_kmh", 120.0))
+		if _mph():
+			most = ceilf(most * 0.621371 / 10.0) * 10.0
+		_dial(Vector2(w * 0.75, h * 0.5), r, _speed(v), most, 5.0, 4, 1e9, _unit())
+		var mid := w * 0.5
+		words(Vector2(mid, h * 0.36), _gear(v), h * 0.26, INK)
+		words(Vector2(mid, h * 0.55), "%d %s" % [int(_speed(v)), _unit()], h * 0.085, INK)
+		var fuel := clampf(_in("fuel") if car != null and car.get("fuel") != null else 0.7, 0.0, 1.0)
+		var air := clampf(_in("air_pressure") if car != null and car.get("air_pressure") != null else 0.92, 0.0, 1.0)
+		words(Vector2(mid - w * 0.062, h * 0.665), "AIR", h * 0.05, DIM, HORIZONTAL_ALIGNMENT_LEFT)
+		_bar(Rect2(mid - w * 0.022, h * 0.652, w * 0.085, h * 0.026), air, TEAL if air > 0.55 else RED)
+		words(Vector2(mid - w * 0.062, h * 0.735), "FUEL", h * 0.05, DIM, HORIZONTAL_ALIGNMENT_LEFT)
+		_bar(Rect2(mid - w * 0.022, h * 0.722, w * 0.085, h * 0.026), fuel, TEAL if fuel > 0.12 else AMBER)
+		if v.doors.any_open():
+			words(Vector2(mid, h * 0.83), "DOOR OPEN", h * 0.062, RED)
 
 	func _digital(v: VehicleVisual) -> void:
 		var w := size.x
@@ -230,7 +343,7 @@ class Face extends Control:
 		var x := w * 0.5 - k * 2.6
 		var y := h * 0.92
 		if v.lights_on:
-			draw_circle(Vector2(x, y), k * 0.5, GREEN, true, -1.0, true)
+			draw_circle(Vector2(x, y), k * 0.5, FULL_BLUE if v.full_beam else GREEN, true, -1.0, true)
 		if _in("in_handbrake") > 0.1:
 			words(Vector2(x + k * 2.6, y), "P", k * 1.8, RED)
 		if car != null and car.out[Vehicle.O_ABS] > 0.5:
@@ -245,16 +358,10 @@ class Face extends Control:
 		var bar := h * 0.06 if not tall else h * 0.03
 		words(Vector2(w * 0.06, bar), String(info["clock"]), bar * 1.1, INK, HORIZONTAL_ALIGNMENT_LEFT)
 		words(Vector2(w * 0.94, bar), ("%d°F" % roundi(float(info["outside"]) * 1.8 + 32.0)) if _mph() else "%d°C" % int(info["outside"]), bar * 1.1, INK, HORIZONTAL_ALIGNMENT_RIGHT)
-		# The road ahead, turning with the car, like a simple navigation display.
+		# Without a sat-nav, as in the garage: a compass.
 		var c := Vector2(w * (0.36 if not tall else 0.5), h * (0.60 if not tall else 0.42))
 		var r := minf(w, h) * 0.36
 		draw_circle(c, r, Color(0.018, 0.03, 0.036), true, -1.0, true)
-		for line: PackedVector2Array in info.get("roads", []):
-			var pts := PackedVector2Array()
-			for p in line:
-				pts.append(c + p * r / 235.0)
-			draw_polyline(pts, Color(0.30, 0.36, 0.41), r * 0.085, true)
-			draw_polyline(pts, Color(0.62, 0.70, 0.76), r * 0.045, true)
 		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 0.12), c + Vector2(r * 0.085, r * 0.10), c + Vector2(0, r * 0.05), c + Vector2(-r * 0.085, r * 0.10)]), INK)
 		var n := Vector2(sin(-float(info["heading"])), -cos(float(info["heading"])))
 		words(c + n * r * 0.88, "N", r * 0.15, RED)

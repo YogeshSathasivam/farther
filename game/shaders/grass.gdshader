@@ -4,9 +4,11 @@ shader_type spatial;
 // thin out with distance.
 render_mode cull_disabled;
 #include "res://game/shaders/turf.gdshaderinc"
+#include "res://game/shaders/car_box.gdshaderinc"
 global uniform vec3 world_origin;
 global uniform vec3 wind_vector;
 global uniform vec3 season_tint;
+global uniform float season_now;
 global uniform float snow_cover;
 global uniform float wetness;
 
@@ -15,6 +17,10 @@ uniform float fade_end = 75.0;
 uniform sampler2D cards : filter_linear_mipmap, repeat_disable;
 // Where wheels stand and where they were a moment ago, in pairs (x, y, z, strength).
 uniform vec4 pushers[8];
+// Other vehicles close by, two values each: place and half the width; heading (x, z), half the length, floor.
+uniform vec4 others[8];
+uniform int other_count = 0;
+varying vec3 car_at;
 uniform float push_reach = 0.0; // 0 when no wheel is near the grass
 
 varying vec3 tint;
@@ -41,17 +47,20 @@ void vertex() {
 	float crop = INSTANCE_CUSTOM.y;
 	float rnd = INSTANCE_CUSTOM.z;
 	height_t = COLOR.r;
-	// Which of the four pictures: corn and dry ground have seed heads, lush ground weeds and flowers.
+	// Which of the five pictures: corn and dry ground have seed heads, lush ground weeds and flowers, the last is maize.
 	float pick = fract(rnd * 17.31);
 	float cell = 0.0;
+	int use = crop > 0.01 ? crop_of((crop - 0.5) * 2.0) : 0;
+	vec4 look = crop > 0.01 ? crop_look(use, season_now) : vec4(0.0, 0.0, 0.0, 1.0);
 	if (crop > 0.01) {
-		cell = 1.0;
+		cell = use == 1 ? 1.0 : (use == 3 ? 4.0 : (season_now < 0.5 && use == 2 ? 3.0 : 2.0));
+		// Wheels leave a pair of bare tracks through a field every eighteen metres.
 	} else if (pick > 0.82) {
 		cell = moist > 0.4 ? (pick > 0.945 ? 3.0 : 2.0) : 1.0;
 	} else if (pick > 0.62) {
 		cell = 1.0;
 	}
-	UV.x = (UV.x + cell) * 0.25;
+	UV.x = (UV.x + cell) * 0.2;
 	straw = crop;
 	vec3 origin = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	vec3 wo = origin + world_origin;
@@ -59,7 +68,24 @@ void vertex() {
 	// Thin out: each tuft has its own distance at which it is gone.
 	float limit = mix(fade_start, fade_end, rnd);
 	float keep = 1.0 - smoothstep(limit * 0.8, limit, dist);
-	keep *= 1.0 - snow_cover * 0.6;
+	// Snow buries the grass, all but a few tall stalks.
+	if (fract(rnd * 7.77) < snow_cover * 1.15) {
+		keep *= smoothstep(0.93, 0.95, fract(rnd * 7.77 + 0.5));
+	}
+	if (crop > 0.01) {
+		vec2 along = field_axes(wo.xz);
+		float lane = abs(abs(mod(along.y, 18.0) - 9.0) - 0.95);
+		keep *= smoothstep(0.28, 0.42, lane) * look.w;
+		if (use >= 3) {
+			// Maize and potatoes stand in rows with earth between.
+			keep *= smoothstep(0.52, 0.3, abs(fract(along.y / 0.9) - 0.5));
+		}
+	}
+	// Tall stalks right before the lens would hide everything, unless the view is from inside the car.
+	vec3 eye = in_car(CAMERA_POSITION_WORLD);
+	if (dist < 3.0 && (abs(eye.x) > car_half.x || abs(eye.z) > car_half.z)) {
+		keep *= mix(0.25, 1.0, smoothstep(1.0, 2.6, length(origin.xz - CAMERA_POSITION_WORLD.xz)));
+	}
 	// Shorter beside the road, like a mown verge.
 	VERTEX.y *= keep * (crop > 0.01 ? 1.0 : 0.85) * mix(1.0, 0.5, smoothstep(0.05, 0.6, INSTANCE_CUSTOM.w));
 	// Mown and stunted tufts are smaller all round, not squashed.
@@ -95,6 +121,20 @@ void vertex() {
 	offs.y = -lean * 0.3;
 	offs = mix(offs, vec3(pressed.x, 0.0, pressed.z) * height_t * 0.35, pressed.y);
 	VERTEX += offs * keep * mat3(MODEL_MATRIX) / vec3(dot(MODEL_MATRIX[0].xyz, MODEL_MATRIX[0].xyz), dot(MODEL_MATRIX[1].xyz, MODEL_MATRIX[1].xyz), dot(MODEL_MATRIX[2].xyz, MODEL_MATRIX[2].xyz));
+	// Nothing stands up through a vehicle: it lies flat under the floor and comes up again behind.
+	vec3 tip = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	car_at = in_car(tip);
+	float down = under_floor(car_at, car_half.xyz);
+	for (int i = 0; i < other_count; i++) {
+		vec4 a = others[i * 2];
+		vec4 b = others[i * 2 + 1];
+		vec3 d = tip - a.xyz;
+		down = max(down, under_floor(vec3(d.x * b.y - d.z * b.x, d.y, d.x * b.x + d.z * b.y), vec3(a.w, b.w, b.z)));
+	}
+	if (down > 0.0) {
+		VERTEX.y -= down / max(MODEL_MATRIX[1].y, 0.01);
+		car_at = in_car((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
+	}
 
 	// Same colours as the ground under it, so the two read as one.
 	float n_big = noise(wo.xz * 0.012) * 0.5 + noise(wo.xz * 0.0244 + 17.0) * 0.3 + noise(wo.xz * 0.0492 + 41.0) * 0.2;
@@ -105,8 +145,8 @@ void vertex() {
 	c = mix(c, vec3(0.42, 0.35, 0.2), sandy);
 	vec3 ground = mix(c, vec3(0.5, 0.42, 0.28), sandy);
 	if (crop > 0.01) {
-		float t = (crop - 0.5) * 2.0;
-		c = mix(vec3(0.11, 0.2, 0.045), vec3(0.42, 0.34, 0.12), smoothstep(0.35, 0.75, t));
+		c = look.rgb;
+		ground = mix(vec3(0.135, 0.1, 0.066), c, 0.5);
 	}
 	c *= 0.8 + 0.4 * rnd;
 	// Meadow grass is never one green: some tufts are yellowed, some bluish.
@@ -121,6 +161,9 @@ void vertex() {
 }
 
 void fragment() {
+	if (inside_car(car_at)) {
+		discard;
+	}
 	vec4 t = texture(cards, UV);
 	// A card seen along its edge, or from high above, gives itself away as flat: let it dissolve.
 	float square_on = abs(dot(normalize(card_n), VIEW));
@@ -131,12 +174,13 @@ void fragment() {
 	vec3 col = tint * t.r * 2.1;
 	vec3 petal = t.b > 0.7 ? vec3(0.85, 0.86, 0.88) : (t.b > 0.35 ? vec3(0.85, 0.62, 0.05) : (t.b < 0.12 ? vec3(0.62, 0.2, 0.5) : vec3(0.42, 0.33, 0.16)));
 	if (straw > 0.01) {
-		petal = tint * 1.5;
+		petal = straw > 0.75 && straw <= 0.81 ? vec3(0.8, 0.62, 0.02) : (crop_of((straw - 0.5) * 2.0) == 3 ? vec3(0.4, 0.33, 0.13) : tint * 1.5);
 	}
 	col = mix(col, petal * t.r * 1.25, t.g * (1.0 - snow_cover));
 	ALBEDO = col;
-	ROUGHNESS = mix(0.85, 0.55, wetness);
-	SPECULAR = 0.12 + 0.2 * wetness;
+	// Blades stand up: hardly any of the sky is mirrored towards the eye, even when they are wet.
+	ROUGHNESS = mix(0.85, 0.7, wetness);
+	SPECULAR = 0.1;
 	BACKLIGHT = col * vec3(1.0, 1.0, 0.5) * 0.7 * height_t;
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;

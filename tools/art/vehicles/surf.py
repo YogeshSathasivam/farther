@@ -450,9 +450,10 @@ class Skin:
             m &= np.isin(self.lab, [self.id(o) for o in ([only] if isinstance(only, str) else only)])
         self.lab[m] = self.id(name)
 
-    def simplify(self, field=None, tol=.00030, longest=.075, bend=11.0, dark=.07, times=26):
+    def simplify(self, field=None, tol=.00030, longest=.075, bend=11.0, dark=.07, times=26, loose=None):
         """Removes the points a smooth surface can do without. Outlines keep their shape, normals stay
-        exact, and nothing moves more than about `tol` from where it was."""
+        exact, and nothing moves more than about `tol` from where it was. `loose` lets labels stray further:
+        label number -> (how many times `tol`, bend)."""
         if len(self.t) == 0:
             return self
         n = unit(gradient(self.f, self.v))
@@ -460,6 +461,10 @@ class Skin:
         rng = np.random.default_rng(5)
         cosb = np.cos(np.radians(bend))
         still = 0
+        wide = np.ones(max(len(self.names), int(self.lab.max()) + 1))
+        bent = np.full(len(wide), cosb)
+        for k, (more, deg) in (loose or {}).items():
+            wide[k], bent[k] = more, np.cos(np.radians(deg))
         for turn_ in range(times):
             v, t, nv = self.v, self.t, len(self.v)
             limit = longest * min(1.0, .30 + .10 * turn_)
@@ -476,6 +481,13 @@ class Skin:
             o0, o1 = across[first], across[last]
             line = (cnt != 2) | (self.lab[f0] != self.lab[f1])
             lines = np.bincount(e[line].ravel(), minlength=nv)
+            # A point obeys the strictest of the faces around it.
+            slack, cosv = np.full(nv, np.inf), np.full(nv, -1.0)
+            for j in range(3):
+                np.minimum.at(slack, t[:, j], wide[self.lab])
+                np.maximum.at(cosv, t[:, j], bent[self.lab])
+            slack = np.where(np.isinf(slack), 1.0, slack) * tol
+            cosw = np.cos(1.3 * np.arccos(np.clip(cosv, -1, 1)))
             # Every edge may fold either way.
             u = np.concatenate([e[:, 0], e[:, 1]])
             w = np.concatenate([e[:, 1], e[:, 0]])
@@ -484,7 +496,7 @@ class Skin:
             ln = np.linalg.norm(d, axis=1)
             sag = np.abs((d * (n[w] - n[u])).sum(1)) / 8
             ok = (lines[u] == 0) | ((lines[u] == 2) & line[i])
-            ok &= (cnt[i] <= 2) & (ln < limit) & (sag < tol) & ((n[u] * n[w]).sum(1) > cosb) & (np.abs(shadow[u] - shadow[w]) < dark)
+            ok &= (cnt[i] <= 2) & (ln < limit) & (sag < slack[u]) & ((n[u] * n[w]).sum(1) > cosv[u]) & (np.abs(shadow[u] - shadow[w]) < dark)
             ok &= (v[u][:, 0] != 0) | (v[w][:, 0] == 0)
             # Along an outline the line itself has to stay put.
             k = np.flatnonzero(ok & (lines[u] == 2))
@@ -501,7 +513,7 @@ class Skin:
                 span = v[w[k]] - v[other]
                 h = np.clip(((v[u[k]] - v[other]) * span).sum(1) / np.maximum((span * span).sum(1), 1e-12), 0, 1)
                 off = np.linalg.norm(v[u[k]] - v[other] - span * h[:, None], axis=1)
-                ok[k[off > tol * .8]] = False
+                ok[k[off > slack[u[k]] * .8]] = False
             c = np.flatnonzero(ok)
             if len(c) == 0:
                 break
@@ -543,14 +555,14 @@ class Skin:
                         bad[a[hit]] = True
                         gl = v[g] - v[z]
                         l2 = np.linalg.norm(gl, axis=1)
-                        far = (l2 > limit * 1.5) | (np.abs((gl * (n[g] - n[z])).sum(1)) / 8 > tol) | (np.abs(shadow[g] - shadow[z]) > dark * 1.6)
+                        far = (l2 > limit * 1.5) | (np.abs((gl * (n[g] - n[z])).sum(1)) / 8 > slack[z]) | (np.abs(shadow[g] - shadow[z]) > dark * 1.6)
                         bad[a[far]] = True
                     nn = np.cross(v[x] - v[z], v[y] - v[z])
                     area = np.linalg.norm(nn, axis=1)
                     nn /= np.maximum(area, 1e-12)[:, None]
                     big = np.maximum(np.maximum(((v[x] - v[z]) ** 2).sum(1), ((v[y] - v[z]) ** 2).sum(1)), ((v[x] - v[y]) ** 2).sum(1))
                     was = unit(np.cross(v[x] - v[a], v[y] - v[a]))
-                    turned = np.minimum(np.minimum((nn * n[x]).sum(1), (nn * n[y]).sum(1)), (nn * n[z]).sum(1)) < np.minimum(np.cos(np.radians(bend * 1.3)), np.minimum(np.minimum((was * n[x]).sum(1), (was * n[y]).sum(1)), (was * n[a]).sum(1)))
+                    turned = np.minimum(np.minimum((nn * n[x]).sum(1), (nn * n[y]).sum(1)), (nn * n[z]).sum(1)) < np.minimum(cosw[a], np.minimum(np.minimum((was * n[x]).sum(1), (was * n[y]).sum(1)), (was * n[a]).sum(1)))
                     bad[a[turned | (area < .13 * big) | ((nn * was).sum(1) < .7)]] = True
                 pri[bad], to[bad] = np.inf, -1
             move = to >= 0
@@ -605,6 +617,12 @@ class Piece:
                 vs.append(v); ns.append(n); us.append(uv); as_.append(ao); ts.append(t + base)
                 base += len(v)
             yield mat, np.vstack(vs), np.vstack(ns), np.vstack(us), np.concatenate(as_), np.vstack(ts)
+
+    def join(self, same):
+        """Gives parts whose materials look the same one material: every material is a draw call of its own."""
+        for mat, other in same.items():
+            if mat in self.parts:
+                self.parts.setdefault(other, []).extend(self.parts.pop(mat))
 
     def triangles(self):
         return sum(len(t) for items in self.parts.values() for *_, t in items)
@@ -676,6 +694,19 @@ def mirror(piece):
             s = A([-1.0, 1, 1])
             extra.append((v * s, n * s, uv * A([-1.0, 1]) , ao, t[:, ::-1]))
         piece.parts[mat] += extra
+    return piece
+
+
+def sided(piece, side=None):
+    """Mirrors a right-hand half, or keeps it to one side ("r"), or turns it into a left-hand one ("l")."""
+    if side is None:
+        return mirror(piece)
+    if side == "l":
+        s = A([-1.0, 1, 1])
+        for mat in list(piece.parts):
+            piece.parts[mat] = [(v * s, n * s, uv * A([-1.0, 1]), ao, t[:, ::-1]) for v, n, uv, ao, t in piece.parts[mat]]
+        if "ind_r" in piece.parts:
+            piece.parts["ind_l"] = piece.parts.pop("ind_r")
     return piece
 
 

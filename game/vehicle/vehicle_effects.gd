@@ -18,6 +18,11 @@ var _verts := PackedVector3Array()
 var _cols := PackedColorArray()
 var _normals := PackedVector3Array()
 var _next := 0
+var _fresh := 0 # the first quad that is not in the drawn mesh yet
+var _tip := MeshInstance3D.new() # the newest piece of each track, up to the tyre
+var _tip_mesh := ImmediateMesh.new()
+var _snowy := false # there may be tracks in snow
+var _open: Array[Array] = [] # per wheel: colour, strength now
 var _changed := false
 var _upload := 0.0
 var _last_l: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
@@ -48,6 +53,12 @@ func _ready() -> void:
 	_marks.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_marks.extra_cull_margin = 16000.0
 	add_child(_marks)
+	_tip.mesh = _tip_mesh
+	_tip.material_override = m
+	_tip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tip.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_tip.extra_cull_margin = 16000.0
+	add_child(_tip)
 
 
 static func _draw_pass() -> QuadMesh:
@@ -74,7 +85,7 @@ static func _draw_pass() -> QuadMesh:
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	m.proximity_fade_enabled = true
-	m.proximity_fade_distance = 0.6
+	m.proximity_fade_distance = 0.2
 	_puff_draw = QuadMesh.new()
 	_puff_draw.size = Vector2(1.6, 1.6)
 	_puff_draw.material = m
@@ -84,7 +95,12 @@ static func _draw_pass() -> QuadMesh:
 func attach(v: Vehicle, vis: VehicleVisual) -> void:
 	vehicle = v
 	visual = vis
-	_laying = [false, false, false, false]
+	for list: Array in [_last_l, _last_r, _last_a, _laying]:
+		list.resize(v.wheel_count)
+	_laying.fill(false)
+	_open.resize(v.wheel_count)
+	for i in v.wheel_count:
+		_open[i] = [Color.WHITE, 0.0]
 	_emitters.clear()
 	_puff_mat.clear()
 	dirt = 0.0
@@ -100,11 +116,11 @@ func attach(v: Vehicle, vis: VehicleVisual) -> void:
 	var grow_tex := CurveTexture.new()
 	grow_tex.curve = grow
 	# One at each rear wheel, which is where most of it comes from.
-	for i: int in [2, 3]:
+	for i: int in [v.wheel_count - 2, v.wheel_count - 1]:
 		var p := GPUParticles3D.new()
 		var pm := ParticleProcessMaterial.new()
 		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
-		pm.emission_sphere_radius = 0.18
+		pm.emission_sphere_radius = 0.12
 		pm.direction = Vector3(0.0, 0.6, 1.0)
 		pm.spread = 28.0
 		pm.initial_velocity_min = 0.8
@@ -128,14 +144,14 @@ func attach(v: Vehicle, vis: VehicleVisual) -> void:
 		p.visibility_aabb = AABB(Vector3(-40, -10, -40), Vector3(80, 30, 80))
 		v.add_child(p)
 		var b := i * 6
-		p.position = Vector3(v.ray_setup[b], 0.15, v.ray_setup[b + 2] + 0.25)
+		p.position = Vector3(v.ray_setup[b], 0.08, v.ray_setup[b + 2] + v.ray_setup[b + 5] * 0.5) # where the tyre leaves the road
 		_emitters.append(p)
 		_puff_mat.append(pm)
 
 
 func shift(delta: Vector3) -> void:
 	_marks.position += delta
-	for i in 4:
+	for i in _last_l.size():
 		_last_l[i] += delta
 		_last_r[i] += delta
 	for p in _emitters:
@@ -165,6 +181,14 @@ func _quad(a: Vector3, b: Vector3, c: Vector3, d: Vector3, colour: Color, alpha0
 	marks_laid += 1
 
 
+## Tracks in snow go with the snow.
+func _melt() -> void:
+	for i in _cols.size():
+		if _cols[i].b > 0.6:
+			_cols[i].a = 0.0
+	_changed = true
+
+
 func _physics_process(dt: float) -> void:
 	if vehicle == null or not is_instance_valid(vehicle):
 		return
@@ -172,11 +196,16 @@ func _physics_process(dt: float) -> void:
 	var snow := float(vehicle.snow_cover)
 	var speed := vehicle.linear_velocity.length()
 	var side := vehicle.global_transform.basis.x
-	var half := float(vehicle.spec["wheel_width"]) * 0.5
+	var narrow := float(vehicle.spec["wheel_width"]) * 0.5
+	if snow > 0.4:
+		_snowy = true
+	elif _snowy and snow < 0.3:
+		_snowy = false
+		_melt()
 	var loose_share := 0.0
 	var puff := [0.0, 0.0]
 	var puff_colour := [Color.WHITE, Color.WHITE]
-	for i in 4:
+	for i in vehicle.wheel_count:
 		var c := i * 10
 		if vehicle.contacts[c] < 0.5 or speed < 0.6:
 			_laying[i] = false
@@ -197,10 +226,10 @@ func _physics_process(dt: float) -> void:
 		elif surf != 7:
 			alpha = 0.16 + 0.4 * clampf(slip / 6.0, 0.0, 1.0)
 			colour = Color(0.17, 0.13, 0.09)
-			loose_share += 0.25
+			loose_share += 1.0 / vehicle.wheel_count
 		# What flies up from the rear wheels.
-		if i >= 2:
-			var k := i - 2
+		if i >= vehicle.wheel_count - 2:
+			var k := i % 2
 			if snow > 0.4:
 				puff[k] = clampf(speed / 22.0, 0.0, 0.7) + clampf(slip / 8.0, 0.0, 0.5)
 				puff_colour[k] = Color(0.95, 0.96, 1.0, 0.4)
@@ -222,6 +251,7 @@ func _physics_process(dt: float) -> void:
 		var pos := Vector3(vehicle.contacts[c + 2], vehicle.contacts[c + 3], vehicle.contacts[c + 4])
 		var normal := Vector3(vehicle.contacts[c + 5], vehicle.contacts[c + 6], vehicle.contacts[c + 7])
 		pos += normal * 0.03
+		var half := narrow * (2.1 if bool(vehicle.axles[i / 2].get("dual", false)) else 1.0)
 		var l := pos - side * half
 		var r := pos + side * half
 		if not _laying[i]:
@@ -230,6 +260,7 @@ func _physics_process(dt: float) -> void:
 			_last_r[i] = r
 			_last_a[i] = 0.0
 			continue
+		_open[i] = [colour, alpha]
 		var moved := ((l + r) * 0.5).distance_to((_last_l[i] + _last_r[i]) * 0.5)
 		if moved >= STEP:
 			if moved < 4.0:
@@ -256,6 +287,7 @@ func _process(dt: float) -> void:
 	_upload -= dt
 	if _changed and _upload <= 0.0:
 		_changed = false
+		_fresh = _next
 		_upload = 0.06
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
@@ -264,3 +296,49 @@ func _process(dt: float) -> void:
 		arrays[Mesh.ARRAY_NORMAL] = _normals
 		_mesh.clear_surfaces()
 		_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_draw_tips()
+
+
+## The mesh of the tracks is renewed only now and then, so what was laid since is drawn by itself, on to the tyres
+## as they are drawn in this very frame.
+func _draw_tips() -> void:
+	_tip_mesh.clear_surfaces()
+	if vehicle == null or not is_instance_valid(vehicle) or (_fresh == _next and not _laying.has(true)):
+		return
+	var base := _marks.position
+	_tip.position = base
+	var begun := false
+	var k := _fresh
+	while k != _next:
+		if not begun:
+			begun = true
+			_tip_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+			_tip_mesh.surface_set_normal(Vector3.UP)
+		for o in range(k * 6, k * 6 + 6):
+			_tip_mesh.surface_set_color(_cols[o])
+			_tip_mesh.surface_add_vertex(_verts[o])
+		k = (k + 1) % QUADS
+	var car := vehicle.get_global_transform_interpolated()
+	var narrow := float(vehicle.spec["wheel_width"]) * 0.5
+	for i in vehicle.wheel_count:
+		if not _laying[i]:
+			continue
+		var foot := car * (vehicle.wheel_local_position(i) - Vector3(0.0, vehicle.ray_setup[i * 6 + 5] - 0.03, 0.0))
+		var from: Vector3 = (_last_l[i] + _last_r[i]) * 0.5
+		var on := foot - from
+		if on.length() > 4.0 or on.dot(vehicle.linear_velocity) <= 0.0:
+			continue # the drawn car has not come as far as the track yet
+		if not begun:
+			begun = true
+			_tip_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+			_tip_mesh.surface_set_normal(Vector3.UP)
+		var side := car.basis.x * narrow * (2.1 if bool(vehicle.axles[i / 2].get("dual", false)) else 1.0)
+		var c0 := Color(_open[i][0], _last_a[i])
+		var c1 := Color(_open[i][0], _open[i][1])
+		var l0 := _last_l[i] - base
+		var r0 := _last_r[i] - base
+		for p: Array in [[l0, c0], [r0, c0], [foot - side - base, c1], [r0, c0], [foot + side - base, c1], [foot - side - base, c1]]:
+			_tip_mesh.surface_set_color(p[1])
+			_tip_mesh.surface_add_vertex(p[0])
+	if begun:
+		_tip_mesh.surface_end()

@@ -8,6 +8,7 @@ var _plate := StyleBoxFlat.new()
 
 
 func _ready() -> void:
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_plate.content_margin_left = 20
 	_plate.content_margin_right = 20
 	_plate.content_margin_top = 10
@@ -19,7 +20,7 @@ func _ready() -> void:
 	_paint()
 	set_process(false)
 	mouse_entered.connect(func() -> void:
-		if not disabled and focus_mode != Control.FOCUS_NONE:
+		if not disabled and UiNav.mouse_leads() and focus_mode != Control.FOCUS_NONE:
 			grab_focus())
 	focus_entered.connect(func() -> void:
 		UiKit.sound("move")

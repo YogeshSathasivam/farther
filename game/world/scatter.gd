@@ -7,7 +7,11 @@ var near_range := 105.0 # full tree models inside this distance, pictures beyond
 const GRASS_CELL := 16.0
 ## Each tree changes to its far-away picture by itself (in the shader). Its square of land must
 ## be drawn both ways while any tree in it may be on either side of the change.
-const SWAP_ROOM := 30.0
+const SWAP_ROOM := 52.0
+const SHADOW_SWAP := 36.0 # beyond this the pictures throw the shadows (the shaders know this number too)
+const CELL := 64.0 # the generator sorts the plants of a near piece of land into squares this wide
+## How far off each kind of undergrowth is still drawn (it shrinks away before that).
+const LOW_RANGE := {"bush": 230.0, "willow": 260.0, "fern": 95.0, "heather": 120.0, "reed": 200.0, "gorse": 190.0, "log": 150.0, "stump": 110.0, "vine": 190.0}
 const SMALL_LAYER := 12 # visual layer number for grass, which cars do not mirror
 const ROCKS := ["rock_07", "rock_09", "namaqualand_boulder_02", "stone_01"]
 
@@ -25,12 +29,14 @@ var grass_material: ShaderMaterial
 var grass_mesh: ArrayMesh
 var grass_mesh_far: ArrayMesh
 var rock_meshes: Array[Mesh] = []
-var rock_scale: Array[float] = []
+var low_far := 1.0 # stretches how far undergrowth is drawn
 var tree_count := 0
 var _trunk_shapes: Dictionary = {}
 var _grass_timer := 0.0
 var _track_end: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO]
 var _press_reach := -1.0
+var _near_cars: Array[Node3D] = [] # standing or driving where grass may grow
+var _near_timer := 0.0
 var _last_grass_cell := Vector2i(1 << 30, 0)
 
 
@@ -39,7 +45,7 @@ func _ready() -> void:
 	jobs = world.jobs
 	world.terrain.chunk_ready = _on_chunk
 	Flora.prepare()
-	_load_rocks()
+	rock_meshes = rocks()
 	_build_grass_mesh()
 	grass_material = ShaderMaterial.new()
 	grass_material.shader = load("res://game/shaders/grass.gdshader")
@@ -64,13 +70,18 @@ func apply_quality() -> void:
 	grass_near = [0.0, 24.0, 34.0, 46.0, 60.0][level]
 	grass_spacing_near = [0.8, 0.62, 0.5, 0.42, 0.36][level]
 	grass_spacing_far = [1.2, 1.0, 0.85, 0.7, 0.6][level]
+	low_far = [0.5, 0.75, 1.0, 1.25, 1.6][level]
 	near_range = Args.number("near", [42.0, 58.0, 70.0, 90.0, 150.0][level])
 	# Trees already standing change over at the new distance too.
 	RenderingServer.global_shader_parameter_set("tree_swap", near_range)
 	for mmi: Node in get_tree().get_nodes_in_group("tree_near"):
 		(mmi as MultiMeshInstance3D).visibility_range_end = near_range + SWAP_ROOM
 	for mmi: Node in get_tree().get_nodes_in_group("tree_far"):
-		(mmi as MultiMeshInstance3D).visibility_range_begin = maxf(near_range - SWAP_ROOM, 0.0)
+		(mmi as MultiMeshInstance3D).visibility_range_begin = maxf(near_range - TerrainStreamer.BASE * 0.72, 0.0)
+	for kind: String in LOW_RANGE:
+		Flora.material(kind).set_shader_parameter("small_until", float(LOW_RANGE[kind]) * low_far - 46.0)
+	for mmi: Node in get_tree().get_nodes_in_group("small_plants"):
+		(mmi as MultiMeshInstance3D).visibility_range_end = float(LOW_RANGE[mmi.get_meta("tally")]) * low_far
 	if Args.has("no-grass"):
 		grass_radius = 0.0
 	grass_material.set_shader_parameter("fade_start", grass_radius * 0.6)
@@ -80,7 +91,14 @@ func apply_quality() -> void:
 	_last_grass_cell = Vector2i(1 << 30, 0)
 
 
-func _load_rocks() -> void:
+static var _rocks: Array[Mesh] = []
+
+
+## The rocks at one metre each. Stock makes them ahead of time, on its thread.
+static func rocks() -> Array[Mesh]:
+	if not _rocks.is_empty():
+		return _rocks
+	var made: Array[Mesh] = []
 	for rock_name: String in ROCKS:
 		var path := "res://assets/rocks/%s.glb" % rock_name
 		if not ResourceLoader.exists(path):
@@ -90,10 +108,25 @@ func _load_rocks() -> void:
 		if not found.is_empty():
 			var mi: MeshInstance3D = found[0]
 			var box := mi.mesh.get_aabb()
-			rock_meshes.append(mi.mesh)
 			# Scaled so that every rock is about a metre across before its own size is applied.
-			rock_scale.append(1.0 / maxf(maxf(box.size.x, box.size.z), 0.01))
+			made.append(_resized(mi.mesh, 1.0 / maxf(maxf(box.size.x, box.size.z), 0.01)))
 		scene.free()
+	_rocks = made
+	return _rocks
+
+
+## A copy of a mesh at another size, keeping its coarser versions for further away.
+static func _resized(mesh: Mesh, k: float) -> Mesh:
+	var made := ImporterMesh.new()
+	for i in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(i)
+		var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for v in verts.size():
+			verts[v] *= k
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		made.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, mesh.surface_get_material(i))
+	made.generate_lods(25.0, 60.0, [])
+	return made.get_mesh()
 
 
 func _build_grass_mesh() -> void:
@@ -148,79 +181,9 @@ func _on_chunk(key: Vector3i, info: Dictionary) -> void:
 	var dist: float = Vector2(float(info["ox"]) + size * 0.5 - world.focus_x, float(info["oz"]) + size * 0.5 - world.focus_z).length()
 	if world.sync_loading or dist < 200.0:
 		# Close by: have the trees there the moment the ground appears.
-		_deliver_scatter(_work_scatter(key), key, node)
+		_deliver_scatter(gen.build_plants(key.x, key.y, key.z), key, node)
 	else:
-		jobs.add(dist + 300.0, _work_scatter.bind(key), _deliver_scatter.bind(key, node))
-
-
-## Runs on a worker thread: sorts the generator's plants into ready-to-draw lists.
-func _work_scatter(key: Vector3i) -> Dictionary:
-	var raw := gen.build_scatter(key.x, key.y, key.z)
-	var out := {"near": {}, "far": {}, "rocks": {}, "trunks": []}
-	if raw.is_empty():
-		return out
-	var size := TerrainStreamer.BASE * float(1 << key.x)
-	var cells := 4 if key.x == 0 else 1
-	var cell_size := size / cells
-	for type in 5:
-		var data: PackedFloat32Array = raw[type]
-		var kind: String = Flora.TYPE_KIND[type]
-		var is_tree := type <= 3
-		var with_near := key.x == 0 or (not is_tree and key.x <= 1)
-		var with_far := is_tree and Flora.has_impostor(kind)
-		for i in range(0, data.size(), 5):
-			var x := data[i]
-			var y := data[i + 1]
-			var z := data[i + 2]
-			var s := data[i + 3]
-			var rot := data[i + 4]
-			var h := hash(Vector2(x + key.y * 131.0, z + key.z * 71.0))
-			var variant := absi(h) % TreeBuilder.VARIANTS
-			var r1 := float(absi(h >> 8) % 1000) / 1000.0
-			var r2 := float(absi(h >> 18) % 1000) / 1000.0
-			var kind_here := kind
-			if type == 4 and r1 > 0.72:
-				kind_here = "willow"
-			var cx := mini(int(x / cell_size), cells - 1)
-			var cz := mini(int(z / cell_size), cells - 1)
-			var ox := (cx + 0.5) * cell_size
-			var oz := (cz + 0.5) * cell_size
-			var wide := s * lerpf(0.88, 1.12, r2)
-			var c := cos(rot) * wide
-			var sn := sin(rot) * wide
-			var row := [c, 0.0, sn, x - ox, 0.0, s, 0.0, y - 0.15, -sn, 0.0, c, z - oz, r1, r2, (variant + 0.5) / TreeBuilder.VARIANTS, 0.0]
-			if with_near:
-				var nk := "%s|%d|%d|%d" % [kind_here, variant, cx, cz]
-				if not out["near"].has(nk):
-					out["near"][nk] = []
-				(out["near"][nk] as Array).append_array(row)
-			if with_far:
-				var fk := "%s|%d|%d" % [kind, cx, cz]
-				if not out["far"].has(fk):
-					out["far"][fk] = []
-				(out["far"][fk] as Array).append_array(row)
-			if is_tree and key.x == 0:
-				(out["trunks"] as Array).append([kind, Vector3(x, y, z), s])
-	# Rocks.
-	if key.x <= 1 and not rock_meshes.is_empty():
-		var data: PackedFloat32Array = raw[5]
-		for i in range(0, data.size(), 5):
-			var h := absi(hash(Vector2(data[i] * 3.1 + key.y, data[i + 2] * 1.7 + key.z)))
-			var which := h % rock_meshes.size()
-			var s := data[i + 3] * 1.3 * rock_scale[which]
-			var basis := Basis.from_euler(Vector3(float(h % 97) * 0.004, data[i + 4], float(h % 61) * 0.005)).scaled(Vector3(s, s * lerpf(0.7, 1.1, float(h % 13) / 13.0), s))
-			var o := Vector3(data[i] - size * 0.5, data[i + 1] - 0.12 * data[i + 3], data[i + 2] - size * 0.5)
-			if not out["rocks"].has(which):
-				out["rocks"][which] = []
-			(out["rocks"][which] as Array).append_array([basis.x.x, basis.y.x, basis.z.x, o.x, basis.x.y, basis.y.y, basis.z.y, o.y, basis.x.z, basis.y.z, basis.z.z, o.z])
-			if key.x == 0 and data[i + 3] > 1.1:
-				(out["trunks"] as Array).append(["rock", Vector3(data[i], data[i + 1], data[i + 2]), data[i + 3]])
-	# Lists were gathered as plain arrays (which grow in place); pack them for drawing.
-	for group: String in ["near", "far", "rocks"]:
-		var d: Dictionary = out[group]
-		for k: Variant in d.keys():
-			d[k] = PackedFloat32Array(d[k] as Array)
-	return out
+		jobs.add(dist + 300.0, gen.build_plants.bind(key.x, key.y, key.z), _deliver_scatter.bind(key, node))
 
 
 static func _multimesh(buffer: PackedFloat32Array, mesh: Mesh, custom: bool) -> MultiMeshInstance3D:
@@ -242,68 +205,81 @@ func _deliver_scatter(result: Dictionary, key: Vector3i, target: Variant) -> voi
 		return
 	var node: Node3D = target
 	var size := TerrainStreamer.BASE * float(1 << key.x)
-	var cells := 4 if key.x == 0 else 1
-	var cell_size := size / cells
 	var holder := Node3D.new()
 	holder.name = "Plants"
 	var count := 0
 	var bushes: Array = []
-	var near: Dictionary = result["near"]
-	for nk: String in near:
-		var parts := nk.split("|")
-		var mesh := Flora.near_mesh(parts[0], int(parts[1]))
-		var mmi := _multimesh(near[nk], mesh, true)
-		mmi.position = Vector3((int(parts[2]) + 0.5) * cell_size, 0.0, (int(parts[3]) + 0.5) * cell_size)
-		var is_tree: bool = float(TreeBuilder.TRUNK_RADIUS[parts[0]]) > 0.0
-		if is_tree and Flora.has_impostor(parts[0]):
+	for one: Array in result.get("near", []):
+		var kind: String = TreeBuilder.KINDS[one[0]]
+		var rows: PackedFloat32Array = one[4]
+		var mmi := _multimesh(rows, Flora.near_mesh(kind, one[1]), true)
+		mmi.position = Vector3((int(one[2]) + 0.5) * CELL, 0.0, (int(one[3]) + 0.5) * CELL)
+		mmi.set_meta("tally", kind)
+		if int(one[0]) < TreeBuilder.TREES:
 			mmi.visibility_range_end = near_range + SWAP_ROOM
 			mmi.add_to_group("tree_near")
-		elif not is_tree:
-			mmi.visibility_range_end = 260.0
-			bushes.append([mmi, near[nk]])
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if tree_level < 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var shade := _multimesh(rows, Flora.shade_mesh(kind, one[1]), true)
+			shade.position = mmi.position
+			shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			shade.visibility_range_end = minf(near_range, SHADOW_SWAP) + SWAP_ROOM
+			shade.set_meta("tally", kind + " shadows")
+			holder.add_child(shade)
+		else:
+			mmi.visibility_range_end = float(LOW_RANGE[kind]) * low_far
+			mmi.add_to_group("small_plants")
+			var solid := kind in ["bush", "willow", "gorse"]
+			if solid:
+				bushes.append([mmi, rows])
+			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if (solid or kind == "log" or kind == "vine") and tree_level >= 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mmi.layers = 1 << (SMALL_LAYER - 1) if kind in ["fern", "heather", "stump"] else 1
 		holder.add_child(mmi)
 		count += mmi.multimesh.instance_count
-	var far: Dictionary = result["far"]
-	for fk: String in far:
-		var parts := fk.split("|")
-		var mmi := _multimesh(far[fk], Flora.impostor(parts[0]), true)
-		mmi.position = Vector3((int(parts[1]) + 0.5) * cell_size, 0.0, (int(parts[2]) + 0.5) * cell_size)
+	var far: PackedFloat32Array = result.get("far", PackedFloat32Array())
+	if not far.is_empty():
+		# Every tree of this piece of land in one go.
+		var mmi := _multimesh(far, Flora.impostor(""), true)
+		mmi.position = Vector3(size * 0.5, 0.0, size * 0.5)
+		mmi.set_meta("tally", "far trees")
 		if key.x == 0:
-			mmi.visibility_range_begin = maxf(near_range - SWAP_ROOM, 0.0)
+			mmi.visibility_range_begin = maxf(near_range - size * 0.72, 0.0)
 			mmi.add_to_group("tree_far")
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key.x <= 1 and tree_level >= 1 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(mmi)
 		if key.x > 0:
 			count += mmi.multimesh.instance_count
-	var rocks: Dictionary = result["rocks"]
-	for which: int in rocks:
-		var mmi := _multimesh(rocks[which], rock_meshes[which], false)
+	for one: Array in result.get("rocks", []):
+		var which: int = one[0]
+		if which >= rock_meshes.size():
+			continue
+		var mmi := _multimesh(one[1], rock_meshes[which], false)
 		mmi.position = Vector3(size * 0.5, 0.0, size * 0.5)
-		mmi.visibility_range_end = 420.0
+		mmi.scale = Vector3.ONE
+		Fades.far(mmi, 320.0, 50.0)
+		mmi.set_meta("tally", "rocks")
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key.x == 0 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		holder.add_child(mmi)
 	# Solid trunks and boulders close by.
-	var trunks: Array = result["trunks"]
-	if not trunks.is_empty():
+	var solid: PackedFloat32Array = result.get("solid", PackedFloat32Array())
+	if not solid.is_empty():
 		var body := StaticBody3D.new()
 		body.collision_layer = 4
 		body.collision_mask = 0
 		body.set_meta("surface", 0)
-		for t: Array in trunks:
-			var kind: String = t[0]
-			var pos: Vector3 = t[1]
-			var s: float = t[2]
-			var shape: Shape3D
-			var xf: Transform3D
+		for i in range(0, solid.size(), 5):
+			var pos := Vector3(solid[i + 1], solid[i + 2], solid[i + 3])
+			var s := solid[i + 4]
 			# Shapes come in a few fixed sizes: the physics engine cannot stretch them.
-			var step := snappedf(s, 0.25)
-			if kind == "rock":
+			var step := maxf(snappedf(s, 0.25), 0.25)
+			var shape: Shape3D
+			if solid[i] < 0.0:
 				shape = _shape("rock", 0.55 * step, 1.0)
-				xf = Transform3D(Basis.IDENTITY, pos + Vector3(0.0, 0.15 * s, 0.0))
+				pos.y += 0.15 * s
 			else:
+				var kind: String = TreeBuilder.KINDS[int(solid[i])]
 				shape = _shape(kind, float(TreeBuilder.TRUNK_RADIUS[kind]) * step, 5.0)
-				xf = Transform3D(Basis.IDENTITY, pos + Vector3(0.0, 2.3, 0.0))
-			PhysicsServer3D.body_add_shape(body.get_rid(), shape.get_rid(), xf)
+				pos.y += 2.3
+			PhysicsServer3D.body_add_shape(body.get_rid(), shape.get_rid(), Transform3D(Basis.IDENTITY, pos))
 		holder.add_child(body)
 	tree_count += count
 	holder.tree_exiting.connect(func() -> void: tree_count -= count)
@@ -338,8 +314,9 @@ func _press_grass(dt: float) -> void:
 		reach = 45.0
 		var list := PackedVector4Array()
 		for i in 4:
-			var at: Vector3 = player.wheel_contact_pos[i]
-			var on := 1.0 if player.to_local(at).length() < 6.0 else 0.0
+			# The first and the last axle: what is between them runs in the same track.
+			var at: Vector3 = player.wheel_contact_pos[i if i < 2 else player.wheel_count - 4 + i]
+			var on := 1.0 if player.to_local(at).length() < 9.0 else 0.0
 			var old: Vector3 = _track_end[i]
 			# The far end follows at the speed the grass gets up again, and never more than 16 m behind.
 			old = at + (old - at) * exp(-dt / 1.6)
@@ -354,7 +331,55 @@ func _press_grass(dt: float) -> void:
 		grass_material.set_shader_parameter("push_reach", reach)
 
 
+## Tells plants where the player's vehicle is drawn, so that none shows inside it, and the grass where
+## its trailer and the nearest cars of the traffic are.
+func _clear_cars(dt: float) -> void:
+	var here := player != null and is_instance_valid(player) and player.is_inside_tree()
+	if not here:
+		RenderingServer.global_shader_parameter_set("car_half", Vector4.ZERO)
+		grass_material.set_shader_parameter("other_count", 0)
+		return
+	var xf := player.get_global_transform_interpolated()
+	var b := xf.basis.orthonormalized()
+	var o := xf * Vector3(0.0, 0.0, VehicleSpecs.body_middle(player.spec))
+	RenderingServer.global_shader_parameter_set("car_row_x", Vector4(b.x.x, b.x.y, b.x.z, -b.x.dot(o)))
+	RenderingServer.global_shader_parameter_set("car_row_y", Vector4(b.y.x, b.y.y, b.y.z, -b.y.dot(o)))
+	RenderingServer.global_shader_parameter_set("car_row_z", Vector4(b.z.x, b.z.y, b.z.z, -b.z.dot(o)))
+	RenderingServer.global_shader_parameter_set("car_half", Vector4(float(player.spec["width"]) * 0.5, player.spec["clearance"], float(player.spec["length"]) * 0.5, player.spec["height"]))
+	if grass_radius <= 0.0:
+		return
+	_near_timer -= dt
+	if _near_timer <= 0.0:
+		_near_timer = 0.4
+		_near_cars.clear()
+		if player.trailer != null:
+			_near_cars.append(player.trailer)
+		if world.traffic != null:
+			var found := []
+			for car: TrafficCar in world.traffic.get("cars"):
+				var far := car.global_position.distance_squared_to(o)
+				if far < 1600.0:
+					found.append([far, car])
+			found.sort_custom(func(p: Array, q: Array) -> bool: return p[0] < q[0])
+			for f: Array in found.slice(0, 4 - _near_cars.size()):
+				_near_cars.append(f[1])
+	var list := PackedVector4Array()
+	for car in _near_cars:
+		if not is_instance_valid(car) or not car.is_inside_tree():
+			continue
+		var spec: Dictionary = car.get("spec")
+		var at := car.get_global_transform_interpolated()
+		var mid := at * Vector3(0.0, 0.0, 0.0 if car is Trailer else VehicleSpecs.body_middle(spec))
+		var along := Vector2(at.basis.z.x, at.basis.z.z).normalized()
+		list.append(Vector4(mid.x, mid.y, mid.z, float(spec["width"]) * 0.5))
+		list.append(Vector4(along.x, along.y, float(spec["length"]) * 0.5, spec["clearance"]))
+	grass_material.set_shader_parameter("other_count", list.size() >> 1)
+	if not list.is_empty():
+		grass_material.set_shader_parameter("others", list)
+
+
 func _process(dt: float) -> void:
+	_clear_cars(dt)
 	_press_grass(dt)
 	_grass_timer -= dt
 	if _grass_timer > 0.0 or grass_radius <= 0.0:

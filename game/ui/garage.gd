@@ -25,6 +25,8 @@ var _tabs := UiTabs.new()
 var _scroll := ScrollContainer.new()
 var _rows: VBoxContainer
 var _drag := false
+var _row_now := 0.0 # where the row of vehicles starts, and where it is sliding to
+var _row_want := 0.0
 
 
 func _backdrop() -> void:
@@ -82,12 +84,11 @@ func _place() -> void:
 	var y := size.y - 74.0 - h
 	var gap := 10.0
 	var room := size.x - edge() * 2.0
-	var w := minf((room - gap * (_tiles.size() - 1)) / _tiles.size(), 250.0)
-	var x := size.x * 0.5 - (w * _tiles.size() + gap * (_tiles.size() - 1)) * 0.5
+	var w := clampf((room - gap * (_tiles.size() - 1)) / _tiles.size(), UiKit.px(168.0), 250.0)
 	for t in _tiles:
-		t.position = Vector2(x, y)
 		t.size = Vector2(w, h)
-		x += w + gap
+		t.position.y = y
+	_slide_row(true)
 	_line.position = Vector2(0, y - 42.0)
 	_line.size = Vector2(size.x, 40.0)
 	_point_line(true)
@@ -98,10 +99,28 @@ func _place() -> void:
 	_scroll.size = Vector2(_tabs.size.x, size.y - top - 80.0)
 
 
+## The row is longer than the screen: it slides so that the chosen vehicle and its neighbours are in view.
+func _slide_row(at_once: bool) -> void:
+	var step := _tiles[0].size.x + 10.0
+	var all := step * _tiles.size() - 10.0
+	var from := size.x * 0.5 - all * 0.5
+	if all > size.x - edge() * 2.0:
+		from = clampf(size.x * 0.5 - step * (VehicleSpecs.ORDER.find(_id) + 0.5), size.x - edge() - all, edge())
+	_row_want = from
+	if at_once:
+		_row_now = from
+		_lay_row()
+
+
+func _lay_row() -> void:
+	for i in _tiles.size():
+		_tiles[i].position.x = _row_now + (_tiles[i].size.x + 10.0) * i
+
+
 func _point_line(at_once: bool = false) -> void:
 	var i := VehicleSpecs.ORDER.find(_id)
 	if i >= 0 and i < _tiles.size():
-		_line.go(_tiles[i].position.x + _tiles[i].size.x * 0.5, at_once)
+		_line.go(_row_want + (_tiles[i].size.x + 10.0) * i + _tiles[i].size.x * 0.5, at_once)
 
 
 ## Between picking a car and changing it.
@@ -125,11 +144,13 @@ func _switch(to_custom: bool) -> void:
 	_facts.queue_redraw()
 
 
-func _choose(id: String, t: UiTile) -> void:
-	_line.go(t.position.x + t.size.x * 0.5)
-	if id == _id:
-		return
+func _choose(id: String, _t: UiTile) -> void:
+	var same := id == _id
 	_id = id
+	_slide_row(false)
+	_point_line()
+	if same:
+		return
 	_card = VehicleSpecs.card(id)
 	_wait = 0.12 # so running along the row does not build every car on the way
 	_facts.queue_redraw()
@@ -184,7 +205,7 @@ func _show_group(i: int) -> void:
 	for c in _rows.get_children():
 		_rows.remove_child(c)
 		c.queue_free()
-	for o: Dictionary in VehicleOptions.GROUPS[i]["options"]:
+	for o: Dictionary in VehicleOptions.groups_for(_id)[i]["options"]:
 		_rows.add_child(_line_for(o))
 	_scroll.scroll_vertical = 0
 	_look(String(GROUP_SHOTS.get(VehicleOptions.GROUPS[i]["id"], "garage")))
@@ -228,6 +249,8 @@ func _line_for(o: Dictionary) -> Control:
 		var built := Color(-1, 0, 0)
 		if key == "drive/paint":
 			built = VehicleSpecs.get_spec(id)["paint"]
+		elif key == "drive/stripe":
+			built = (VehicleSpecs.get_spec(id)["look"] as Dictionary).get("stripe", built)
 		s.choices = [[-1, "As built", built]]
 		var list := VehicleOptions.colours(o["values"])
 		for k in list.size():
@@ -272,6 +295,9 @@ func _process(dt: float) -> void:
 		_wait -= dt
 		if _wait <= 0.0 and showroom != null:
 			showroom.show_vehicle(_id, Color(-1, 0, 0), true)
+	if absf(_row_want - _row_now) > 0.2 and not _tiles.is_empty():
+		_row_now = lerpf(_row_now, _row_want, 1.0 - exp(-dt * 11.0))
+		_lay_row()
 	var moving := false
 	for b: Array in BARS:
 		var want := float(_card[b[0]])
@@ -303,7 +329,7 @@ func _draw_facts() -> void:
 	while big > 20 and UiKit.text_width("wide", model, big) > w * 1.25:
 		big -= 2
 	UiKit.write(_facts, "wide", Vector2(-3, UiKit.px(20.0)), model, big, UiKit.TEXT)
-	var y := UiKit.px(76.0)
+	var y := UiKit.px(20.0) + UiKit.fs(46) * 1.22
 	var bw := UiKit.draw_badge(_facts, Vector2(0, y), _card["class"], int(_card["rating"]), 26.0)
 	UiKit.write_mid(_facts, "bold", bw + 14.0, y + 13.0, String(_card["kind"]).to_upper(), UiKit.fs(14), UiKit.DIM)
 	if customising:

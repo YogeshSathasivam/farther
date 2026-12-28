@@ -18,6 +18,8 @@ const SIZE := 128
 const COPIES := 6 # sizes from sharp to soft
 const SIDES: Array[Vector3] = [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]
 
+static var live: CarProbe
+
 var target: Node3D
 var enabled := true:
 	set(value):
@@ -47,6 +49,7 @@ var _view_tex := RID()
 
 
 func _ready() -> void:
+	live = self
 	_rd = RenderingServer.get_rendering_device()
 	if _rd == null:
 		set_process(false)
@@ -63,6 +66,7 @@ func _ready() -> void:
 	_camera.fov = 90.0
 	_camera.near = 0.5
 	_camera.far = 260.0
+	_camera.attributes = CameraAttributesPractical.new() # or it would adapt to the dark, on top of the view that shows the paint
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_view.add_child(_camera)
 	_fill = DirectionalLight3D.new()
@@ -73,6 +77,10 @@ func _ready() -> void:
 	_view.world_3d = get_viewport().find_world_3d()
 	_camera.current = true
 	RenderingServer.call_on_render_thread(_make_cube)
+
+
+func ready_share() -> float:
+	return clampf(_ready_sides / 6.0, 0.0, 1.0) if enabled and _rd != null else 1.0
 
 
 ## Uses the game's sky, but none of its costly effects.
@@ -122,6 +130,8 @@ func _make_cube() -> void:
 
 
 func _exit_tree() -> void:
+	if live == self:
+		live = null
 	RenderingServer.global_shader_parameter_set("car_env_on", 0.0)
 	if _rd == null:
 		return

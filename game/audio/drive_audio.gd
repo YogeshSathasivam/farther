@@ -30,6 +30,7 @@ var _wanted: Dictionary = {} # loops other parts of the game asked for: name -> 
 var _shots: Array[AudioStreamPlayer] = []
 var _traffic: Array[Dictionary] = []
 var _traffic_timer := 0.0
+var _hoot: AudioStreamPlayer3D # of whoever is stuck behind the player
 var _thunder_wait := -1.0
 var _thunder_loud := 0.0
 var _awake := 0.0 # 0 while the game is paused .. 1 driving
@@ -43,6 +44,8 @@ var _lead_rpm := 0.0
 var _was_stalled := false
 var _throttle_before := 0.0
 var _handbrake := false
+var _doors: VehicleDoors # of the vehicle being driven, once it has a body
+var _brake_air := 0.0 # pressure in the brakes, let out with a hiss when the pedal is lifted
 var _grind_wait := 0.0
 var _squash := [0.0, 0.0, 0.0, 0.0] # suspension compression at the last step
 var _thump_wait := [0.0, 0.0, 0.0, 0.0]
@@ -145,6 +148,7 @@ func _ready() -> void:
 		_shots.append(s)
 	for i in TRAFFIC_VOICES:
 		_traffic.append({"car": null, "tyres": _voice("traffic_tyres", 6.0), "engine": _voice("traffic_petrol", 4.5), "level": 0.0, "kind": "", "leaving": false})
+	_hoot = _voice("horn", 9.0)
 	if Args.has("record-sound"):
 		_recorder = AudioEffectRecord.new()
 		AudioServer.add_bus_effect(0, _recorder)
@@ -206,11 +210,15 @@ func attach(v: Vehicle) -> void:
 		var p: AudioStreamPlayer = _players[part[0]]
 		p.stream = part[1]
 		p.play()
+	_doors = null
+	_brake_air = 0.0
 	_gear = 0
 	_was_stalled = false
 	_lead = 0.0
-	for i in 4:
-		_squash[i] = -1.0
+	_squash.resize(v.wheel_count)
+	_squash.fill(-1.0)
+	_thump_wait.resize(v.wheel_count)
+	_thump_wait.fill(0.0)
 	v.impact.connect(_on_impact)
 	v.gear_ground.connect(func() -> void:
 		if _grind_wait <= 0.0:
@@ -278,7 +286,7 @@ func _loop(loop: String, loud: float, pitch: float, dt: float, speed: float = 9.
 	p.volume_db = linear_to_db(now)
 	p.pitch_scale = clampf(pitch, 0.3, 3.0)
 	if not p.playing:
-		p.play(0.0 if loop in ["wiper", "horn", "horn_truck"] else randf() * p.stream.get_length() * 0.9)
+		p.play(0.0 if loop in ["wiper", "horn", "horn_truck", "beeper"] else randf() * p.stream.get_length() * 0.9)
 
 
 func _view() -> Array:
@@ -361,34 +369,36 @@ func _update_tyres() -> void:
 	var scrape := 0.0
 	var water := 0.0
 	var snow := vehicle.snow_cover
-	for i in 4:
+	var each := 1.0 / vehicle.wheel_count
+	for i in vehicle.wheel_count:
 		if vehicle.contacts[i * 10] < 0.5:
 			continue
 		var sliding := vehicle.wheel_value(i, 5)
-		water += vehicle.contacts[i * 10 + 9] * 0.25
+		water += vehicle.contacts[i * 10 + 9] * each
 		match int(vehicle.wheel_surface[i]):
 			0, 6, 8:
-				on[0] += 0.25 * (1.0 - snow)
-				on[4] += 0.25 * snow
-				slip[i / 2] = maxf(slip[i / 2], sliding)
+				on[0] += each * (1.0 - snow)
+				on[4] += each * snow
+				var end := 1 if vehicle.wheel_is_rear(i) else 0
+				slip[end] = maxf(slip[end], sliding)
 			1:
-				on[1] += 0.25
+				on[1] += each
 				scrape = maxf(scrape, sliding)
 			3: # bare earth: between gravel and grass
-				on[1] += 0.12
-				on[2] += 0.13
+				on[1] += each * 0.48
+				on[2] += each * 0.52
 				scrape = maxf(scrape, sliding)
 			4:
-				on[3] += 0.25
+				on[3] += each
 				scrape = maxf(scrape, sliding)
 			5:
-				on[4] += 0.25
+				on[4] += each
 				scrape = maxf(scrape, sliding)
 			7:
-				water += 0.25
+				water += each
 			_:
-				on[2] += 0.25 * (1.0 - snow)
-				on[4] += 0.25 * snow
+				on[2] += each * (1.0 - snow)
+				on[4] += each * snow
 				scrape = maxf(scrape, sliding)
 	tyres.set_param(SynthStream.TYRE_SPEED, vehicle.linear_velocity.length())
 	tyres.set_param(SynthStream.TYRE_TARMAC, on[0])
@@ -413,7 +423,7 @@ func _physics_process(dt: float) -> void:
 	if vehicle == null or not is_instance_valid(vehicle) or tyres == null or get_tree().paused:
 		return
 	var moving := vehicle.linear_velocity.length() > 0.8
-	for i in 4:
+	for i in vehicle.wheel_count:
 		var c := vehicle.wheel_value(i, 4) if vehicle.contacts[i * 10] > 0.5 else 0.0
 		var before: float = _squash[i]
 		_squash[i] = c
@@ -462,12 +472,44 @@ func _update_cabin(dt: float) -> void:
 	var horn := 0.55 * (1.0 - 0.35 * _inside) if (Controls.horn and Controls.enabled) else 0.0
 	_loop("horn_truck" if vehicle.mass > 3500.0 else "horn", horn, 1.0, dt, 40.0, "Engine")
 	_grind_wait -= dt
+	var sound: Dictionary = vehicle.spec.get("sound", {})
 	var pulled := vehicle.in_handbrake > 0.5
 	if pulled != _handbrake:
 		_handbrake = pulled
-		play_once("handbrake_on" if pulled else "handbrake_off", 0.18 + 0.3 * _inside)
+		if float(sound.get("air", 0.0)) > 0.0:
+			play_once("air_park" if pulled else "air_out", float(sound["air"]) * (0.75 - 0.3 * _inside), randf_range(0.96, 1.04))
+		else:
+			play_once("handbrake_on" if pulled else "handbrake_off", 0.18 + 0.3 * _inside)
+	_heavy_sounds(sound, dt)
 	for loop: String in _wanted:
 		_loop(loop, float(_wanted[loop][0]) * _awake, float(_wanted[loop][1]), dt, 14.0, "Tyres")
+
+
+## What lorries and buses add: air let out of the brakes, a warning going backwards, and doors worked by air.
+func _heavy_sounds(sound: Dictionary, dt: float) -> void:
+	if sound.has("air"):
+		var brake := clampf(vehicle.in_brake, 0.0, 1.0)
+		if brake < _brake_air - 0.12 and brake < 0.35:
+			play_once("air_out", float(sound["air"]) * clampf(_brake_air, 0.25, 1.0) * (0.7 - 0.3 * _inside), randf_range(0.92, 1.1))
+			_brake_air = brake
+		_brake_air = brake if brake > _brake_air else move_toward(_brake_air, brake, dt * 0.25)
+	if sound.has("beeper"):
+		_loop("beeper", (0.34 - 0.2 * _inside) * _awake if vehicle.gear < 0 else 0.0, float(sound["beeper"]) / 1000.0, dt, 40.0, "Engine")
+	if _doors == null:
+		for c in vehicle.get_children():
+			if c is VehicleVisual:
+				_doors = (c as VehicleVisual).doors
+				_doors.moving.connect(_on_door.bind(sound.has("air")))
+				_doors.stopped.connect(func(_name: String, is_open: bool) -> void:
+					if not is_open and not sound.has("air"):
+						play_once("door_shut", 0.55, randf_range(0.94, 1.06)))
+
+
+func _on_door(_name: String, opening: bool, by_air: bool) -> void:
+	if by_air:
+		play_once("door_air", 0.6, 1.0 if opening else 0.95)
+	elif opening:
+		play_once("door_open", 0.5, randf_range(0.95, 1.05))
 
 
 func _on_impact(strength: float) -> void:
@@ -491,6 +533,10 @@ func _update_traffic(dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	(AudioServer.get_bus_effect(AudioServer.get_bus_index("Traffic"), 0) as AudioEffectLowPassFilter).cutoff_hz = lerpf(20000.0, 900.0, _inside)
 	var ear: Vector3 = cam.global_position if cam != null else vehicle.global_position
+	if world.traffic.hoot_left > 0.0 and is_instance_valid(world.traffic.hooter):
+		_place(_hoot, world.traffic.hooter, 1.1 * (1.0 - 0.5 * _inside) * _awake, 1.0 if float(world.traffic.hooter.spec["mass"]) < 3500.0 else 0.72)
+	elif _hoot.playing:
+		_hoot.stop()
 	for t in _traffic:
 		var c: TrafficCar = t["car"] if is_instance_valid(t["car"]) else null
 		var want := _awake if c != null and not t["leaving"] else 0.0
@@ -502,7 +548,7 @@ func _update_traffic(dt: float) -> void:
 			if c == null or t["leaving"]:
 				t["car"] = null
 			continue
-		var heavy := c.spec_id == "truck"
+		var heavy: bool = float(c.spec["mass"]) > 3500.0
 		var speed := absf(c.speed)
 		var away := c.global_position - ear
 		var closing := (-c.global_basis.z * c.speed - vehicle.linear_velocity).dot(away.normalized())

@@ -160,9 +160,9 @@ func _process(dt: float) -> void:
 	if leaving or not is_instance_valid(camera) or not camera.is_inside_tree():
 		return
 	if session.visual != null and session.visual.driver != null:
-		# Nobody wants a picture of the inside of the driver's helmet.
+		# Nobody wants a picture of the inside of the driver's head.
 		var head := session.visual.global_transform * (session.visual.spec["seat"] as Vector3)
-		session.visual.driver.visible = head.distance_to(camera.global_position) > 0.75
+		session.visual.driver.seen = DriverArms.Seen.WHOLE if head.distance_to(camera.global_position) > 0.75 else DriverArms.Seen.OWN_EYES
 	var move := Vector3.ZERO
 	var look := Vector2.ZERO
 	if not _panel.visible:
@@ -224,12 +224,7 @@ func take() -> void:
 		return
 	_busy = true
 	visible = false
-	if DisplayServer.window_can_draw():
-		await RenderingServer.frame_post_draw
-		await RenderingServer.frame_post_draw
-	else:
-		RenderingServer.force_draw(false)
-		RenderingServer.force_draw(false)
+	await Director.picture_ready(get_tree(), 2)
 	var img := get_viewport().get_texture().get_image()
 	var dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	if dir == "" or Settings.sandbox:
@@ -241,6 +236,10 @@ func take() -> void:
 	var path := dir.path_join("farther_%s.png" % stamp)
 	var err := img.save_png(path)
 	_saved = ("Saved to " + path) if err == OK else "The picture could not be saved to " + dir
+	if Album.current != null and session.world != null:
+		var page := Album.current.offer(img, camera.global_position.x + Album.current.world.origin_x, camera.global_position.z + Album.current.world.origin_z)
+		if page != "":
+			_saved = "On the page of %s in the album. %s" % [page, _saved]
 	_saved_time = 6.0
 	_flash = 1.0
 	visible = true

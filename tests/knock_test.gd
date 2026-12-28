@@ -42,7 +42,16 @@ func _run() -> void:
 		return
 	var here := v.global_position
 	signs.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.global_position.distance_to(here) < b.global_position.distance_to(here))
-	var target: Node3D = signs[0]
+	# The nearest that one can drive at: across a street there may well be a hedge or a wall in front of one.
+	var target: Node3D = null
+	for s: Node3D in signs:
+		if _free_before(s, v):
+			target = s
+			break
+	check(target != null, "one of them has a free run-up")
+	if target == null:
+		_end()
+		return
 	var at := target.global_position
 	var from_dir := target.global_transform.basis.z.normalized()
 	from_dir.y = 0.0
@@ -60,6 +69,8 @@ func _run() -> void:
 	var speed_after := -1.0
 	for i in int(2.0 * Engine.physics_ticks_per_second):
 		await get_tree().physics_frame
+		if Args.has("verbose"):
+			_tell(i, v, at)
 		if knock.knocked == before:
 			speed_before = v.linear_velocity.length()
 		elif speed_after < 0.0:
@@ -91,6 +102,43 @@ func _run() -> void:
 	await _through(session, "pieces", "fence")
 	await _through(session, "bush", "bush")
 	_end()
+
+
+## Where the car is, what stands under its wheels and what its body touches.
+func _tell(step: int, v: Vehicle, sign: Vector3) -> void:
+	var touches := ""
+	var state := PhysicsServer3D.body_get_direct_state(v.get_rid())
+	for c in state.get_contact_count():
+		var p := state.get_contact_local_position(c)
+		touches += " [%s at %.2f m, %.2f high, normal %.1v]" % [str((state.get_contact_collider_object(c) as Node).get_path()).right(60), v.global_position.distance_to(p), p.y - sign.y, state.get_contact_local_normal(c)]
+	if step % 10 > 0 and touches == "":
+		return
+	var wheels := ""
+	for w in v.wheel_count:
+		var p := v.global_transform * Vector3(v.ray_setup[w * 6], 1.0, v.ray_setup[w * 6 + 2])
+		var hit := v.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(p, p + Vector3.DOWN * 4.0, 1 | 4, [v.get_rid()]))
+		wheels += " %.2f" % ((hit["position"] as Vector3).y - sign.y) if hit else " -"
+	print("    %.2f s, %.1f m to the sign, %.1f km/h, pitch %.0f, ground under the wheels%s%s" % [step / 120.0, Vector2(sign.x - v.global_position.x, sign.z - v.global_position.z).length(), v.linear_velocity.length() * 3.6, rad_to_deg(asin(-v.global_transform.basis.z.y)), wheels, touches])
+
+
+## Nothing solid in the 18 m that lead up to a sign, over the width of the car, nor in the 15 m behind it.
+func _free_before(sign: Node3D, v: Vehicle) -> bool:
+	var out := sign.global_transform.basis.z
+	out = Vector3(out.x, 0.0, out.z).normalized()
+	var space := sign.get_world_3d().direct_space_state
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.3, 1.0, 18.0)
+	var behind := BoxShape3D.new()
+	behind.size = Vector3(2.3, 1.0, 14.4)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = box
+	q.transform = Transform3D(Basis.looking_at(-out, Vector3.UP), sign.global_position + out * 9.6 + Vector3.UP * 0.8)
+	q.exclude = [v.get_rid()]
+	if not space.intersect_shape(q, 1).is_empty():
+		return false
+	q.shape = behind
+	q.transform.origin = sign.global_position - out * 7.8 + Vector3.UP * 0.8
+	return space.intersect_shape(q, 1).is_empty()
 
 
 ## In farmland: straight through the nearest thing of a kind.

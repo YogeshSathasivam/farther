@@ -33,6 +33,12 @@ static func px(size: float) -> float:
 	return size * (0.55 + 0.45 * float(Settings.v("ui/text_scale")))
 
 
+# --- Whose game it is ---
+
+const MAKER := "Built by Yogesh  ·  yogeshdesign.com"
+const MAKER_PAGE := "https://yogeshdesign.com"
+
+
 # --- Typefaces ---
 
 ## wide: titles. bold and medium: labels in capitals. num: slanted figures. body and strong: sentences.
@@ -65,17 +71,24 @@ static func font(kind: String = "body") -> Font:
 		"strong":
 			out.base_font = inter
 			out.variation_opentype = {ts.name_to_tag("wght"): 620}
-			out.opentype_features = {ts.name_to_tag("tnum"): 1}
 		_:
 			out.base_font = inter
 			out.variation_opentype = {ts.name_to_tag("wght"): 470}
-			out.opentype_features = {ts.name_to_tag("tnum"): 1}
 	_fonts[kind] = out
 	return out
 
 
 static func text_width(kind: String, text: String, size: int) -> float:
 	return font(kind).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+
+## The words, or as many of them as there is room for, with three dots behind.
+static func fitted(kind: String, text: String, size: int, room: float) -> String:
+	if text_width(kind, text, size) <= room:
+		return text
+	while text.length() > 1 and text_width(kind, text + "…", size) > room:
+		text = text.left(-1).strip_edges(false, true)
+	return text + "…"
 
 
 # --- Sounds ---
@@ -245,14 +258,16 @@ static func shade(a: Color, b: Color, from: Vector2, to: Vector2) -> TextureRect
 	return r
 
 
-## Darkens and softens whatever is behind: the paused drive, or the showroom.
-static func frost(amount: float = 0.72, blur: float = 3.0) -> ColorRect:
-	var r := ColorRect.new()
-	var m := ShaderMaterial.new()
-	m.shader = load("res://game/ui/shaders/frost.gdshader")
-	m.set_shader_parameter("amount", amount)
-	m.set_shader_parameter("blur", blur)
-	r.material = m
+## The name of the game as large as fits a box, in its own shape.
+static func logo_size(box: Vector2) -> Vector2:
+	var s := (load("res://assets/ui/logo.svg") as Texture2D).get_size()
+	return s * minf(box.x / s.x, box.y / s.y)
+
+
+## The back of a page: a soft, darkened picture that stands still. amount is how dark.
+static func frost(amount: float = 0.72) -> Still:
+	var r := Still.new()
+	r.amount = amount
 	fill(r)
 	return r
 

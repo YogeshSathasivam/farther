@@ -2,7 +2,7 @@
 metres above the road, widths are from the middle. Shapes are original; nothing is copied."""
 import numpy as np
 from surf import *
-from body import sym
+from body import sym, tail_line
 from parts import tube, quad
 
 
@@ -20,7 +20,7 @@ def coupe(S):
     duct = fillet([(.665, .235, .02), (.80, .30, .03), (.80, .44, .03), (.70, .41, .03)])
     lamp = fillet([(.47, .622, .02), (.62, .588, .05), (.845, .635, .04), (.90, .70, .03), (.72, .695, .1), (.50, .668, .03)])
     tail = sym(fillet([(0, .775, 0), (.62, .772, .1), (.86, .800, .04), (.895, .855, .03), (.62, .842, .1), (0, .838, 0)])[1:-1])
-    diff = sym(fillet([(0, .10, 0), (.62, .10, 0), (.70, .36, .05), (.60, .405, .05), (0, .405, 0)])[1:-1])
+    diff = sym(fillet([(0, .10, 0), (.64, .10, 0), (.73, .42, .05), (.62, .470, .05), (0, .470, 0)])[1:-1])
     hood = sym(fillet([(0, .30, 0), (.46, .335, .1), (.68, .62, .2), (.70, 1.20, .3), (.635, 1.475, .05), (0, 1.52, 0)])[1:-1])
     boot = sym(fillet([(0, .655, 0), (.52, .665, .04), (.635, .80, .06), (.61, 1.4, .01), (0, 1.4, 0)])[1:-1])
     y0 = S["wheelbase"] / 2 + .86
@@ -35,7 +35,7 @@ def coupe(S):
         "shoulder": [(0, .66), (.8, .725), (1.6, .752), (2.6, .775), (3.4, .815), (4.4, .845)],
         "shoulder_depth": [(-.1, .0), (.7, .003), (1.4, .016), (2.4, .020), (3.0, .014), (3.6, .008), (4.4, .010)],
         "waist": [(1.2, 0), (1.6, .012), (2.4, .020), (2.9, .012), (3.2, 0)], "waist_z": .48,
-        "bottom": [(-.1, .165), (.15, .145), (.5, .125), (3.6, .125), (4.0, .17), (4.4, .27)],
+        "bottom": [(-.1, .165), (.15, .145), (.5, .125), (3.45, .125), (3.72, .175), (3.9, .225), (4.1, .29), (4.4, .37)], # the rear sweeps up, so that the tyres show from behind
         "nose": [(.0, .12), (.13, .055), (.22, .015), (.34, .0), (.48, .006), (.58, .03), (.67, .085), (.75, .20), (.82, .42), (.95, .9)],
         "nose_plan": [(-.1, 0), (0, 0), (.1, 0), (.35, .016), (.58, .075), (.75, .18), (.88, .36), (1.0, .62)],
         "tail": [(.1, .30), (.22, .17), (.36, .075), (.5, .042), (.68, .035), (.80, .022), (.90, .004), (.96, .0), (1.05, .02)],
@@ -60,7 +60,7 @@ def coupe(S):
         },
         "head_in": [("ball", .575, .632, .021), ("ball", .665, .640, .021), ("bar", "drl", [(.485, .655), (.52, .628), (.62, .600), (.74, .618), (.83, .650)], .0045, .014), ("bar", "ind_r", [(.72, .682), (.80, .688), (.835, .691)], .0045, .018)],
         "tail_in": [("bar", "taillight", [(0, .822), (.4, .824), (.70, .832), (.80, .838)], .0045, .012), ("cells", "brake", .34, .62, .787, .808, 9, 1, .022), ("bar", "ind_r", [(.64, .797), (.72, .800), (.79, .806)], .004, .012), ("bar", "reverse", [(.10, .796), (.24, .797)], .006, .018)],
-        "handles": [(2.80, .725, .085)], "mirror": {"at": 1.92, "rise": .075}, "exhausts": [(.50, .235, .048, 1.0, .06), (.385, .235, .048, 1.0, .06)],
+        "handles": [(2.80, .725, .085)], "mirror": {"at": 1.92, "rise": .075}, "exhausts": [(.50, .405, .042, 1.15, .0), (.375, .405, .042, 1.15, .0)],
         "plate_front": None, "plate_rear": (.565, -8), "fin": 3.05,
         "wheel": {"sidewall": .095}, "spoiler": {"at": 4.27},
         "cabin_in": {"gear": "manual", "seats": "sport", "rear": (.62, .02, .20, (-.33, .33)), "cabin_back": 1.02, "back_lean": -.5},
@@ -80,12 +80,13 @@ def boot_cut(poly, y0, d_from):
     return lambda v: np.where(v[:, 1] < 0, np.maximum(outline_distance(poly, v[:, 0], v[:, 2]), v[:, 1] - (y0 - d_from)), .12)
 
 
-def cladding(S, front, sill, ring=.055, bumper=None):
+def cladding(S, front, sill, ring=.055, bumper=None, tall=.165):
     """Unpainted plastic round the arches and along the sills."""
     ax = (S["wheelbase"] / 2, -S["wheelbase"] / 2)
     R = S["wheel_radius"]
+    edge = tail_line(S, tall)[0]
     def fn(v):
-        d = v[:, 2] - sill
+        d = v[:, 2] - np.maximum(sill, edge(v[:, 1]) + .035)
         for a in ax:
             d = np.minimum(d, np.where(np.abs(v[:, 0]) > .5, np.sqrt((v[:, 1] - a) ** 2 + (v[:, 2] - R) ** 2) - (R + .05 + ring), .12))
         return d
@@ -198,7 +199,7 @@ def supercar(S):
         "head_in": [("ball", .665, .528, .017), ("ball", .745, .552, .017), ("ball", .815, .583, .015), ("bar", "drl", [(.535, .486), (.72, .511), (.84, .562)], .0042, .012), ("bar", "ind_r", [(.74, .572), (.84, .618)], .004, .014)],
         "tail_in": [("bar", "taillight", [(.40, .780), (.60, .785), (.84, .800)], .0045, .010), ("cells", "brake", .42, .72, .764, .776, 10, 1, .018), ("bar", "ind_r", [(.74, .782), (.84, .789)], .004, .012), ("bar", "reverse", [(.44, .7705), (.50, .7715)], .003, .010)],
         "handles": [], "mirror": {"at": 1.72, "rise": .095, "size": .95, "out": .05}, "exhausts": [(.13, .60, .052, 1.0, .02)],
-        "plate_rear": (.36, -14), "wheel": {"sidewall": .080, "disc": .86, "caliper": 1.15}, "spoiler": {"at": 4.42, "half": .80, "rise": .20, "wing_half": .86},
+        "plate_rear": (.455, -14), "wheel": {"sidewall": .080, "disc": .86, "caliper": 1.15}, "spoiler": {"at": 4.42, "half": .80, "rise": .20, "wing_half": .86},
         "wipers": {"arms": (("wiper_l", -.10, .72, 86),), "z": .765},
         "cabin_in": {"gear": "none", "seats": "sport", "cabin_back": .40, "back_lean": -.36, "eye_drop": .64, "dash": .60, "wheel_r": .176, "wheel_fwd": .45, "wheel_drop": .285, "console_up": .16, "stack": .5, "seat_w": .245,
                      "screen": (0, -.100, .070, .085, 22, 6), "vents": [(-.62, .050, .020), (.62, .050, .020), (-.145, .030, .030), (.145, .030, .030)], "buttons": 0, "knobs": (), "slats": 3, "console_accent": True, "cups": [(0, .20)], "rear": None},
@@ -215,7 +216,7 @@ def sedan_ev(S):
     low = sym(fillet([(0, .215, 0), (.52, .215, .03), (.62, .27, .03), (.54, .345, .04), (0, .355, 0)])[1:-1])
     duct = fillet([(.70, .30, .015), (.81, .33, .02), (.825, .50, .02), (.76, .47, .02)])
     tail = sym(fillet([(0, .872, 0), (.60, .868, .1), (.80, .845, .05), (.925, .872, .03), (.925, .925, .03), (.60, .908, .1), (0, .905, 0)])[1:-1])
-    diff = sym(fillet([(0, .08, 0), (.62, .08, 0), (.72, .33, .05), (.60, .385, .05), (0, .385, 0)])[1:-1])
+    diff = sym(fillet([(0, .08, 0), (.62, .08, 0), (.72, .46, .05), (.60, .515, .05), (0, .515, 0)])[1:-1])
     hood = sym(fillet([(0, .17, 0), (.54, .22, .08), (.70, .50, .2), (.73, .95, .2), (.685, 1.10, .04), (0, 1.145, 0)])[1:-1])
     boot = sym(fillet([(0, .575, 0), (.56, .585, .05), (.68, .78, .06), (.70, .98, .05), (.62, 1.5, .01), (0, 1.5, 0)])[1:-1])
     glass_roof = sym(fillet([(0, 2.22, 0), (.46, 2.27, .06), (.485, 3.30, .06), (0, 3.36, 0)])[1:-1])
@@ -267,7 +268,7 @@ def muscle(S):
     circle = lambda cx, cz, r: loop([(cx + r * np.cos(q), cz + r * np.sin(q)) for q in np.linspace(0, 2 * np.pi, 16, endpoint=False)])
     back = sym(fillet([(0, .725, 0), (.84, .735, .03), (.89, .79, .03), (.885, .905, .03), (0, .915, 0)])[1:-1])
     bars = [fillet([(x, .752, .012), (x + .125, .752, .012), (x + .135, .892, .012), (x + .01, .892, .012)]) for x in (.36, .51, .66)]
-    diff = sym(fillet([(0, .08, 0), (.66, .08, 0), (.74, .34, .04), (.64, .40, .05), (0, .40, 0)])[1:-1])
+    diff = sym(fillet([(0, .08, 0), (.66, .08, 0), (.74, .47, .04), (.64, .53, .05), (0, .53, 0)])[1:-1])
     hood = sym(fillet([(0, .13, 0), (.72, .19, .06), (.78, .6, .3), (.775, 1.35, .2), (.735, 1.62, .04), (0, 1.66, 0)])[1:-1])
     scoop = fillet([(.10, 1.02, .015), (.27, 1.02, .015), (.25, 1.13, .02), (.12, 1.13, .02)])
     boot = sym(fillet([(0, .62, 0), (.60, .63, .04), (.70, .72, .04), (.72, 1.02, .04), (.68, 1.5, .01), (0, 1.5, 0)])[1:-1])
@@ -414,7 +415,7 @@ def pickup(S):
         "head_in": [("ball", .70, .905, .046, .045), ("ball", .815, .905, .034, .045), ("bar", "drl", [(.625, .975), (.72, .985), (.86, .985)], .007, .014), ("bar", "ind_r", [(.64, .822), (.78, .826), (.86, .835)], .009, .016)],
         "tail_in": [("cells", "taillight", .80, .885, 1.02, 1.115, 2, 3, .018), ("cells", "brake", .80, .885, .925, 1.01, 2, 3, .018), ("cells", "ind_r", .80, .885, .87, .915, 2, 2, .018), ("cells", "reverse", .80, .885, .815, .86, 2, 2, .018)],
         "handles": [(2.64, 1.005, .085)], "handle_mat": "trim", "mirror": {"at": 1.86, "rise": .130, "size": 1.2, "tall": .098, "mat": "trim", "out": .03}, "exhausts": [],
-        "plate_front": (.60, 0), "plate_rear": (.57, 0), "fin": 3.02, "wheel": {"sidewall": .135, "blocky": True, "disc": .74}, "spoiler": {"at": 5.27, "half": .72},
+        "plate_front": (.60, 0), "plate_rear": (.645, 0), "fin": 3.02, "wheel": {"sidewall": .135, "blocky": True, "disc": .74}, "spoiler": {"at": 5.27, "half": .72},
         "tubes": [(.84, 1.62, .335, .84, 3.22, .335, .038, "frame"), (.70, 1.85, .40, .84, 1.85, .345, .022, "frame"), (.70, 3.0, .40, .84, 3.0, .345, .022, "frame"),
                   (.40, .06, .50, .40, .00, .50, .016, "red"), (.70, 3.52, 1.22, .62, 3.60, 1.80, .030, "frame"), (.0, 3.60, 1.80, .62, 3.60, 1.80, .030, "frame"), (.62, 3.60, 1.80, .70, 4.02, 1.22, .030, "frame")],
         "wipers": {"arms": (("wiper_l", -.56, .60, 85), ("wiper_r", .04, .56, 85)), "z": 1.225},
@@ -479,23 +480,29 @@ def truck(S):
             if not light:
                 tank = lambda x, y, z: box(x, y, z, (s * .82, y0 - 3.35, .68), (.24, .50, .22), .12)
                 solid(P, "chrome_dark" if s < 0 else "frame", tank, (s * .82 - .3, y0 - 4.0, .40), (s * .82 + .3, y0 - 2.7, .96), .035)
-                guard = lambda x, y, z: smax(np.abs(np.sqrt((y - b.ax[1]) ** 2 + (z - b.R) ** 2) - b.R - .10) - .014, smax(np.abs(x - s * .86) - .27, .30 - z, .02), .01)
+                guard = lambda x, y, z: smax(np.abs(np.sqrt((y - b.ax[1]) ** 2 + (z - b.R) ** 2) - b.R - .10) - .014, smax(np.abs(x - s * .86) - .27, np.where(y < b.ax[1], .37, .30) - z, .02), .01)
                 solid(P, "trim", guard, (s * .86 - .3, b.ax[1] - .6, .2), (s * .86 + .3, b.ax[1] + .6, 1.0), .020)
         if not light:
-            brick(P, "frame", (-1.10, yb + .02, .47), (1.10, yb + .10, .59), .012)
+            # The bar that stops a car from running under reaches from tyre to tyre: from behind one sees what it stands on.
+            brick(P, "frame", (-.68, yb + .02, .47), (.68, yb + .10, .58), .012)
             for s in (1, -1):
                 for k in range(3):
                     for z in (.62 + k * .28,):
                         rail = lambda X, Y, Z: box(X, Y, Z, (s * 1.08, y0 - 4.35, z - .02), (.012, .48, .035), .01)
                         if k < 2:
                             solid(P, "chrome_dark", rail, (s * 1.08 - .04, y0 - 4.9, z - .1), (s * 1.08 + .04, y0 - 3.8, z + .06), .03, relax=0)
-        # A board across the ends of the frame carries the lamps and the number plate.
-        brick(P, "frame", (-1.13, yb - .015, .645), (1.13, yb + .03, .835), .010)
+        # Mud flaps close behind the twin tyres, nearly down to the road: from the high camera behind it the box hides the
+        # tyres themselves, and these show where it stands.
         for s in (1, -1):
-            brick(P, "frame", (s * .36, yb + .02, .50), (s * .46, yb + .09, .72), .008)
+            brick(P, "clad" if light else "trim", (s * .765, yb + .94, .085), (s * 1.115, yb + .956, .90), .004)
+            brick(P, "box", (s * .775, yb + .934, .125), (s * 1.105, yb + .945, .165), .002)
+        # A board close below the doors carries the lamps and the number plate.
+        brick(P, "frame", (-1.13, yb - .015, .838), (1.13, yb + .03, .968), .010)
+        for s in (1, -1):
+            brick(P, "frame", (s * .36, yb + .02, .50), (s * .46, yb + .09, .86), .008)
         if not light:
-            quad(next(p for p in pieces if p.name == "extras"), "plate", (0, yb - .0235, .74), (.26, 0, 0), (0, 0, .056))
-            brick(P, "trim", (-.272, yb - .022, .678), (.272, yb - .010, .802), .004)
+            quad(next(p for p in pieces if p.name == "extras"), "plate", (0, yb - .0235, .903), (.26, 0, 0), (0, 0, .056))
+            brick(P, "trim", (-.272, yb - .022, .842), (.272, yb - .010, .964), .004)
         # Rear lamps, and marker lamps along the box.
         for s in (1, -1):
             for k, mat in enumerate(("taillight", "brake", "ind_r" if s > 0 else "ind_l", "reverse")):
@@ -503,8 +510,8 @@ def truck(S):
                     continue
                 w = .20 if light else .055
                 x = s * (.70 + (.18 if light else k * .118))
-                f = lambda X, Y, Z: box(X, Y, Z, (x, y0 - 7.142, .74), (w, .025, .060), .012)
-                solid(P, mat, f, (x - w - .02, y0 - 7.2, .66), (x + w + .02, y0 - 7.1, .82), .05 if light else .016, relax=0)
+                f = lambda X, Y, Z: box(X, Y, Z, (x, y0 - 7.142, .903), (w, .025, .052), .012)
+                solid(P, mat, f, (x - w - .02, y0 - 7.2, .83), (x + w + .02, y0 - 7.1, .98), .05 if light else .016, relax=0)
             if not light:
                 for d in (2.6, 4.6, 6.8):
                     f = lambda X, Y, Z: box(X, Y, Z, (s * (hw + .010), y0 - d, z0 + .02), (.008, .05, .018), .005)

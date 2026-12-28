@@ -264,6 +264,74 @@ Take handbrake(bool on) {
 	return t;
 }
 
+// --- Air brakes and doors, and the warning while going backwards ----------
+
+// Pressed air let out through a small valve: it starts at once, and dies away as the pressure falls.
+void let_out(Take &t, float at, float seconds, float level, float pitch, Rng &rng) {
+	auto fall = [](float u) { return std::min(1.0f, u * 70.0f) * std::pow(1.0f - u, 1.6f) * std::exp(-u * 1.8f); };
+	breath(t, at, seconds, 5200.0f * pitch, 3100.0f * pitch, 0.9f, 0.55f * level, rng, fall, 0.5f);
+	breath(t, at, seconds, 2300.0f * pitch, 1500.0f * pitch, 0.8f, 0.42f * level, rng, fall, 0.3f);
+	breath(t, at, seconds * 0.5f, 700.0f * pitch, 380.0f * pitch, 0.8f, 0.30f * level, rng, fall);
+}
+
+Take air_out(bool parked) {
+	Take t(parked ? 1.7f : 0.75f);
+	Rng rng(parked ? 24 : 23);
+	const float valve[3] = { 210.0f, 540.0f, 1240.0f };
+	strike(t, 0.0f, valve, 3, 0.008f, parked ? 0.45f : 0.22f, 0.1f, rng, 0.12f);
+	let_out(t, 0.004f, parked ? 1.5f : 0.6f, 1.0f, parked ? 0.85f : 1.0f, rng);
+	t.soften(9000.0f);
+	t.ease(0.0006f, 0.12f);
+	t.peak(parked ? 0.6f : 0.42f);
+	return t;
+}
+
+Take door_air() {
+	// The valve, the door sliding along on its arms, and the rubber meeting the frame.
+	Take t(1.9f);
+	Rng rng(25);
+	const float valve[3] = { 240.0f, 610.0f, 1400.0f };
+	strike(t, 0.0f, valve, 3, 0.007f, 0.32f, 0.0f, rng, 0.1f);
+	let_out(t, 0.005f, 0.55f, 0.9f, 1.05f, rng);
+	breath(t, 0.12f, 1.25f, 420.0f, 560.0f, 0.8f, 0.10f, rng, [](float u) { return std::pow(std::sin(3.14159f * u), 0.6f); });
+	const float frame[3] = { 74.0f, 142.0f, 330.0f };
+	strike(t, 1.36f, frame, 3, 0.035f, 0.55f, 0.0f, rng, 0.14f);
+	let_out(t, 1.42f, 0.4f, 0.4f, 1.15f, rng);
+	t.soften(8000.0f);
+	t.ease(0.0006f, 0.1f);
+	t.peak(0.5f);
+	return t;
+}
+
+Take car_door(bool shut) {
+	// The latch, then the panel and its seal.
+	Take t(0.42f);
+	Rng rng(shut ? 26 : 27);
+	const float latch[3] = { 620.0f, 1350.0f, 2300.0f };
+	strike(t, 0.0f, latch, 3, 0.005f, shut ? 0.18f : 0.4f, 0.05f, rng, 0.1f);
+	const float panel[3] = { 82.0f, 151.0f, 296.0f };
+	strike(t, shut ? 0.008f : 0.03f, panel, 3, shut ? 0.040f : 0.016f, shut ? 0.8f : 0.16f, 0.0f, rng, 0.2f);
+	t.soften(3000.0f);
+	t.ease(0.0004f, 0.08f);
+	t.peak(shut ? 0.6f : 0.3f);
+	return t;
+}
+
+Take beeper() {
+	// Half a second on, half a second off, at 1000 Hz. Whoever plays it sets the pitch.
+	Take t(1.0f);
+	t.loop = true;
+	int on = (int)(0.5f * SR);
+	for (int i = 0; i < on; i++) {
+		float s = i / SR;
+		float g = std::min(1.0f, std::min(s / 0.004f, (0.5f - s) / 0.006f));
+		float v = std::sin(TAU * 1000.0f * s) + 0.30f * std::sin(TAU * 2000.0f * s + 0.8f) + 0.22f * std::sin(TAU * 3000.0f * s + 1.9f);
+		t.add(i, v * std::max(g, 0.0f));
+	}
+	t.peak(0.4f);
+	return t;
+}
+
 Take relay(bool high) {
 	Take t(0.09f);
 	Rng rng(high ? 31 : 32);
@@ -328,6 +396,141 @@ Take horn(const int *hz, int count, float centre, float top) {
 	}
 	t.peak(0.55f);
 	return t;
+}
+
+// --- Work: doors, tills and couplings -------------------------------------
+
+Take request() {
+	// Somebody wants something: three soft notes going up.
+	Take t(1.6f);
+	const float hz[] = { 523.3f, 659.3f, 880.0f };
+	for (int k = 0; k < 3; k++) {
+		note(t, 0.11f * k, hz[k], 0.005f, 0.13f + 0.05f * k, 0.42f, -0.2f + 0.2f * k, 0.2f);
+	}
+	t.room(0.9f, 0.18f, 3400.0f);
+	t.ease(0.0f, 0.3f);
+	t.peak(0.5f);
+	return t;
+}
+
+Take cash() {
+	// A drawer, and a few coins.
+	Take t(1.5f);
+	Rng rng(61);
+	const float coin[] = { 3150.0f, 4720.0f, 6880.0f };
+	const float drawer[] = { 210.0f, 430.0f };
+	strike(t, 0.0f, drawer, 2, 0.03f, 0.35f, 0.0f, rng, 0.3f);
+	for (int k = 0; k < 6; k++) {
+		strike(t, 0.06f + 0.052f * k + rng.uni() * 0.02f, coin, 3, rng.range(0.035f, 0.09f), 0.16f, rng.white() * 0.4f, rng, 0.05f);
+	}
+	note(t, 0.10f, 1318.5f, 0.003f, 0.24f, 0.22f, 0.1f, 0.1f);
+	note(t, 0.19f, 1760.0f, 0.003f, 0.30f, 0.20f, -0.1f, 0.1f);
+	t.room(0.7f, 0.14f, 4200.0f);
+	t.ease(0.0f, 0.3f);
+	t.peak(0.5f);
+	return t;
+}
+
+Take meter() {
+	Take t(0.08f);
+	Rng rng(62);
+	const float hz[] = { 1900.0f, 3300.0f };
+	strike(t, 0.0f, hz, 2, 0.004f, 0.4f, 0.0f, rng, 0.3f);
+	t.ease(0.0005f, 0.02f);
+	t.peak(0.2f);
+	return t;
+}
+
+Take load_open() {
+	Take t(0.5f);
+	Rng rng(63);
+	const float latch[] = { 640.0f, 1210.0f, 2300.0f };
+	strike(t, 0.0f, latch, 3, 0.011f, 0.5f, 0.1f, rng, 0.5f);
+	strike(t, 0.045f, latch, 3, 0.008f, 0.3f, 0.1f, rng, 0.3f);
+	breath(t, 0.05f, 0.35f, 500.0f, 900.0f, 0.6f, 0.12f, rng, [](float u) { return std::sin(3.14159f * u); });
+	t.ease(0.0005f, 0.1f);
+	t.peak(0.45f);
+	return t;
+}
+
+Take load_shut() {
+	// The dull weight of the door, then the latch.
+	Take t(0.7f);
+	Rng rng(64);
+	const float body[] = { 74.0f, 131.0f, 205.0f };
+	const float latch[] = { 520.0f, 1050.0f, 1900.0f };
+	breath(t, 0.0f, 0.09f, 700.0f, 300.0f, 0.6f, 0.15f, rng, [](float u) { return u; });
+	strike(t, 0.09f, body, 3, 0.055f, 0.8f, 0.05f, rng, 0.7f);
+	strike(t, 0.098f, latch, 3, 0.012f, 0.22f, 0.1f, rng, 0.3f);
+	t.room(0.35f, 0.10f, 1800.0f, 0.6f);
+	t.ease(0.0005f, 0.15f);
+	t.peak(0.7f);
+	return t;
+}
+
+Take bell() {
+	// Somebody would like to get off.
+	Take t(1.6f);
+	note(t, 0.0f, 1174.7f, 0.002f, 0.30f, 0.5f, 0.1f, 0.35f);
+	note(t, 0.0f, 2960.0f, 0.001f, 0.09f, 0.16f, 0.1f, 0.0f);
+	t.room(0.6f, 0.14f, 3600.0f);
+	t.ease(0.0f, 0.3f);
+	t.peak(0.45f);
+	return t;
+}
+
+Take ticket() {
+	// A small printer.
+	Take t(0.6f);
+	Rng rng(66);
+	const float pin[] = { 1450.0f, 2600.0f };
+	for (int k = 0; k < 9; k++) {
+		strike(t, 0.034f * k, pin, 2, 0.006f, 0.25f, 0.15f, rng, 0.25f);
+	}
+	breath(t, 0.34f, 0.12f, 2600.0f, 4200.0f, 0.6f, 0.3f, rng, [](float u) { return std::sin(3.14159f * u); });
+	t.ease(0.0005f, 0.05f);
+	t.peak(0.32f);
+	return t;
+}
+
+Take air() {
+	// Brakes that work with air, let go.
+	Take t(0.9f);
+	Rng rng(67);
+	breath(t, 0.0f, 0.8f, 6200.0f, 2200.0f, 0.4f, 0.6f, rng, [](float u) { return std::min(1.0f, u * 90.0f) * std::exp(-u * 5.5f); }, 0.7f);
+	t.ease(0.0f, 0.2f);
+	t.peak(0.5f);
+	return t;
+}
+
+Take hitch() {
+	// The jaw of the coupling, and the plate taking the weight.
+	Take t(1.3f);
+	Rng rng(68);
+	const float plate[] = { 58.0f, 143.0f, 262.0f, 487.0f };
+	const float jaw[] = { 390.0f, 910.0f, 1730.0f, 2650.0f };
+	breath(t, 0.0f, 0.22f, 300.0f, 800.0f, 0.9f, 0.25f, rng, [](float u) { return u * u; });
+	strike(t, 0.20f, plate, 4, 0.09f, 0.9f, 0.0f, rng, 0.8f);
+	strike(t, 0.27f, jaw, 4, 0.05f, 0.35f, -0.1f, rng, 0.4f);
+	strike(t, 0.42f, jaw, 4, 0.03f, 0.18f, 0.12f, rng, 0.2f);
+	t.room(0.8f, 0.14f, 2000.0f);
+	t.ease(0.0f, 0.25f);
+	t.peak(0.8f);
+	return t;
+}
+
+Take pump() {
+	// The motor of a pump and what runs through the hose.
+	Take t(2.4f);
+	Rng rng(69);
+	for (int i = 0; i < t.size(); i++) {
+		float s = i / SR;
+		t.add(i, (std::sin(TAU * 50.0f * s) * 0.20f + std::sin(TAU * 100.0f * s) * 0.16f + std::sin(TAU * 150.0f * s) * 0.05f) * (1.0f + 0.12f * std::sin(TAU * 2.5f * s)), 0.0f);
+	}
+	breath(t, 0.0f, 2.4f, 620.0f, 620.0f, 0.7f, 0.16f, rng, [](float) { return 1.0f; });
+	Take out = seamless(t, 0.4f);
+	out.peak(0.35f);
+	return out;
 }
 
 // --- Messages and menus --------------------------------------------------
@@ -569,6 +772,106 @@ Take traffic_tyres() {
 	return out;
 }
 
+// --- Trains --------------------------------------------------------------
+
+// Steel wheels on steel rails: a deep roar and a hiss, swelling as one bogie after another goes by.
+Take rail_roll() {
+	Take t(4.6f);
+	Rng rng(141);
+	Svf low, body, hiss;
+	low.set(95.0f, 0.7f, SR);
+	body.set(430.0f, 0.8f, SR);
+	hiss.set(2300.0f, 0.6f, SR);
+	Wander drift;
+	for (int i = -(int)SR; i < t.size(); i++) {
+		const float s = i / SR, w = rng.white();
+		const float slow = drift.step(rng, 1.4f, 1.0f / SR);
+		// Two bogies close together, a gap, and the next car.
+		const float beat = s * 1.25f - std::floor(s * 1.25f);
+		const float pass = std::exp(-std::pow((beat - 0.24f) / 0.07f, 2.0f)) + std::exp(-std::pow((beat - 0.46f) / 0.07f, 2.0f));
+		const float v = low.bp(w) * 2.4f + body.bp(w) * (0.75f + 0.55f * pass) + hiss.bp(w) * (0.20f + 0.16f * pass);
+		if (i >= 0) {
+			t.l[(size_t)i] = t.r[(size_t)i] = v * (1.0f + 0.12f * slow);
+		}
+	}
+	Take out = seamless(t, 0.6f); // four seconds: five cars exactly
+	out.peak(0.6f);
+	return out;
+}
+
+// The motors of an electric train: a few pure tones that belong together. Played faster and slower with the speed.
+Take rail_motor() {
+	Take t(1.0f);
+	t.loop = true;
+	const float hz[6] = { 180.0f, 360.0f, 540.0f, 1080.0f, 1260.0f, 2160.0f }, level[6] = { 0.5f, 0.42f, 0.22f, 0.12f, 0.09f, 0.03f };
+	for (int i = 0; i < t.size(); i++) {
+		const float s = i / SR;
+		float v = 0.0f;
+		for (int k = 0; k < 6; k++) {
+			v += sine(hz[k] * s + 0.03f * sine(4.0f * s + k * 0.2f) + k * 0.17f) * level[k];
+		}
+		t.l[(size_t)i] = t.r[(size_t)i] = v;
+	}
+	t.peak(0.4f);
+	return t;
+}
+
+// The big slow engine of a goods locomotive, with its fans.
+Take rail_diesel() {
+	Take t(4.4f);
+	Rng rng(177);
+	Svf boom, body, fan;
+	boom.set(62.0f, 1.6f, SR);
+	body.set(210.0f, 1.1f, SR);
+	fan.set(1100.0f, 0.7f, SR);
+	float puff = 0.0f, size = 1.0f;
+	double turn = 0.0;
+	for (int i = -(int)SR; i < t.size(); i++) {
+		turn += (48.0 + 0.6 * std::sin(i / SR * 1.7)) / SR; // so many strokes a second
+		if (turn >= 1.0) {
+			turn -= 1.0;
+			size = rng.range(0.75f, 1.1f);
+			puff = 1.0f;
+		}
+		puff *= std::exp(-1.0f / (0.0045f * SR));
+		const float w = rng.white(), kick = puff * size;
+		const float v = boom.bp(kick) * 3.0f + body.bp(kick * (1.0f + 0.5f * w)) * 1.4f + fan.bp(w) * 0.09f;
+		if (i >= 0) {
+			t.l[(size_t)i] = t.r[(size_t)i] = soft(v * 1.4f);
+		}
+	}
+	Take out = seamless(t, 0.4f);
+	double mean = 0.0;
+	for (float v : out.l) {
+		mean += v / out.l.size();
+	}
+	for (int i = 0; i < out.size(); i++) {
+		out.l[(size_t)i] = out.r[(size_t)i] = out.l[(size_t)i] - (float)mean; // the strokes push one way only
+	}
+	out.peak(0.6f);
+	return out;
+}
+
+// The bell of a level crossing: two strokes in a second.
+Take rail_bell() {
+	Take t(1.0f);
+	t.loop = true;
+	for (int k = 0; k < 2; k++) {
+		const float hz[5] = { 1046.0f, 2510.0f, 2893.0f, 4120.0f, 5480.0f }, level[5] = { 0.6f, 0.5f, 0.22f, 0.16f, 0.08f }, fade[5] = { 0.30f, 0.20f, 0.14f, 0.09f, 0.05f };
+		const int start = (int)(k * 0.5f * SR);
+		for (int i = 0; i < (int)(1.4f * SR); i++) {
+			const float s = i / SR;
+			float v = 0.0f;
+			for (int q = 0; q < 5; q++) {
+				v += sine(hz[q] * s + q * 0.13f) * level[q] * std::exp(-s / fade[q]);
+			}
+			t.add(start + i, v * std::min(s * 900.0f, 1.0f) * (1.0f - smooth(1.1f, 1.4f, s)));
+		}
+	}
+	t.peak(0.5f);
+	return t;
+}
+
 // --- Menu music ----------------------------------------------------------
 
 // Slow, quiet chords with a few soft notes drifting over them; a little over a minute, then round again.
@@ -636,6 +939,8 @@ struct Entry {
 const int CAR_HORN[2] = { 415, 520 };
 const int TRUCK_HORN[3] = { 233, 294, 349 };
 
+const int RAIL_HORN[3] = { 311, 370, 466 };
+
 const Entry ENTRIES[] = {
 	{ "ui_move", ui_move },
 	{ "ui_select", ui_select },
@@ -647,6 +952,12 @@ const Entry ENTRIES[] = {
 	{ "grind", grind },
 	{ "handbrake_on", [] { return handbrake(true); } },
 	{ "handbrake_off", [] { return handbrake(false); } },
+	{ "air_out", [] { return air_out(false); } },
+	{ "air_park", [] { return air_out(true); } },
+	{ "door_air", door_air },
+	{ "door_open", [] { return car_door(false); } },
+	{ "door_shut", [] { return car_door(true); } },
+	{ "beeper", beeper },
 	{ "tick", [] { return relay(true); } },
 	{ "tock", [] { return relay(false); } },
 	{ "wiper", wiper_once },
@@ -654,12 +965,27 @@ const Entry ENTRIES[] = {
 	{ "horn", [] { return horn(CAR_HORN, 2, 700.0f, 1900.0f); } },
 	{ "horn_truck", [] { return horn(TRUCK_HORN, 3, 520.0f, 1300.0f); } },
 	{ "chime", chime },
+	{ "request", request },
+	{ "cash", cash },
+	{ "meter", meter },
+	{ "load_open", load_open },
+	{ "load_shut", load_shut },
+	{ "bell", bell },
+	{ "ticket", ticket },
+	{ "air", air },
+	{ "hitch", hitch },
+	{ "pump", pump },
 	{ "thunder", thunder },
 	{ "birds", birds },
 	{ "crickets", crickets },
 	{ "traffic_tyres", traffic_tyres },
 	{ "traffic_petrol", traffic_petrol },
 	{ "traffic_diesel", traffic_diesel },
+	{ "rail_horn", [] { return horn(RAIL_HORN, 3, 620.0f, 1500.0f); } },
+	{ "rail_roll", rail_roll },
+	{ "rail_motor", rail_motor },
+	{ "rail_diesel", rail_diesel },
+	{ "rail_bell", rail_bell },
 	{ "ambience", ambience },
 };
 
@@ -680,7 +1006,7 @@ Dictionary SoundForge::make(const String &name) {
 			continue;
 		}
 		Take t = e.make();
-		bool stereo = !name.begins_with("traffic_"); // those are placed in the world, one point each
+		bool stereo = !name.begins_with("traffic_") && !name.begins_with("rail_"); // those are placed in the world, one point each
 		PackedByteArray data;
 		data.resize(t.size() * (stereo ? 4 : 2));
 		int16_t *w = reinterpret_cast<int16_t *>(data.ptrw());

@@ -21,6 +21,7 @@ const KEYS := {
 	"camera": [KEY_C],
 	"reset": [KEY_R],
 	"lights": [KEY_L],
+	"full_beam": [KEY_SEMICOLON],
 	"horn": [KEY_H],
 	"autodrive": [KEY_F],
 	"map": [KEY_M],
@@ -29,6 +30,7 @@ const KEYS := {
 	"look_right": [KEY_X],
 	"look_back": [KEY_B],
 	"low_range": [KEY_G],
+	"range": [KEY_SHIFT],
 	"photo": [KEY_P],
 	"hud": [KEY_F1],
 	"next_vehicle": [KEY_V],
@@ -42,9 +44,10 @@ const KEYS := {
 	"indicator_right": [KEY_K],
 	"hazards": [KEY_U],
 	"wipers": [KEY_I],
+	"use": [KEY_ENTER, KEY_KP_ENTER, KEY_1],
 }
 
-const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "autodrive", "map", "menu", "low_range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode", "indicator_left", "indicator_right", "hazards", "wipers"]
+const PRESS_ACTIONS := ["shift_up", "shift_down", "camera", "reset", "lights", "full_beam", "autodrive", "map", "menu", "low_range", "range", "photo", "hud", "next_vehicle", "time_forward", "weather_next", "music", "music_next", "activities", "autodrive_mode", "indicator_left", "indicator_right", "hazards", "wipers"]
 
 var level: int = Level.KEYBOARD
 var enabled := true
@@ -59,6 +62,7 @@ var brake := 0.0
 var clutch := 0.0
 var handbrake := 0.0
 var horn := false
+var use := false # the button for whatever is on offer: a request, doors, a pump
 var look := 0.0 # -1 left, 1 right
 var look_back := false
 var shifter_gear := 0 # H-shifter position: 0 neutral, 1..6, -1 reverse
@@ -90,7 +94,10 @@ func _ready() -> void:
 	bind_keys()
 	Settings.changed.connect(func(key: String) -> void:
 		if key.begins_with("keys/"):
-			bind_keys())
+			bind_keys()
+		elif key == "wheel/has_shifter" or key == "controls/level":
+			shifter_seen = shifter_seen or Settings.v("wheel/has_shifter") == "yes"
+			_update_level())
 	if ClassDB.class_exists("WheelDevice"):
 		_native = WheelDevice.new()
 	_scan_devices()
@@ -115,7 +122,8 @@ func key_text(name: String) -> String:
 	var parts: PackedStringArray = []
 	for ev in InputMap.action_get_events(name):
 		if ev is InputEventKey:
-			parts.append(OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(ev.physical_keycode)) if DisplayServer.get_name() != "headless" else OS.get_keycode_string(ev.physical_keycode))
+			var key := OS.get_keycode_string(DisplayServer.keyboard_get_label_from_physical(ev.physical_keycode)) if DisplayServer.get_name() != "headless" else OS.get_keycode_string(ev.physical_keycode)
+			parts.append(";" if key == "Semicolon" else key)
 	return " or ".join(parts)
 
 
@@ -200,6 +208,8 @@ func _update_level() -> void:
 		new_level = Level.GAMEPAD
 	elif wanted == "auto" and gamepad >= 0 and _last_pad_use > _last_key_use:
 		new_level = Level.GAMEPAD
+	if script_input.has("stick"):
+		new_level = Level.GAMEPAD # a scripted run that steers as a thumb does
 	if new_level != level:
 		level = new_level
 		level_changed.emit(level)
@@ -211,6 +221,48 @@ func level_name() -> String:
 
 func has_wheel() -> bool:
 	return wheel != null
+
+
+## Degrees the player's wheel turns from stop to stop just now: as the wheel says, or else as the player says.
+func wheel_range() -> float:
+	var told: float = wheel.get_range() if wheel != null else 0.0
+	return told if told > 0.0 else float(Settings.v("wheel/range"))
+
+
+## The most it can turn, whatever it has been set to for one vehicle.
+func most_range() -> float:
+	var most := float(Settings.v("wheel/range"))
+	return minf(most, 900.0) if sets_range() else most
+
+
+## Whether the game can set the wheel's rotation itself.
+func sets_range() -> bool:
+	return wheel != null and bool(wheel_info.get("sets_range", false))
+
+
+## Has the wheel stop where a vehicle's steering does, if it is one whose rotation can be set. A little is left over,
+## so that the last of the lock is still felt as the vehicle's own.
+func match_range(lock: float) -> void:
+	if sets_range():
+		wheel.set_range(minf(lock + 20.0, most_range()) if Settings.v("wheel/range_by_game") else most_range())
+
+
+const RANGES := [180.0, 270.0, 360.0, 450.0, 540.0, 720.0, 900.0, 1080.0, 1440.0, 1800.0, 2160.0, 2520.0]
+
+
+## Works out a wheel's rotation while it is held exactly half a turn from the middle. 0 if it was not turned, or if it
+## stops before that.
+func range_at_half_turn() -> float:
+	var axes: PackedFloat32Array = wheel.get_axes() if wheel != null else PackedFloat32Array()
+	var i := int(Settings.v("wheel/steer_axis"))
+	var share := absf(axes[i]) if i < axes.size() else 0.0
+	if share < 0.12 or share > 0.985:
+		return 0.0
+	var degrees := 360.0 / share
+	for r: float in RANGES:
+		if absf(degrees / r - 1.0) < 0.05: # nobody stops at exactly half a turn
+			return r
+	return roundf(degrees / 10.0) * 10.0
 
 
 func _axis_index(key: String, win_default: int, other_default: int) -> int:
@@ -243,6 +295,7 @@ func _physics_process(dt: float) -> void:
 		if wheel == null or gamepad < 0:
 			_scan_devices()
 
+	_read_use()
 	if wheel != null:
 		_read_wheel(dt)
 	if level == Level.WHEEL or level == Level.WHEEL_SHIFTER:
@@ -251,6 +304,10 @@ func _physics_process(dt: float) -> void:
 		return
 	_read_gamepad()
 	_read_keyboard()
+
+
+func _read_use() -> void:
+	use = Input.is_action_pressed("use") or bool(script_input.get("use", false)) or (gamepad >= 0 and Input.is_joy_button_pressed(gamepad, JOY_BUTTON_DPAD_LEFT)) or (wheel != null and _btn(_prev_buttons, "wheel/btn_use"))
 
 
 func _read_look_keys() -> void:
@@ -274,7 +331,7 @@ func _read_keyboard() -> void:
 		b = script_input.get("brake", 0.0)
 		s = script_input.get("steer", 0.0)
 		hb = script_input.get("handbrake", 0.0)
-	if level == Level.KEYBOARD:
+	if level == Level.KEYBOARD or (level == Level.GAMEPAD and script_input.has("stick")):
 		throttle = t
 		brake = b
 		steer_request = s
@@ -301,7 +358,7 @@ func _read_gamepad() -> void:
 	var buttons := {
 		"shift_up": JOY_BUTTON_B, "shift_down": JOY_BUTTON_X, "camera": JOY_BUTTON_Y, "menu": JOY_BUTTON_START,
 		"reset": JOY_BUTTON_BACK, "lights": JOY_BUTTON_DPAD_UP, "autodrive": JOY_BUTTON_DPAD_DOWN,
-		"map": JOY_BUTTON_DPAD_RIGHT, "low_range": JOY_BUTTON_DPAD_LEFT,
+		"map": JOY_BUTTON_DPAD_RIGHT, # D-pad left is "use", which also changes range when nothing else is on offer
 		"indicator_left": JOY_BUTTON_LEFT_SHOULDER, "indicator_right": JOY_BUTTON_RIGHT_SHOULDER,
 	}
 	for name: String in buttons:
@@ -334,9 +391,10 @@ func _read_wheel(dt: float) -> void:
 	if axes.size() != _axis_seen.size():
 		_axis_seen.resize(axes.size())
 	var steer_axis: int = Settings.v("wheel/steer_axis")
-	var range_deg: float = Settings.v("wheel/range")
-	if wheel_is_simulated:
-		range_deg = SimWheel.RANGE_DEG
+	if wheel_is_simulated and not sim_wheel.sets_range:
+		# It is whatever wheel the player says they have, unless a test says otherwise.
+		sim_wheel.range_deg = sim_wheel.really if sim_wheel.really > 0.0 else float(Settings.v("wheel/range"))
+	var range_deg := wheel_range()
 	var s := axes[steer_axis] if steer_axis < axes.size() else 0.0
 	var dz: float = Settings.v("wheel/steer_deadzone")
 	if dz > 0.0:
@@ -354,13 +412,15 @@ func _read_wheel(dt: float) -> void:
 	var map := {
 		"shift_up": "wheel/btn_shift_up", "shift_down": "wheel/btn_shift_down", "camera": "wheel/btn_camera",
 		"lights": "wheel/btn_lights", "reset": "wheel/btn_reset", "menu": "wheel/btn_menu",
-		"autodrive": "wheel/btn_autodrive", "low_range": "wheel/btn_low_range",
+		"autodrive": "wheel/btn_autodrive", "low_range": "wheel/btn_low_range", "range": "wheel/btn_range",
 		"indicator_left": "wheel/btn_indicator_left", "indicator_right": "wheel/btn_indicator_right", "wipers": "wheel/btn_wipers",
 	}
 	var is_wheel_level := level == Level.WHEEL or level == Level.WHEEL_SHIFTER
 	if _prev_buttons.size() == buttons.size():
 		for name: String in map:
 			var i: int = Settings.v(map[name])
+			if name == "low_range" and i == int(Settings.v("wheel/btn_use")):
+				continue # one button for both: see Duty.use()
 			if i >= 0 and i < buttons.size() and buttons[i] == 1 and _prev_buttons[i] == 0 and is_wheel_level and enabled_for(name):
 				action.emit(name)
 	_prev_buttons = buttons
@@ -416,6 +476,8 @@ func enabled_for(name: String) -> bool:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.meta_pressed or event.ctrl_pressed and not event.keycode == KEY_CTRL:
+			return # a shortcut of the system, such as a screenshot, is not meant for the car
 		for name: String in PRESS_ACTIONS:
 			if event.is_action(name) and enabled_for(name):
 				# Sequential shifting from the keyboard is for when there is no H-shifter in charge.

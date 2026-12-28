@@ -406,44 +406,262 @@ def bleed(img, known, rounds=9):
     return Image.fromarray(np.clip(full, 0, 255).astype(np.uint8))
 
 
+def drawn_leaf(rng, w, h, base, rib=None, power=1.0, waist=0.45):
+    """A single long leaf or leaflet, painted: darker towards one edge, a pale rib down the middle."""
+    y = np.linspace(1.0, 0.0, h)[:, None].repeat(w, 1)
+    x = np.linspace(-1.0, 1.0, w)[None, :].repeat(h, 0)
+    t = np.clip(np.where(y < waist, y / waist, (1.0 - y) / (1.0 - waist)), 0.0, 1.0)
+    half = np.sin(t * math.pi * 0.5) ** power * 0.92 + 0.02
+    a = np.clip((half - np.abs(x)) * w * 0.5, 0.0, 1.0)
+    shade = 0.86 + 0.16 * np.sign(x) * np.clip(np.abs(x) * 3.0, 0.0, 1.0) + 0.1 * (y - 0.5)
+    rgb = np.array(base, np.float32)[None, None, :] * shade[..., None]
+    if rib is not None:
+        r = np.clip(1.0 - np.abs(x) * w * 0.5 / max(w * 0.045, 1.0), 0.0, 1.0)[..., None]
+        rgb = rgb * (1.0 - r) + np.array(rib, np.float32) * r
+    return Image.fromarray(np.clip(np.concatenate([rgb, a[..., None] * 255.0], -1), 0, 255).astype(np.uint8), "RGBA")
+
+
+def cypress_spray(rng, twigs, wood=(70, 54, 42)):
+    """Tight upright plumes of scaly green, as on a cypress."""
+    card = Card()
+    items = []
+    for i in range(9):
+        x = CARD * (0.5 + 0.055 * (i - 4) + rng.uniform(-0.02, 0.02))
+        tall = CARD * (0.9 - 0.055 * abs(i - 4) ** 1.3) * rng.uniform(0.86, 1.04)
+        pts, dirs = curve((CARD / 2 + (x - CARD / 2) * 0.3, CARD - 4), (x - CARD / 2) / CARD * 75.0, tall, -(x - CARD / 2) / CARD * 60.0, 16)
+        card.wood(pts, 4.0, wood)
+        for j in range(1, len(pts)):
+            along = j / float(len(pts) - 1)
+            for side in (-1, 1):
+                items.append((pts[j], dirs[j] + side * rng.uniform(8, 30), along))
+    rng.shuffle(items)
+    for k, (p, ang, along) in enumerate(items):
+        depth = k / float(len(items))
+        bright = 0.74 + 0.26 * depth + 0.08 * along + rng.uniform(-0.07, 0.07)
+        card.stamp(rng.choice(twigs), p, ang, rng.uniform(58, 100) * (1.0 - 0.25 * along), 0.35 + 0.65 * depth, (bright * 0.92, bright, bright * 0.9), tilt_of(rng, 0.3), rng.random() < 0.5)
+    return card
+
+
+def palm_frond(rng, leaflets, wood=(150, 128, 78), feather=1.0):
+    """One long frond: a stout rib with narrow leaflets hanging from both sides."""
+    card = Card()
+    pts, dirs = curve((CARD / 2, CARD - 3), rng.uniform(-3, 3), CARD * 0.95, rng.uniform(-9, 9), 60)
+    items = []
+    for i in range(6, len(pts)):
+        t = i / float(len(pts) - 1)
+        reach = CARD * 0.44 * math.sin(math.pi * min(0.12 + 0.86 * t, 1.0)) ** 0.7 * feather
+        for side in (-1, 1):
+            items.append((pts[i], dirs[i] + side * (62 - 40 * t + rng.uniform(-6, 6)), max(reach, 40) * rng.uniform(0.86, 1.06), t))
+    rng.shuffle(items)
+    for k, (p, ang, length, t) in enumerate(items):
+        depth = k / float(len(items))
+        bright = 0.82 + 0.22 * depth + rng.uniform(-0.08, 0.08)
+        card.stamp(rng.choice(leaflets), p, ang, length, 0.55 + 0.45 * depth, (bright * (1.0 + 0.12 * t), bright, bright * 0.9), tilt_of(rng, 0.3), rng.random() < 0.5)
+    card.wood(pts, 11.0, wood)
+    return card
+
+
+def fern_frond(rng, pinnae, wood=(110, 116, 58)):
+    """A single fern leaf: feathery side leaves shortening to a point."""
+    card = Card()
+    pts, dirs = curve((CARD / 2, CARD - 3), rng.uniform(-4, 4), CARD * 0.94, rng.uniform(-14, 14), 34)
+    for i in range(5, len(pts)):
+        t = i / float(len(pts) - 1)
+        reach = CARD * 0.42 * min(1.0, (t - 0.08) * 5.0) * (1.03 - t) ** 0.8 + 16
+        for side in (-1, 1):
+            bright = 0.84 + 0.22 * t + rng.uniform(-0.07, 0.07)
+            card.stamp(rng.choice(pinnae), pts[i], dirs[i] + side * (74 - 26 * t + rng.uniform(-4, 4)), reach * rng.uniform(0.9, 1.05), 0.6 + 0.4 * t, (bright * 1.02, bright * 1.05, bright * 0.8), tilt_of(rng, 0.2), rng.random() < 0.5)
+    card.wood(pts, 6.0, wood)
+    return card
+
+
+def heath_sprigs(rng, needles, flowers, wood=(86, 62, 46), share=0.6, thick=(18, 30)):
+    """A low dense bush of upright sprigs with small flowers along their tops: heather, or gorse."""
+    card = Card()
+    items = []
+    for i in range(34):
+        x = CARD * (0.5 + 0.44 * max(-1.0, min(1.0, rng.gauss(0, 0.55))))
+        tall = CARD * rng.uniform(0.5, 0.95) * (1.0 - 0.5 * (abs(x / CARD - 0.5) * 2) ** 2)
+        pts, dirs = curve((CARD / 2 + (x - CARD / 2) * 0.55, CARD - 3), (x - CARD / 2) / CARD * 60.0 + rng.uniform(-8, 8), tall, rng.uniform(-14, 14), 20)
+        card.wood(pts, 3.4, wood)
+        bloom = rng.random() < share
+        for j in range(2, len(pts)):
+            along = j / float(len(pts) - 1)
+            for _ in range(3):
+                items.append((pts[j], dirs[j] + rng.choice((-1, 1)) * rng.uniform(15, 65), along, bloom and along > rng.uniform(0.45, 0.65)))
+    rng.shuffle(items)
+    for k, (p, ang, along, flower) in enumerate(items):
+        depth = k / float(len(items))
+        bright = 0.7 + 0.3 * depth + 0.12 * along + rng.uniform(-0.1, 0.1)
+        card.stamp(rng.choice(flowers if flower else needles), p, ang, rng.uniform(*thick) * (1.25 if flower else 1.5), 0.35 + 0.65 * max(depth, along), (bright, bright, bright), tilt_of(rng, 0.35))
+    return card
+
+
+def reed_bed(rng, blades, heads):
+    """Tall reeds with brown plumes or bulrush heads."""
+    card = Card()
+    for k in range(46):
+        depth = k / 46.0
+        x = CARD * (0.5 + 0.46 * max(-1.0, min(1.0, rng.gauss(0, 0.6))))
+        lean = rng.gauss(0, 7) + (x - CARD / 2) / CARD * 14
+        bright = 0.72 + 0.34 * depth + rng.uniform(-0.08, 0.08)
+        card.stamp(rng.choice(blades), (x, CARD - 2), lean, CARD * rng.uniform(0.5, 0.93), 0.45 + 0.55 * depth, (bright, bright, bright * 0.9), tilt_of(rng, 0.2), rng.random() < 0.5)
+        if k % 5 == 2:
+            pts, dirs = curve((x, CARD - 2), lean, CARD * rng.uniform(0.72, 0.86), rng.uniform(-5, 5), 12)
+            card.wood(pts, 4.0, (120, 116, 62))
+            card.stamp(rng.choice(heads), pts[-1], dirs[-1], CARD * rng.uniform(0.09, 0.13), 0.9, (1.0, 1.0, 1.0))
+    return card
+
+
+def bare_branch(rng, wood=(104, 94, 84)):
+    """A leafless branch: broad trees in winter, dead trees and fallen boughs. The twigs are drawn
+    stouter than life, or they would vanish a few metres away."""
+    card = Card()
+    stems = [(curve((CARD / 2, CARD - 6), rng.uniform(-6, 6), CARD * 0.86, rng.uniform(-22, 22), 18), 15.0, 0)]
+    for (pts, dirs), width, level in stems:
+        card.wood(pts, width, wood, 0.75)
+        if level >= 3:
+            continue
+        for j in range(3, len(pts) - 1, 1 if level == 0 else 2):
+            if rng.random() < 0.8:
+                side = rng.choice((-1, 1))
+                reach = CARD * rng.uniform(0.2, 0.42) * 0.55 ** level * (1.1 - 0.5 * j / len(pts))
+                stems.append((curve(pts[j], dirs[j] + side * rng.uniform(28, 62), reach, side * rng.uniform(-32, 14), 8), max(width * 0.56, 3.4), level + 1))
+    return card
+
+
+# What is painted from which scan. The order is the place on the sheet, and Flora refers to it by number.
 SPECIES = [
-    # name, asset, colour map, alpha map, area to read (x0, y0, x1, y1), smallest and largest piece, how to build
-    ("fir", "fir_tree_01", "twig_diff", "twig_alpha", (0.16, 0.0, 1.0, 0.84), 0.003, 0.2, "conifer"),
-    ("pine", "pine_tree_01", "twig_diff", "twig_alpha", (0.0, 0.0, 0.235, 0.46), 0.003, 0.2, "tuft"),
-    ("broadleaf", "island_tree_02", "leaves_diff", "leaves_alpha", (0.0, 0.0, 1.0, 1.0), 0.004, 0.2, "leafy"),
-    ("acacia", "jacaranda_tree", "leaves_diff", "leaves_alpha", (0.0, 0.0, 1.0, 1.0), 0.01, 0.5, "frond"),
-    ("willow", "shrub_02", "Diffuse", "Alpha", (0.22, 0.0, 1.0, 1.0), 0.002, 0.2, "leafy_long"),
-    ("bush", "searsia_lucida", "Diffuse", "Alpha", (0.0, 0.0, 0.62, 0.52), 0.002, 0.2, "leafy_small"),
+    # name, asset, colour map, alpha map, area to read (x0, y0, x1, y1), smallest and largest piece
+    ("fir", "fir_tree_01", "twig_diff", "twig_alpha", (0.16, 0.0, 1.0, 0.84), 0.003, 0.2),
+    ("pine", "pine_tree_01", "twig_diff", "twig_alpha", (0.0, 0.0, 0.235, 0.46), 0.003, 0.2),
+    ("broadleaf", "island_tree_02", "leaves_diff", "leaves_alpha", (0.0, 0.0, 1.0, 1.0), 0.004, 0.2),
+    ("acacia", "jacaranda_tree", "leaves_diff", "leaves_alpha", (0.0, 0.0, 1.0, 1.0), 0.01, 0.5),
+    ("willow", "shrub_02", "Diffuse", "Alpha", (0.22, 0.0, 1.0, 1.0), 0.002, 0.2),
+    ("bush", "searsia_lucida", "Diffuse", "Alpha", (0.0, 0.0, 0.62, 0.52), 0.002, 0.2),
+    ("birch", "island_tree_02", "leaves_diff", "leaves_alpha", (0.0, 0.0, 1.0, 1.0), 0.004, 0.2),
+    ("olive", None, "", "", None, 0, 0),
+    ("cypress", "fir_tree_01", "twig_diff", "twig_alpha", (0.16, 0.0, 1.0, 0.84), 0.003, 0.2),
+    ("palm", None, "", "", None, 0, 0),
+    ("fern", "jacaranda_tree", "leaves_diff", "leaves_alpha", (0.0, 0.0, 1.0, 1.0), 0.01, 0.5),
+    ("heather", None, "", "", None, 0, 0),
+    ("reed", None, "", "", None, 0, 0),
+    ("bare", None, "", "", None, 0, 0),
+    ("gorse", None, "", "", None, 0, 0),
 ]
+CELL = 1024 # each kind's share of the sheet: four branches of 512
+GRID = 4
 
 
-BARK = [("pine_bark", "bark_conifer"), ("bark_brown_02", "bark_broadleaf"), ("bark_willow", "bark_dry")]
+def pieces(src, name, asset, colour, alpha, roi, lo, hi):
+    rgb, a = load(src, asset, colour, alpha)
+    parts = sprites(rgb, a, roi, lo, hi, green_only=(name == "pine"), open_px=(4 if name in ("willow", "broadleaf", "birch") else 0))
+    if name in ("broadleaf", "willow", "bush", "birch"):
+        def green(p):
+            v = np.asarray(p).astype(np.float32)
+            m = v[v[..., 3] > 128]
+            return m[:, 1].mean() - m[:, 0].mean()
+        parts = [p for p in parts if green(p) > -4.0] or parts
+    return [Leaf(p, 0.2 if name in ("fir", "pine", "acacia", "cypress", "fern") else 0.45) for p in parts]
 
 
-def build_bark(src, save, write_import, import_2d):
-    for asset, name in BARK:
-        for kind, out in (("Diffuse", "albedo"), ("nor_gl", "normal")):
-            img = Image.open(os.path.join(src, "%s__%s.jpg" % (asset, kind))).convert("RGB")
-            rel = "assets/foliage/%s_%s.jpg" % (name, out)
-            save(img, rel)
-            write_import(rel, import_2d, normal=1 if out == "normal" else 0)
-    # Import settings for the far-away tree pictures, which the game bakes itself
-    # (tools/art/bake_impostors.gd).
-    for kind in ("fir", "broadleaf", "pine", "acacia"):
-        for out in ("albedo", "normal"):
-            rel = "assets/foliage/impostor_%s_%s.png" % (kind, out)
-            if os.path.exists(os.path.join(os.path.dirname(os.path.dirname(src)), "..", rel)) or True:
-                write_import(rel, import_2d, normal=0, fix_alpha="true" if out == "albedo" else "false")
+def paint(name, leaves, rng):
+    """Four branches of one kind."""
+    out = []
+    for i in range(4):
+        if name == "fir":
+            out.append(conifer_bough(rng, leaves, hang=3.0 * i))
+        elif name == "pine":
+            out.append(tuft_branch(rng, leaves))
+        elif name == "acacia":
+            out.append(frond_fan(rng, leaves))
+        elif name == "willow":
+            out.append(leafy_branch(rng, leaves, leaf_len=(74, 108), density=0.9, spread=1.2, warm=0.06))
+        elif name == "bush":
+            out.append(leafy_branch(rng, leaves, leaf_len=(36, 58), density=1.2, spread=1.3))
+        elif name == "broadleaf":
+            out.append(leafy_branch(rng, leaves, leaf_len=(40, 66), density=1.15, spread=1.3))
+        elif name == "birch":
+            out.append(leafy_branch(rng, leaves, wood=(96, 74, 62), leaf_len=(30, 46), density=0.95, spread=1.05, warm=0.08))
+        elif name == "olive":
+            narrow = [Leaf(drawn_leaf(rng, 22, 120, c, (150, 158, 128)), 0.35) for c in ((104, 114, 78), (122, 130, 98), (88, 100, 62), (140, 146, 120))]
+            out.append(leafy_branch(rng, narrow, wood=(120, 112, 98), leaf_len=(46, 74), density=1.0, spread=1.1, warm=0.05))
+        elif name == "cypress":
+            out.append(cypress_spray(rng, leaves))
+        elif name == "palm":
+            long = [Leaf(drawn_leaf(rng, 15, 260, c, (160, 164, 96), 0.8, 0.3), 0.3) for c in ((92, 116, 48), (78, 104, 42), (112, 128, 58))]
+            out.append(palm_frond(rng, long, feather=0.9 + 0.05 * i))
+        elif name == "fern":
+            out.append(fern_frond(rng, leaves))
+        elif name in ("heather", "gorse"):
+            dark = ((58, 66, 38), (72, 78, 44), (48, 58, 34)) if name == "heather" else ((56, 78, 36), (70, 92, 42), (46, 66, 32))
+            petals = ((150, 84, 138), (172, 104, 158), (130, 70, 118)) if name == "heather" else ((226, 178, 30), (240, 198, 50), (206, 152, 24))
+            out.append(heath_sprigs(rng, [Leaf(drawn_leaf(rng, 9, 36, c), 0.3) for c in dark], [Leaf(drawn_leaf(rng, 20, 28, c), 0.3) for c in petals],
+                share=(0.75 if name == "heather" else 0.5), thick=((16, 26) if name == "heather" else (22, 36))))
+        elif name == "reed":
+            blades = [Leaf(drawn_leaf(rng, 14, 420, c, None, 0.6, 0.25), 0.25) for c in ((112, 124, 58), (136, 138, 72), (92, 110, 50), (150, 140, 86))]
+            heads = [Leaf(drawn_leaf(rng, 26, 130, c, None, 0.35, 0.5), 0.3) for c in ((92, 62, 38), (120, 92, 66))]
+            out.append(reed_bed(rng, blades, heads))
+        else:
+            out.append(bare_branch(rng))
+    return out
+
+
+def build(root, src, save, write_import, import_2d, import_array, debug_dir=None):
+    build_bark(src, save, write_import, import_array)
+    build_grass(save, write_import, import_2d)
+    # Leaves keep their share of the picture when it is drawn small, so distant crowns do not thin out.
+    leaf_import = import_2d.replace("mipmaps/limit=-1", "mipmaps/limit=-1\nmipmaps/preserve_alpha_test_coverage=true\nmipmaps/alpha_test_threshold=0.4")
+    whole = Image.new("RGBA", (CELL * GRID, CELL * GRID), (60, 70, 40, 0))
+    whole_detail = Image.new("RGB", (CELL * GRID, CELL * GRID), (128, 128, 255))
+    for place, (name, asset, colour, alpha, roi, lo, hi) in enumerate(SPECIES):
+        leaves = pieces(src, name, asset, colour, alpha, roi, lo, hi) if asset else []
+        sheet, detail = atlas(paint(name, leaves, random.Random(sum(ord(c) for c in name))))
+        known = np.asarray(sheet.split()[3]) > 90
+        cover = sheet.split()[3]
+        sheet = bleed(sheet, known).convert("RGBA").resize((CELL, CELL), Image.LANCZOS)
+        cover = cover.resize((CELL, CELL), Image.LANCZOS)
+        sheet.putalpha(cover)
+        at = ((place % GRID) * CELL, (place // GRID) * CELL)
+        whole.paste(sheet, at)
+        whole_detail.paste(bleed(detail, known).resize((CELL, CELL), Image.LANCZOS), at)
+        print("   %s: %d%% covered" % (name, int(known.mean() * 100)))
+    # WebP: a tenth of the size of PNG, and the cover stays exact.
+    for img, rel, template in ((whole, "assets/foliage/leaves.webp", leaf_import), (whole_detail, "assets/foliage/leaves_detail.webp", import_2d.replace("high_quality=false", "high_quality=true"))):
+        img.save(os.path.join(root, rel), quality=92, method=6, alpha_quality=100)
+        write_import(rel, template, normal=0, fix_alpha="false")
+    # The far-away tree pictures, which the game bakes itself (tools/art/bake_impostors.gd).
+    write_import("assets/foliage/far_albedo.webp", leaf_import, normal=0, fix_alpha="true")
+    write_import("assets/foliage/far_normal.webp", import_2d, normal=0, fix_alpha="false")
+    if debug_dir:
+        prev = Image.new("RGB", whole.size, (150, 170, 200))
+        prev.paste(whole, (0, 0), whole)
+        prev.resize((2048, 2048), Image.LANCZOS).save(os.path.join(debug_dir, "leaves.jpg"), quality=88)
+
+
+# Order matters: Flora refers to these by number.
+BARK = ["pine_bark", "bark_brown_02", "bark_willow"]
+
+
+def build_bark(src, save, write_import, import_array):
+    """The kinds of bark, side by side for one layered texture."""
+    sheet = Image.new("RGB", (1024 * len(BARK), 1024))
+    for i, asset in enumerate(BARK):
+        img = Image.open(os.path.join(src, "%s__Diffuse.jpg" % asset)).convert("RGB")
+        sheet.paste(img.resize((1024, 1024), Image.LANCZOS), (i * 1024, 0))
+    rel = "assets/foliage/bark.jpg"
+    save(sheet, rel)
+    write_import(rel, import_array, cols=len(BARK), rows=1, pack=0)
 
 
 def build_grass(save, write_import, import_2d):
-    """Four pictures of low growth side by side: fine meadow grass, tall grass with
-    seed heads (also used for corn), broad-leaved weeds, and flowers.
+    """Five pictures of low growth side by side: fine meadow grass, tall grass with
+    seed heads (also used for corn), broad-leaved weeds, flowers, and maize.
     Red is how bright each spot is; green marks what is not green (heads, petals),
     and blue which colour that is. The game gives the grass its colour."""
     SIZE, SS = 512, 2
     rng = random.Random(77)
-    sheet = Image.new("RGBA", (SIZE * 4, SIZE), (110, 0, 0, 0))
+    sheet = Image.new("RGBA", (SIZE * 5, SIZE), (110, 0, 0, 0))
 
     def blade(d, x, h, lean, w, light):
         pts = []
@@ -460,11 +678,42 @@ def build_grass(save, write_import, import_2d):
                 d.polygon([(x0, y0), (x0 + side * hw0, y0), (x1 + side * hw1, y1), (x1, y1)], fill=(v, 0, 0, 255))
         return pts
 
+    def maize(d):
+        """A few stout stalks with long arching leaves, a cob in its husk half way up and a tassel on top."""
+        own = random.Random(78)
+        for k, at in enumerate((0.27, 0.74, 0.5)):
+            x, h, light = S * at, S * own.uniform(0.86, 0.95), 0.8 + 0.12 * k
+            d.polygon([(x - 7 * SS, S), (x - 3 * SS, S - h), (x + 3 * SS, S - h), (x + 7 * SS, S)], fill=(int(120 * light), 0, 0, 255))
+            for n in range(9):
+                t = 0.1 + 0.095 * n
+                y, side = S - h * t, 1 if (n + k) % 2 else -1
+                reach, rise = S * own.uniform(0.2, 0.27) * (1.0 - 0.35 * abs(t - 0.5) * 2), S * own.uniform(0.09, 0.14)
+                fall, wide = S * own.uniform(0.12, 0.2), own.uniform(24, 32) * SS
+                last = None
+                for i in range(13):
+                    u = i / 12.0
+                    px, py = x + side * reach * u, y - rise * math.sin(math.pi * min(u * 0.95, 1.0)) * 1.1 + fall * u ** 3
+                    w = wide * 0.5 * min(1.0, 0.45 + 2.2 * u) * (1.0 - u) ** 0.55
+                    if last:
+                        lx, ly, lw = last
+                        lo = light * (0.8 + 0.45 * math.sin(math.pi * u))
+                        d.polygon([(lx, ly - lw), (px, py - w), (px, py), (lx, ly)], fill=(int(min(255, 150 * lo)), 0, 0, 255))
+                        d.polygon([(lx, ly + lw), (px, py + w), (px, py), (lx, ly)], fill=(int(min(255, 118 * lo)), 0, 0, 255))
+                    last = (px, py, w)
+            side, y = own.choice((-1, 1)), S - h * own.uniform(0.44, 0.52)
+            for i in range(15): # the cob, wrapped in its husk but for the silk at the tip
+                u = i / 14.0
+                cx, cy, w = x + side * (7 + 20 * u) * SS, y - 62 * SS * u, 10 * SS * math.sin(math.pi * (0.2 + 0.72 * u)) + 1
+                d.ellipse([cx - w, cy - 5 * SS, cx + w, cy + 5 * SS], fill=(int(150 + 25 * (i % 2)), 150 if u < 0.8 else 255, 60, 255))
+            for i in range(9):
+                a = -0.75 + 1.5 * i / 8.0
+                d.line([(x, S - h + 14 * SS), (x + math.sin(a) * 40 * SS, S - h - math.cos(a) * 24 * SS + 8 * SS)], fill=(150, 255, 60, 255), width=3 * SS)
+
     S = SIZE * SS
-    for cell in range(4):
+    for cell in range(5):
         im = Image.new("RGBA", (S, S), (110, 0, 0, 0))
         d = ImageDraw.Draw(im)
-        count = [70, 44, 26, 40][cell]
+        count = [70, 44, 26, 40, 0][cell]
         for k in range(count):
             depth = k / float(count)
             x = S * (0.5 + 0.44 * max(-1.0, min(1.0, rng.gauss(0, 0.5))))
@@ -509,6 +758,8 @@ def build_grass(save, write_import, import_2d):
                     ex, ey = cx + math.cos(aa) * r * 0.62, cy + math.sin(aa) * r * 0.4
                     d.ellipse([ex - r * 0.34, ey - r * 0.24, ex + r * 0.34, ey + r * 0.24], fill=(rng.randint(185, 245), 255, kind, 255))
                 d.ellipse([cx - r * 0.26, cy - r * 0.2, cx + r * 0.26, cy + r * 0.2], fill=(200, 255, 120, 255))
+        if cell == 4:
+            maize(d)
         im = im.resize((SIZE, SIZE), Image.LANCZOS)
         a = np.asarray(im)
         flat = bleed(im, a[..., 3] > 90, 6).convert("RGBA")
@@ -517,58 +768,3 @@ def build_grass(save, write_import, import_2d):
     rel = "assets/foliage/grass_cards.png"
     save(sheet, rel)
     write_import(rel, import_2d.replace("mipmaps/limit=-1", "mipmaps/limit=-1\nmipmaps/preserve_alpha_test_coverage=true\nmipmaps/alpha_test_threshold=0.4"), normal=0, fix_alpha="false")
-
-
-def build(root, src, save, write_import, import_2d, debug_dir=None):
-    build_bark(src, save, write_import, import_2d)
-    build_grass(save, write_import, import_2d)
-    # Leaves keep their share of the picture when it is drawn small, so distant crowns do not thin out.
-    leaf_import = import_2d.replace("mipmaps/limit=-1", "mipmaps/limit=-1\nmipmaps/preserve_alpha_test_coverage=true\nmipmaps/alpha_test_threshold=0.4")
-    for name, asset, colour, alpha, roi, lo, hi, kind in SPECIES:
-        rgb, a = load(src, asset, colour, alpha)
-        parts = sprites(rgb, a, roi, lo, hi, green_only=(name == "pine"), open_px=(4 if name in ("willow", "broadleaf") else 0))
-        if kind.startswith("leafy"):
-            def green(p):
-                v = np.asarray(p).astype(np.float32)
-                m = v[v[..., 3] > 128]
-                return m[:, 1].mean() - m[:, 0].mean()
-            parts = [p for p in parts if green(p) > -4.0] or parts
-        if not parts:
-            print("   no pieces found for", name)
-            continue
-        rng = random.Random(sum(ord(c) for c in name))
-        leaves = [Leaf(p, 0.2 if kind in ("conifer", "tuft", "frond") else 0.45) for p in parts]
-        cards = []
-        for i in range(4):
-            if kind == "conifer":
-                cards.append(conifer_bough(rng, leaves, hang=3.0 * i))
-            elif kind == "tuft":
-                cards.append(tuft_branch(rng, leaves))
-            elif kind == "frond":
-                cards.append(frond_fan(rng, leaves))
-            elif kind == "leafy_long":
-                cards.append(leafy_branch(rng, leaves, leaf_len=(74, 108), density=0.9, spread=1.2, warm=0.06))
-            elif kind == "leafy_small":
-                cards.append(leafy_branch(rng, leaves, leaf_len=(36, 58), density=1.2, spread=1.3))
-            else:
-                cards.append(leafy_branch(rng, leaves, leaf_len=(40, 66), density=1.15, spread=1.3))
-        sheet, detail = atlas(cards)
-        known = np.asarray(sheet.split()[3]) > 90
-        cover = sheet.split()[3]
-        sheet = bleed(sheet, known).convert("RGBA")
-        sheet.putalpha(cover)
-        detail = bleed(detail, known)
-        rel = "assets/foliage/%s_branches.png" % name
-        save(sheet, rel)
-        write_import(rel, leaf_import, normal=0, fix_alpha="false")
-        rel2 = "assets/foliage/%s_detail.png" % name
-        save(detail, rel2)
-        write_import(rel2, import_2d.replace("high_quality=false", "high_quality=true"), normal=0, fix_alpha="false")
-        print("   %s: %d pieces, %d%% covered -> %s" % (name, len(parts), int(known.mean() * 100), rel))
-        if debug_dir:
-            prev = Image.new("RGB", sheet.size, (150, 170, 200))
-            prev.paste(sheet, (0, 0), sheet)
-            both = Image.new("RGB", (1400, 700))
-            both.paste(prev.resize((700, 700), Image.LANCZOS), (0, 0))
-            both.paste(detail.resize((700, 700), Image.LANCZOS), (700, 0))
-            both.save(os.path.join(debug_dir, "foliage_%s.jpg" % name), quality=85)

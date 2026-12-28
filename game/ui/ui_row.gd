@@ -24,6 +24,7 @@ var numbers_only := false
 var tag: Callable # returns a small word beside the value, such as "shared"
 var value_from := 0.52 # where the value column starts, as a share of the width
 var tall := 46.0
+var big := "" # the main thing of a page: large letters, and these words under them
 var plain := false # the words of an action in ordinary letters, for distances and the like
 
 var editing := false
@@ -88,13 +89,14 @@ static func action(name: String, about_text: String, words: String, on_press: Ca
 
 
 func _ready() -> void:
+	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_PASS
 	custom_minimum_size.y = UiKit.px(tall)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	clip_contents = false
 	mouse_entered.connect(func() -> void:
-		if not editing:
+		if not editing and UiNav.mouse_leads():
 			grab_focus())
 	mouse_exited.connect(func() -> void:
 		_hover_way = 0
@@ -333,7 +335,15 @@ func _draw() -> void:
 	draw_rect(Rect2(0, 0, 4.0, size.y - 2.0), Color(UiKit.ACCENT, _glow))
 	var fsize := UiKit.fs(16)
 	mid -= 1.0
-	UiKit.write_mid(self, "strong", 20.0, mid, title, fsize, ink, HORIZONTAL_ALIGNMENT_LEFT, size.x * value_from - 34.0)
+	if big != "":
+		var s := UiKit.fs(25)
+		while s > 12 and UiKit.text_width("wide", title, s) > size.x * 0.7:
+			s -= 1
+		UiKit.write_mid(self, "wide", 20.0, size.y * 0.36, title, s, ink)
+		UiKit.write_mid(self, "body", 20.0, size.y * 0.70, big, UiKit.fs(15), Color(ink, 0.8), HORIZONTAL_ALIGNMENT_LEFT, size.x - 40.0)
+		UiKit.write_mid(self, "bold", 20.0, size.y * 0.36, value_text(), UiKit.fs(18), ink, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 40.0)
+		return
+	UiKit.write_mid(self, "strong", 20.0, mid, UiKit.fitted("strong", title, fsize, size.x * value_from - 34.0), fsize, ink)
 	var v := _value_box()
 	if kind == "range":
 		var b := _bar()

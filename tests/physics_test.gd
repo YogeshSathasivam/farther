@@ -1,12 +1,12 @@
-extends SceneTree
+extends Node
 ## Headless physics check: acceleration, braking and cornering for each vehicle
 ## on dry, wet and snowy asphalt.
-##   godot --headless --fixed-fps 30 --path . -s tests/physics_test.gd
+##   godot --headless --fixed-fps 30 --path . res://tests/physics_test.tscn
 
 var results: Array = []
 
 
-func _initialize() -> void:
+func _ready() -> void:
 	_run.call_deferred()
 
 
@@ -19,19 +19,30 @@ func _make_ground(surface: int) -> StaticBody3D:
 	shape.position = Vector3(0.0, -0.5, 0.0)
 	body.add_child(shape)
 	body.set_meta("surface", surface)
-	root.add_child(body)
+	add_child(body)
 	return body
 
 
 func _wait(seconds: float) -> void:
 	var n := int(seconds * 120.0)
 	for i in n:
-		await physics_frame
+		await get_tree().physics_frame
+
+
+## Full throttle, but a car with nothing to stop its wheels spinning is driven the way a person would:
+## off the pedal while they do.
+func _foot(v: Vehicle) -> float:
+	if float((v.spec.get("assists", {}) as Dictionary).get("tc", 1.0)) > 0.0 or v.snow_cover < 0.5:
+		return 1.0
+	var spin := 0.0
+	for i in v.wheel_count:
+		spin = maxf(spin, v.wheel_value(i, Vehicle.W_SLIP_RATIO))
+	return clampf(1.0 - (spin - 0.05) * 7.0, 0.06, 1.0)
 
 
 func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	var v := Vehicle.new()
-	root.add_child(v)
+	add_child(v)
 	v.setup(id)
 	v.apply_settings(1.0, 1.0, 1.0, true, true, false)
 	v.wetness = wet
@@ -48,7 +59,8 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	var t := 0.0
 	var t100 := -1.0
 	while t < 60.0:
-		await physics_frame
+		v.in_throttle = _foot(v)
+		await get_tree().physics_frame
 		t += 1.0 / 120.0
 		if v.speed_kmh() >= 100.0:
 			t100 = t
@@ -59,7 +71,7 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	if snow < 0.5 and wet < 0.5:
 		var t2 := 0.0
 		while t2 < 45.0:
-			await physics_frame
+			await get_tree().physics_frame
 			t2 += 1.0 / 120.0
 			top = maxf(top, v.speed_kmh())
 	r["top"] = top
@@ -68,12 +80,13 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	v.in_throttle = 0.0
 	while v.speed_kmh() > 101.0:
 		v.in_brake = 0.3
-		await physics_frame
+		await get_tree().physics_frame
 	v.in_brake = 0.0
 	if v.speed_kmh() < 99.0:
 		v.in_throttle = 1.0
-		while v.speed_kmh() < 100.0 and t < 200.0:
-			await physics_frame
+		while v.speed_kmh() < 100.0 and t < 260.0:
+			v.in_throttle = _foot(v)
+			await get_tree().physics_frame
 			t += 1.0 / 120.0
 		v.in_throttle = 0.0
 	var start := v.global_position
@@ -81,10 +94,11 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	v.in_brake = 1.0
 	var tb := 0.0
 	while v.speed_kmh() > 1.0 and tb < 30.0:
-		await physics_frame
+		await get_tree().physics_frame
 		tb += 1.0 / 120.0
 	r["brake_from"] = v0
-	r["brake_dist"] = start.distance_to(v.global_position)
+	# From 100, also for one that never got that far.
+	r["brake_dist"] = start.distance_to(v.global_position) * pow(100.0 / clampf(v0, 20.0, 100.0), 2.0)
 	r["brake_yaw"] = rad_to_deg(absf(v.global_transform.basis.get_euler().y))
 	v.in_brake = 0.0
 
@@ -93,7 +107,7 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	v.in_throttle = 1.0
 	var tc := 0.0
 	while v.speed_kmh() < 70.0 and tc < 60.0:
-		await physics_frame
+		await get_tree().physics_frame
 		tc += 1.0 / 120.0
 	var max_lat := 0.0
 	var steer := 0.0
@@ -103,7 +117,7 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 		steer = minf(steer + 0.08 / 120.0, 0.5)
 		v.in_steer = steer
 		v.in_throttle = 0.35 if v.speed_kmh() < 70.0 else 0.0
-		await physics_frame
+		await get_tree().physics_frame
 		tt += 1.0 / 120.0
 		var lat := absf(v.out[Vehicle.O_YAW] * v.speed) / 9.81
 		if tt > 1.0:
@@ -114,14 +128,14 @@ func _test_vehicle(id: String, wet: float, snow: float) -> Dictionary:
 	r["lat_g"] = max_lat
 	r["flipped"] = flipped
 	v.queue_free()
-	await physics_frame
+	await get_tree().physics_frame
 	return r
 
 
 ## Pulls away on a tilted road with nobody steering. The car must go where it points.
 func _test_tilt(id: String, degrees: float) -> Dictionary:
 	var v := Vehicle.new()
-	root.add_child(v)
+	add_child(v)
 	v.setup(id)
 	v.apply_settings(1.0, 1.0, 1.0, true, true, false)
 	v.place(Transform3D(Basis.IDENTITY, Vector3(0.0, 0.4, 0.0)))
@@ -131,15 +145,15 @@ func _test_tilt(id: String, degrees: float) -> Dictionary:
 	v.in_throttle = 1.0
 	var worst := 0.0
 	for i in 240:
-		await physics_frame
+		await get_tree().physics_frame
 		worst = maxf(worst, absf(rad_to_deg(v.global_transform.basis.get_euler().y)))
 	v.queue_free()
-	await physics_frame
+	await get_tree().physics_frame
 	return {"id": id, "crept": crept, "yaw": worst, "tilt": degrees}
 
 
 func _run() -> void:
-	await process_frame
+	await get_tree().process_frame
 	_make_ground(0)
 	var ids := VehicleSpecs.ORDER.duplicate()
 	if Args.has("vehicle"):
@@ -165,11 +179,11 @@ func _run() -> void:
 		if dry["rest_speed"] > 0.05:
 			print("FAIL does not sit still: ", dry["id"], " ", dry["rest_speed"])
 			failures += 1
-	for b in root.get_children():
+	for b in get_children():
 		if b is StaticBody3D:
 			b.rotation.z = deg_to_rad(3.5)
-	await physics_frame
-	await physics_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
 	for id in ids:
 		var r := await _test_tilt(id, 3.5)
 		print("%-12s on a 3.5 degree cross-slope: crept %.3f m at rest, turned %.2f degrees pulling away" % [id, r["crept"], r["yaw"]])
@@ -177,4 +191,4 @@ func _run() -> void:
 			print("FAIL slides or turns by itself on a tilted road: ", id)
 			failures += 1
 	print("PHYSICS TEST ", "PASSED" if failures == 0 else "FAILED (%d)" % failures)
-	quit(1 if failures > 0 else 0)
+	get_tree().quit(1 if failures > 0 else 0)

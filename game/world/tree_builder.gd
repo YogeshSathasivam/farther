@@ -3,21 +3,34 @@ extends RefCounted
 ## Makes tree and bush meshes: a trunk and limbs, and branches drawn on flat
 ## cards (see tools/art/build_foliage.py). Each kind comes in a few shapes.
 
-const KINDS := ["fir", "broadleaf", "pine", "acacia", "bush", "willow"]
+# The first ones are trees, known to the generator by these numbers (see world_plants.cpp).
+const KINDS := ["fir", "broadleaf", "pine", "acacia", "birch", "olive", "cypress", "palm", "poplar", "snag",
+	"bush", "willow", "fern", "heather", "reed", "gorse", "log", "stump", "vine"]
+const TREES := 10
 const VARIANTS := 4
 # Nominal size of each kind in metres (height, crown width), before the
 # per-tree scale. Also the size of its far-away picture.
 const SIZE := {
-	"fir": Vector2(19.0, 9.5), "broadleaf": Vector2(14.0, 12.5), "pine": Vector2(14.0, 11.0),
-	"acacia": Vector2(7.0, 10.5), "bush": Vector2(1.9, 2.8), "willow": Vector2(3.4, 3.6),
+	"fir": Vector2(19.0, 9.5), "broadleaf": Vector2(14.0, 12.5), "pine": Vector2(14.0, 11.0), "acacia": Vector2(7.0, 10.5),
+	"birch": Vector2(13.0, 7.5), "olive": Vector2(5.6, 6.6), "cypress": Vector2(11.5, 3.0), "palm": Vector2(9.5, 7.6),
+	"poplar": Vector2(18.0, 5.6), "snag": Vector2(10.0, 6.5),
+	"bush": Vector2(1.9, 2.8), "willow": Vector2(3.4, 3.6), "fern": Vector2(0.85, 1.9), "heather": Vector2(0.5, 1.3),
+	"reed": Vector2(2.1, 1.7), "gorse": Vector2(1.5, 2.2), "log": Vector2(1.2, 7.0), "stump": Vector2(0.7, 1.2), "vine": Vector2(1.7, 2.2),
 }
-const TRUNK_RADIUS := {"fir": 0.3, "broadleaf": 0.34, "pine": 0.27, "acacia": 0.22, "bush": 0.0, "willow": 0.0}
+const TRUNK_RADIUS := {"fir": 0.3, "broadleaf": 0.34, "pine": 0.27, "acacia": 0.22, "birch": 0.17, "olive": 0.26, "cypress": 0.17, "palm": 0.19, "poplar": 0.27, "snag": 0.24,
+	"bush": 0.0, "willow": 0.0, "fern": 0.0, "heather": 0.0, "reed": 0.0, "gorse": 0.0, "log": 0.0, "stump": 0.0, "vine": 0.0}
+# Where each kind's four branch pictures are on the sheet (tools/art/build_foliage.py), and which bark it has.
+const LEAF := {"fir": 0, "pine": 1, "broadleaf": 2, "acacia": 3, "willow": 4, "bush": 5, "birch": 6, "olive": 7, "cypress": 8, "palm": 9, "fern": 10, "heather": 11, "reed": 12, "snag": 13, "gorse": 14, "poplar": 6, "log": 13, "stump": 13, "vine": 2}
+const BARK := {"fir": 0, "pine": 0, "cypress": 0, "broadleaf": 1, "birch": 1, "poplar": 1, "log": 0, "stump": 0}
 
 
 class Build:
 	var verts := PackedVector3Array()
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
+	var barks := PackedVector2Array() # x: which bark, or -1 for leaves
+	var leaf := 0 # place of the leaves on the sheet
+	var bark := 0
 	var tangents := PackedFloat32Array() # along the width of each card, for the leaf directions
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
@@ -28,6 +41,8 @@ class Build:
 		a[Mesh.ARRAY_VERTEX] = verts
 		a[Mesh.ARRAY_NORMAL] = normals
 		a[Mesh.ARRAY_TEX_UV] = uvs
+		if not barks.is_empty():
+			a[Mesh.ARRAY_TEX_UV2] = barks
 		a[Mesh.ARRAY_COLOR] = colors
 		if not tangents.is_empty():
 			a[Mesh.ARRAY_TANGENT] = tangents
@@ -63,6 +78,8 @@ static func _tube(b: Build, path: PackedVector3Array, radii: PackedFloat32Array,
 			b.verts.append(path[i] + n * r)
 			b.normals.append(n)
 			b.uvs.append(Vector2(float(s) / sides * 2.0, length * 0.45))
+			b.barks.append(Vector2(b.bark, 0.0))
+			b.tangents.append_array(PackedFloat32Array([side.x, side.y, side.z, 1.0]))
 			b.colors.append(Color(sway[i], 0.0, pale, clampf(0.45 + path[i].y * 0.5, 0.45, 1.0)))
 	for i in path.size() - 1:
 		for s in sides:
@@ -74,7 +91,7 @@ static func _tube(b: Build, path: PackedVector3Array, radii: PackedFloat32Array,
 ## One branch card, base at a point, growing along a direction. The atlas holds
 ## four branch pictures in a 2 by 2 grid. `round_dir` is the way this part of the
 ## crown faces: light falls on a tree by its masses, not by each flat card.
-static func _card(b: Build, base: Vector3, dir: Vector3, face: Vector3, length: float, width: float, cell: int, round_dir: Vector3, roundness: float, sway: float, phase: float, shade0: float, shade1: float, droop: float = 0.0) -> void:
+static func _card(b: Build, base: Vector3, dir: Vector3, face: Vector3, length: float, width: float, cell: int, round_dir: Vector3, roundness: float, sway: float, phase: float, shade0: float, shade1: float, droop: float = 0.0, rows: int = 2) -> void:
 	dir = dir.normalized()
 	var side := dir.cross(face).normalized()
 	if side.length() < 0.5:
@@ -85,20 +102,20 @@ static func _card(b: Build, base: Vector3, dir: Vector3, face: Vector3, length: 
 		n = -n
 		hand = 1.0
 	var start := b.verts.size()
-	var u0 := (cell % 2) * 0.5
-	var v0 := (cell / 2) * 0.5
-	const ROWS := 2
-	for r in ROWS:
-		var t := float(r) / (ROWS - 1)
+	var u0 := (b.leaf % 4) * 0.25 + (cell % 2) * 0.125
+	var v0 := (b.leaf / 4) * 0.25 + (cell / 2) * 0.125
+	for r in rows:
+		var t := float(r) / (rows - 1)
 		var p := base + dir * (length * t) + Vector3(0.0, -droop * t * t * length, 0.0)
 		for s in 2:
 			var x := (float(s) - 0.5)
 			b.verts.append(p + side * (x * width))
 			b.normals.append((n * (1.0 - roundness) + round_dir * roundness + side * (x * 0.35)).normalized())
 			b.tangents.append_array(PackedFloat32Array([-side.x, -side.y, -side.z, hand]))
-			b.uvs.append(Vector2(u0 + 0.004 + (1.0 - float(s)) * 0.492, v0 + 0.496 - t * 0.492))
+			b.uvs.append(Vector2(u0 + 0.001 + (1.0 - float(s)) * 0.123, v0 + 0.124 - t * 0.123))
+			b.barks.append(Vector2(-1.0, 0.0))
 			b.colors.append(Color(sway * (0.35 + 0.65 * t), phase, t, lerpf(shade0, shade1, t)))
-	for r in ROWS - 1:
+	for r in rows - 1:
 		var p0 := start + r * 2
 		b.indices.append_array(PackedInt32Array([p0, p0 + 2, p0 + 1, p0 + 1, p0 + 2, p0 + 3]))
 
@@ -125,10 +142,10 @@ static func _limb(b: Build, rng: RandomNumberGenerator, from: Vector3, to: Vecto
 # [height share, crown half-width, crown half-height share, crown centre share, masses, cards per mass, card length, mass radius, pale bark, openness]
 const CROWNS := {
 	"broadleaf": [
-		[0.9, 5.9, 0.33, 0.62, 15, 15, 2.5, 1.9, 0.0, 0.0], # spreading, like an oak
-		[1.0, 4.1, 0.38, 0.6, 14, 14, 2.3, 1.6, 0.0, 0.0], # tall oval, like a lime
-		[0.96, 2.7, 0.39, 0.58, 17, 11, 2.0, 1.15, 1.0, 0.25], # slender and pale, like a birch
-		[0.8, 4.7, 0.34, 0.6, 12, 15, 2.4, 1.75, 0.15, 0.1], # lopsided field tree
+		[0.72, 4.3, 0.44, 0.52, 14, 13, 2.5, 1.85, 0.15, 0.05], # grown in the light, leafy down to the ground
+		[1.0, 4.0, 0.42, 0.57, 15, 13, 2.4, 1.7, 0.0, 0.0], # tall oval, like a lime
+		[1.04, 4.8, 0.41, 0.58, 17, 13, 2.5, 1.85, 0.05, 0.05], # big and full, like a beech
+		[0.9, 5.7, 0.38, 0.59, 16, 14, 2.6, 2.0, 0.0, 0.0], # spreading, like an oak
 	],
 	"pine": [
 		[1.0, 4.6, 0.17, 0.82, 9, 11, 2.5, 1.7, 0.0, 0.3],
@@ -142,24 +159,161 @@ const CROWNS := {
 		[0.95, 3.6, 0.18, 0.8, 8, 9, 2.1, 1.3, 0.0, 0.35],
 		[0.75, 4.6, 0.14, 0.82, 10, 8, 2.1, 1.25, 0.1, 0.3],
 	],
+	"birch": [
+		[0.96, 2.7, 0.39, 0.58, 17, 11, 2.0, 1.15, 1.0, 0.25],
+		[1.0, 2.2, 0.36, 0.62, 14, 11, 1.9, 1.05, 1.0, 0.3],
+		[0.8, 2.5, 0.38, 0.6, 13, 11, 1.8, 1.05, 1.0, 0.3],
+		[0.92, 3.2, 0.33, 0.64, 15, 11, 2.0, 1.2, 1.0, 0.25],
+	],
+	"olive": [
+		[0.95, 2.7, 0.28, 0.68, 10, 10, 1.4, 0.95, 0.1, 0.25],
+		[0.8, 2.9, 0.27, 0.67, 10, 10, 1.4, 0.95, 0.1, 0.25],
+		[1.0, 2.3, 0.3, 0.67, 9, 10, 1.4, 0.95, 0.1, 0.25],
+		[0.7, 2.4, 0.3, 0.65, 8, 10, 1.3, 0.9, 0.1, 0.3],
+	],
+	"poplar": [
+		[1.0, 1.6, 0.46, 0.53, 20, 9, 2.0, 1.15, 0.2, 0.15],
+		[0.9, 1.4, 0.45, 0.53, 18, 9, 1.9, 1.05, 0.2, 0.15],
+		[0.96, 1.9, 0.45, 0.54, 20, 9, 2.0, 1.2, 0.2, 0.15],
+		[0.78, 1.5, 0.44, 0.54, 16, 9, 1.9, 1.05, 0.2, 0.15],
+	],
+	"snag": [
+		[1.0, 2.6, 0.36, 0.62, 8, 2, 2.6, 0.5, 0.35, 0.9],
+		[0.8, 2.0, 0.34, 0.62, 6, 2, 2.4, 0.5, 0.3, 0.9],
+		[0.92, 2.9, 0.3, 0.66, 7, 2, 2.8, 0.5, 0.35, 0.9],
+		[0.55, 1.2, 0.3, 0.6, 3, 2, 2.0, 0.4, 0.3, 0.9],
+	],
 }
 
 
-## Returns [wood arrays, leaf arrays] for one tree, standing at the origin.
+## The mesh arrays of one plant standing at the origin: wood and leaves together, so that it is drawn in one go.
 static func build(kind: String, variant: int) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(kind) * 31 + variant * 977 + 5
-	var wood := Build.new()
-	var leaf := Build.new()
+	var b := Build.new()
+	b.leaf = LEAF[kind]
+	b.bark = BARK.get(kind, 2)
 	var size: Vector2 = SIZE[kind]
 	match kind:
 		"fir":
-			_fir(wood, leaf, rng, size.x, size.y * 0.5, variant)
-		"broadleaf", "pine", "acacia":
-			_crown_tree(wood, leaf, rng, kind, size.x, CROWNS[kind][variant])
+			_fir(b, b, rng, size.x, size.y * 0.5, variant)
+		"broadleaf", "pine", "acacia", "birch", "olive", "poplar", "snag":
+			_crown_tree(b, b, rng, kind, size.x, CROWNS[kind][variant])
+		"cypress":
+			_cypress(b, rng, size, variant)
+		"palm":
+			_palm(b, rng, size, variant)
 		"bush", "willow":
-			_bush(leaf, rng, size.x * rng.randf_range(0.85, 1.05), size.y * 0.5)
-	return [wood.arrays() if wood.verts.size() > 0 else [], leaf.arrays()]
+			_bush(b, rng, size.x * rng.randf_range(0.85, 1.05), size.y * 0.5)
+		"gorse":
+			_bush(b, rng, size.x * rng.randf_range(0.85, 1.05), size.y * 0.5, 4, 5)
+		"heather":
+			_tufts(b, rng, size.x, size.y * 0.5, 7, 1.5)
+		"reed":
+			_tufts(b, rng, size.x, size.y * 0.5, 5, 0.75)
+		"fern":
+			_fern(b, rng, size)
+		"log":
+			_log(b, rng, size, variant)
+		"stump":
+			_stump(b, rng, size)
+		"vine":
+			_vine(b, rng, size)
+	return b.arrays()
+
+
+## A narrow dark column of upright plumes.
+static func _cypress(b: Build, rng: RandomNumberGenerator, size: Vector2, variant: int) -> void:
+	var h := size.x * float([1.0, 0.84, 0.94, 0.7][variant])
+	var wide := size.y * 0.5 * float([0.8, 0.95, 0.65, 0.85][variant])
+	_tube(b, PackedVector3Array([Vector3(0.0, -0.3, 0.0), Vector3(0.0, h * 0.4, 0.0), Vector3(0.0, h * 0.9, 0.0)]), PackedFloat32Array([0.19, 0.12, 0.02]), 5, PackedFloat32Array([0.0, 0.2, 0.5]))
+	var y := 0.35
+	var turn := rng.randf() * TAU
+	while y < h * 0.9:
+		var t := y / h
+		var r := wide * sin(PI * pow(clampf(0.1 + t * 0.9, 0.0, 1.0), 0.62)) * 0.62 + 0.1
+		turn += 0.7
+		for i in 5:
+			var az := turn + TAU * i / 5.0 + rng.randf_range(-0.3, 0.3)
+			var out := Vector3(cos(az), 0.0, sin(az))
+			var l := minf(rng.randf_range(1.7, 2.4), h * 1.02 - y)
+			_card(b, out * r * 0.55 + Vector3(0.0, y, 0.0), (Vector3.UP + out * 0.16).normalized(), (out + Vector3(rng.randfn(), 0.0, rng.randfn()) * 0.35).normalized(), l, l * 0.62, rng.randi() % 4, (out + Vector3.UP * 0.25).normalized(), 0.75, 0.25 + 0.4 * t, rng.randf(), 0.45, 1.0)
+		y += rng.randf_range(0.55, 0.8)
+
+
+## A bare leaning trunk with a head of long arching fronds.
+static func _palm(b: Build, rng: RandomNumberGenerator, size: Vector2, variant: int) -> void:
+	var h := size.x * float([0.84, 0.66, 0.92, 0.46][variant])
+	var lean := Vector3(rng.randfn(), 0.0, rng.randfn()).normalized() * rng.randf_range(0.2, 1.3) * h / 8.0
+	var path := PackedVector3Array()
+	var radii := PackedFloat32Array()
+	var sway := PackedFloat32Array()
+	for i in 8:
+		var t := i / 7.0
+		path.append(Vector3(lean.x * t * t, h * t - 0.3 * (1.0 - t), lean.z * t * t))
+		radii.append(lerpf(0.24, 0.15, t) * (1.12 if i % 2 == 0 else 0.94) * (1.35 if i == 0 else 1.0))
+		sway.append(t * t * 0.5)
+	_tube(b, path, radii, 7, sway, 0.25)
+	var top := path[7]
+	for i in 26:
+		var u := (i + 0.5) / 26.0
+		var az := i * 2.399963 + rng.randf_range(-0.2, 0.2)
+		var pitch := lerpf(1.25, -0.75, pow(u, 0.85)) + rng.randf_range(-0.1, 0.1)
+		var out := Vector3(cos(az), 0.0, sin(az))
+		var dir := (out * cos(pitch) + Vector3.UP * sin(pitch)).normalized()
+		var l := rng.randf_range(3.0, 3.8) * lerpf(0.8, 1.0, u)
+		_card(b, top, dir, (Vector3.UP * cos(pitch) - out * sin(pitch) + out.cross(Vector3.UP) * rng.randf_range(-0.4, 0.4)).normalized(), l, l * 0.52, i % 4, (Vector3.UP * 0.8 + out * 0.5).normalized(), 0.45, 0.9, rng.randf(), lerpf(0.75, 0.45, u), lerpf(1.0, 0.7, u), 0.42, 4)
+
+
+## A ring of fronds that rise and arch over.
+static func _fern(b: Build, rng: RandomNumberGenerator, size: Vector2) -> void:
+	var turn := rng.randf() * TAU
+	for i in 9:
+		var az := turn + TAU * i / 9.0 + rng.randf_range(-0.25, 0.25)
+		var out := Vector3(cos(az), 0.0, sin(az))
+		var pitch := rng.randf_range(0.5, 1.05)
+		var l := size.y * 0.5 * rng.randf_range(0.85, 1.2)
+		_card(b, out * 0.04, out * cos(pitch) + Vector3.UP * sin(pitch), Vector3.UP * cos(pitch) - out * sin(pitch), l, l * 0.5, i % 4, (Vector3.UP + out * 0.4).normalized(), 0.6, 0.5, rng.randf(), 0.45, 1.0, 0.42, 3)
+
+
+## Upright cards standing across one another: heather, reeds.
+static func _tufts(b: Build, rng: RandomNumberGenerator, h: float, reach: float, count: int, wide: float) -> void:
+	for i in count:
+		var az := TAU * i / count + rng.randf_range(-0.3, 0.3)
+		var out := Vector3(cos(az), 0.0, sin(az))
+		var tall := h * rng.randf_range(0.8, 1.15)
+		_card(b, out * reach * rng.randf_range(0.1, 0.6) - Vector3(0.0, 0.06, 0.0), (Vector3.UP + out * rng.randf_range(0.0, 0.3)).normalized(), Vector3(cos(az * 1.7 + i), 0.0, sin(az * 1.7 + i)), tall, tall * wide, rng.randi() % 4, (Vector3.UP + out * 0.6).normalized(), 0.7, 0.35, rng.randf(), 0.4, 1.0)
+
+
+## A fallen trunk with the stubs of its boughs, half sunk in the ground.
+static func _log(b: Build, rng: RandomNumberGenerator, size: Vector2, variant: int) -> void:
+	var long := size.y * float([1.0, 0.75, 0.9, 0.55][variant])
+	var path := PackedVector3Array()
+	var radii := PackedFloat32Array()
+	for i in 6:
+		var t := i / 5.0
+		path.append(Vector3((t - 0.5) * long, 0.2 - 0.06 * t + rng.randf_range(-0.02, 0.02), sin(t * 3.0 + variant) * 0.12))
+		radii.append(lerpf(0.3, 0.16, t))
+	path.insert(0, path[0] - Vector3(0.02, 0.0, 0.0))
+	radii.insert(0, 0.01)
+	path.append(path[6] + Vector3(0.02, 0.0, 0.0))
+	radii.append(0.01)
+	var none := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	_tube(b, path, radii, 7, none)
+	for i in 5:
+		var at := path[2 + i % 4]
+		var az := rng.randf() * TAU
+		var dir := Vector3(0.45, absf(cos(az)) + 0.2, sin(az)).normalized()
+		_limb(b, rng, at, at + dir * rng.randf_range(0.4, 1.1), 0.07, 0.03, 3, 0.0, 0.0, 0.05, 0.0, 0.0)
+	for i in 3:
+		var dir := Vector3(0.6, 0.5, rng.randf_range(-0.8, 0.8)).normalized()
+		_card(b, path[4 + i % 2], dir, Vector3(0.0, 0.3, 1.0).normalized(), 1.7, 1.5, i, Vector3.UP, 0.6, 0.0, 0.0, 0.6, 0.9)
+
+
+static func _stump(b: Build, rng: RandomNumberGenerator, size: Vector2) -> void:
+	var h := size.x * rng.randf_range(0.6, 1.0)
+	var r := size.y * 0.27
+	_tube(b, PackedVector3Array([Vector3(0.0, -0.15, 0.0), Vector3(0.0, 0.12, 0.0), Vector3(0.0, h, 0.0), Vector3(0.02, h + 0.02, 0.0)]), PackedFloat32Array([r * 1.35, r * 1.08, r, 0.01]), 8, PackedFloat32Array([0.0, 0.0, 0.0, 0.0]), 0.0, 0.6)
 
 
 static func _fir(wood: Build, leaf: Build, rng: RandomNumberGenerator, full_h: float, full_reach: float, variant: int) -> void:
@@ -270,14 +424,22 @@ static func _crown_tree(wood: Build, leaf: Build, rng: RandomNumberGenerator, ki
 			_card(leaf, base, dir, face, l, l * 0.95, rng.randi() % 4, round_dir, 0.7, 0.35 + 0.65 * deep, rng.randf(), lit * 0.55, lit, 0.1)
 
 
-static func _bush(leaf: Build, rng: RandomNumberGenerator, h: float, reach: float) -> void:
-	var stems := 5
+## A vine on its post, spread along the row (x).
+static func _vine(b: Build, rng: RandomNumberGenerator, size: Vector2) -> void:
+	_tube(b, PackedVector3Array([Vector3(0.0, -0.2, 0.0), Vector3(0.0, size.x, 0.0)]), PackedFloat32Array([0.045, 0.04]), 3, PackedFloat32Array([0.0, 0.0]))
+	for i in 5:
+		var x := (i - 2) * 0.42 + rng.randf_range(-0.1, 0.1)
+		var side := 1.0 if i % 2 == 0 else -1.0
+		_card(b, Vector3(x, rng.randf_range(0.3, 0.55), 0.05 * side), Vector3(rng.randf_range(-0.25, 0.25), 1.0, 0.1 * side).normalized(), Vector3(0.1 * side, 0.15, side).normalized(), size.x * rng.randf_range(0.62, 0.76), 1.15, i % 4, Vector3(0.0, 0.5, side).normalized(), 0.7, 0.4, rng.randf(), 0.4, 1.0)
+
+
+static func _bush(leaf: Build, rng: RandomNumberGenerator, h: float, reach: float, stems: int = 5, per: int = 7) -> void:
 	for s in stems:
 		# Several stems of uneven height rather than one ball.
 		var sa := TAU * s / stems + rng.randf_range(-0.5, 0.5)
 		var foot := Vector3(cos(sa), 0.0, sin(sa)) * rng.randf_range(0.1, reach * 0.5)
 		var tall := h * rng.randf_range(0.6, 1.0)
-		for i in 7:
+		for i in per:
 			var az := rng.randf() * TAU
 			var pitch := rng.randf_range(0.35, 1.45)
 			var dir := Vector3(cos(az) * cos(pitch), sin(pitch), sin(az) * cos(pitch))
@@ -288,33 +450,23 @@ static func _bush(leaf: Build, rng: RandomNumberGenerator, h: float, reach: floa
 			_card(leaf, base, dir, face, l, l * 0.95, rng.randi() % 4, out, 0.7, 0.6, rng.randf(), 0.25, rng.randf_range(0.8, 1.0), 0.08)
 
 
-## The far-away stand-in: two crossed upright cards showing a picture of the
-## tree. `cell` chooses which of the shapes.
-static func impostor_mesh(kind: String) -> ArrayMesh:
-	var size: Vector2 = SIZE[kind]
-	var w := size.y * 1.12
-	var hh := size.x * 1.06
-	var b := Build.new()
-	for q in 2:
-		var right := Vector3(1.0, 0.0, 0.0) if q == 0 else Vector3(0.0, 0.0, 1.0)
-		var n := Vector3(0.0, 0.0, 1.0) if q == 0 else Vector3(-1.0, 0.0, 0.0)
-		var start := b.verts.size()
-		for iy in 2:
-			for ix in 2:
-				b.verts.append(right * ((ix - 0.5) * w) + Vector3(0.0, iy * hh - hh * 0.03, 0.0))
-				b.normals.append(n)
-				b.uvs.append(Vector2(float(ix), 1.0 - float(iy)))
-				b.colors.append(Color(float(iy), 0.0, 0.0, 1.0))
-		b.indices.append_array(PackedInt32Array([start, start + 2, start + 1, start + 1, start + 2, start + 3]))
-	var arrays := b.arrays()
-	# Tangents: along the card's width.
-	var tangents := PackedFloat32Array()
-	for q in 2:
-		var right := Vector3(1.0, 0.0, 0.0) if q == 0 else Vector3(0.0, 0.0, 1.0)
-		for i in 4:
-			tangents.append_array(PackedFloat32Array([right.x, right.y, right.z, 1.0]))
-	arrays[Mesh.ARRAY_TANGENT] = tangents
+## The far-away stand-in: one upright card a metre wide and high, which the shader turns towards the eye.
+static func far_card(size: Vector2) -> ArrayMesh:
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-0.5 * size.x, -0.03 * size.y, 0.0), Vector3(0.5 * size.x, -0.03 * size.y, 0.0), Vector3(-0.5 * size.x, 0.97 * size.y, 0.0), Vector3(0.5 * size.x, 0.97 * size.y, 0.0)])
+	a[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK, Vector3.BACK])
+	a[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0.0, 1.0), Vector2(1.0, 1.0), Vector2(0.0, 0.0), Vector2(1.0, 0.0)])
+	a[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 2, 1, 1, 2, 3])
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	mesh.custom_aabb = AABB(Vector3(-w, -1.0, -w), Vector3(w * 2.0, hh + 2.0, w * 2.0))
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	mesh.custom_aabb = AABB(Vector3(-size.x * 0.6, -0.1 * size.y, -size.x * 0.6), Vector3(size.x * 1.2, size.y * 1.15, size.x * 1.2))
 	return mesh
+
+
+## Width and height of the picture of a kind of tree, before the per-tree scale.
+static func far_size(kind: String) -> Vector2:
+	var size: Vector2 = SIZE[kind]
+	# Some grow well above their nominal height, and would lose their tops.
+	var above: float = {"acacia": 1.28, "olive": 1.18, "palm": 1.18}.get(kind, 1.06)
+	return Vector2(size.y * 1.12, size.x * above)

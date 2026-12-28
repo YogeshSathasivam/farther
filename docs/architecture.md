@@ -9,6 +9,8 @@ flowchart TD
     session --> vehicle["vehicle/: the player's car"]
     session --> traffic["traffic/: other cars"]
     session --> acts["activities/: routes, trials, map data"]
+    session --> people["people/: people and animals"]
+    acts --> career["career/: jobs, money, licences"]
     session --> audio["audio/: everything you hear"]
     session --> hud["ui/: driving display"]
     world --> gen["C++ WorldGen"]
@@ -26,7 +28,10 @@ flowchart TD
 | `game/world/` | Terrain, roads, plants, towns, tunnels, landmarks, sky and weather |
 | `game/vehicle/` | Vehicle data, the physics body, models, cameras, instruments, autodrive |
 | `game/traffic/` | Other road users |
-| `game/activities/` | Route guidance, deliveries, trials, laps, place names |
+| `game/activities/` | Route guidance, trials, laps, place names, the album |
+| `game/career/` | Jobs of every trade, money, licences, fuel, parking |
+| `game/people/` | People, animals, passengers and their voices |
+| `game/update/` | Finding and installing new versions |
 | `game/audio/` | What the car and the country sound like, and the music player |
 | `game/ui/` | Menus, garage, map, driving display, photo mode |
 | `game/shaders/`, `game/render/` | Shaders and motion blur |
@@ -51,7 +56,7 @@ in world coordinates (`origin_x`, `origin_z`).
 **Slow work goes through `JobQueue`.** Terrain, roads and towns are worked out on background threads and handed
 over on the main thread within a time budget for each frame. Doing it directly shows up as stutter.
 
-**The car is four rays and a solver.** `vehicle.gd` casts a ray for each wheel at 120 steps a second and passes
+**A vehicle is rays and a solver.** `vehicle.gd` casts a ray for each wheel at 120 steps a second and passes
 the contacts to `VehicleSim`, which returns one force and one turning force. Jolt handles collisions. All vehicle
 data, in real units, is in `vehicle_specs.gd`; physics, cameras, force feedback and sound all read it from there.
 

@@ -88,6 +88,7 @@ func _gui_input(event: InputEvent) -> void:
 		var h := _index_at(event.position)
 		if h != _hover:
 			_hover = h
+			mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if _hover >= 0 else Control.CURSOR_ARROW
 			queue_redraw()
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
@@ -142,7 +143,7 @@ func _draw_photos(cell: float) -> void:
 		var box := Rect2(i * cell + 4.0, 10.0 * (1.0 - e), cell - 8.0, size.y - 10.0)
 		draw_rect(box, UiKit.INK)
 		var top := Rect2(box.position, Vector2(box.size.x, box.size.y - foot))
-		UiPictures.cover(self, choices[i][2], top, Color(0.6, 0.6, 0.62).lerp(Color.WHITE, maxf(e, 0.55 if i == _hover else 0.0)), 1.0 + 0.08 * e)
+		UiPictures.cover(self, UiPictures.small(choices[i][2]), top, Color(0.6, 0.6, 0.62).lerp(Color.WHITE, maxf(e, 0.55 if i == _hover else 0.0)), 1.0 + 0.08 * e)
 		var base := Rect2(Vector2(box.position.x, top.end.y), Vector2(box.size.x, foot))
 		draw_rect(base, Color(UiKit.INK, 1.0).lerp(UiKit.PLATE, e * lerpf(0.0, 1.0, _glow)))
 		var name: String = choices[i][1]

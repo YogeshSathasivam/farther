@@ -2,17 +2,12 @@
 # Runs Godot with a time limit and prints its output without the noise.
 # Usage: tools/godot_run.sh <seconds> <godot arguments...>
 LIMIT="$1"; shift
+[ "$GITHUB_ACTIONS" = true ] && LIMIT=$((LIMIT * 5)) # shared machines, several times slower
 GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LOG="$(mktemp)"
 # New scripts and assets must be registered before the game can use them.
-CACHE="$ROOT/.godot/global_script_class_cache.cfg"
-if [ ! -f "$CACHE" ] || [ -n "$(find "$ROOT/game" "$ROOT/tests" "$ROOT/assets" -newer "$CACHE" \( -name '*.gd' -o -name '*.glb' -o -name '*.png' -o -name '*.jpg' -o -name '*.exr' -o -name '*.hdr' -o -name '*.gdshader' -o -name '*.ogg' -o -name '*.wav' \) 2>/dev/null | head -1)" ]; then
-	"$GODOT" --headless --path "$ROOT" --import > "$LOG.import" 2>&1
-	grep -E "ERROR|SCRIPT ERROR|Parse Error" "$LOG.import" | cut -c1-240 | head -20
-	rm -f "$LOG.import"
-	touch "$CACHE"
-fi
+"$ROOT/tools/import.sh" || { rm -f "$LOG"; exit 1; }
 "$GODOT" --path "$ROOT" "$@" > "$LOG" 2>&1 &
 PID=$!
 T=0

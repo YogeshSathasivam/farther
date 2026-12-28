@@ -6,11 +6,17 @@ extends Node3D
 const MAX_LOD := 7
 const BASE := 128.0
 
+## Mesh detail, in the engine's own measure: near land goes over to larger squares about 120 m away.
+const THIN_FROM := 0.13
+
+const AROUND: Array[Vector2i] = [Vector2i(0, 0), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]
+
 var gen: WorldGen
 var world: World
 var jobs: JobQueue
 var material: ShaderMaterial
 var lod_factor := 1.7
+var _shade_material := StandardMaterial3D.new()
 var chunks: Dictionary = {} # Vector3i(lod, ix, iz) -> Dictionary
 var chunk_ready: Callable # called with (key, info) when a chunk appears
 var chunk_gone: Callable
@@ -122,10 +128,22 @@ func _build(key: Vector3i) -> Dictionary:
 	arrays[Mesh.ARRAY_TEX_UV] = d["uvs"]
 	arrays[Mesh.ARRAY_TEX_UV2] = d["uv2s"]
 	arrays[Mesh.ARRAY_COLOR] = d["colors"]
-	arrays[Mesh.ARRAY_INDEX] = d["indices"]
+	arrays[Mesh.ARRAY_CUSTOM0] = d["kinds"]
+	# Close by every square is drawn; further off, level ground is drawn in larger ones.
+	arrays[Mesh.ARRAY_INDEX] = d["indices"] if key.x == 0 else d["indices_far"]
+	# Where hardly anything is level there is nothing to leave out.
+	var thinner := {THIN_FROM: d["indices_far"]} if key.x == 0 and (d["indices_far"] as PackedInt32Array).size() < (d["indices"] as PackedInt32Array).size() else {}
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], thinner, Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var out := {"mesh": mesh, "ox": d["origin_x"], "oz": d["origin_z"], "size": d["size"], "step": d["step"], "min_h": d["min_h"], "max_h": d["max_h"]}
+	if d.has("shade_vertices"):
+		var cast := []
+		cast.resize(Mesh.ARRAY_MAX)
+		cast[Mesh.ARRAY_VERTEX] = d["shade_vertices"]
+		cast[Mesh.ARRAY_INDEX] = d["shade_indices"]
+		var shade := ArrayMesh.new()
+		shade.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cast)
+		out["shade"] = shade
 	if d.has("heights"):
 		var shape := HeightMapShape3D.new()
 		shape.map_width = 65
@@ -145,7 +163,15 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	# The skirt hangs below the surface, and grass and trees stand above it.
 	node.extra_cull_margin = 8.0
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if key.x <= 3 else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if result.has("shade"):
+		# A plainer copy of the land casts its shadow.
+		var shade := MeshInstance3D.new()
+		shade.mesh = result["shade"]
+		shade.material_override = _shade_material
+		shade.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		node.add_child(shade)
 	c["ox"] = result["ox"]
 	c["oz"] = result["oz"]
 	c["size"] = result["size"]
@@ -171,17 +197,69 @@ func _deliver(result: Dictionary, key: Vector3i) -> void:
 
 ## Builds the ground right around a point straight away, so a car can be put there.
 func prime(fx: float, fz: float) -> void:
+	while not prime_step(fx, fz):
+		pass
+
+
+## Asks for the land under and round a place before anything else.
+func ask(fx: float, fz: float) -> void:
+	var at := Vector2i(int(floor(fx / BASE)), int(floor(fz / BASE)))
+	for i in AROUND.size():
+		var key := Vector3i(0, at.x + AROUND[i].x, at.y + AROUND[i].y)
+		if chunks.has(key) and chunks[key]["state"] == 1:
+			continue
+		chunks[key] = {"state": 0}
+		_wanted[key] = 0.0
+		jobs.add(-1e8 + i, _build.bind(key), _deliver.bind(key))
+	_dirty = true
+
+
+## Whether the land under and round a place is there.
+func has_near(fx: float, fz: float) -> bool:
+	var at := Vector2i(int(floor(fx / BASE)), int(floor(fz / BASE)))
+	for d: Vector2i in AROUND:
+		var key := Vector3i(0, at.x + d.x, at.y + d.y)
+		if not chunks.has(key) or chunks[key]["state"] != 1:
+			return false
+	return true
+
+
+## Whether the land that is drawn within reach of a place is the final one. The pieces being there is not
+## enough: an old, coarse one stays on top of them until all that replace it have come.
+func finished(fx: float, fz: float, reach: float) -> bool:
+	if _wanted.is_empty() or Vector2(fx, fz).distance_to(_last_focus) > 40.0:
+		return false
+	for key: Vector3i in chunks:
+		if not _wanted.has(key):
+			if int(chunks[key]["state"]) == 1 and _within(key, fx, fz, reach):
+				return false
+	for key: Vector3i in _wanted:
+		if _within(key, fx, fz, reach):
+			var c: Dictionary = chunks.get(key, {})
+			if int(c.get("state", 0)) != 1 or not (c["node"] as Node3D).visible:
+				return false
+	return true
+
+
+static func _within(key: Vector3i, fx: float, fz: float, reach: float) -> bool:
+	var size := BASE * float(1 << key.x)
+	return Rect2(key.y * size, key.z * size, size, size).grow(reach).has_point(Vector2(fx, fz))
+
+
+## Builds one piece of the land under and round a place at once, the nearest first. True when all are there.
+func prime_step(fx: float, fz: float) -> bool:
 	var ix := int(floor(fx / BASE))
 	var iz := int(floor(fz / BASE))
-	for dz in range(-1, 2):
-		for dx in range(-1, 2):
-			var key := Vector3i(0, ix + dx, iz + dz)
-			if chunks.has(key) and chunks[key]["state"] == 1:
-				continue
-			chunks[key] = {"state": 0}
-			_wanted[key] = 0.0
-			_deliver(_build(key), key)
-	_dirty = true
+	for d: Vector2i in AROUND:
+		var key := Vector3i(0, ix + d.x, iz + d.y)
+		if chunks.has(key) and chunks[key]["state"] == 1:
+			continue
+		chunks[key] = {"state": 0}
+		_wanted[key] = 0.0
+		_deliver(_build(key), key)
+		_dirty = true
+		return false
+	return true
 
 
 func shift_origin() -> void:

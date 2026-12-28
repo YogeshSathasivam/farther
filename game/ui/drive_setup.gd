@@ -8,8 +8,8 @@ signal garage
 
 const WEATHER_ICONS := {"dynamic": "dynamic", "clear": "clear", "fair": "fair", "cloudy": "cloudy", "overcast": "overcast", "rain": "rain", "storm": "storm", "fog": "fog", "snow": "snow"}
 
-var _photo: Texture2D
-var _old_photo: Texture2D
+var _photo := "" # names, see UiPictures.named
+var _old_photo := ""
 var _mix := 1.0
 var _tint := Color.WHITE
 var _places: UiStrip
@@ -19,22 +19,22 @@ var _seed: UiRow
 var _go: UiButton
 var _car := Control.new()
 var _car_hover := false
-var _time := 0.0
 
 
 func _build() -> void:
 	_slide = Vector2(0, 26)
-	_photo = UiPictures.place(int(Settings.base("world/start")))
+	add_to_group("vehicle_pictures") # drawn again when a photograph has come
+	_photo = UiPictures.place_name(int(Settings.base("world/start")))
 	_tint = _light()
 	var places: Array = []
 	for p: Array in SettingsMenu.STARTS:
-		places.append([p[0], String(UiPictures.PLACES[p[0]][1]).trim_prefix("A ").trim_prefix("AN "), UiPictures.place(p[0])])
+		places.append([p[0], String(UiPictures.PLACES[p[0]][1]).trim_prefix("A ").trim_prefix("AN "), UiPictures.place_name(p[0])])
 	_places = UiStrip.make("", places, func() -> Variant: return int(Settings.base("world/start")), func(v: Variant) -> void: Settings.put_base("world/start", v))
 	_places.photos = true
 	_places.tall = 148.0
 	_places.changed.connect(func() -> void:
 		_old_photo = _photo
-		_photo = UiPictures.place(int(Settings.base("world/start")))
+		_photo = UiPictures.place_name(int(Settings.base("world/start")))
 		_mix = 0.0)
 	content.add_child(_places)
 	_lines = UiKit.vbox(6)
@@ -70,6 +70,7 @@ func _build() -> void:
 	_go.add_theme_font_size_override("font_size", UiKit.fs(24))
 	_foot.add_child(_go)
 	_car.mouse_filter = Control.MOUSE_FILTER_STOP
+	_car.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_car.add_to_group("vehicle_pictures")
 	_car.draw.connect(_draw_car)
 	_car.gui_input.connect(func(e: InputEvent) -> void:
@@ -153,19 +154,23 @@ func _light() -> Color:
 
 
 func _process(dt: float) -> void:
-	_time += dt
+	var want := _light()
 	_mix = minf(1.0, _mix + dt * 3.0)
-	_tint = _tint.lerp(_light(), 1.0 - exp(-dt * 6.0))
+	_tint = _tint.lerp(want, 1.0 - exp(-dt * 6.0))
+	if _mix >= 1.0 and absf(_tint.r - want.r) + absf(_tint.g - want.g) + absf(_tint.b - want.b) < 0.004:
+		if _tint == want:
+			return # nothing moves, so nothing is drawn
+		_tint = want
 	queue_redraw()
 
 
 func _draw() -> void:
 	var full := Rect2(Vector2.ZERO, size)
-	var zoom := 1.03 + 0.02 * sin(_time * 0.12)
+	var zoom := 1.03
 	draw_rect(full, UiKit.INK)
-	if _mix < 1.0 and _old_photo != null:
-		UiPictures.cover(self, _old_photo, full, _tint, zoom)
-	UiPictures.cover(self, _photo, full, Color(_tint, _mix), zoom)
+	if _mix < 1.0 and _old_photo != "":
+		UiPictures.cover(self, UiPictures.named(_old_photo), full, _tint, zoom)
+	UiPictures.cover(self, UiPictures.named(_photo), full, Color(_tint, _mix), zoom)
 	_fall(0.0, size.y * 0.26, 0.5, 0.0)
 	_fall(size.y * 0.36, size.y * 0.66, 0.0, 0.66)
 	_fall(size.y * 0.66, size.y, 0.66, 0.92)
@@ -173,7 +178,7 @@ func _draw() -> void:
 	var info: Array = UiPictures.PLACES.get(int(Settings.base("world/start")), UiPictures.PLACES[-1])
 	UiKit.write(self, "bold", Vector2(x, content.position.y), "WHERE TO", UiKit.fs(16), UiKit.ACCENT_HI)
 	UiKit.write(self, "wide", Vector2(x - 4.0, content.position.y + UiKit.px(18.0)), info[1], UiKit.fs(72), UiKit.TEXT)
-	UiKit.write(self, "body", Vector2(x, content.position.y + UiKit.px(106.0)), info[2], UiKit.fs(18), Color(UiKit.TEXT, 0.9))
+	UiKit.write(self, "body", Vector2(x, content.position.y + UiKit.px(18.0) + UiKit.fs(72) * 1.22), info[2], UiKit.fs(18), Color(UiKit.TEXT, 0.9))
 
 
 func _fall(y0: float, y1: float, a0: float, a1: float) -> void:

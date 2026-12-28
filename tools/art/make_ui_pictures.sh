@@ -4,7 +4,7 @@
 # Usage: tools/art/make_ui_pictures.sh [name ...]
 cd "$(dirname "$0")/../.." || exit 1
 OUT=assets/ui/places
-mkdir -p "$OUT"
+mkdir -p "$OUT/small"
 ONLY=" $* "
 
 take() { # name start seed hour season weather height,pitch,yaw,fov,side [more options]
@@ -35,3 +35,8 @@ if [ "$ONLY" = "  " ] || [ "${ONLY#* track }" != "$ONLY" ]; then
 		"--postcard=5,-5,0,50,0" --jpg --shots=5 --quit=6 --label=place_track
 	/bin/cp -f tests/output/place_track_01.jpg "$OUT/track.jpg"
 fi
+
+# The small ones, for the row of places to choose from.
+for f in "$OUT"/*.jpg; do
+	sips -Z 480 -s format jpeg -s formatOptions 88 "$f" --out "$OUT/small/$(basename "$f")" >/dev/null
+done

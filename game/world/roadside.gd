@@ -22,6 +22,10 @@ var _post_pieces: Array = []
 func _ready() -> void:
 	_build_meshes()
 	world.shifted.append(_on_shift)
+	var signs: Node3D = preload("res://game/world/road_signs.gd").new()
+	signs.name = "Signs"
+	signs.set("world", world)
+	add_child(signs)
 
 
 static func _box(st: SurfaceTool, size: Vector3, at: Vector3, turn: Vector3 = Vector3.ZERO) -> void:
@@ -90,13 +94,7 @@ func _build_meshes() -> void:
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.03, 0.03, 0.035)
 	dark.roughness = 0.5
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color(0.75, 0.3, 0.05)
-	glass.roughness = 0.15
-	glass.metallic = 0.4
-	glass.emission_enabled = true
-	glass.emission = Color(1.0, 0.35, 0.04)
-	glass.emission_energy_multiplier = 0.25
+	var glass := Headlamps.sheeting(Color(0.95, 0.36, 0.05), 3.0)
 	var marker := _made([[Vector3(0.11, 1.2, 0.05), Vector3(0.0, 0.4, 0.0)]], white)
 	for part: Array in [[[Vector3(0.114, 0.24, 0.054), Vector3(0.0, 0.8, 0.0)], dark], [[Vector3(0.05, 0.16, 0.062), Vector3(0.0, 0.8, 0.0)], glass]]:
 		marker.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _made([part[0]], part[1]).surface_get_arrays(0))
@@ -174,6 +172,9 @@ func _work(d: Dictionary, key: Vector3i, i0: int, i1: int) -> Dictionary:
 	var oz := pts[i0 * 2 + 1]
 	var out: Array = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
 	var cls := int(d["cls"])
+	if int(d.get("kind", 0)) >= 2:
+		_fast(d, i0, i1, ox, oz, out[RAIL])
+		return {"ox": ox, "oz": oz, "lists": out}
 	for side: float in [-1.0, 1.0]:
 		var drops: PackedFloat32Array = d["drop_r"] if side > 0.0 else d["drop_l"]
 		# Whole fields are fenced or not, a few hundred metres at a time.
@@ -213,7 +214,7 @@ func _work(d: Dictionary, key: Vector3i, i0: int, i1: int) -> Dictionary:
 					last = b
 					# Not across another road, nor through deep cuttings and water.
 					var s := gen.surface_at(b.x + ox, b.z + oz)
-					if absf(b.y - a.y) > 1.4 or s[4] < offset - 0.6 or s[6] < 0.8 or s[9] > 0.5:
+					if absf(b.y - a.y) > 1.4 or s[4] < offset - 0.6 or s[6] < 0.8 or s[9] > 0.5 or int(s[0]) == 7:
 						last = Vector3.INF
 						continue
 					_place(out[FENCE], a, b, PANEL, -side)
@@ -229,6 +230,88 @@ func _work(d: Dictionary, key: Vector3i, i0: int, i1: int) -> Dictionary:
 					var t := Vector3(float(mid["tx"]), 0.0, float(mid["tz"]))
 					_place(out[POST], p - Vector3(-t.z, 0.0, t.x) * 0.5, p + Vector3(-t.z, 0.0, t.x) * 0.5, 1.0, 1.0)
 	return {"ox": ox, "oz": oz, "lists": out}
+
+
+## A motorway or a slip road: steel barriers back to back down the middle, and along each side
+## where the ground falls away or a bridge carries it, but never where two roads run together, nor
+## into a roundabout: the road's own line goes on to the middle of that.
+func _fast(d: Dictionary, i0: int, i1: int, ox: float, oz: float, rails: PackedFloat32Array) -> void:
+	var bridge: PackedByteArray = d["bridge"]
+	var beside: PackedByteArray = d["beside"]
+	var gen := world.gen
+	var keep_out: Array[Vector3] = [] # x, z and how far around
+	var lanes := others(gen, d, i0, i1)
+	for end: String in ["a_node", "b_node"]:
+		var id: Vector3i = d[end]
+		var node := gen.get_node(id.x, id.y, id.z)
+		if int(node.get("control", RoadStreamer.MERGE)) != RoadStreamer.MERGE and (node["arms"] as Array).size() > 2:
+			keep_out.append(Vector3(float(node["x"]), float(node["z"]), float(node["radius"]) + 2.0))
+	for i in range(i0, i1):
+		for k in 2:
+			var f := i + k * 0.5
+			var here := TownBuilder.road_at(d, f + 0.25)
+			if keep_out.any(func(c: Vector3) -> bool: return Vector2(float(here["x"]) - c.x, float(here["z"]) - c.y).length() < c.z):
+				continue
+			if float(d["median"]) > 1.0:
+				for face: float in [-1.0, 1.0]:
+					_place(rails, _beside(gen, d, f, face * 0.12, ox, oz, true), _beside(gen, d, f + 0.5, face * 0.12, ox, oz, true), 4.0, face)
+			for side: float in [-1.0, 1.0]:
+				if beside[i] == 1 or beside[i + 1] == 1:
+					continue
+				var edge: PackedFloat32Array = d["right"] if side > 0.0 else d["left"]
+				var drops: PackedFloat32Array = d["drop_r"] if side > 0.0 else d["drop_l"]
+				var up := bridge[i] == 1 or bridge[i + 1] == 1
+				if up or (drops[i] < -2.0 and drops[i + 1] < -2.0):
+					var out := side * (lerpf(edge[i], edge[i + 1], k * 0.5 + 0.25) + (0.25 if up else 0.8))
+					if on_lane(lanes, _beside(gen, d, f, out, 0.0, 0.0, true)) or on_lane(lanes, _beside(gen, d, f + 0.5, out, 0.0, 0.0, true)):
+						continue
+					_place(rails, _beside(gen, d, f, out, ox, oz, true), _beside(gen, d, f + 0.5, out, ox, oz, true), 4.0, -side)
+
+
+## The roads at the ends of a motorway or a slip road and at the ends of those, near one stretch of it: pieces of
+## [from, to, half the width, height, paving to the left, paving to the right]. A slip road may run beside a motorway that it only meets further on.
+static func others(gen: WorldGen, d: Dictionary, i0: int, i1: int) -> Array:
+	var pts: PackedFloat64Array = d["points"]
+	var middle := Vector2(pts[i0 * 2] + pts[i1 * 2], pts[i0 * 2 + 1] + pts[i1 * 2 + 1]) * 0.5
+	var reach := (i1 - i0) * 3.0 + 60.0
+	var out: Array = []
+	var seen := {}
+	var ends: Array = [d["a_node"], d["b_node"]]
+	for hop in 2:
+		var beyond: Array = []
+		for id: Vector3i in ends:
+			for arm: Array in gen.get_node(id.x, id.y, id.z).get("arms", []):
+				if seen.has(arm[0]):
+					continue
+				seen[arm[0]] = true
+				var o := gen.get_road(arm[0].x, arm[0].y, arm[0].z)
+				if o.is_empty() or o["points"] == pts:
+					continue
+				if hop == 0:
+					beyond.append(o["a_node"])
+					beyond.append(o["b_node"])
+				var line: PackedFloat64Array = o["points"]
+				var ys: PackedFloat32Array = o["y"]
+				var half := float(o["half_width"])
+				var left: PackedFloat32Array = o.get("left", PackedFloat32Array())
+				var right: PackedFloat32Array = o.get("right", PackedFloat32Array())
+				for i in line.size() / 2 - 1:
+					var a := Vector2(line[i * 2], line[i * 2 + 1])
+					if a.distance_to(middle) < reach:
+						out.append([a, Vector2(line[i * 2 + 2], line[i * 2 + 3]), half, ys[i], minf(left[i], left[i + 1]) if left.size() > i + 1 else half, minf(right[i], right[i + 1]) if right.size() > i + 1 else half])
+		ends = beyond
+	return out
+
+
+## Whether something would stand on the lanes or the paving of one of them.
+static func on_lane(lanes: Array, p: Vector3) -> bool:
+	var at := Vector2(p.x, p.z)
+	for piece: Array in lanes:
+		var on_right := ((piece[1] as Vector2) - (piece[0] as Vector2)).cross(at - (piece[0] as Vector2)) > 0.0
+		var wide := maxf(float(piece[2]) + 0.3, float(piece[5] if on_right else piece[4]))
+		if Geometry2D.get_closest_point_to_segment(at, piece[0], piece[1]).distance_to(at) < wide and absf(p.y - float(piece[3])) < 3.0:
+			return true
+	return false
 
 
 ## A point beside the road, on the ground or level with the road's own edge.
@@ -273,7 +356,7 @@ func _deliver(result: Dictionary, id: Vector4i) -> void:
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		mmi.visibility_range_end = [REACH, 240.0, REACH][what]
+		Fades.far(mmi, [REACH, 260.0, REACH][what], 50.0)
 		mmi.layers = 1 << (Scatter.SMALL_LAYER - 1)
 		node.add_child(mmi)
 		if what == FENCE:

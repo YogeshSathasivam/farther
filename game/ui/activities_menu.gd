@@ -4,6 +4,8 @@ extends UiScreen
 
 signal open_map
 signal open_photo
+signal open_album
+signal open_jobs
 
 var _site_rows: Array = []
 var nav: Navigator
@@ -17,24 +19,20 @@ var _state := "Looking for places nearby"
 
 
 func _backdrop() -> void:
-	add_child(UiKit.frost(0.7, 3.2))
+	add_child(UiKit.frost(0.7))
 
 
 func _build() -> void:
 	var t := UiKit.title("THINGS TO DO", 40)
 	t.position = Vector2(-2, -4)
 	content.add_child(t)
-	if acts.current == "delivery":
-		_tile("CALL OFF", "The delivery to %s" % String(acts.delivery.get("name", "")), "box", _stop)
+	if acts.current == "job":
+		_tile("CALL OFF", acts.job.title, acts.job.icon, _stop)
 	elif acts.current == "trial":
 		_tile("STOP", "The time trial", "stopwatch", _stop)
 	else:
-		_tile("DELIVERY", "Carry something to a place some way off", "box", func() -> void:
-			if _places.is_empty():
-				_state = "No village or town within reach to deliver to"
-				_heads.queue_redraw()
-				return
-			acts.start_delivery(_places)
+		_tile("JOBS", "Taxi, truck, bus, deliveries and parking", "taxi", func() -> void:
+			open_jobs.emit()
 			close())
 		_tile("TIME TRIAL", "This road, from a standing start", "stopwatch", func() -> void:
 			close()
@@ -44,6 +42,9 @@ func _build() -> void:
 		close())
 	_tile("PHOTO MODE", "Stop time and take a picture", "camera", func() -> void:
 		open_photo.emit()
+		close())
+	_tile("ALBUM", "The places you have found", "pin", func() -> void:
+		open_album.emit()
 		close())
 	if nav.has_route:
 		_tile("CLEAR ROUTE", "Stop guiding to %s" % nav.dest_name, "route", func() -> void:
@@ -117,6 +118,7 @@ func _on_places(list: Array) -> void:
 	if leaving:
 		return
 	_places = list
+	_record.queue_redraw() # the note about the stars
 	for c in _places_box.get_children():
 		if _site_rows.has(c):
 			continue
@@ -167,7 +169,7 @@ func _on_landmarks(list: Array) -> void:
 		var r := UiRow.action(String(s["name"]), "", Activities.distance_text(float(s["dist"])), func() -> void:
 			nav.go_to_landmark(s)
 			close())
-		r.value_from = 0.42
+		r.value_from = 0.7
 		r.plain = true
 		if not acts.discovered_site(s["key"]):
 			r.title += "  *"
@@ -190,7 +192,7 @@ func _draw_record() -> void:
 			_record.draw_rect(Rect2(0, y + UiKit.px(29.0), w, 1.0), Color(1, 1, 1, 0.1))
 			y += UiKit.px(31.0)
 	if not _places.is_empty():
-		_record.draw_multiline_string(UiKit.font("body"), Vector2(0, y + 26.0), "* Not visited yet. Slides score by themselves; purple on the small map is a drift zone. A gravel road driven from end to end counts as a trail.", HORIZONTAL_ALIGNMENT_LEFT, w, UiKit.fs(13), 3, UiKit.DIM)
+		_record.draw_multiline_string(UiKit.font("body"), Vector2(0, y + 26.0), "* Not visited yet. Slides score by themselves; purple on the sat-nav is a drift zone. A gravel road driven from end to end counts as a trail.", HORIZONTAL_ALIGNMENT_LEFT, w, UiKit.fs(13), 3, UiKit.DIM)
 
 
 func _button(event: InputEvent) -> bool:
