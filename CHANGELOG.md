@@ -32,6 +32,7 @@ Changes that matter to someone playing or building the game. The layout follows
 - Autodrive gives a heavy vehicle enough gas to get away with its wheels turned. A bus that had to stop in a roundabout took itself for stuck and backed out over the kerb.
 - Traffic no longer pulls out in front of somebody who is still coming out of the junction before.
 - A car that waited for you at a junction without lights no longer pulls out in front of you once it has rolled up to its line.
+- A trailer is no longer hitched twice when you hitch it yourself while “Hitch it for me” is at work. The second coupling was never let go, and the old trailer stayed on the lorry.
 - A bus on autodrive that has to turn in several goes no longer stays stuck beside a car that cannot make room: after a wait it steers past it.
 - A destination that is picked while the way to another is still being worked out is no longer ignored, and a route given up in that moment does not come back.
 - A world's number gives the same towns on Windows as on a Mac. The compilers rolled some of the dice in another order, and rounded differently.

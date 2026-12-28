@@ -244,7 +244,8 @@ func _careful(duty: Duty, o: Dictionary) -> void:
 	while duty.job != null and step_time < (130.0 if job is BusJob else 45.0): # a bus waits for its time
 		await get_tree().physics_frame
 		t += 1.0 / Engine.physics_ticks_per_second
-		step_time += 1.0 / Engine.physics_ticks_per_second
+		if not duty.moving: # that waits for the ground, up to a minute by the clock
+			step_time += 1.0 / Engine.physics_ticks_per_second
 		if duty.job == null:
 			break
 		if job.at != last:
@@ -282,7 +283,7 @@ func _careful(duty: Duty, o: Dictionary) -> void:
 					duty.use()
 	var s: Dictionary = ended[0]
 	if s.is_empty():
-		check(false, "it comes to an end: it stays at “%s”, %s, %s" % [job.line, job.step(), said.slice(-3)])
+		check(false, "it comes to an end after %.0f s here: it stays at “%s”, being moved %s (drive %s), helped %s, still %.1f, right for %.1f, trailer %s, %s, %s" % [step_time, job.line, duty.moving, session.moving, job.helped, job._still, job._wait, duty.trailer() != null, said.slice(-3), job.step()])
 		duty.cancel()
 		await _wait(0.5)
 		return

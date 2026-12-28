@@ -167,6 +167,10 @@ func draw_in(v: Vehicle) -> void:
 
 ## Hitches at once, wherever it stood: it is put straight behind the lorry. For starting a drive with a trailer.
 func join(v: Vehicle) -> void:
+	if tow != null and _joint.is_valid():
+		if tow == v:
+			return # hangs there already: a second coupling would never be let go
+		let_go()
 	draw_in(v)
 	come_along()
 	_couple()

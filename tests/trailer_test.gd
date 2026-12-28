@@ -275,6 +275,8 @@ func _yard() -> void:
 	await _hold(2.0, {})
 	top = lorry.global_position.y
 	worst = 0.0
+	trailer.join(lorry) # asked for once more while it hangs there: one coupling is still all there is
+	await _hold(0.5, {})
 	var stood := trailer.global_transform
 	check(lorry.unhitch() and lorry.trailer == null, "standing, it can")
 	for i in 240:

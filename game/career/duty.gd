@@ -354,6 +354,8 @@ func bring_trailer(id: String, full: float, xform: Transform3D) -> void:
 
 
 func hitch() -> void:
+	if moving:
+		return # it is being done, behind the dark
 	if vehicle.has_method("hitch") and vehicle.call("hitch"):
 		sound("hitch", 0.8)
 
@@ -366,9 +368,10 @@ func hitch_now() -> void:
 		var fwd := ParkingJudge._flat(-waiting_trailer.global_transform.basis.z)
 		var at := pin + fwd * (vehicle.spec["hitch"] as Vector3).z
 		at.y = world.ground_at(at)
+		var t := waiting_trailer
 		await _taken_to(Transform3D(Basis.looking_at(fwd, Vector3.UP), at))
-		if waiting_trailer != null and is_instance_valid(waiting_trailer):
-			waiting_trailer.call("join", vehicle)
+		if t == waiting_trailer and is_instance_valid(t) and trailer() == null: # still the one of this job
+			t.call("join", vehicle)
 			sound("hitch", 0.8)
 		moving = false
 

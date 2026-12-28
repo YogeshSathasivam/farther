@@ -4,6 +4,7 @@ extends Node
 ## about on the map, and feels each time whether the road is there: under the wheels and well ahead.
 ##   godot --headless --path . res://tests/solid_test.tscn [-- --seed=20261224 --seconds=16 --kmh=250]
 
+const Pace := preload("res://tests/pace.gd")
 const LOOK := 240.0 # how far ahead it looks, in metres
 const AHEAD := 120.0 # how far the road has to be solid at the least
 
@@ -63,7 +64,7 @@ func _run() -> void:
 
 
 func _tell(where: String) -> void:
-	check(felt > 100, "%s: there is a way to follow (%d places felt)" % [where, felt])
+	check(felt > 100 / Pace.of_machine(), "%s: there is a way to follow (%d places felt)" % [where, felt])
 	check(missing == 0, "%s: the road is always there under the wheels (%d of %d times not%s)" % [where, missing, felt, ", last at %v" % missing_at if missing > 0 else ""])
 	check(nearest >= AHEAD, "%s: it is solid well ahead (at least %.0f m of %.0f, at %v)" % [where, minf(nearest, LOOK), LOOK, nearest_at])
 
