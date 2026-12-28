@@ -426,16 +426,21 @@ func _on_benches(world: World, people: People, session: DriveSession) -> void:
 	for p: Person in sitting:
 		people.crowd.sim.set_sit(p.id, -1.0, 0.0, 0.25)
 		p.busy = "about"
-	var walks := 0
-	var astray := 0
+	var walks := {}
+	var astray := {}
 	for i in 60 * 24:
 		await get_tree().process_frame
-	for p: Person in sitting:
-		if not p.alive() or p.way == 0 and p.busy == "": # out of sight, or in a park, with no pavement near
+		if i % 30 != 0:
 			continue
-		walks += 1
-		astray += int(p.busy != "" or p.spot != null or not people.walkways.ways.has(p.way))
-	check(walks > 0 and astray == 0, "%d got up and walked on, %d of them not along a pavement" % [walks, astray])
+		for p: Person in sitting:
+			if not p.alive() or p.fading < 0.0:
+				continue
+			if p.busy == "" and people.walkways.ways.has(p.way): # some go in at a door later on; in a park with no pavement near they stand
+				walks[p] = true
+			# All have thought about it after 20 seconds at the latest.
+			if p.busy == "stroll" or i > 60 * 20 and p.spot != null or p.busy == "" and p.way != 0 and not people.walkways.ways.has(p.way):
+				astray[p] = true
+	check(walks.size() > 0 and astray.is_empty(), "%d got up and walked on along a pavement, %d went anywhere else" % [walks.size(), astray.size()])
 
 
 func _held_up(world: World, people: People, session: DriveSession) -> void:
