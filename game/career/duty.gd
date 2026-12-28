@@ -368,10 +368,13 @@ func hitch_now() -> void:
 		var fwd := ParkingJudge._flat(-waiting_trailer.global_transform.basis.z)
 		var at := pin + fwd * (vehicle.spec["hitch"] as Vector3).z
 		at.y = world.ground_at(at)
-		var t := waiting_trailer
+		var its_job := job
+		var its_step := job.at if job != null else -1
 		await _taken_to(Transform3D(Basis.looking_at(fwd, Vector3.UP), at))
-		if t == waiting_trailer and is_instance_valid(t) and trailer() == null: # still the one of this job
-			t.call("join", vehicle)
+		# Only if that is still what is to be done: not if the job was given up in the dark, or the trailer is on already.
+		var still := job == its_job and (job == null or job.at == its_step)
+		if still and waiting_trailer != null and is_instance_valid(waiting_trailer) and trailer() == null:
+			waiting_trailer.call("join", vehicle)
 			sound("hitch", 0.8)
 		moving = false
 

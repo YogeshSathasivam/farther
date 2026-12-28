@@ -65,8 +65,9 @@ func _run() -> void:
 			check(false, "%s: there is something to be done there" % _way)
 			duty.cancel()
 			continue
-		duty.job.at = there - 1
-		duty.job.next()
+		if duty.job.at != there: # it may have noticed by itself that it is there
+			duty.job.at = there - 1
+			duty.job.next()
 		_way = "the helper, with the %s" % id
 		await _until(func() -> bool: return id != "lorry" or duty.waiting_trailer != null, 10.0)
 		before = _lifts
